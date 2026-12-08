@@ -228,7 +228,7 @@ def _window(kids=False):
                 progress=lambda k, kind: (self.saved.get(str(k), 0.0), 3480.0 if str(k) in self.saved else 0.0, 0),
                 saved_position=lambda k, kind: self.saved.get(str(k), 0.0))
             self.history = SimpleNamespace(items=lambda: [])
-            self.radio_favs = SimpleNamespace(items=lambda: [])
+            self.radio_favs = SimpleNamespace(items=lambda group=None, exclude_groups=(): [])
             self.rec = SimpleNamespace(directory=lambda: "/nowhere", VIDEO_EXTS=(".ts",), read_info=lambda p: {})
             self._last_playback = None
             self._playing_key = None
@@ -237,6 +237,9 @@ def _window(kids=False):
 
         def _profile_locked(self):
             return False
+
+        def _fav_shut(self):
+            return ()
 
         def _profile_refuse_locked(self):
             pass

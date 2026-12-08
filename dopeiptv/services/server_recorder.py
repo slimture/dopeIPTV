@@ -471,7 +471,10 @@ class ServerRecorder(QObject):
                 urls.append(str(j.get("url")))
         pool = self._pool()
         for s in (pool.sessions if pool is not None else []):
-            if (s.streaming and str(getattr(s, "source", "") or "") in (pid, "")
+            # One whose provider's connection gave up holds none (restream's
+            # _alive): a device would be told every tuner is in use.
+            if (s.streaming and s.state not in ("failed", "stopped")
+                    and str(getattr(s, "source", "") or "") in (pid, "")
                     and not s.held_only_by(SERVER) and (s.recording or s.held)
                     and not any(self._ends_with(v, s) for v in giving)):
                 n += 1

@@ -28,11 +28,11 @@ them in its own language by their ``code``).
 (nobody, then the devices listed, then every device of the server's
 networks; or more devices listed) keeps which device did it
 (``home_server.K_OPEN_BY``: the device's name, this computer's alone -
-never synced or in a backup) and takes back ``K_OPEN_TOLD``, so the window
-that hosts the server says so on its decision card, naming the device; one
-that narrows it lets ``K_OPEN_BY`` go, and the window's card closes. A
-device never sets ``K_OPEN_TOLD``: that is the person's answer on the
-server's own computer.
+never synced or in a backup) and takes back ``K_OPEN_TOLD`` and
+``K_OPEN_RETOLD``, so the window that hosts the server says so on its
+decision card, naming the device; one that narrows it lets ``K_OPEN_BY``
+go, and the window's card closes. A device never sets either mark: that is
+the person's answer on the server's own computer.
 
 **Joining sync** (``POST /api/v1/sync/join``, ``admin``): the household's
 sync code handed over the pinned connection (13.1; the maintainer's open
@@ -293,6 +293,7 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
         plan.widened = True
         if now.told:
             out[hs.K_OPEN_TOLD] = ""        # the window says it again, naming the device
+            out[hs.K_OPEN_RETOLD] = ""
         name = " ".join(str(by or "").split())[:BY_MAX] or "a device"
         if name != now.open_by:
             out[hs.K_OPEN_BY] = name
@@ -330,7 +331,7 @@ def now_of(api: Any) -> Now:
         except Exception:  # noqa: BLE001 - a test's settings have none
             pass
         before, after = padding(settings)
-        told = hs.open_told(settings)
+        told = hs.open_told(settings) or hs.open_retold(settings)
         by = str(settings.value(hs.K_OPEN_BY, "") or "")
         restored = hs.read_flag(settings.value(hs.K_OPEN_RESTORED, False))
         avoid = {int(api.port), api_port_of(settings)} | hs.avoided_ports(settings)

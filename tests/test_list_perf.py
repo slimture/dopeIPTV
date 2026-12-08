@@ -31,7 +31,7 @@ def test_scaled_logo_is_memoised():
     first = ChannelDelegate._scaled_logo(src, url, 44)
     assert first.width() == 44 and not first.isNull()
     # The exact-size scaled copy is now in the global cache under its key.
-    assert QPixmapCache.find(f"chlogo:44:{url}") is not None
+    assert QPixmapCache.find(f"chlogo:44:100:{url}") is not None
     # A second call returns the cached copy rather than rescaling.
     second = ChannelDelegate._scaled_logo(src, url, 44)
     assert second.cacheKey() == first.cacheKey()

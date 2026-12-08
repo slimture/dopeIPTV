@@ -5,7 +5,12 @@ Such an address opens from Open address… (the app menu), --play, a
 dopeiptv://play link or the remote API - never while offline mode is on
 (``_play_web`` asks first, as the player's door says it). It plays in the
 embedded player: mpv's ytdl hook runs yt-dlp where the libmpv has one, else
-the window asks yt-dlp for the stream and plays that. With no yt-dlp found
+the window asks yt-dlp for the stream and plays that - a picture and a sound
+yt-dlp picked apart, as YouTube mostly offers them now, the sound as a track
+of that file alone, with the headers yt-dlp says their server wants (both
+kept for the picture's address while it is what plays: ``_web_pick``, armed
+right before the player opens it, ``_web_arm``; the sound's address judged by
+offline mode's door with the picture's, ``_web_audio_for``). With no yt-dlp found
 the app offers to download the official release binary for this computer
 (checksum checked) into the user's data folder - never bundled - and keeps
 that copy up to date, at most once a day while it is used. Settings >
@@ -31,7 +36,8 @@ from PyQt6.QtWidgets import (
 
 from ..core import offline, ytdlp
 from ..core.commands import stream_url_ok
-from ..core.log import log, redact_url
+from ..core.log import log, note_web
+from ..core.privacy import for_log, url_for_log
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..core.workers import run_async
 from ..i18n import tr
@@ -47,6 +53,17 @@ _ERR_TEXT = {"platform": "ytdlp_err_platform", "pin": "ytdlp_err_pin", "release"
              "offline": "offline_needs_network"}
 
 
+def _resolve_page(path: str, url: str):
+    """(worker) yt-dlp asked for the page (core/ytdlp.resolve): its answer,
+    or the YtdlpError it raised handed back whole - a worker's failure is
+    only its words, and whether yt-dlp said it lacks a JavaScript runtime
+    would be lost with the rest."""
+    try:
+        return ytdlp.resolve(path, url)
+    except ytdlp.YtdlpError as e:
+        return e
+
+
 def _error_text(err) -> str:
     reason = getattr(err, "reason", "")
     text = tr(_ERR_TEXT.get(reason, "ytdlp_err_download"))
@@ -60,6 +77,9 @@ class _WebStreamsMixin:
 
     _ytdlp_job: dict | None = None
     _web_gen = 0
+    #: What yt-dlp said of the page the app asked it for, kept for the
+    #: picture's address it plays at: {"url", "audio", "headers"}.
+    _web_pick: dict | None = None
 
     # -- which yt-dlp -------------------------------------------------------------------
 
@@ -122,10 +142,14 @@ class _WebStreamsMixin:
 
     # -- playing -------------------------------------------------------------------------
 
-    def _web_fav_rows(self, group: str | None = None) -> list[dict]:
+    def _web_fav_rows(self, group: str | None = None,
+                      exclude_groups: tuple[str, ...] = ()) -> list[dict]:
+        """The saved web addresses - *group*'s, else every folder's but
+        *exclude_groups*' - as the lists' rows."""
         return [{**x, "_kind": "web", "_key": x["url"],
                  "_sub": ytdlp.display_name(x["url"])}
-                for x in self.web_favs.items(group) if x.get("url")]
+                for x in self.web_favs.items(group, exclude_groups=exclude_groups)
+                if x.get("url")]
 
     def _web_activate(self, it: dict, player=None, external: bool = False) -> None:
         """A saved address chosen (Favourites): a page through yt-dlp, any
@@ -176,7 +200,8 @@ class _WebStreamsMixin:
             QTimer.singleShot(0, partial(self._ytdlp_offer, partial(
                 self._play_web, url, title, item, player, external)))
             return
-        log.info("web stream: %s with %s", redact_url(url), ytdlp.describe(found))
+        note_web(url)          # a log line names a web page by its host alone
+        log.info("web stream: %s with %s", url_for_log(url), ytdlp.describe(found))
         pl = self.player
         if external or player == "vlc" or pl is None:
             # An external mpv runs its own ytdl hook (VLC its own scripts).
@@ -191,7 +216,7 @@ class _WebStreamsMixin:
             return
         # No hook in this libmpv (built without Lua): yt-dlp is asked here.
         self._show_busy(tr("web_opening"))
-        run_async(self.pool, partial(ytdlp.resolve, found.path, url),
+        run_async(self.pool, partial(_resolve_page, found.path, url),
                   partial(self._web_resolved, self._web_gen, url, name, item, found),
                   partial(self._web_resolve_failed, self._web_gen))
 
@@ -199,11 +224,19 @@ class _WebStreamsMixin:
                       found: ytdlp.Found, info) -> None:
         if gen != self._web_gen:
             return
+        if isinstance(info, ytdlp.YtdlpError):
+            self._web_resolve_failed(gen, info)
+            return
         self._hide_busy()
         # A saved address keeps the name it was given; else the page's own.
         title = name if item.get("_named") else (info.get("title") or name)
         item = {**item, "name": title,
                 "_live": bool(item.get("_live") or info.get("live"))}
+        # Its sound apart and its headers, for the player once it opens the
+        # picture's address (_web_arm) - and offline mode's door, which
+        # judges the sound's address with the picture's (_web_audio_for).
+        self._web_pick = {"url": info["url"], "audio": str(info.get("audio") or ""),
+                          "headers": dict(info.get("headers") or {})}
         self._start_playback(info["url"], title, item.get("stream_icon"), url, "web",
                              record=False, item=item)
         self._web_started(found, url, offer=not item.get("_trailer"))
@@ -212,13 +245,42 @@ class _WebStreamsMixin:
         if gen != self._web_gen:
             return
         self._hide_busy()
-        if str(msg or "").partition(":")[0].strip() == "offline":
+        reason = getattr(msg, "reason", None) or str(msg or "").partition(":")[0].strip()
+        if reason == "offline":
             self._offline_refused("a web page")      # offline mode came on meanwhile
             return
-        log.info("web stream: yt-dlp could not open it: %s", msg)
-        detail = str(msg or "").partition(": ")[2]
+        # Its words as yt-dlp said them - a video's id at most, so not while
+        # a playback that is private goes on (core/privacy.for_log).
+        log.info("web stream: yt-dlp could not open it: %s", for_log(str(msg or "")))
+        detail = (getattr(msg, "detail", "") if isinstance(msg, ytdlp.YtdlpError)
+                  else str(msg or "").partition(": ")[2])
         text = tr("web_play_failed")
+        if getattr(msg, "no_runtime", False):
+            # yt-dlp said it has no JavaScript runtime to use: the likely
+            # why, in a sentence of its own (never the warnings themselves).
+            text = f"{text} {tr('web_play_no_runtime')}"
         self._show_stream_error(f"{text} ({detail})" if detail else text)
+
+    def _web_audio_for(self, url: str) -> str:
+        """The sound's own address yt-dlp picked for the picture at *url*,
+        "" for none."""
+        pick = self._web_pick
+        return str(pick.get("audio") or "") if pick and pick.get("url") == url else ""
+
+    def _web_arm(self, url: str, kind: str) -> None:
+        """Right before the player opens *url* (main_window._play_open, a
+        Stop and Play of it too): a web page the app asked yt-dlp for itself
+        armed with its sound apart and its headers - for that file alone
+        (EmbeddedPlayer.set_web_file). Anything else lets go of what was
+        kept of the last page and arms the player with nothing - so an arm a
+        refused play() left never reaches another stream either."""
+        pick = self._web_pick
+        mine = bool(kind == "web" and pick and pick.get("url") == url)
+        if not mine:
+            self._web_pick = pick = None
+        arm = getattr(self.player, "set_web_file", None)
+        if callable(arm):
+            arm((pick or {}).get("audio") or "", (pick or {}).get("headers") or {})
 
     def _web_started(self, found: ytdlp.Found, url: str, offer: bool = True) -> None:
         """After a page started: the managed copy's daily look for a newer

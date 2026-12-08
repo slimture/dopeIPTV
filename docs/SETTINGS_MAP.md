@@ -260,8 +260,9 @@ one way in before pairing - the maintainer's decision 6)
   backup), `home_server_watch` (Watch through the server: a served source's
   live channels play through the server's sessions, everything else of it
   told as a direct hold - ui/mw_home_watch.py, step 4; on by default, only
-  for a pairing that may watch; this computer's, never synced or in a
-  backup); `home_server_sources` (no row: the server's sources as last asked)
+  for a pairing that may watch; off, channels play here directly too and
+  the counts and direct holds go on, as its hint says; this computer's,
+  never synced or in a backup); `home_server_sources` (no row: the server's sources as last asked)
 - Status: channels at once, what records and comes next, its disk - asked
   only while the page is on screen
 - Paired devices: the server's devices (only for a pairing that may run the
@@ -330,7 +331,10 @@ one way in before pairing - the maintainer's decision 6)
   Large and never written again) and `poster_size` (the one size Movies,
   Series and Home's favourite folders share); Grid / List as before
   (`films_view`, `place_series_view`; Home's favourite folders'
-  `mitt_folders_view`, the household's and synced)
+  `mitt_folders_view`, the household's and synced); a favourites folder's
+  order, the lists' own choices, one for TV's, Movies' and Series' ★ folder
+  and Home's Favorite folders alike (`sort::folder::'<name>'`, the
+  household's, not synced - as every list's own order)
 - The favourite folders' own order, chosen by dragging a folder (Home's
   Favorite folders tab) or a folder's Move up / Move down, wherever folders
   are listed (`fav_folder_order`, this profile's, synced); each folder's

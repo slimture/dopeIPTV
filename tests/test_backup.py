@@ -1238,9 +1238,9 @@ def test_the_window_says_a_login_stayed_and_writes_nothing(qapp, tmp_path, monke
     assert said == [tr("backup_login_stayed")] and not path.exists()
 
 
-def _door_backup(tmp_path, mode: str = "home"):
+def _door_backup(tmp_path, mode: str = "home", on: str = "true"):
     src = _stores(tmp_path, "src")
-    src["main"].setValue("nerd_server", "true")
+    src["main"].setValue("nerd_server", on)
     src["main"].setValue("nerd_server_open", mode)
     src["main"].setValue("theme", "nord")
     for s in src.values():
@@ -1254,6 +1254,7 @@ def _door_here(tmp_path) -> dict:
     dst["main"].setValue("nerd_server_open_told", "true")
     dst["main"].setValue("nerd_server_open_by", "Anna's iPad")
     dst["main"].setValue("nerd_server_open_restored", "true")
+    dst["main"].setValue("nerd_server_open_retold", "true")    # told since 1.7.4 here
     dst["main"].sync()
     return dst
 
@@ -1270,6 +1271,7 @@ def test_a_door_put_back_lets_this_computer_s_told_and_device_go(tmp_path):
     after = _on_disk(dst)["main"]
     assert after["nerd_server_open"] == "home"
     assert "nerd_server_open_told" not in after and "nerd_server_open_by" not in after
+    assert "nerd_server_open_retold" not in after, "said again, since 1.7.4 too"
     assert after["nerd_server_open_restored"] == "true"
     fresh = _ini(dst["main"].fileName())
     assert hs.open_untold(fresh), "the window says the door the backup brought"
@@ -1281,8 +1283,8 @@ def test_a_door_put_back_narrower_carries_no_backup_mark(tmp_path):
     backup.restore(backup.without(b, ["nerd_server"]), dst, lambda _p: True)
     after = _on_disk(dst)["main"]
     assert after["nerd_server_open"] == "devices"
-    assert not ({"nerd_server_open_told", "nerd_server_open_by", "nerd_server_open_restored"}
-                & set(after))
+    assert not ({"nerd_server_open_told", "nerd_server_open_by", "nerd_server_open_restored",
+                 "nerd_server_open_retold"} & set(after))
 
 
 def test_server_mode_not_ticked_leaves_the_door_and_its_marks_as_they_are(tmp_path):
@@ -1295,6 +1297,20 @@ def test_server_mode_not_ticked_leaves_the_door_and_its_marks_as_they_are(tmp_pa
     assert after["nerd_server_open_told"] == "true"
     assert after["nerd_server_open_by"] == "Anna's iPad"
     assert after["nerd_server_open_restored"] == "true"
+    assert after["nerd_server_open_retold"] == "true"
+
+
+def test_a_backup_that_brings_server_mode_off_leaves_the_door_s_marks_here(tmp_path):
+    """Server mode ticked but off in the backup: the door stays as it is
+    here (core/backup.restore), and so do what was told of it and who
+    opened it - they are still of that door."""
+    b = _door_backup(tmp_path, on="false")
+    dst = _door_here(tmp_path)
+    backup.restore(backup.without(b, ["nerd_server"]), dst, lambda _p: True)
+    after = _on_disk(dst)["main"]
+    assert after["nerd_server_open"] == "off"
+    assert after["nerd_server_open_told"] == "true" and after["nerd_server_open_retold"] == "true"
+    assert after["nerd_server_open_by"] == "Anna's iPad"
 
 
 def test_the_backup_s_door_mark_is_neither_synced_nor_backed_up():

@@ -505,8 +505,9 @@ def test_the_xtream_output_and_metrics_turned_on_are_said_back(admin):
 def test_a_device_that_widens_the_door_is_named_and_never_answers_for_the_person(admin):
     _home, _api, settings, saving, c, _did = admin
     settings.values[hs.K_OPEN_TOLD] = "true"
+    settings.values[hs.K_OPEN_RETOLD] = "true"          # told since 1.7.4 too
     c.call("PATCH", "/api/v1/settings", {"open": "home"})
-    assert saving.calls[-1] == {hs.K_OPEN: "home", hs.K_OPEN_TOLD: "",
+    assert saving.calls[-1] == {hs.K_OPEN: "home", hs.K_OPEN_TOLD: "", hs.K_OPEN_RETOLD: "",
                                 hs.K_OPEN_BY: "Anna's iPad"}
     assert hs.open_untold(settings), "the window's card says it again"
     # Narrowed: the device's name goes; the person's answer is never set.
@@ -519,6 +520,7 @@ def test_a_device_that_widens_the_door_is_named_and_never_answers_for_the_person
     assert settings.values[hs.K_OPEN_BY] == "Anna's iPad"
     for call in saving.calls:
         assert call.get(hs.K_OPEN_TOLD) in (None, ""), "a device never sets it"
+        assert call.get(hs.K_OPEN_RETOLD) in (None, ""), "nor the mark since 1.7.4"
 
 
 def test_read_changes_tells_wider_from_narrower():
@@ -574,7 +576,7 @@ def test_a_door_narrowed_and_opened_again_before_the_card_hears_names_the_new_op
 
     def cards():
         return [m.text for m in hub.messages() if m.key == w._OPEN_CARD]
-    assert len(cards()) == 1 and tr("srv_open_carried") in cards()[0]
+    assert len(cards()) == 1 and tr("srv_open_unasked") in cards()[0]
     w._server_do("save", {"changes": {hs.K_OPEN: hs.OPEN_OFF}})
     w._server_do("save", {"changes": {hs.K_OPEN: hs.OPEN_HOME, hs.K_OPEN_BY: "Tablet"}})
     QApplication.processEvents()
@@ -621,6 +623,34 @@ def test_a_door_a_backup_opened_is_said_as_the_backup_s_and_its_answer_lets_the_
     w.settings[hs.K_OPEN_RESTORED] = "true"
     w._server_close_open()
     assert hs.K_OPEN_RESTORED not in w.settings
+
+
+@pytest.mark.parametrize("marks, says", [
+    ({hs.K_OPEN_TOLD: "true"}, "srv_open_unasked"),           # told before 1.7.4: once more
+    ({hs.K_OPEN_TOLD: "true", hs.K_OPEN_RESTORED: "true"}, "srv_open_restored"),
+    ({hs.K_OPEN_TOLD: "true", hs.K_OPEN_RESTORED: "true", hs.K_OPEN_BY: "Tablet"}, "srv_open_by"),
+])
+def test_one_card_for_the_three_openers_and_one_answer_for_them_all(marks, says):
+    """Who opened it now (a device), a backup's door said as the backup's,
+    and since 1.7.4 a tuner told before said once more in honest words: one
+    card, the newest opener's words; answered, it is told for good (both
+    marks) and names nobody any more."""
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings.remove = lambda k: w.settings.pop(k, None)
+    w.settings.update(marks)
+    assert hs.open_untold(w.settings), "not yet told since 1.7.4"
+    w._server_tell_open()
+    hub = hub_of(w)
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    words = tr(says, device="Tablet") if says == "srv_open_by" else tr(says)
+    assert words in card.text
+    hub.dismiss(card.id)
+    assert hs.open_told(w.settings) and hs.open_retold(w.settings)
+    assert hs.K_OPEN_BY not in w.settings and hs.K_OPEN_RESTORED not in w.settings
+    w._server_tell_open()
+    assert not [m for m in hub.messages() if m.key == w._OPEN_CARD], "said once"
 
 
 def test_the_door_chosen_again_lets_the_backup_s_mark_go():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 import weakref
@@ -20,7 +21,7 @@ from PyQt6.QtWidgets import (
 from ..core import (
     channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address, stream_extras,
 )
-from ..core.log import log
+from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
 from ..core.local_buffer import rewind_bytes
@@ -356,6 +357,40 @@ WEB_FILE_OPTIONS = {"demuxer-lavf-o": "", "demuxer-lavf-analyzeduration": "0",
 #: providers/demo.py): for that file alone - the next stream plays as ever.
 LOOP_FILE_OPTIONS = {"loop-file": "inf"}
 
+#: What of the headers yt-dlp names for a page's stream goes with it, as
+#: mpv's own ytdl hook takes them (its set_http_headers): who asks, and
+#: where it came from. A cookie never: yt-dlp keeps those out of its
+#: http_headers, and the app gives it none.
+WEB_HEADERS = ("user-agent", "referer", "x-forwarded-for")
+
+
+def web_file_options(web_file: tuple[str, dict[str, str]] | None) -> dict[str, str]:
+    """A web page's file options (WEB_FILE_OPTIONS) and, where the app asked
+    yt-dlp itself (core/ytdlp.resolve; set_web_file), what it said of the
+    stream - for that file alone, put back by mpv as it ends: the sound
+    yt-dlp picked apart from the picture as an external track of it
+    (``audio-files-append``: one item, whatever its address holds), the user
+    agent, the referrer and X-Forwarded-For it names (WEB_HEADERS), each as
+    a header may be sent (core/playlist_extras.clean_header), the first of
+    each kind. Every value goes in whole (load_with_options)."""
+    opts = dict(WEB_FILE_OPTIONS)
+    if not web_file:
+        return opts
+    audio, headers = web_file
+    if audio:
+        opts["audio-files-append"] = audio
+    from ..core.playlist_extras import clean_header
+    for name, value in (headers or {}).items():
+        got = clean_header(name, value)
+        low = got[0].lower() if got is not None else ""
+        if got is None or low not in WEB_HEADERS:
+            continue
+        key = {"user-agent": "user-agent", "referer": "referrer"}.get(
+            low, "http-header-fields-append")
+        opts.setdefault(key, got[1] if key != "http-header-fields-append"
+                        else f"{got[0]}: {got[1]}")
+    return opts
+
 
 def _expect(m, address: str, web: bool, outside: bool) -> None:
     """Tell the core's open guard (media/open_guard.py) what this play
@@ -395,19 +430,36 @@ def rtsp_file_options(url: str | None) -> dict[str, str]:
         return {}
 
 
-def load_with_options(m, url: str, options: dict[str, str]) -> bool:
+#: An option's value loadfile's list takes as it is written.
+_PLAIN_VALUE = re.compile(r"[A-Za-z0-9._:/+-]*")
+
+
+def _option_value(value: str) -> str:
+    """*value* as loadfile's list of options takes it whole: as it is when
+    it holds nothing that list reads as its own, else in mpv's quoting by
+    length, ``%<bytes>%<value>`` - a comma in a user agent, an equals sign
+    or a colon in an address stay the value's."""
+    text = str(value)
+    if _PLAIN_VALUE.fullmatch(text):
+        return text
+    return f"%{len(text.encode('utf-8', 'surrogatepass'))}%{text}"
+
+
+def load_with_options(m, url: str, options: dict[str, str], plain: bool = True) -> bool:
     """loadfile with options for this file alone. mpv 0.38 put an index
     before the options, and python-mpv's loadfile follows the libmpv only in
-    its newer releases - so both forms are tried, then a plain play. Whether
-    the options were taken."""
-    opts = ",".join(f"{k}={v}" for k, v in options.items())
+    its newer releases - so both forms are tried, then a plain play (none
+    with *plain* False: what plays wrong without them). Whether the options
+    were taken."""
+    opts = ",".join(f"{k}={_option_value(v)}" for k, v in options.items())
     for args in ((url, "replace", "-1", opts), (url, "replace", opts)):
         try:
             m.command("loadfile", *args)
             return True
         except Exception as e:
             log.debug("loadfile with options (%d args): %s", len(args), e)
-    m.play(url)
+    if plain:
+        m.play(url)
     return False
 
 
@@ -634,6 +686,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._sub_rule: tuple | None = None
         # One-shot subtitle files for the NEXT play() (set_sub_files).
         self._pref_sub_files: list[str] = []
+        # A web page yt-dlp resolved for the NEXT play() (set_web_file,
+        # one-shot): its sound's own address and the headers its server
+        # wants - and what the play now going on took of it.
+        self._web_armed: tuple[str, dict[str, str]] | None = None
+        self._web_file: tuple[str, dict[str, str]] | None = None
         # Nerd: the channel the NEXT play() is (set_channel, one-shot), the
         # one playing and the settings of its own it plays with ({}: none).
         self._chan_armed: str | None = None
@@ -1604,7 +1661,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         log.warning("video: the window's thread draws the picture from now on (%s)", reason)
         if again is not None:
             url, title, start, kw = again
-            QTimer.singleShot(0, lambda: self.play(url, title, start, **kw))
+            web_file = self._web_file
+
+            def again_here() -> None:
+                # A web page's sound and headers go with it again (one-shot).
+                self._web_armed = web_file
+                self.play(url, title, start, **kw)
+            QTimer.singleShot(0, again_here)
 
     def _lock_video_box(self) -> None:
         # The video surface always fills whatever the *player* is given;
@@ -2035,6 +2098,21 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if why:
             log.warning("play: an address that is no stream (%s) is not opened", why)
             return False
+        # A web page yt-dlp resolved (set_web_file, one-shot, taken whatever
+        # this opens): its sound's own address, for a web page alone, looked
+        # at as the picture's is - neither is opened when it is no stream.
+        web_file, self._web_armed = self._web_armed, None
+        self._web_file = web_file if web else None
+        sound = self._web_file[0] if self._web_file else ""
+        why = stream_address.refusal(sound, remote=False) if sound else ""
+        if why:
+            log.warning("play: a web page's sound that is no stream (%s): neither opened", why)
+            self._web_file = None
+            return False
+        if web:
+            # Its addresses' hosts alone in every log line from now on (the
+            # end of file, a certificate refused): core/log.web_site.
+            note_web(url, sound)
         # Why this play() did not open its stream on purpose, in the
         # person's words: the window says it on the video, and never hands
         # such a stream to another player (main_window._start_playback,
@@ -2063,6 +2141,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # the sound, then the load.
         live = local_buffer
         self._play_outside = outside
+        self._play_web = web
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
         try:
             source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
@@ -2452,7 +2531,16 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_begin(title, loading_art)
         rtsp_opts = {} if web or source else rtsp_file_options(url)
         if web:
-            self._own_file_options = load_with_options(m, url, WEB_FILE_OPTIONS)
+            # A picture with its sound apart is never played alone: a libmpv
+            # that takes no options for a file opens neither, and the window
+            # hands the page to an external mpv (main_window._play_open).
+            sound = bool(self._web_file and self._web_file[0])
+            self._own_file_options = load_with_options(
+                m, url, web_file_options(self._web_file), plain=not sound)
+            if sound and not self._own_file_options:
+                m.command("stop")
+                raise RuntimeError("this libmpv takes no options for a file: a web page's "
+                                   "picture is not played without its sound")
         elif rtsp_opts:
             self._own_file_options = load_with_options(m, url, rtsp_opts)
         elif self._loop_this and not source:

@@ -197,7 +197,7 @@ def window(tmp_path, monkeypatch):
         def _scheduled_address(self, ch):
             return f"http://x/live/{ch['stream_id']}.ts", {}
 
-        def _rec_held_why(self, j):
+        def _rec_held_why(self, j, give_way=False, wait=False):
             return self.why
 
         def _conn_warning(self, v):

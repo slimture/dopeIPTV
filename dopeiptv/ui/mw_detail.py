@@ -68,7 +68,13 @@ class _DetailMixin:
     _detail_episode: tuple | None = None
 
 
-    def _show_detail(self, it) -> None:
+    def _show_detail(self, it, as_mode: str | None = None, ask: bool = True) -> None:
+        """The column under the video for *it*, the list's row picked.
+        *as_mode*: the list mode it is shown as, whatever the list shows -
+        Home's titles as History's rows (mw_mitt) -, nothing previewed then.
+        *ask*: False for what plays privately - a channel's programmes from
+        the guide in memory alone, the provider asked nothing."""
+        mode = as_mode or self.mode
         self._detail_episode = None
         self._dl_detail_show(None)
         self.media_info.hide()
@@ -110,8 +116,8 @@ class _DetailMixin:
         # ("movie"/"episode"/"live") - normalise it to the vod/series
         # the detail panel and TMDB lookup speak.
         snap_kind = (it.get("_kind")
-                     if (self.mode in ("history", "watchlist", "watched")
-                         or (self.mode == "fav" and it.get("_kind")))
+                     if (mode in ("history", "watchlist", "watched")
+                         or (mode == "fav" and it.get("_kind")))
                      else None)
         snap_kind = {"movie": "vod", "episode": "series"}.get(
             snap_kind, snap_kind)
@@ -133,14 +139,14 @@ class _DetailMixin:
         # In the Favorites view the content kind follows the selected
         # section, so a favourite movie/series gets the poster + info
         # panel just like it would in the Movies / Series views.
-        ckind = self._content_kind()
+        ckind = as_mode or self._content_kind()
         media_kind = (
             "series" if self.series_ctx
             else "vod" if ckind == "vod"
             else "series" if ckind == "series"
             else snap_kind if snap_kind in ("vod", "series")
             else None)
-        form = self._detail_form(it, media_kind, snap_kind, ckind)
+        form = self._detail_form(it, media_kind, snap_kind, ckind, mode)
         self._detail_frame(form, name)
         self._load_detail_poster(it, form == "media", media_kind)
 
@@ -152,7 +158,7 @@ class _DetailMixin:
         if self._detail_is_music(it):
             self._show_music_detail(it, name)
             return
-        if self.mode == "rec":
+        if mode == "rec":
             # Show the user-entered description (if any) in the info panel.
             desc = (it.get("_desc") or "").strip()
             self.media_plot.setTextFormat(Qt.TextFormat.PlainText)
@@ -166,13 +172,20 @@ class _DetailMixin:
             if it.get("_xs"):
                 # Another source's channel (Every source): its programmes
                 # from its own guide, never the one in use's (mw_every_source).
-                self._xs_detail(it)
+                if as_mode is None:
+                    self._xs_detail(it)
+                else:
+                    self._xs_listings(it)
+                return
+            if not ask:
+                self._show_epg(self._dc_guide_rows(it, time.time() - self._dc_since_today()),
+                               self._item_key(it))
                 return
             self._request_epg(it)
             # ...and the same auto-preview as the TV list - History's live
             # channels too (its films, episodes and recordings aren't
             # previewed).
-            if (self.player and self._autoplay_preview()
+            if (as_mode is None and self.player and self._autoplay_preview()
                     and self.playback_mode() == "embedded"
                     and not self._rmb_selecting
                     and not self._extending_selection()
@@ -186,15 +199,18 @@ class _DetailMixin:
         return it.get("_kind") == "local" and str(
             it.get("_path") or "").lower().endswith(getattr(self, "AUDIO_EXTS", ()))
 
-    def _detail_form(self, it: dict, media_kind, snap_kind, ckind) -> str:
+    def _detail_form(self, it: dict, media_kind, snap_kind, ckind,
+                     mode: str | None = None) -> str:
         """Which form the column takes for *it*: "media" (a film, a series,
-        an episode, a local film), "channel" (a live channel), "plain"."""
+        an episode, a local film), "channel" (a live channel), "plain".
+        *mode*: the list mode it is shown as (the list's own by default)."""
+        mode = mode or self.mode
         if it.get("_kind") in ("radio", "radiogroup", "web", "podcast", "podcast_ep") \
                 or self._detail_is_music(it):
             return "plain"
-        if self.mode == "rec":
+        if mode == "rec":
             return "plain"
-        if self.mode == "history" and snap_kind not in ("vod", "series"):
+        if mode == "history" and snap_kind not in ("vod", "series"):
             return "channel" if snap_kind == "live" else "plain"
         if media_kind is not None:
             return "media"
@@ -277,9 +293,11 @@ class _DetailMixin:
             if media_kind == "vod":
                 self._dl_detail_show(row, "movie")
 
-    def _show_detail_elsewhere(self, it: dict, kind: str) -> None:
-        """A film or a series picked on a cast member's page (mw_person):
-        the media form for it, whatever the list shows."""
+    def _show_detail_elsewhere(self, it: dict, kind: str, ask: bool = True) -> None:
+        """A film or a series picked on a cast member's page (mw_person) or
+        on Home (mw_mitt): the media form for it, whatever the list shows.
+        *ask*: False for what plays privately - the provider's details only
+        as already kept, nothing asked."""
         self._detail_episode = None
         self._dl_detail_show(None)
         self._current_epg = None
@@ -294,7 +312,8 @@ class _DetailMixin:
         self._md_begin(it, kind, elsewhere=True)
         mid = it.get("stream_id" if kind == "vod" else "series_id")
         if mid is not None:
-            self._request_media_info(kind, mid, self._current_key)
+            if ask or (kind, mid) in (getattr(self, "_info_cache", None) or {}):
+                self._request_media_info(kind, mid, self._current_key)
             if kind == "vod":
                 self._dl_detail_show(it, "movie")
         self._apply_play_icon()

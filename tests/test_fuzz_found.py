@@ -38,6 +38,21 @@ def test_an_encoding_no_codec_reads_is_refused_as_any_other(enc):
     assert satip.parse_description(data, "http://10.0.0.7/desc.xml") is None
 
 
+def test_an_nfo_in_pythons_own_escapes_is_refused_before_it_is_decoded():
+    """encoding="unicode_escape" passed as a text codec: an NFO's "\\]" was
+    decoded as an escape (a DeprecationWarning in the fuzz run). No
+    document is written in one: refused, nothing decoded."""
+    import warnings
+
+    from dopeiptv.core import nfo
+    data = b'<?xml version="" encoding="unicode_escape"?><movie><title>\\]</title></movie>'
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError):
+            safe_xml.refuse_dtd(data)
+        assert nfo.parse(data) is None
+
+
 def test_a_box_answer_in_a_codec_that_raises_otherwise():
     """punycode raises a plain UnicodeError (no UnicodeDecodeError): a
     box's answer is read as UTF-8 then, or is a ParseError - never another

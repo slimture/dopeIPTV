@@ -468,7 +468,8 @@ def test_decoded_pictures_have_the_pixels_the_gui_thread_made(qapp):
     """decode_image on a worker gives the very pixels QPixmap.loadFromData
     and scaled() gave on the GUI thread - JPEG and PNG, larger and smaller
     than the cache's size, with and without alpha, palette PNGs: the lists,
-    Home, posters and the series page look exactly as they did."""
+    Home, posters and the series page look exactly as they did. One smaller
+    than the cache's size as it is: never made larger here (#75)."""
     from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QImage, QPixmap
     from dopeiptv.core.workers import decode_image, is_picture
@@ -476,6 +477,8 @@ def test_decoded_pictures_have_the_pixels_the_gui_thread_made(qapp):
     def before(data, fit):
         pm = QPixmap()
         assert pm.loadFromData(data)
+        if pm.width() <= fit and pm.height() <= fit:
+            return pm.toImage()
         return pm.scaled(fit, fit, Qt.AspectRatioMode.KeepAspectRatio,
                          Qt.TransformationMode.SmoothTransformation).toImage()
 

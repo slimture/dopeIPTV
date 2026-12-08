@@ -50,10 +50,13 @@ TOTAL_S = 1.8
 #: had its own tools (speed, a picture saved, the sound output, chapters, the
 #: A-B loop - each a mixin of the player's, December 2026), 362 once the
 #: guide's genres, skip marks, timeline pictures, clips, multiview sets, the
-#: refresh rate, deinterlacing and the .strm export came, so a little room
-#: over that; the whole count above is what keeps a library chain out.
+#: refresh rate, deinterlacing and the .strm export came, 376 once watching
+#: through the home server, the favourite folders' marks and NFO files came
+#: (ui/mw_home_watch, ui/fav_icons, ui/mw_local_nfo with core/nfo and
+#: core/cache_file), so a little room over that; the whole count above is
+#: what keeps a library chain out.
 MODULES = 600
-OWN_MODULES = 375
+OWN_MODULES = 385
 
 _CHILD = r"""
 import os, sys, time

@@ -518,3 +518,65 @@ def test_the_in_use_cards_text(no_async):
     # Nothing at all.
     idle = window(SimpleNamespace(max_connections=None))
     assert idle._in_use_lines() == [("item", tr("inuse_none"))]
+
+
+def _recorded_from_the_player(no_async):
+    """The player plays the box's channel from its rewind buffer, which a
+    recording of it reads; the box has one tuner. *answer* 0: "Stop
+    recording and switch" - and the box's question's Go ahead anyway."""
+    url = BOX + ref(0x3FB)
+    w = window(BoxClient(), player_url=url,
+               jobs=[{"id": "r1", "status": "recording", "inplayer": True, "url": url,
+                      "title": "Match", "stop": None, "source": "box1"}])
+    dvr = SimpleNamespace(streaming=True, recording=True, url=url, state="", closed=False)
+    w.player._dvr = dvr
+    w._tuner_cache().put("box1", BoxState(1))
+    done: list[str] = []
+
+    def finish(reason=""):
+        dvr.recording = False
+        for j in w.rec.jobs:
+            j["status"] = "done"
+        done.append(reason)
+    w.rec.finish_all_inplayer = finish
+    w.rec.buffer_recording = lambda j: True
+    w.answer = 0
+    return w, done
+
+
+def test_stop_recording_and_switch_frees_the_tuner_before_the_box_is_asked(no_async):
+    # No home server: the order as it always was - the recording's question,
+    # its answer done, then the box's tuners on what is left.
+    w, done = _recorded_from_the_player(no_async)
+    assert w._guard_stream_switch(BOX + ref(0x802), "Eurosport")
+    assert done == ["stopped"]
+    assert [t for t, _m in w.asked] == [tr("rec_guard_title")], \
+        "the recording it stopped is not asked about as one the tuner would cut off"
+    # The box's TV on its one tuner: still asked - once the recording's
+    # answer is done, as before the home server's gate split them.
+    w, done = _recorded_from_the_player(no_async)
+    w._tuner_cache().put("box1", ONE_TUNER_TV)
+    at_question: list = []
+    ask = w._choice_dialog
+    w._choice_dialog = lambda title, *a, **k: (at_question.append((title, list(done))),
+                                               ask(title, *a, **k))[1]
+    assert w._guard_stream_switch(BOX + ref(0x802), "Eurosport")
+    assert at_question == [(tr("rec_guard_title"), []), (tr("tuner_title"), ["stopped"])]
+
+
+def test_the_home_servers_gate_asks_the_box_without_the_recording_its_answer_stops(no_async):
+    # The home server's gate asks before the server and does it later: the
+    # box's tuners are counted as that answer leaves them.
+    w, done = _recorded_from_the_player(no_async)
+    act = w._guard_stream_ask(BOX + ref(0x802), "Eurosport")
+    assert act is not None and done == [], "asked only: nothing done yet"
+    assert [t for t, _m in w.asked] == [tr("rec_guard_title")]
+    act()
+    assert done == ["stopped"]
+    # Kept on in the background, the recording still holds the tuner: asked.
+    w, done = _recorded_from_the_player(no_async)
+    w.client.max_connections = 2
+    w.rec.keep_in_background = lambda jid: None
+    w.answer = 1
+    act = w._guard_stream_ask(BOX + ref(0x802), "Eurosport")
+    assert [t for t, _m in w.asked] == [tr("rec_guard_title"), tr("tuner_title")]

@@ -210,6 +210,72 @@ def test_when_its_own_connection_gave_up_the_app_takes_over():
     assert p._dvr_on_stall() is False
 
 
+def test_once_it_gave_up_a_connection_opened_under_it_is_not_played_by_itself():
+    # Auto-reconnect off: the picture stays. A connection opened under the
+    # player later (a device asking the server for the channel) brings a
+    # new run - never played on by itself, until the next play().
+    m = Mpv(playback_time=9.0)
+    s = Session(state="failed")
+    for seg in s.segs[38:]:
+        seg.run = 1
+    p = Player(m, s)
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is False
+    s.state = "streaming"                         # opened again under it
+    for _ in range(3):
+        assert p._dvr_on_eof() is False
+    assert m.played == []
+    s.closed, s.origin = False, 1000.0
+    s.live_url = lambda: "local:live"
+    p._dvr_pool = SimpleNamespace(adopt=lambda session: None)
+    p._dvr_private = lambda session: None
+    assert p._dvr_adopt(s) == "local:live"        # the next play()
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is True and m.played == ["local:38"]
+
+
+def test_the_app_s_own_reconnect_plays_on_from_the_buffer_again():
+    # The twin of the next play() above along the path the app's own
+    # reconnect takes (_dvr_start): once it opens the buffer again, an end
+    # of file goes on from the next run as ever.
+    m = Mpv(playback_time=9.0)
+    s = Session(state="failed")
+    for seg in s.segs[38:]:
+        seg.run = 1
+    p = Player(m, s)
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is False and p._dvr_gave_up
+    s.state, s.closed, s.origin = "streaming", False, 1000.0
+    s.live_url = lambda: "local:live"
+    p._dvr_pool = SimpleNamespace(configure=lambda *_a: None,
+                                  open=lambda *_a, **_k: s)
+    p._live_rewind_minutes = lambda: 30
+    p._dvr_source = lambda: "p1"
+    p._dvr_private = lambda session: None
+    assert p._dvr_start("http://p.invalid/live/u/p/1.ts", "k") == "local:live"
+    assert not p._dvr_gave_up
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is True and m.played == ["local:38"]
+
+
+def test_a_stall_after_its_connection_ended_is_given_up_as_an_end_is():
+    # Stopped or failed: the app's reconnect takes over - or, off, the
+    # picture stays: a connection opened under it later is not played on
+    # by a stall either, nor by an end of file after it.
+    m = Mpv(playback_time=4.0)
+    s = Session(state="stopped")
+    p = Player(m, s)
+    p._dvr_open_wall = 1030.0
+    assert p._dvr_on_stall() is False and p._dvr_gave_up
+    s.state = "streaming"                         # opened again under it
+    assert p._dvr_on_stall() is False and p._dvr_on_eof() is False
+    assert m.played == []
+
+
 def test_a_recording_in_the_player_keeps_its_stream():
     m = Mpv(playback_time=9.0, held=[{"start": 5.0, "end": 30.0}])
     m["stream-record"] = "/tmp/rec.ts"

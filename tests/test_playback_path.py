@@ -89,7 +89,7 @@ EXPECTED = {
     "by_hand": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
                 + opened() + END),
     # Not opened on purpose (a certificate it cannot check): said on the video.
-    "refused": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + ["_show_stream_error"] + END,
+    "refused": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + ["_hsw_core_failed", "_show_stream_error"] + END,
     # Not opened at all: an external mpv, the docked player hidden.
     "external": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over()
                  + ["_hsw_core_failed", "_hsw_external", "player.hide", "launch_player"] + END),

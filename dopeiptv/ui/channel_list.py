@@ -25,7 +25,10 @@ from .a11y import keyboard_ring
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
-from .media_cards import Pictures, shared_pictures, then_text
+from .media_cards import (
+    BADGE_STAR, Pictures, badge_disc, bar_room, fav_mark_width, flat, paint_fav_mark,
+    shared_pictures, then_text,
+)
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
     tv_row_height,
@@ -687,11 +690,14 @@ class ChannelListView(QListView):
             self._justifying = False
 
     def _do_justify(self, cell) -> None:
-        # Total width available to the grid = current viewport + any margins
-        # we set on a previous pass. This gives us a stable frame of reference
-        # even if Qt hasn't fully rebuilt the layout between our margin edits.
+        # Total width available to the grid = the viewport it could have,
+        # whether its scroll bar shows or not, + any margins we set on a
+        # previous pass: a stable frame of reference even if Qt hasn't fully
+        # rebuilt the layout between our margin edits. The viewport's own
+        # width loses the bar's room while it shows, and columns worked out
+        # from it flipped the bar on and off (#75).
         m = self.viewportMargins()
-        raw_vw = self.viewport().width() + m.left() + m.right()
+        raw_vw = self.maximumViewportSize().width() + m.left() + m.right()
         if raw_vw <= cell.width():
             return
         # Find the largest N of columns that will ACTUALLY render N (not one
@@ -707,9 +713,21 @@ class ChannelListView(QListView):
         cell_w = cell.width()
         slot_w = raw_vw
         cols = 1
+        # Qt's own rule over the guess above: its bound is the viewport the
+        # margin leaves less the bar's room (media_cards.bar_room - more
+        # than guessed on macOS, where the frame counts), and a row wraps
+        # once a cell would reach the bound's last pixel. A slot too wide
+        # for it: Qt gave a column less than worked out.
+        bar = bar_room(self)
+
+        def fits(n: int, slot: int) -> bool:
+            return n * slot <= raw_vw - ((raw_vw - n * slot) // 2 + 7) - bar - 1
+
         for candidate in range(raw_vw // cell_w, 1, -1):
             qt_reserve = 2 * candidate + 12
             max_slot = (raw_vw - 14 - 2 * qt_reserve) // candidate
+            while max_slot >= cell_w and not fits(candidate, max_slot):
+                max_slot -= 1
             if max_slot >= cell_w:
                 cols = candidate
                 slot_w = max_slot
@@ -863,6 +881,29 @@ class ChannelListModel(QAbstractListModel):
         if self._items:
             self.dataChanged.emit(
                 self.index(0), self.index(len(self._items) - 1))
+
+    #: Runs of rows past which refresh_rows draws them all again at once.
+    RUNS_MAX = 64
+
+    def refresh_rows(self, rows) -> None:
+        """The rows at the places *rows* drawn again - those alone, a run of
+        neighbours at a time (Local files' NFO files as they come); many
+        runs at once all of them."""
+        n = len(self._items)
+        at = sorted({r for r in rows if isinstance(r, int) and 0 <= r < n})
+        if not at:
+            return
+        runs: list[list[int]] = []
+        for r in at:
+            if runs and r == runs[-1][1] + 1:
+                runs[-1][1] = r
+            else:
+                runs.append([r, r])
+        if len(runs) > self.RUNS_MAX:
+            self.refresh_all()
+            return
+        for a, b in runs:
+            self.dataChanged.emit(self.index(a), self.index(b))
 
 
 class ChannelDelegate(QStyledItemDelegate):
@@ -1136,21 +1177,41 @@ class ChannelDelegate(QStyledItemDelegate):
             cut.pop(index.row(), None)
 
     @staticmethod
-    def _scaled_logo(pm: QPixmap, url: str, size: int) -> QPixmap:
+    def _scaled_logo(pm: QPixmap, url: str, size: int, dpr: float = 1.0) -> QPixmap:
         """A smooth-scaled copy of *pm* at *size*, memoised in the global
         QPixmapCache. The raw logo/poster and target size are stable across
         repaints, so scaling it fresh on every paint (the old behaviour) was
         pure per-frame cost during scrolling — the dominant source of list lag.
-        Keyed by url+size so the same logo shared by many rows scales once."""
-        key = f"chlogo:{size}:{url}"
+        Keyed by url+size so the same logo shared by many rows scales once.
+        At the screen's pixel ratio *dpr*, so it is drawn pixel for pixel: a
+        copy at *size* alone was blown up again by the painter on a screen of
+        twice the pixels, without smoothing (#75)."""
+        dpr = dpr if dpr > 0 else 1.0
+        key = f"chlogo:{size}:{round(dpr * 100)}:{url}"
         cached = QPixmapCache.find(key)
         if cached is not None and not cached.isNull():
             return cached
+        px = max(1, round(size * dpr))
         scaled = pm.scaled(
-            size, size, Qt.AspectRatioMode.KeepAspectRatio,
+            px, px, Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation)
+        scaled.setDevicePixelRatio(dpr)
         QPixmapCache.insert(key, scaled)
         return scaled
+
+    @staticmethod
+    def _draw_logo(painter: QPainter, logo_rect: QRect, pm: QPixmap, url: str) -> None:
+        """*pm* fitted in the middle of *logo_rect*, at the painter's pixel
+        ratio."""
+        dev = painter.device()
+        dpr = dev.devicePixelRatioF() if dev is not None else 1.0
+        scaled = ChannelDelegate._scaled_logo(pm, url, logo_rect.width(), dpr)
+        dpr = scaled.devicePixelRatio()
+        # On a whole device pixel: drawn pixel for pixel, never resampled.
+        x = round((logo_rect.x() + (logo_rect.width() - scaled.width() / dpr) / 2) * dpr) / dpr
+        y = round((logo_rect.y() + (logo_rect.height() - scaled.height() / dpr) / 2) * dpr) / dpr
+        painter.drawPixmap(QPointF(x, y), scaled)
+
 
     def grid_size(self) -> QSize:
         return QSize(self.cell_w, self.cell_h)
@@ -1326,9 +1387,6 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.restore()
         return w + 8
 
-    #: A favourite's star where its folder gives it no colour of its own.
-    FAV_GOLD = "#FFD700"
-
     def _fav_look(self, it, kind: str):
         """The favourite's mark for *it* (mw_fav_folders' ``favorite_look``:
         its folder's icon and colour), None for no favourite."""
@@ -1340,56 +1398,57 @@ class ChannelDelegate(QStyledItemDelegate):
             return Look()
         return None
 
-    def _paint_fav_mark(self, painter, box: QRect, look, pt: int) -> None:
-        """A favourite's mark at the right end of *box*: its folder's icon
-        in the folder's colour, else the star - in that colour, else gold."""
-        from . import fav_icons
-        hexv = fav_icons.accent_hex(look) if look is not None else ""
-        ink = QColor(hexv or self.FAV_GOLD)
-        if look is not None and look.icon:
-            side = min(box.height(), 16)
-            r = QRectF(box.right() + 1 - side, box.top() + (box.height() - side) / 2,
-                       side, side)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            fav_icons.paint_icon(painter, r, look, ink)
-            painter.restore()
-            return
-        painter.setPen(ink)
+    def _row_ground(self, tint_bg: str, state) -> str:
+        """The colour a row's marks are painted on (#rrggbb): the selection's,
+        a hover's veil over the row's own colour or the theme's hover, the
+        row's own colour as it is painted (any spelling Qt reads, "#fff",
+        "red"; one it does not read paints black), else the page."""
+        tint = QColor(tint_bg).name() if tint_bg else ""
+        if state & QStyle.StateFlag.State_Selected:
+            return P["sel"]
+        if state & QStyle.StateFlag.State_MouseOver:
+            return flat(self._hover_overlay(tint_bg), tint) if tint else P["hover"]
+        return tint or P["bg"]
+
+    def _paint_fav_mark(self, painter, box: QRect, look, pt: int, ground: str = "") -> None:
+        """A favourite's mark at the right end of *box*, as the cards and the
+        TV rows paint it (media_cards.paint_fav_mark): its folder's icon in
+        the folder's colour, else the star - in that colour, else the warm
+        one - made to read on *ground*, the row's colour."""
         f = QFont()
         f.setPointSize(pt)
+        fm = QFontMetrics(f)
+        w = min(box.width(), fav_mark_width(fm, look))
+        painter.save()
         painter.setFont(f)
-        painter.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, "★")
+        paint_fav_mark(painter, QRect(box.right() + 1 - w, box.y(), w, box.height()),
+                       look, fm, ground)
+        painter.restore()
 
     def _paint_fav_star(self, painter, anchor: QRect, size: int, look=None) -> None:
         """The favourite's mark in the bottom-right corner of *anchor* - its
-        folder's icon in the folder's colour, else the star (gold where the
-        folder has no colour) - on channel tiles and movie/series posters.
-        Bottom-right so it clears the watched (top-right) and Watch Later
-        (top-left) badges. A dark disc behind it keeps it readable on
-        light posters."""
-        from . import fav_icons
+        folder's icon in the folder's colour, else the star (the warm one
+        where the folder has no colour; media_cards.paint_fav_mark) - on
+        channel tiles and movie/series posters. Bottom-right so it clears
+        the watched (top-right) and Watch Later (top-left) badges. On a
+        solid dark disc (media_cards.badge_disc), the same whatever the
+        poster, so the folder's own colour reads on it as it is."""
         pad = 3
         x = anchor.right() - size - pad
         y = anchor.bottom() - size - pad
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 130))
+        disc = badge_disc()
+        painter.setBrush(QColor(disc))
         painter.drawEllipse(x, y, size, size)
-        hexv = fav_icons.accent_hex(look) if look is not None else ""
-        ink = QColor(hexv or self.FAV_GOLD)
-        if look is not None and look.icon:
-            side = size * 0.6
-            fav_icons.paint_icon(painter, QRectF(x + (size - side) / 2, y + (size - side) / 2,
-                                                 side, side), look, ink)
-        else:
-            painter.setPen(ink)
-            f = QFont()
-            f.setPointSize(max(9, int(size * 0.62)))
-            painter.setFont(f)
-            painter.drawText(QRect(x, y, size, size),
-                             Qt.AlignmentFlag.AlignCenter, "★")
+        f = QFont()
+        f.setPointSize(max(9, int(size * 0.62)))
+        painter.setFont(f)
+        paint_fav_mark(painter, QRect(x, y, size, size), look, QFontMetrics(f), disc,
+                       side=size - 2 * round(size * 0.2),   # whole pixels, centred
+                       toward=QColor(Qt.GlobalColor.white).name(),
+                       plain_need=BADGE_STAR)
         painter.restore()
 
     def _is_current(self, it, kind: str, key, in_group) -> bool:
@@ -1462,7 +1521,6 @@ class ChannelDelegate(QStyledItemDelegate):
         logo_x = rect.left() + (rect.width() - logo_sz) // 2
         logo_y = rect.top() + 8
         logo_rect = QRect(logo_x, logo_y, logo_sz, logo_sz)
-        radius = corner_radius(max(8, logo_sz // 5))
         # cover_url picks TMDB (title search), then a TMDB path
         # extracted from the provider's own icon URL, then the raw
         # provider URL - first that isn't blacklisted. is_dead()
@@ -1470,26 +1528,8 @@ class ChannelDelegate(QStyledItemDelegate):
         # circuit breaker.
         url = self.window.cover.cover_url(it, kind)
         pm = self.window.logos.cache.get(url) if url else None
-        if pm:
-            path = QPainterPath()
-            path.addRoundedRect(QRectF(logo_rect), radius, radius)
-            painter.setClipPath(path)
-            scaled = self._scaled_logo(pm, url, logo_sz)
-            painter.drawPixmap(
-                logo_x + (logo_sz - scaled.width()) // 2,
-                logo_y + (logo_sz - scaled.height()) // 2, scaled)
-            painter.setClipping(False)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(P["sel"]))
-            painter.drawRoundedRect(logo_rect, radius, radius)
-            painter.setPen(QColor(P["text"]))
-            f = QFont()
-            f.setPointSize(max(14, logo_sz // 3))
-            f.setBold(True)
-            painter.setFont(f)
-            painter.drawText(logo_rect, Qt.AlignmentFlag.AlignCenter,
-                             name.strip()[:1].upper())
+        paint_logo_tile(painter, logo_rect, pm, url or "", name)
+        if not pm:
             # Fetch decision lives on the window: TMDB URLs go now,
             # the raw provider URL waits until the title lookup has
             # answered so pending rows don't burn requests on art
@@ -1572,10 +1612,7 @@ class ChannelDelegate(QStyledItemDelegate):
             path = QPainterPath()
             path.addRoundedRect(QRectF(logo_rect), radius, radius)
             painter.setClipPath(path)
-            scaled = self._scaled_logo(pm, url, logo_sz)
-            x = logo_rect.x() + (logo_sz - scaled.width()) // 2
-            y = logo_rect.y() + (logo_sz - scaled.height()) // 2
-            painter.drawPixmap(x, y, scaled)
+            self._draw_logo(painter, logo_rect, pm, url)
             painter.setClipping(False)
         elif self._country_row(it):
             # Radio's countries: the country's flag on the tile.
@@ -1622,6 +1659,7 @@ class ChannelDelegate(QStyledItemDelegate):
         num_w = 0
         fav_look = self._fav_look(it, kind)
         is_fav = fav_look is not None
+        ground = self._row_ground(tint_bg, option.state)
         # A live channel row shown in History counts as live for the number +
         # catch-up marker (History has no channel number, so the marker still
         # draws on its own).
@@ -1662,13 +1700,13 @@ class ChannelDelegate(QStyledItemDelegate):
             if is_fav:
                 star_rect = QRect(
                     num_rect.left() - 16, rect.top(), 16, rect.height())
-                self._paint_fav_mark(painter, star_rect, fav_look, 12)
+                self._paint_fav_mark(painter, star_rect, fav_look, 12, ground)
         elif is_fav:
             num_w = 22
             num_rect = QRect(
                 rect.right() - 12 - num_w, rect.top(),
                 num_w, rect.height())
-            self._paint_fav_mark(painter, num_rect, fav_look, 12)
+            self._paint_fav_mark(painter, num_rect, fav_look, 12, ground)
 
         # A web stream that is live (YouTube Live, Twitch): a LIVE pill
         # where a channel has its number.
@@ -1788,3 +1826,36 @@ class ChannelDelegate(QStyledItemDelegate):
                 Qt.AlignmentFlag.AlignVCenter,
                 painter.fontMetrics().elidedText(info, Qt.TextElideMode.ElideRight, text_w))
         painter.restore()
+
+
+def grid_logo_px(level: str) -> int:
+    """The logo TV's grid draws at *level* (``ChannelDelegate.GRID``)."""
+    return ChannelDelegate.GRID.get(level, ChannelDelegate.GRID["medium"])[2]
+
+
+def paint_logo_tile(painter: QPainter, logo_rect: QRect, pm: QPixmap | None, url: str,
+                    name: str) -> None:
+    """A channel's logo as TV's grid draws it - fitted in the square
+    *logo_rect* with its rounded corners, at the screen's pixels -, else
+    its first letter on a tile of that size. Home's favourite folders draw
+    a channel so too (#75)."""
+    logo_sz = logo_rect.width()
+    radius = corner_radius(max(8, logo_sz // 5))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if pm is not None and not pm.isNull():
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(logo_rect), radius, radius)
+        painter.setClipPath(path)
+        ChannelDelegate._draw_logo(painter, logo_rect, pm, url)
+    else:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(P["sel"]))
+        painter.drawRoundedRect(logo_rect, radius, radius)
+        painter.setPen(QColor(P["text"]))
+        f = QFont()
+        f.setPointSize(max(14, logo_sz // 3))
+        f.setBold(True)
+        painter.setFont(f)
+        painter.drawText(logo_rect, Qt.AlignmentFlag.AlignCenter, name.strip()[:1].upper())
+    painter.restore()

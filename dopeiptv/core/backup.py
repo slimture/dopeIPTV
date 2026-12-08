@@ -109,6 +109,13 @@ _ONLY = {"resume": "resume_positions", "follow": "followed_series"}
 _CACHE_KEYS = frozenset({"trakt_watched_cache", "trakt_watchlist_cache"})
 
 #: Never in a backup, and never taken from one.
+#: The tuner's door (services/home_server.K_OPEN, K_OPEN_HOSTS): kept here by
+#: a restore of a backup that brings no server mode.
+_SERVER_DOOR = frozenset({"nerd_server_open", "nerd_server_open_hosts"})
+#: Whether this computer was told the tuner is open to every device
+#: (services/home_server.K_OPEN_RETOLD): left out, and let go when server mode
+#: is put back (restore).
+_OPEN_RETOLD = "nerd_server_open_retold"
 _LEFT_OUT = frozenset({
     # Where the windows sit on this computer's screen.
     "window_geometry", "window_state", "splitter_state", "sidebar_collapsed",
@@ -155,6 +162,11 @@ _LEFT_OUT = frozenset({
     # restore that puts the door back lets this computer's go (restore:
     # _DOOR_HERE) and marks the door as the backup's (_DOOR_RESTORED).
     "nerd_server_open_by", "nerd_server_open_told", "nerd_server_open_restored",
+    # Whether this computer's window said, after 1.7.3, that the tuner is
+    # open to every device and may have been opened unasked
+    # (services/home_server.K_OPEN_RETOLD): an open tuner put back is said
+    # again.
+    "nerd_server_open_retold",
     # The home server this computer paired with (core/server_link.py): its
     # token is this computer's device's alone, the pin its pairing's - every
     # device pairs again after a move (decision 9) - and what it serves is
@@ -1830,15 +1842,29 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
                 else:
                     del incoming[key]
                     keep_here.add(key)
+        if name == "main" and not _on(incoming.get("nerd_server")):
+            # A backup that brings no server mode, or brings it off, neither
+            # takes the tuner's door away nor brings its own: without one
+            # stored, a server that ran here before (its device id, never in
+            # a backup) is read as one from before 1.6.9 and opens the tuner
+            # to every device - and a door brought by itself is one for a
+            # server mode turned on later (as _SERVER_DOORS in without()).
+            incoming = {k: v for k, v in incoming.items() if _base(k) not in _SERVER_DOOR}
+            with _no_fallbacks(s):
+                keep_here |= {k for k in s.allKeys() if _base(k) in _SERVER_DOOR}
+        # Server mode put back with its door (_WITH), not kept as it is here.
+        door_back = (name == "main" and _DOOR not in set(b.keep or ())
+                     and _on(incoming.get("nerd_server")))
         with _no_fallbacks(s):
             gone = [k for k in s.allKeys() if covered(name, k) and k not in keep_here]
-            if name == "main" and _DOOR not in set(b.keep):
-                # The door put back: what was told and who opened it here
-                # are of the door it replaces.
-                gone += [k for k in s.allKeys() if _base(k) in (*_DOOR_HERE, _DOOR_RESTORED)]
-        if name == "main" and _DOOR not in set(b.keep):
-            if str(incoming.get(_DOOR, "") or "").strip().lower() == "home":
-                incoming[_DOOR_RESTORED] = "true"
+            if door_back:
+                # The door put back: what was told and who opened it here -
+                # and whether this window said it after 1.7.3 - are of the
+                # door it replaces, so an open one put back is said again.
+                gone += [k for k in s.allKeys()
+                         if _base(k) in (*_DOOR_HERE, _DOOR_RESTORED, _OPEN_RETOLD)]
+        if door_back and str(incoming.get(_DOOR, "") or "").strip().lower() == "home":
+            incoming[_DOOR_RESTORED] = "true"
         plan.append((s, gone, incoming))
     for s, gone, incoming in plan:
         for key in gone:

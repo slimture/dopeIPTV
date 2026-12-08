@@ -119,3 +119,54 @@ def test_dropping_a_dtd_takes_linear_time_on_hostile_text():
         except ET.ParseError:
             pass
         assert time.perf_counter() - t < 2.0, text[:20]
+
+
+#: Codecs Python reads as text that are no character set a document is in.
+NO_CHARSET = ("unicode_escape", "Unicode-Escape", "raw_unicode_escape", "raw-unicode-escape",
+              "undefined", "UNDEFINED")
+
+
+@pytest.mark.parametrize("enc", NO_CHARSET)
+def test_an_escape_or_undefined_is_no_charset_and_every_reader_refuses_it(enc):
+    from dopeiptv.core import manifest_pick, nfo
+    head = f'<?xml version="1.0" encoding="{enc}"?>'
+    assert not safe_xml.declared_encoding_ok(head.encode())
+    with pytest.raises(ValueError):
+        safe_xml.refuse_dtd((head + "<tv/>").encode())
+    with pytest.raises(ValueError):
+        safe_xml.fromstring((head + "<tv/>").encode())
+    prolog = safe_xml.Prolog("A shared guide")
+    with pytest.raises(ValueError):
+        prolog.feed(head.encode())                           # sliced: the same answer
+    with pytest.raises(ValueError):
+        epg.parse_xmltv((head + '<tv><channel id="a"/></tv>').encode(), 7)
+    assert nfo.parse((head + "<movie><title>A</title></movie>").encode()) is None
+    assert satip.parse_description(
+        (head + "<root><device><friendlyName>TV</friendlyName></device></root>").encode(),
+        "http://127.0.0.1:1/d.xml") is None
+    with pytest.raises(ValueError):
+        dlna._parse_xml((head + "<root><device/></root>").encode())
+    mpd = (head + '<MPD><Period><AdaptationSet mimeType="video/mp4">'
+           '<Representation id="1" bandwidth="1"/><Representation id="2" bandwidth="2"/>'
+           "</AdaptationSet></Period></MPD>").encode()
+    assert manifest_pick.pick(mpd) is None                   # as it came, nothing picked
+
+
+@pytest.mark.parametrize("enc", ["UTF-8", "utf-8", "utf8", "UTF-8-SIG", "ISO-8859-1", "latin-1",
+                                 "windows-1252", "cp1252", "US-ASCII", "ascii", "Shift_JIS",
+                                 "EUC-JP", "GB2312", "KOI8-R", "ISO-8859-15", "UTF-16",
+                                 "utf-7", "idna", "punycode"])
+def test_an_ordinary_charset_still_passes(enc):
+    """Those a document is written in pass as before - UTF-7, idna and
+    punycode are judged where they are read (``slow_codec``, the prolog)."""
+    assert safe_xml.declared_encoding_ok(f'<?xml version="1.0" encoding="{enc}"?>'.encode())
+
+
+def test_an_ordinary_charset_still_parses():
+    from dopeiptv.core import nfo
+    doc = '<?xml version="1.0" encoding="ISO-8859-1"?><movie><title>K\xe4nal</title></movie>'
+    assert nfo.parse(doc.encode("latin-1")).title == "K\xe4nal"
+    tv = dlna._parse_xml('<?xml version="1.0" encoding="windows-1252"?><root><device>'
+                         '<friendlyName>Caf\xe9 TV</friendlyName></device></root>'.encode("cp1252"))
+    assert tv.findtext("device/friendlyName") == "Caf\xe9 TV"
+    assert safe_xml.fromstring(b'<?xml version="1.0" encoding="US-ASCII"?><a>b</a>').text == "b"

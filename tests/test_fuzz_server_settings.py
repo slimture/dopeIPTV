@@ -31,7 +31,7 @@ PATCHES = [{"tuners": 3, "adult": True, "padding_after": 10},
            {"open": "off"}]
 #: What a stored change's value may be, by its key.
 _STORED = {hs.K_PORT, hs.K_TUNERS, hs.K_ADULT, hs.K_METRICS, hs.K_XTREAM, hs.K_SOURCES,
-           hs.K_OPEN, hs.K_OPEN_HOSTS, hs.K_OPEN_TOLD, hs.K_OPEN_BY}
+           hs.K_OPEN, hs.K_OPEN_HOSTS, hs.K_OPEN_TOLD, hs.K_OPEN_RETOLD, hs.K_OPEN_BY}
 
 
 def _doc(data: bytes) -> object:
@@ -65,6 +65,7 @@ def test_fuzz_a_settings_patch():
             assert out.get(key, "true") in ("true", "false")
         assert out.get(hs.K_OPEN, "off") in hs.OPEN_MODES
         assert out.get(hs.K_OPEN_TOLD, "") == "", "a device never marks the door told"
+        assert out.get(hs.K_OPEN_RETOLD, "") == "", "nor told since 1.7.4"
         assert len(out.get(hs.K_OPEN_BY, "")) <= st.BY_MAX
         assert not (plan.widened and plan.narrowed)
         if hs.K_OPEN_HOSTS in out and out[hs.K_OPEN_HOSTS]:

@@ -65,7 +65,7 @@ from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
 from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, Restreamer,
-                             ffmpeg_opener, is_hls)
+                             channel_for_log, ffmpeg_opener, is_hls)
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
 
@@ -94,8 +94,16 @@ K_OPEN_HOSTS = "nerd_server_open_hosts"
 #: The person knows the tuner is open to every device of this computer's
 #: networks and keeps it so: the window's card that says so (``open_told``)
 #: was dismissed, or the mode was picked in Settings. Unset for a server set
-#: up before 1.6.9 that kept it unasked.
+#: up before 1.6.9 that kept it unasked. Since 1.7.4 K_OPEN_RETOLD decides;
+#: this is still written, for an older app the file is opened with again.
 K_OPEN_TOLD = "nerd_server_open_told"
+#: The window said so once more after 1.7.3, with words that say it may
+#: have been opened unasked - for a server set up before 1.6.9, and, by a
+#: mistake of 1.6.9 to 1.7.3, for server mode turned on for the first time
+#: (the server's first start took the switch alone for one from before
+#: 1.6.9) -, or the mode was picked in Settings since. This computer's
+#: alone: never in a backup, so a restored open tuner is said again.
+K_OPEN_RETOLD = "nerd_server_open_retold"
 #: The name of the paired admin device that last widened who may use the
 #: tuner without its token over the API (services/server_settings.py) - the
 #: window's card names it; gone once the person answers it or the tuner is
@@ -455,11 +463,20 @@ def open_told(settings: Any) -> bool:
     return read_flag(settings.value(K_OPEN_TOLD, False))
 
 
+def open_retold(settings: Any) -> bool:
+    """Whether the person was told with the words after 1.7.3, or picked
+    the mode in Settings since (K_OPEN_RETOLD)."""
+    return read_flag(settings.value(K_OPEN_RETOLD, False))
+
+
 def open_untold(settings: Any) -> bool:
     """Whether the tuner is open to every device of this computer's
-    networks without the person having been told - what a server set up
-    before 1.6.9 kept (``open_mode``): the window says so once."""
-    return open_mode_of(settings) == OPEN_HOME and not open_told(settings)
+    networks and the person has not been told so with the words after
+    1.7.3 - what a server set up before 1.6.9 kept (``open_mode``), and
+    what 1.6.9 to 1.7.3 set unasked when server mode was first turned on,
+    told then as one from before 1.6.9: the window says so once, honestly,
+    even to one told before (K_OPEN_RETOLD)."""
+    return open_mode_of(settings) == OPEN_HOME and not open_retold(settings)
 
 
 def closed_mode(seen: Iterable[str], kept: Any = "") -> tuple[str, str]:
@@ -1957,7 +1974,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra["X-HDHomeRun-Error"] = ("805 All Tuners In Use"
                                                   if b.reason in (TUNERS, BOX, STOPPING)
                                                   else "807 No Video Data")
-                log.info("server: %s for %s refused - %s", ch.name, who, b.detail)
+                # Named in the log as the restream names it, as the line is
+                # written: never what this computer's own viewing is
+                # privately (rule 4) - private viewing may have begun while
+                # the box was asked or the first bytes awaited.
+                log.info("server: %s for %s refused - %s",
+                         channel_for_log(ch.stream, ch.name), who, b.detail)
                 self._text(503, b.detail, extra)
                 return
             gen: Any = server.restream.stream(v)
@@ -1967,7 +1989,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra = {"X-HDHomeRun-Error": "807 No Video Data"} if hdhomerun else {}
                     self._text(503, v.why or "no picture from the provider", extra)
                     return
-                log.info("server: %s to %s (%s)", ch.name, who, redact_url(url))
+                named = channel_for_log(ch.stream, ch.name)
+                log.info("server: %s to %s%s", named, who,
+                         "" if named == "<private>" else f" ({redact_url(url)})")
                 self.send_response(200)
                 self.send_header("Content-Type", "video/mp2t")
                 self.send_header("Cache-Control", "no-store")

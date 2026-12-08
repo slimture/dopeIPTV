@@ -21,15 +21,19 @@ Nothing a device watches is the person's: no history, statistics, Trakt or
 Simkl, Discord or events - the restream never goes through the playback
 path those hook into.
 
-A tuner kept open to every device of this computer's networks from before
-1.6.9 (home_server.open_untold) keeps working, and is said once while the
-server runs: a decision card whose "Close it" lets in only the devices that
-used it so this run (home_server.closed_mode - nobody when none did, and a
-message says what a device needs then); dismissed, it stays as it is and is
-not said again (K_OPEN_TOLD). A paired admin device that opens it so over
-the API (services/server_settings.py) is named on that card (K_OPEN_BY), one
-that lets more devices in by their address in a message; the card closes
-when the tuner is narrowed again (``_server_open_changed``).
+A tuner open to every device of this computer's networks that the person
+may not have chosen (home_server.open_untold: kept from before 1.6.9, or set
+unasked by 1.6.9 to 1.7.3 when server mode was first turned on) keeps
+working, and is said once while the server runs - once more for one told
+before 1.7.4, whose card called it a setting from before 1.6.9: a decision
+card whose "Close it" lets in only the devices that used it so this run
+(home_server.closed_mode - nobody when none did, and a message says what a
+device needs then); dismissed, it stays as it is and is not said again
+(K_OPEN_TOLD, K_OPEN_RETOLD). A paired admin device that opens it so over
+the API (services/server_settings.py) is named on that card (K_OPEN_BY), a
+backup put back that opened it is said as the backup's (K_OPEN_RESTORED),
+one that lets more devices in by their address in a message; the card
+closes when the tuner is narrowed again (``_server_open_changed``).
 
 Its port in use: whose it is - dopeIPTV's own server (a ``--server`` from a
 terminal or at login, another window) or another program - asked off the
@@ -167,7 +171,9 @@ class _ServerMixin:
         from ..services import home_server as hs
         on = server_wanted(self.settings) if wanted is None else wanted
         srv = self._home
-        # A door the server stores as it starts (home_server.open_mode: a
+        # A door chosen meanwhile (Settings) takes the open tuner's card
+        # with it: its "Close it" never acts on a door no longer open. A
+        # door the server stores as it starts (home_server.open_mode: a
         # settings file from before 1.6.9 that never had one) shown by an
         # open Settings window as stored.
         door_was = self.settings.value(hs.K_OPEN)
@@ -245,8 +251,8 @@ class _ServerMixin:
             self._home_timer.setInterval(30000)
             self._home_timer.timeout.connect(self._server_sources_now)
         self._home_timer.start()
-        # The tuner kept open to every device from before 1.6.9: said once,
-        # a moment after it starts (the window up by then).
+        # A tuner open to every device the person may not have chosen: said
+        # once, a moment after it starts (the window up by then).
         QTimer.singleShot(1500, self._server_tell_open)
 
     def _server_api_start(self, srv: Any) -> None:
@@ -268,17 +274,20 @@ class _ServerMixin:
         except Exception as e:          # never in the way of the tuner
             log.warning("server: its API not started: %s", e)
 
-    # -- the tuner kept open from before 1.6.9 --------------------------------------------
+    # -- the tuner open to every device, perhaps unasked ------------------------------------
     #: The decision card's key (ui/notices.py).
     _OPEN_CARD = "server_open_home"
 
     def _server_tell_open(self) -> None:
         """While server mode runs with the tuner open to every device of
-        this computer's networks, kept so unasked (home_server.open_untold):
-        a decision card says so, plainly - "Close it" lets in only the
-        devices that used it so (``_server_close_open``); dismissed, it is
-        kept as it is and not said again (K_OPEN_TOLD). A card up already
-        that names another opener - a device that narrowed it and opened it
+        this computer's networks, perhaps unasked (home_server.open_untold):
+        a decision card says so, plainly - who opened it: a paired admin
+        device (K_OPEN_BY), a backup put back (K_OPEN_RESTORED), else that
+        dopeIPTV may have opened it itself, before 1.6.9 and by mistake in
+        1.6.9 to 1.7.3 -; "Close it" lets in only the devices that used it
+        so (``_server_close_open``); dismissed, it is kept as it is and not
+        said again (K_OPEN_TOLD, K_OPEN_RETOLD). A card up already that
+        names another opener - a device that narrowed it and opened it
         again before the card was told, another device, a backup - is put
         up again in the words of now, unanswered, never marked told."""
         from ..services import home_server as hs
@@ -296,8 +305,8 @@ class _ServerMixin:
             why = "a backup put back opened it"
             words = tr("srv_open_restored")
         else:
-            why = "as before 1.6.9"
-            words = tr("srv_open_carried")
+            why = "perhaps unasked"
+            words = tr("srv_open_unasked")
         if self.__dict__.get("_open_card_up"):
             if self.__dict__.get("_open_card_words") == words:
                 return
@@ -376,14 +385,18 @@ class _ServerMixin:
             pass
         self._open_card_up = False
         from ..services import home_server as hs
+        # Only while it is still open to every device: a card that went
+        # because a door was chosen meanwhile was never answered.
+        if hs.open_mode_of(self.settings) != hs.OPEN_HOME:
+            return
         if self.settings.value(hs.K_OPEN_BY):
             self.settings.remove(hs.K_OPEN_BY)  # answered: no device's choice to name
         if self.settings.value(hs.K_OPEN_RESTORED) is not None:
             self.settings.remove(hs.K_OPEN_RESTORED)  # nor a backup's
-        if not hs.open_told(self.settings):
+        if not (hs.open_told(self.settings) and hs.open_retold(self.settings)):
             self.settings.setValue(hs.K_OPEN_TOLD, "true")
-            if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
-                log.info("server: the open tuner is kept as it is (the card dismissed)")
+            self.settings.setValue(hs.K_OPEN_RETOLD, "true")
+            log.info("server: the open tuner is kept as it is (the card dismissed)")
 
     def _server_close_open(self) -> None:
         """The card's "Close it": the devices that used the tuner without
@@ -391,14 +404,13 @@ class _ServerMixin:
         address alone; with none known, nobody, and a message says what a
         device needs then (Settings, where a device is let in). Only while
         the door is still open to every device: chosen narrower since (in
-        Settings, over the API), it does nothing and the card goes."""
+        Settings, over the API), it does nothing and the card goes - a door
+        chosen since is the person's, never widened by a card answered
+        late."""
         from ..services import home_server as hs
         from .notices import hub_of
         if hs.open_mode_of(self.settings) != hs.OPEN_HOME:
-            # A card left up after the door was chosen elsewhere: closing
-            # it never widens a door that is narrower now.
-            log.info("server: the open tuner's card answered after the door changed - "
-                     "nothing to close")
+            log.info("server: the open tuner's card answered after its door changed - nothing done")
             self._server_open_card_settle()
             return
         srv = self._home
@@ -408,12 +420,13 @@ class _ServerMixin:
         if hosts:
             self.settings.setValue(hs.K_OPEN_HOSTS, hosts)
         self.settings.setValue(hs.K_OPEN_TOLD, "true")
+        self.settings.setValue(hs.K_OPEN_RETOLD, "true")
         if self.settings.value(hs.K_OPEN_BY):
             self.settings.remove(hs.K_OPEN_BY)
         if self.settings.value(hs.K_OPEN_RESTORED) is not None:
             self.settings.remove(hs.K_OPEN_RESTORED)
         self._server_settings_followed({hs.K_OPEN, hs.K_OPEN_HOSTS, hs.K_OPEN_TOLD,
-                                        hs.K_OPEN_BY, hs.K_OPEN_RESTORED})
+                                        hs.K_OPEN_RETOLD, hs.K_OPEN_BY, hs.K_OPEN_RESTORED})
         log.info("server: the open tuner closed - %s",
                  f"{len(hosts.split(','))} device(s) let in by their address"
                  if mode == hs.OPEN_DEVICES else "every device takes its token now")

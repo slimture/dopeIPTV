@@ -50,17 +50,19 @@ from PyQt6.QtGui import (
     QPainterPath, QPen, QPixmap,
 )
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
-    QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
+    QAbstractItemView, QAbstractScrollArea, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
+    QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOption,
     QToolButton, QToolTip, QVBoxLayout, QWidget,
 )
 
 from ..core import view_size
+from ..core.fav_look import Look
 from ..i18n import tr
+from . import fav_icons
 from .a11y import keyboard_ring
 from .qt_i18n import format_when
 from .series_cards import ImageSource
-from .theme import P, corner_radius, ink_on, tinted
+from .theme import P, contrast, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
 __all__ = [
@@ -318,36 +320,149 @@ def is_heading(item: Any) -> bool:
 
 
 #: The marks after a card's title, as the TV place's rows have them after a
-#: channel's name: a favourite's star, Watch later's clock (*Card.marks*).
+#: channel's name (*Card.marks*): a favourite's - ``MARK_FAV``, the plain
+#: star, or the look of its folder (core/fav_look.Look, ``item_marks``: its
+#: icon in the star's place in the folder's colour, a colour alone the star
+#: in it) - and Watch later's clock.
 MARK_FAV, MARK_LATER = "fav", "later"
 MARK_GAP = 6
+#: A favourite's star.
+STAR = "\u2605"
 
 
-def marks_width(fm: QFontMetrics, marks: Sequence[str]) -> int:
+def fav_look_of(mark: Any) -> Look | None:
+    """The folder's look a favourite's mark carries - an empty one for the
+    plain star -, None for a mark that is no favourite's."""
+    if isinstance(mark, Look):
+        return mark
+    return Look() if mark == MARK_FAV else None
+
+
+def _is_mark(mark: Any) -> bool:
+    return mark == MARK_LATER or fav_look_of(mark) is not None
+
+
+def fav_icon_side(fm: QFontMetrics) -> int:
+    """A folder's icon in the star's place: about the line's height."""
+    return max(8, round(fm.height() * 0.8))
+
+
+def fav_mark_width(fm: QFontMetrics, look: Any = None) -> int:
+    """The width a favourite's mark takes in *fm*: the star's, or as wide
+    as a folder's icon needs where its *look* has one - the cards' and the
+    TV rows' one rule, so a title is cut to leave room for it."""
+    w = fm.horizontalAdvance(STAR)
+    if look is not None and getattr(look, "icon", ""):
+        return max(w, fav_icon_side(fm))
+    return w
+
+
+def flat(top: QColor, under: str) -> str:
+    """*top* laid over *under* (#rrggbb) as the one solid colour it makes - a
+    hover's veil over a row's own colour."""
+    a = top.alphaF()
+    u = QColor(under)
+    return QColor(round(top.red() * a + u.red() * (1 - a)),
+                  round(top.green() * a + u.green() * (1 - a)),
+                  round(top.blue() * a + u.blue() * (1 - a))).name()
+
+
+#: A favourite's badge on a poster's corner: its disc at least this dark -
+#: its contrast with white -, so every folder's colour reads on it as it is.
+BADGE_DEPTH = 15.0
+
+#: The warm star - a favourite whose folder has no colour - on that disc:
+#: moved toward white until it stands out this far, not the 3:1 a mark
+#: needs elsewhere (3:1 left it a dull brown there on a light theme).
+BADGE_STAR = 7.0
+
+_discs: dict[tuple[str, str], str] = {}
+
+
+def badge_disc() -> str:
+    """The solid disc behind a favourite's mark on a poster's corner
+    (#rrggbb), the same whatever poster is under it: the theme's darkest
+    colour - its page on a dark theme, its text on a light one - darkened
+    until it is BADGE_DEPTH:1 against white, so a folder's colour reads on
+    it at fav_icons.STAR_CONTRAST:1 without being moved."""
+    key = (P["bg"], P["text"])
+    got = _discs.get(key)
+    if got is None:
+        white = QColor(Qt.GlobalColor.white).name()
+        black = QColor(Qt.GlobalColor.black).name()
+        base = max(key, key=lambda c: contrast(c, white))
+        got = fav_icons.readable(base, white, black, BADGE_DEPTH)
+        if len(_discs) > 64:
+            _discs.clear()
+        got = _discs[key] = QColor(got).name()
+    return got
+
+
+def fav_mark_ink(look: Any, ground: str = "", toward: str = "",
+                 plain_need: float = 0.0) -> QColor:
+    """A favourite's mark's ink on *ground* (#rrggbb, what it is painted on;
+    the page unless given): its folder's colour, else the warm one - moved
+    toward *toward* (the theme's text colour unless given) until it reads at
+    fav_icons.STAR_CONTRAST:1, as ★ Favorites' star does
+    (fav_icons.readable): gold or mint on a light theme still reads. The
+    warm one at *plain_need*:1 where that is given (a poster's badge,
+    ``BADGE_STAR``)."""
+    accent = fav_icons.accent_hex(look) if look is not None else ""
+    need = plain_need if plain_need and not accent else fav_icons.STAR_CONTRAST
+    return QColor(fav_icons.readable(accent or colour("warn").name(), ground or P["bg"],
+                                     toward, need))
+
+
+def paint_fav_mark(p: QPainter, box: QRect, look: Any, fm: QFontMetrics, ground: str = "",
+                   side: float = 0.0, toward: str = "", plain_need: float = 0.0) -> None:
+    """A favourite's mark in the middle of *box*, in the painter's font
+    (*fm* its metrics): its folder's icon where *look* has one - *side*
+    across, else ``fav_icon_side`` -, else the star; in the folder's colour,
+    else the warm one, made to read on *ground* (``fav_mark_ink``). The
+    cards', the TV rows' and the channel list's alike."""
+    ink = fav_mark_ink(look, ground, toward, plain_need)
+    if look is not None and getattr(look, "icon", ""):
+        side = side or fav_icon_side(fm)
+        # Whole pixels: a box centred on x + 0.5 drew its strokes soft.
+        r = QRectF(round(box.x() + (box.width() - side) / 2),
+                   round(box.y() + (box.height() - side) / 2), side, side)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        fav_icons.paint_icon(p, r, look, ink)
+        p.restore()
+        return
+    p.setPen(ink)
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), STAR)
+
+
+def marks_width(fm: QFontMetrics, marks: Sequence[Any]) -> int:
     """The room *marks* take after a title set in *fm*."""
-    return sum(_mark_w(fm, m) + MARK_GAP for m in marks if m in (MARK_FAV, MARK_LATER))
+    return sum(_mark_w(fm, m) + MARK_GAP for m in marks if _is_mark(m))
 
 
-def _mark_w(fm: QFontMetrics, mark: str) -> int:
-    return fm.horizontalAdvance("\u2605") if mark == MARK_FAV else round(fm.ascent() * 0.86)
+def _mark_w(fm: QFontMetrics, mark: Any) -> int:
+    look = fav_look_of(mark)
+    return fav_mark_width(fm, look) if look is not None else round(fm.ascent() * 0.86)
 
 
-def paint_marks(p: QPainter, marks: Sequence[str], x: int, line: QRect, fm: QFontMetrics,
-                rtl: bool) -> None:
+def paint_marks(p: QPainter, marks: Sequence[Any], x: int, line: QRect, fm: QFontMetrics,
+                rtl: bool, ground: str = "") -> None:
     """*marks* in the title's *line*, beginning at *x* (going left in a
-    right-to-left line): the star a glyph in the warning colour, as the TV
-    rows draw it, the clock drawn in the same ink."""
+    right-to-left line), painted on *ground* (#rrggbb; the page unless
+    given): a favourite's as the TV rows draw it (``paint_fav_mark``: its
+    folder's icon and colour, else the warm star, made to read there), the
+    clock drawn in the warm ink."""
     ink = colour("warn")
     for m in marks:
-        if m not in (MARK_FAV, MARK_LATER):
+        if not _is_mark(m):
             continue
         w = _mark_w(fm, m)
         left = x - MARK_GAP - w if rtl else x + MARK_GAP
         box = QRect(left, line.y(), w, line.height())
         p.save()
-        if m == MARK_FAV:
-            p.setPen(ink)
-            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), "\u2605")
+        look = fav_look_of(m)
+        if look is not None:
+            paint_fav_mark(p, box, look, fm, ground)
         else:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             d = float(w)
@@ -366,17 +481,34 @@ def paint_marks(p: QPainter, marks: Sequence[str], x: int, line: QRect, fm: QFon
         x = left if rtl else left + w
 
 
-def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[str],
-                      fm: QFontMetrics, align: int, rtl: bool) -> str:
-    """A card's title cut to leave room for its marks, the marks after it;
-    the words drawn."""
+def marks_words(marks: Sequence[Any]) -> list[str]:
+    """What a screen reader says of *marks*: Favorite - with its folder's
+    icon in words (fav_icons.words_of) where the mark is one -, Watch
+    later."""
+    out: list[str] = []
+    for m in marks:
+        look = fav_look_of(m)
+        if look is not None:
+            out.append(tr("sp_favorite"))
+            words = fav_icons.words_of(look)
+            if words:
+                out.append(words)
+        elif m == MARK_LATER:
+            out.append(tr("sp_watch_later"))
+    return out
+
+
+def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[Any],
+                      fm: QFontMetrics, align: int, rtl: bool, ground: str = "") -> str:
+    """A card's title cut to leave room for its marks, the marks after it
+    (made to read on *ground*, what they are painted on); the words drawn."""
     room = max(10, r.width() - marks_width(fm, marks))
     text = fm.elidedText(title, Qt.TextElideMode.ElideRight, room)
     p.drawText(r, align, text)
     if marks:
         used = fm.horizontalAdvance(text)
         x = r.right() + 1 - used if rtl else r.x() + used
-        paint_marks(p, marks, x, r, fm, rtl)
+        paint_marks(p, marks, x, r, fm, rtl, ground)
     return text
 
 
@@ -407,10 +539,20 @@ class CutTitles:
 
 
 def item_marks(window: Any, row: dict, kind: str) -> tuple:
-    """A row's marks as the window knows them: favourite, on Watch later."""
-    out = []
+    """A row's marks as the window knows them: a favourite's - the look of
+    its folder where the window says it (mw_fav_folders' ``favorite_look``,
+    as the TV rows ask it: the first folder with an icon, else its colour;
+    never a folder locked while the lock is shut; a favourite in no folder
+    of its own or another source's the plain ``MARK_FAV``) -, on Watch
+    later."""
+    out: list = []
     try:
-        if window.is_favorite_item(row, kind):
+        look_of = getattr(window, "favorite_look", None)
+        if callable(look_of):
+            look = look_of(row, kind)
+            if look is not None:
+                out.append(look if isinstance(look, Look) and look else MARK_FAV)
+        elif window.is_favorite_item(row, kind):
             out.append(MARK_FAV)
         if window.is_item_on_watchlist(row, kind):
             out.append(MARK_LATER)
@@ -445,14 +587,15 @@ def progress_of(card: Card) -> float:
 
 
 def card_a11y(card: Card, playing: bool = False) -> str:
-    """What a screen reader says for a card: its title, its line, its pills
-    and how far it got."""
+    """What a screen reader says for a card: its title, its line, its pills,
+    its marks (``marks_words``) and how far it got."""
     parts = [card.title]
     if card.rank:
         parts.insert(0, tr("card_rank", n=card.rank))
     if card.line:
         parts.append(card.line)
     parts += [pill_text(k, t) for k, t in card_pills(card, playing)]
+    parts += marks_words(card.marks)
     frac = progress_of(card)
     if card.progress is not None and 0 < frac < 1:
         parts.append(tr("card_progress_a11y", n=round(frac * 100)))
@@ -714,6 +857,47 @@ def grid_metrics(avail: int, layout: str = "poster", title_h: int = 17, line_h: 
     pic_h = round(pic_w * ASPECT.get(layout, ASPECT["poster"]))
     cell_h = CARD_PAD + pic_h + TEXT_TOP + title_h + TEXT_GAP + line_h + CARD_PAD + gap
     return GridMetrics(cols, slot_w, card_w, cell_h, gap, pic_h)
+
+
+def bar_room(view: QAbstractScrollArea) -> int:
+    """The room a wrapping left-to-right list view keeps for its vertical
+    scroll bar when it lays its items out, the bar shown or not - as Qt
+    works it out (QListViewPrivate::prepareItemsLayout): the bar's extent,
+    and the frame where the style draws it round the contents alone (macOS),
+    none for a bar over the contents or one that never shows. A grid's
+    columns worked out from anything else wrapped a column Qt would not
+    give, and from the viewport's own width - which loses the bar's room
+    while it shows - they flipped the bar on and off (#75)."""
+    if view.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAsNeeded:
+        return 0
+    st = view.style()
+    bar = view.verticalScrollBar()
+    if st.pixelMetric(QStyle.PixelMetric.PM_ScrollView_ScrollBarOverlap, None, bar):
+        return 0
+    room = st.pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, bar)
+    if st.styleHint(QStyle.StyleHint.SH_ScrollView_FrameOnlyAroundContents, None, view):
+        opt = QStyleOption()
+        opt.initFrom(view)
+        room += 2 * st.pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth, opt)
+    return room
+
+
+def area_bar_room(area: QAbstractScrollArea) -> int:
+    """What a scroll area's viewport loses while its vertical bar shows (Qt's
+    QAbstractScrollAreaPrivate::layoutChildren): the bar's width and, where
+    the style frames the contents alone, the space beside it; none for a bar
+    that floats over the contents or one that never shows."""
+    if area.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAsNeeded:
+        return 0
+    bar = area.verticalScrollBar()
+    st = bar.style()
+    if st.styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None, bar):
+        return 0
+    room = bar.sizeHint().width()
+    if area.style().styleHint(QStyle.StyleHint.SH_ScrollView_FrameOnlyAroundContents, None, area):
+        room += area.style().pixelMetric(QStyle.PixelMetric.PM_ScrollView_ScrollBarSpacing,
+                                         None, area)
+    return room
 
 
 def left_column(slot_x: int, m: GridMetrics, view_w: int, rtl: bool) -> int:
@@ -1145,10 +1329,16 @@ class _PaintedView(QListView):
         less a vertical scroll bar's room when it may show one (Qt keeps
         that room for a left-to-right flow even while the bar is hidden)."""
         w = self.maximumViewportSize().width()
-        if (self.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
-                and self.flow() == QListView.Flow.LeftToRight and self.isWrapping()):
-            w -= self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None,
-                                          self.verticalScrollBar())
+        if self.flow() == QListView.Flow.LeftToRight and self.isWrapping():
+            w -= bar_room(self)
+            host = self._host
+            if host is not None and not sip.isdeleted(host) \
+                    and not host.verticalScrollBar().isVisible():
+                # In a page that scrolls, laid out as with its bar shown: the
+                # bar takes that room from the view as it comes, and a grid
+                # laid out wider without it grew taller and brought the bar
+                # back - on and off for ever at some widths (#75).
+                w -= area_bar_room(host)
         return max(1, w)
 
     def _relayout(self) -> None:
@@ -1404,6 +1594,14 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         fit a folder's glyph or a square cover instead."""
         return False
 
+    def paint_card_picture(self, p: QPainter, pic: QRect, pm: QPixmap | None, own: bool,
+                           card: Card, radius: float) -> None:
+        """A grid card's picture in its box *pic* - a page's own delegate
+        may draw one of its cards otherwise (Home's channels, as TV's grid)."""
+        paint_picture(p, pic, pm, self._view.pictures, radius,
+                      card.initials or initials_of(card.title),
+                      fit=self.picture_fits(card, pm), dim=bool(pm) and not own)
+
     def _picture(self, card: Card) -> tuple[QPixmap | None, bool]:
         return card_picture(self._view.images, card)
 
@@ -1415,16 +1613,17 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         th, lh = v.text_heights()
         parts = card_parts(box, m, th, lh)
         tile_r = corner_radius(12)
+        ground = P["bg"]
         if selected or hover:
+            tile = surface(2.0 if selected else 1.4)
+            ground = tile.name()
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(surface(2.0 if selected else 1.4))
+            p.setBrush(tile)
             p.drawRoundedRect(QRectF(box), tile_r, tile_r)
         pic = parts["picture"]
         radius = corner_radius(10)
         pm, own = self._picture(card)
-        paint_picture(p, pic, pm, v.pictures, radius,
-                      card.initials or initials_of(card.title),
-                      fit=self.picture_fits(card, pm), dim=bool(pm) and not own)
+        self.paint_card_picture(p, pic, pm, own, card, radius)
         pills = card_pills(card, playing)
         start = [pl for pl in pills if pl[0] != "seen"]
         end = [pl for pl in pills if pl[0] == "seen"]
@@ -1445,7 +1644,7 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         p.setFont(tf)
         p.setPen(colour("text"))
         self._shown = _title_with_marks(p, parts["title"], card.title, card.marks,
-                                        QFontMetrics(tf), int(align), rtl)
+                                        QFontMetrics(tf), int(align), rtl, ground)
         if card.line:
             lr = parts["line"]
             p.setFont(lf)
@@ -1455,7 +1654,8 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
 
     def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected) -> None:
         v = self._view
-        paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover, selected)
+        ground = paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover,
+                                   selected)
         pills = card_pills(card, playing)
         parts = list_parts(rect, v.list_picture, pills_width(pills) if pills else 0, rtl,
                            v.list_scale)
@@ -1476,7 +1676,7 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         p.setFont(tf)
         p.setPen(colour("text"))
         self._shown = _title_with_marks(p, QRect(text.x(), y, text.width(), tfm.height()),
-                                        card.title, card.marks, tfm, int(align), rtl)
+                                        card.title, card.marks, tfm, int(align), rtl, ground)
         y += tfm.height()
         if card.line:
             y += TEXT_GAP
@@ -1492,11 +1692,12 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
 
 
 def paint_row_surface(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
-                      playing: bool, hover: bool, selected: bool) -> None:
+                      playing: bool, hover: bool, selected: bool) -> str:
     """A list's rows as one surface: rounded at its first row's top and its
     last row's foot, a hairline between rows (not over the first), hover and
     the chosen row a shade more, the one playing the accent's wash with its
-    bar at the start of the line."""
+    bar at the start of the line. The row's colour (#rrggbb), for what is
+    painted on it."""
     radius = corner_radius(12)
     top = row == 0
     bottom = row == count - 1
@@ -1534,6 +1735,7 @@ def paint_row_surface(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
         p.setBrush(colour("accent"))
         p.drawRoundedRect(bar, 1.5, 1.5)
     p.restore()
+    return fill.name()
 
 
 class CardView(_PaintedView):

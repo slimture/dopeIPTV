@@ -283,19 +283,26 @@ class _LocalWatchMixin:
     def _lw_reread_folder(self, base: str, target: tuple) -> None:
         """The folder read again in slices on the search's own threads, its
         rows made there; nothing shown until it is whole."""
+        from ..core import local_art
         from ..core.local_listing import FolderListing
         from .mw_local import _dir_row, _file_row
+        from .mw_local_nfo import nfo_beside
         listing = FolderListing(base, self.MEDIA_EXTS)
         self._lw_quiet = listing
         token = getattr(self, "_local_list_token", 0)
-        aexts = self.AUDIO_EXTS
+        aexts, vexts = self.AUDIO_EXTS, self.VIDEO_EXTS
         rows: list[dict] = []
         started = self._lw_started
+        names: dict = {}
 
         def job():
             finished = listing.step(self._SEARCH_SLICE)
             made = [_dir_row(i.path) if i.is_dir else _file_row(i.path, aexts, i.size, i.mtime)
                     for i in listing.take()]
+            if "here" not in names and listing.names() is not None:
+                names["here"] = local_art.Names(listing.names() or [])
+            for r in made:
+                nfo_beside(r, names.get("here"), vexts)
             return finished, made
 
         def done(result):
@@ -310,7 +317,10 @@ class _LocalWatchMixin:
             if (token == getattr(self, "_local_list_token", 0) and target == self._lw_target
                     and target == self._lw_what()):
                 try:
+                    # An NFO written or changed there is read again too.
+                    self._nfo_recheck(base)
                     self._lw_apply_folder(rows, listing.missing)
+                    self._local_find_nfo(list(self.all_items or []))
                 except Exception:
                     log.exception("local watch: the folder was not brought up to date")
             self._lw_walk_ended(time.monotonic() - started)
@@ -351,6 +361,13 @@ class _LocalWatchMixin:
                     and (o.get("_size"), o.get("added")) != (r.get("_size"), r.get("added")):
                 o["_size"], o["added"] = r.get("_size"), r.get("added")
                 touched = True
+            if o is not None and o is not r and o.get("_nfo") != r.get("_nfo"):
+                if r.get("_nfo"):
+                    o["_nfo"] = r["_nfo"]          # an NFO written beside it since
+                else:
+                    o.pop("_nfo", None)
+                    from .mw_local_nfo import apply_nfo
+                    touched = apply_nfo(o, None) or touched
         up = lw.diff([r.get("_key") for r in shown if isinstance(r, dict)],
                      [r.get("_key") for r in rows])
         empty = tr("local_gone") if missing else tr("local_empty")

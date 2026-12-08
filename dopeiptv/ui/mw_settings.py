@@ -517,16 +517,18 @@ class _SettingsMixin:
 
     def _favorite_channels_for_guide(self) -> list:
         """The favorite live channels the EPG guide should cover, honoring the
-        currently selected Favorites sub-category (a channel folder, or all)."""
+        currently selected Favorites sub-category (a channel folder, or all);
+        none of a folder locked in any store while the lock is shut."""
         cat = self.cat_list.currentItem()
         data = cat.data(Qt.ItemDataRole.UserRole) if cat else None
         section, group = data if isinstance(data, tuple) else ("all", None)
         if section not in ("chan", "all"):
             return []          # Movies / Series / Trakt: no live EPG
-        exclude = (() if self.parental.session_unlocked
-                   else self.favs.locked_groups())
+        shut = self._fav_shut()
+        if group in shut:
+            return []          # the folder picked is locked while the lock is shut
         return self.favs.items(group if section == "chan" else None,
-                               exclude_groups=exclude)
+                               exclude_groups=shut)
 
     # -- view settings -------------------------------------------------------------
 

@@ -73,6 +73,13 @@ FETCHING_MAX = 4
 PRUNE_MAX = 20_000
 #: A write cut short is let go once it is this old (a write takes seconds).
 PART_AGE_S = 300.0
+#: A cached logo of no channel in the lineup is let go only once it is this
+#: old: a channel that dropped out for a moment keeps its logo.
+PRUNE_AGE_S = 86400.0
+#: ... and, while a lineup leaves a served source out (its list not read),
+#: only once this old - a week: a source's channels never read again do not
+#: keep their logos for good.
+PRUNE_PARTIAL_S = 7 * 86400.0
 _CACHED = re.compile(r"[0-9a-f]{20}\.png")
 #: The guide: channels and seconds a request, programmes a channel.
 GUIDE_CHANNELS = 100
@@ -307,7 +314,7 @@ class Logos:
         self._missed: dict[str, float] = {}
         self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
         self._one: dict[str, threading.Lock] = {}
-        self._prune_keep: set[str] | None = None
+        self._prune_keep: tuple[set[str], float] | None = None
         self._pruning = False
 
     def id_of(self, ch: Any) -> str:
@@ -317,8 +324,13 @@ class Logos:
 
     def _map(self) -> tuple[dict[str, Any], dict[tuple[str, str], str]]:
         """The ids of the lineup as the server holds it now - made once for
-        each lineup it builds."""
+        each lineup it builds. The cache is pruned to it: of a day when
+        every source served is in it, else of a week (one left out of that
+        build - its list not read - keeps its logos that long)."""
         lineup = self.api.home.lineup()
+        with self._lock:
+            new = self._built_for is not lineup
+        whole = self._whole_lineup(lineup) if new else False
         with self._lock:
             if self._built_for is not lineup:
                 by_id: dict[str, Any] = {}
@@ -332,26 +344,45 @@ class Logos:
                 self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
                 # The cache kept to this lineup, on one thread of its own:
                 # a build while it runs hands it the newer lineup's ids.
-                self._prune_keep = set(by_id)
+                self._prune_keep = (set(by_id), PRUNE_AGE_S if whole else PRUNE_PARTIAL_S)
                 if not self._pruning:
                     self._pruning = True
                     threading.Thread(target=self._prune_loop, name="server-logos-prune",
                                      daemon=True).start()
             return self._by_id, self._by_channel
 
+    def _whole_lineup(self, lineup: Any) -> bool:
+        """Whether every source served has a channel in *lineup* - not known
+        (the served sources not read) is not whole."""
+        served = getattr(self.api.home, "served", None)
+        if not callable(served):
+            return True
+        try:
+            want = {str(p.get("id")) for p in served() or [] if isinstance(p, dict)}
+            have = {str(ch.source) for ch in lineup}
+        except Exception as e:  # noqa: BLE001 - not known: not whole
+            log.debug("server: the served sources not read for the logos (%s)",
+                      type(e).__name__)
+            return False
+        missing = want - have
+        if missing:
+            log.debug("server: %d served source(s) not in the lineup - logos of no channel "
+                      "kept a week", len(missing))
+        return not missing
+
     def _prune_loop(self) -> None:
         while True:
             with self._lock:
-                keep, self._prune_keep = self._prune_keep, None
-                if keep is None:
+                asked, self._prune_keep = self._prune_keep, None
+                if asked is None:
                     self._pruning = False
                     return
-            self.prune(keep)
+            self.prune(*asked)
 
-    def prune(self, keep: set[str]) -> int:
-        """The cache's logos of no channel in *keep* (the lineup now) - and
-        what a write cut short left behind - removed: at most PRUNE_MAX
-        entries looked at. How many went. Never raises."""
+    def prune(self, keep: set[str], age_s: float = PRUNE_AGE_S) -> int:
+        """The cache's logos of no channel in *keep* (the lineup now) older
+        than *age_s* - and what a write cut short left behind - removed:
+        at most PRUNE_MAX entries looked at. How many went. Never raises."""
         gone = 0
         try:
             folder = self._dir()
@@ -369,8 +400,8 @@ class Logos:
                     if not entry.is_file(follow_symlinks=False):
                         continue
                     try:
-                        if name.endswith(".part") and now - entry.stat(
-                                follow_symlinks=False).st_mtime < PART_AGE_S:
+                        age = now - entry.stat(follow_symlinks=False).st_mtime
+                        if age < (PART_AGE_S if name.endswith(".part") else age_s):
                             continue
                         os.unlink(entry.path)
                         gone += 1
@@ -394,8 +425,10 @@ class Logos:
     def _dir(self) -> str:
         if self._folder:
             return self._folder
-        from PyQt6.QtCore import QStandardPaths
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        # The app's cache as core/app_folders says - in a demo server its
+        # folder's, never this computer's own.
+        from ..core import app_folders
+        base = app_folders.cache()
         if not base:
             raise OSError("no cache folder")
         return os.path.join(base, "server-logos")
@@ -407,34 +440,60 @@ class Logos:
         try:
             folder = self._dir()
             path = os.path.join(folder, lid + ".png")
-            try:
-                st = os.stat(path, follow_symlinks=False)
-                if time.time() - st.st_mtime < FRESH_S and 0 < st.st_size <= LOGO_MAX:
-                    with open(path, "rb") as f:
-                        data = f.read(LOGO_MAX + 1)
-                    if data.startswith(b"\x89PNG") and len(data) <= LOGO_MAX:
-                        return data
-            except OSError:
-                pass
+            data = self._cached(path)
+            if data is not None:
+                return data
             with self._lock:
-                missed = self._missed.get(lid)
-                if missed is not None and time.monotonic() - missed < MISS_S:
+                if self._missed_now(lid):
                     return None
                 one = self._one.setdefault(lid, threading.Lock())
-            if not self._fetching.acquire(timeout=LOGO_DEADLINE_S):
+            # One request fetches a logo; those asking for it meanwhile wait
+            # for it and read what it left (the cache, or its miss).
+            deadline = time.monotonic() + LOGO_DEADLINE_S
+            if not one.acquire(timeout=LOGO_DEADLINE_S):
                 raise LogoBusy()
             try:
-                with one:
-                    return self._made(ch, lid, folder, path)
-            finally:
-                self._fetching.release()
+                data = self._cached(path)
+                if data is not None:
+                    return data
                 with self._lock:
-                    self._one.pop(lid, None)
+                    if self._missed_now(lid):
+                        return None
+                if not self._fetching.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                    raise LogoBusy()
+                try:
+                    return self._made(ch, lid, folder, path)
+                finally:
+                    self._fetching.release()
+            finally:
+                one.release()
+                with self._lock:
+                    if self._one.get(lid) is one:
+                        del self._one[lid]
         except LogoBusy:
             raise
         except Exception as e:  # noqa: BLE001 - a logo, never a 500
             log.debug("server: a logo not served (%s)", type(e).__name__)
             return None
+
+    @staticmethod
+    def _cached(path: str) -> bytes | None:
+        """The cached copy at *path* while it is fresh, else None."""
+        try:
+            st = os.stat(path, follow_symlinks=False)
+            if time.time() - st.st_mtime < FRESH_S and 0 < st.st_size <= LOGO_MAX:
+                with open(path, "rb") as f:
+                    data = f.read(LOGO_MAX + 1)
+                if data.startswith(b"\x89PNG") and len(data) <= LOGO_MAX:
+                    return data
+        except OSError:
+            pass
+        return None
+
+    def _missed_now(self, lid: str) -> bool:
+        """(under the lock) A logo that could not be had a moment ago."""
+        missed = self._missed.get(lid)
+        return missed is not None and time.monotonic() - missed < MISS_S
 
     def _made(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
         pl = self.api.home.source(ch.source)

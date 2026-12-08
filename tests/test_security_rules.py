@@ -192,6 +192,9 @@ XML_ALLOWED = {
                                                         "picture quality from, checked first"),
     ("core/dash_rewrite.py", "_edits"): ("refuse_dtd", "a DASH manifest whose addresses the "
                                                        "bridge rewrites, checked first"),
+    ("core/nfo.py", "_parse_xml"): ("refuse_dtd", "an NFO beside a person's own video, "
+                                                  "checked first; its depth and elements "
+                                                  "bounded by its own handlers"),
     ("core/svg_safe.py", "_written_again"): ("", "an SVG written out again from what expat "
                                                  "read; its own EntityDeclHandler refuses an "
                                                  "entity that names another or is long"),

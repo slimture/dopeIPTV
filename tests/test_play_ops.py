@@ -11,7 +11,15 @@ on a loop and a channel after it, an address that is no stream, a
 stream whose certificate this core will not check, and no core at all -
 and, with a settings store of the app's (nothing in it written), a channel
 and a film: the defaults every stream is given, deinterlacing Off among
-them as before, then a channel with Automatic chosen (core/deinterlace.py).
+them as before, then a channel with Automatic chosen (core/deinterlace.py) -
+and a web page yt-dlp resolved in the app (core/ytdlp.resolve): its sound
+apart as a track of that file alone with the headers its server wants, a
+web page and a channel after it with none of it, one whose sound is no
+stream not opened, and what was armed taken by a channel that is no web
+page, never by the web page after it; a pair on a libmpv that takes no
+options for a file (not opened) and one stream on it (played plainly), a
+channel after a sound that is no stream was armed (played), and a web
+page's stream started again on the window's surface (its sound again).
 
 tests/playback/play_ops.json holds what mpv was told. When a change to it
 is meant - a new option, another order - write it again with
@@ -90,6 +98,9 @@ class FakeMpv(dict):
 
     def command(self, *a):
         ops.append(["command"] + [norm(x) for x in a])
+        if self.no_options and a[:1] == ("loadfile",) and len(a) > 2:
+            # A libmpv that takes no options for a file (load_with_options).
+            raise SystemError("Invalid value for mpv parameter")
 
     def play(self, url):
         ops.append(["play", url])
@@ -207,13 +218,97 @@ run("settings_film", "http://192.0.2.1/movie/u/p/9.mp4", "Film", 0.0, buffer_key
 run("settings_auto", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
     buffer_key="live:1", before=lambda: p._settings.setValue("video_deinterlace", "auto"))
 p._settings = None
+# A web page the window asked yt-dlp for itself (core/ytdlp.resolve; the
+# window arms it, main_window._play_open): the picture's address loaded
+# with the sound's as an external track and the headers yt-dlp named, for
+# that file alone - a comma, a colon or an equals sign in them their own.
+SOUND = "https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d"
+import logging  # noqa: E402
+
+said: list = []
+
+
+class Said(logging.Handler):
+    # Every word the app logs from here on, at every level, as it was
+    # asked to be said (before any mask): neither address may be in it.
+    def emit(self, record):
+        try:
+            said.append(record.getMessage())
+        except Exception:
+            said.append(str(record.msg))
+
+
+logging.getLogger("dopeiptv").addHandler(Said(logging.DEBUG))
+logging.getLogger("dopeiptv").setLevel(logging.DEBUG)
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it",
+           "Referer": "https://www.youtube.com/", "Accept": "*/*", "Cookie": "SID=no"}
+run("web_split", "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f", "Split",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file(SOUND, HEADERS))
+run("web_after_split", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+run("split_refused", "https://rr1.example.invalid/videoplayback?itag=137", "Refused",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file("-o/etc/x", {}))
+run("channel_after_arm", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=lambda: p.set_web_file(SOUND, HEADERS))
+run("web_after_channel", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+# A libmpv that takes no options for a file: a picture with its sound apart
+# not opened at all (the window hands the page to an external mpv) - one
+# stream alone played as it is, without them, as before.
+object.__setattr__(p.video.mpv, "no_options", True)
+run("split_no_options", "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f", "Split",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file(SOUND, HEADERS))
+run("web_no_options", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+object.__setattr__(p.video.mpv, "no_options", False)
+# A web page's address with the person's own IP address and a token in it,
+# as googlevideo's carry them: a certificate this core will not check, then
+# the file's end as mpv says it and as the poll finds it - each line names
+# the address by its scheme and host alone (core/log.web_site).
+TOKENS = "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h"
+run("web_unchecked", TOKENS, "TLS", web=True, buffer_key="web:https://www.youtube.com/watch?v=t",
+    before=unchecked)
+nerd.apply_stream = unchecked.real
+run("web_tokens", TOKENS, "Ends", web=True, buffer_key="web:https://www.youtube.com/watch?v=t")
+p._eof_seen = False
+p._on_mpv_eof()
+p._eof_seen = False
+object.__setattr__(p.video.mpv, "eof_reached", True)
+p._poll_position()
+object.__delattr__(p.video.mpv, "eof_reached")
+# What was armed is a web page's alone: a sound that is no stream armed
+# before a channel never keeps the channel from playing.
+run("channel_after_bad_arm", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=lambda: p.set_web_file("-o/etc/x", {}))
+# The picture's own thread could not draw (media/video_thread.py): the
+# window's surface plays the stream that was starting again - a web page's
+# with its sound and headers again (one-shot).
+run("fallback_before", "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f", "Split",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file(SOUND, HEADERS))
+embedded.swap_for_fallback = lambda old, wire: old
+p.video.threaded = True
+ops.clear()
+p._video_fallback("the picture's thread could not draw")
+app.processEvents()
+out["fallback"] = {"ok": True, "ops": list(ops), "refusal": p.refusal,
+                   "current": p.current_url, "buffer": bool(p._local_buffer_enabled),
+                   "args": [p._play_args[0], p._play_args[2], p._play_args[3]]}
 print("RESULT" + json.dumps(out), flush=True)
+print("LOGGED" + json.dumps({
+    "leaks": [w for w in ("videoplayback", "itag=", "sig=", "ip=", "203.0.113.9")
+              if any(w in m for m in said)],
+    "lines": [w for w in ("certificate cannot be checked", "eof event", "eof reached")
+              if any(w in m and "https://rr2.example.invalid" in m for m in said)]}), flush=True)
 os._exit(0)
 """
 
 
 @pytest.fixture(scope="module")
-def told(tmp_path_factory):
+def child(tmp_path_factory):
     pytest.importorskip("PyQt6.QtWidgets")
     home = tmp_path_factory.mktemp("play-ops")
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
@@ -229,7 +324,25 @@ def told(tmp_path_factory):
     got = json.loads(line[6:])
     if os.environ.get("DOPEIPTV_WRITE_PLAY_OPS") == "1":
         KEPT.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    return got
+    logged = next((ln for ln in out.stdout.splitlines() if ln.startswith("LOGGED")), None)
+    assert logged, out.stdout[-2000:]
+    return {"told": got, "logged": json.loads(logged[6:])}
+
+
+@pytest.fixture(scope="module")
+def told(child):
+    return child["told"]
+
+
+def test_neither_address_of_a_web_page_is_logged(child):
+    """A web page yt-dlp resolved in the app: nothing of the picture's or
+    the sound's address but their scheme and host - googlevideo's carry
+    tokens and the person's own IP address - in any word the app logs while
+    it plays, is refused, comes to its end or the next plays: the lines
+    that name it (a certificate refused, the end of file as mpv says it and
+    as the poll finds it) said, by the host alone."""
+    assert child["logged"]["leaks"] == []
+    assert child["logged"]["lines"] == ["certificate cannot be checked", "eof event", "eof reached"]
 
 
 def kept() -> dict:
@@ -297,9 +410,10 @@ def test_what_the_record_says_holds():
     # Without a settings store nothing of the defaults is told at all.
     for way in ("live", "movie_resume", "tracks"):
         assert not any(o[:2] == ["set", "deinterlace"] for o in k[way]["ops"]), way
-    u = k["unchecked"]
-    assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"]
-    assert not any(o[0] == "play" for o in u["ops"])
+    for way in ("unchecked", "web_unchecked"):
+        u = k[way]
+        assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"], way
+        assert not any(o[0] == "play" or o[:2] == ["command", "loadfile"] for o in u["ops"]), way
     # A film after one played faster starts at normal speed, before its
     # load; no other stream is told a speed at all.
     sp = k["speed"]["ops"]
@@ -307,3 +421,56 @@ def test_what_the_record_says_holds():
     for way, rec in k.items():
         if way != "speed":
             assert not any(o[:2] == ["set", "speed"] for o in rec["ops"]), way
+    # A web page yt-dlp resolved in the app: one load of the picture's
+    # address with the web page's file options, the sound's address as an
+    # external track and the user agent and referrer yt-dlp named - each
+    # holding a comma, an equals sign or a space quoted by its length, so
+    # nothing in it is read as loadfile's own - and
+    # neither the cookie nor any other header; never an edit list.
+    split = k["web_split"]
+    loads = [o for o in split["ops"] if o[0] == "command" and o[1] == "loadfile"]
+    assert split["ok"] and len(loads) == 1, split["ops"]
+    url, opts = loads[0][2], loads[0][-1]
+    assert url == "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f"
+    sound = "https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d"
+    agent = "Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it"
+    assert f"audio-files-append=%{len(sound)}%{sound}" in opts
+    assert f"user-agent=%{len(agent)}%{agent}" in opts
+    assert "referrer=https://www.youtube.com/" in opts      # nothing of loadfile's own in it
+    assert "demuxer-lavf-o=" in opts and "SID" not in opts and "Accept" not in opts
+    assert not any("edl://" in str(o) for o in split["ops"])
+    assert split["ops"][-1] == ["pause", False]
+    # Its sound no stream: neither is opened. What was armed is taken by
+    # the next play() whatever it opens - a channel too, which uses none of
+    # it -, and no stream after it hears of the sound or the headers.
+    assert not k["split_refused"]["ok"] and k["split_refused"]["ops"] == []
+    # A libmpv that takes no options for a file: the picture with its sound
+    # apart is not opened alone - both loads refused, the stream before
+    # stopped, no plain play; play() says so and the window hands the page
+    # to an external mpv. One stream alone plays without them, as before.
+    # The stream starting again on the window's surface: the web page's
+    # sound and headers with it, as they were.
+    again = [o for o in k["fallback"]["ops"] if o[:2] == ["command", "loadfile"]]
+    first = [o for o in k["fallback_before"]["ops"] if o[:2] == ["command", "loadfile"]]
+    assert len(again) == 1 and again == first and "audio-files-append=" in again[0][-1]
+    # A sound that is no stream armed before a channel: the channel plays.
+    bad = k["channel_after_bad_arm"]
+    assert bad["ok"] and ["play", "http://192.0.2.1/live/u/p/1.ts"] in bad["ops"]
+    nop = k["split_no_options"]
+    tries = [o for o in nop["ops"] if o[:2] == ["command", "loadfile"]]
+    assert not nop["ok"] and nop["current"] is None and nop["refusal"] == ""
+    assert len(tries) == 2 and all("audio-files-append=" in o[-1] for o in tries)
+    assert nop["ops"][-1] == ["command", "stop"]
+    assert not any(o[0] == "play" for o in nop["ops"])
+    one = k["web_no_options"]
+    assert one["ok"] and one["ops"][-2:] == [
+        ["play", "https://rr1.example.invalid/videoplayback?itag=22"], ["pause", False]]
+    for way, rec in k.items():
+        if way not in ("web_split", "split_no_options", "fallback_before", "fallback"):
+            assert not any("audio-files" in str(o) or "rr1.example.invalid/videoplayback?itag=140"
+                           in str(o) for o in rec["ops"]), way
+            assert not any("user-agent=" in str(o) or "referrer=" in str(o)
+                           for o in rec["ops"] if o[:2] == ["command", "loadfile"]), way
+    for way in ("web_after_split", "web_after_channel"):
+        loads = [o for o in k[way]["ops"] if o[:2] == ["command", "loadfile"]]
+        assert len(loads) == 1 and "demuxer-lavf-o=" in loads[0][-1], way

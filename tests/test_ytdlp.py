@@ -443,7 +443,7 @@ def test_the_stream_asked_of_yt_dlp_itself(tmp_path):
         " \"url\": \"https://video.example/live.m3u8\", \"http_headers\": {\"User-Agent\": \"X\"}}'"))
     fake.chmod(0o755)
     info = ytdlp.resolve(str(fake), "https://www.twitch.tv/somechannel")
-    assert info == {"url": "https://video.example/live.m3u8",
+    assert info == {"url": "https://video.example/live.m3u8", "audio": "",
                     "title": "somechannel - Night stream", "live": True,
                     "headers": {"User-Agent": "X"}}
     args = log.read_text().split()

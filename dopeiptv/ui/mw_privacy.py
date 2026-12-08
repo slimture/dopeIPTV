@@ -5,6 +5,7 @@ and what clearing refreshes."""
 
 from __future__ import annotations
 
+import os
 import sys
 
 from PyQt6.QtCore import QEvent, QObject, Qt, QTimer
@@ -35,18 +36,50 @@ class _Follow(QObject):
         return False
 
 
+def every_name(item: dict | None, folder: bool = False) -> tuple[str, ...]:
+    """Every name the title of *item* (a row) goes by: what its row shows and
+    is looked up by, an NFO's title (ui/mw_local_nfo.py) and the file name's
+    guess kept beside it, its series' or show's; for one of the person's own
+    files the file name's cleaned title too, and with *folder* the folder it
+    lies in - a film's own folder is a row of its own, looked up by its name
+    (ui/mw_local.py ``_dir_row``)."""
+    if not isinstance(item, dict):
+        return ()
+    names = [item.get(k) for k in ("name", "title", "_clean_title", "_nfo_title",
+                                   "_series_title", "_episode_of")]
+    guess = item.get("_guess")
+    if isinstance(guess, dict):
+        names += [guess.get("name"), guess.get("_clean_title")]
+    path = item.get("_path")
+    if item.get("_kind") == "local" and isinstance(path, str) and path:
+        from .mw_local_library import clean_title
+        stem = item.get("_filename")
+        stem = stem if isinstance(stem, str) and stem else \
+            os.path.splitext(os.path.basename(path))[0]
+        names.append(clean_title(stem)[0])
+        if folder:
+            own = os.path.basename(os.path.dirname(path))
+            names += [own, clean_title(own)[0]]
+    out: list[str] = []
+    for n in names:
+        if isinstance(n, str) and n.strip() and n not in out:
+            out.append(n)
+    return tuple(out)
+
+
 def note_titles(ctx: dict | None) -> None:
     """The names what just began to play goes by (*ctx*: the window's
     _last_playback, or a cast's context), said to core/privacy right after
     playback_started: for a private playback nothing is asked about them
-    elsewhere (TMDB) while it lasts."""
+    elsewhere (TMDB) while it lasts - by any of them (``every_name``): a
+    row that shows the file name's guess where the one played showed its
+    NFO's title, the folder a film lies in."""
     try:
         lp = ctx or {}
         item = lp.get("item") if isinstance(lp.get("item"), dict) else {}
         series = lp.get("series_ctx") if isinstance(lp.get("series_ctx"), dict) else {}
         privacy.playback_titles(
-            lp.get("title"), item.get("name"), item.get("title"),
-            item.get("_clean_title"), item.get("_series_title"),
+            lp.get("title"), *every_name(item, folder=True),
             series.get("name"), series.get("title"))
     except Exception:
         log.debug("private viewing: titles", exc_info=True)

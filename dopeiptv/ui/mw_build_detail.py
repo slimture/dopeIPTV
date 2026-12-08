@@ -159,6 +159,10 @@ class _BuildDetailMixin:
             self.player.finished.connect(self._discord_finished)
             self.player.finished.connect(self._ms_finished)
             self.player.finished.connect(self._on_player_finished)
+            # After it: a direct hold told to the home server for what played
+            # to its end (mw_home_watch) - the next episode asked for there
+            # takes its place.
+            self.player.finished.connect(self._hsw_finished)
             self.player.next_episode.connect(self._play_next_episode)
             # Keep the poster overlay's play/pause/stop glyph in sync with the
             # player (guarded: the overlay is built later in this constructor).

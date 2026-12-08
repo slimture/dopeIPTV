@@ -905,6 +905,24 @@ which Linux never loads.
 | Docs | What changed for every Mac user, not only the demo, was not said | low | SECURITY.md and FEATURES.md say it |
 | Tests | The fake Mac's run needed QtNetwork to load on Linux; app.py was exempt from the folders rule as a whole file | low | Each fixed |
 
+## December 2026 - the tuner's door when server mode is first turned on
+
+Found by reviews of the server's settings over its API, in the code that
+was already out. Nerd's server card stored the switch alone when server
+mode was turned on for the first time, so the server's first start read
+the switch as one from before 1.6.9 and stored the open door - every
+device on this computer's networks could use the tuner without its token,
+while the card said nobody and the window's card then said it was kept
+from before 1.6.9.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a switch from before 1.6.9 is still the server's to settle |
+| The window's card | The open tuner's card stayed up after "nobody" was chosen in Settings; its "Close it", answered late, let in by address the devices that had used the tuner (since 1.6.11) | medium | The card goes once the door is no longer open to every device; "Close it" acts only on a door still open |
+| Those it opened for | The card those versions showed called the open tuner a setting from before 1.6.9, so a person who dismissed it may never have chosen it | medium | Said once more, with honest words, to anyone told before whose tuner is still open to every device (the maintainer's choice); the server's log line says the same |
+| A restore | Found by the review of this fix: a restore that put back an open tuner on a computer already told kept the mark, so nothing was said | medium | The mark lets go when server mode is put back; a card gone unanswered sets no mark |
+| A restore without server mode | A backup that brought no server mode took the door away and left the server's device id, which `dopeiptv --server` reads as a server from before 1.6.9 - every device | medium | The door stays as here and none comes by itself; the window's card never infers an open door from a device id |
+
 ## December 2026 - the server starts with the computer
 
 Reviewed before it went in, three times over. It starts this very copy as
@@ -923,3 +941,57 @@ never written into one.
 | Trust | A checkout's package judged by its top folder alone; a symlinked unit folder; a file gone mid-walk | low | The whole package walked, links refused; the link's target judged; a vanished file skipped |
 | Changes | A failed re-enable deleted a working unit; the update hook could raise after the swap; a program merely missing moved the unit | low | The previous unit put back; the hook never raises; moved only from the old file |
 | Portal | A failed subscription, a listener freed on the wrong thread, an unheard answer, the exit held | low | Each checked; an unheard answer is "unknown" and Reset all still asks |
+
+## December 2026 - watching through the server
+
+Reviewed before it went in, nine times over, server and window apart, each round's fixes checked by the next. A
+device watches a live channel through the home server's own rewind buffer -
+one provider connection however many watch - with a session read by its
+token or a 128-bit key kept only as its hash; anything else it plays straight
+from the provider is told to the server as a hold, so the account's limit is
+counted in one place. The window's playback path asks the server first for a
+source it serves, and never for one it does not.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| One connection | A refused channel change could take its old channel back over the limit - a live channel of the same key overwritten, a count not made when the channel it meant to join went meanwhile, the box's tuners not asked | medium | The viewer put back on a live channel of its key, else counted again and the box asked before anything opens; never opened on a count it did not make |
+| One connection | A recording due before the server's counts arrived opened its own connection beside a device's | medium | It waits for the counts, then is judged by them; what is at hand only when the server is known down |
+| One connection | A refused zap, a reconnect, a film's end, a play while the server was away: holds ended too early, never told, told twice, or a needless question and two connections for seconds | medium | A hold ends only after what replaces it opened, an untold one is told once the server is back, one at a time; this computer's own ended connections taken out of the counts before it asks |
+| Private viewing | A device's private session could reach the server's disk, keep its name in a log line, or turn the host's own picture private when both shared a channel | medium | In memory or not at all; a device's private mark kept apart from the host's; nothing named before it is marked |
+| Logos | Fetched by the server for its devices: redirects, logins, home addresses, the cache outside a demo's folder | medium | The source's route, redirects by hand, headers only to its own server, never with a login, never home or this computer for an internet source; PNG re-encoded, SVG never decoded; capped in size and time; the cache in core/app_folders |
+| Stability | The window's thread waited up to 2 s for the server's counts, every minute from the recorder; a channel the server refused never reconnected; the loading indicator stayed; a held answer replaced a channel picked meanwhile | medium | Late answers posted back to the window's thread, never waited for from the recorder; reconnects go on; each ask owns its indicator and is dropped once stale |
+| Questions | The recording guards' answers carried out before the server could refuse; a stale answer started a recording; the tuner question counted a recording the answer stops | low | Asked first, carried out only once the play goes ahead and only for the recordings asked about; without a served source the old order exactly |
+| Scope | Who holds the account named to devices that should not see it; a kids profile's or a locked category's title in a hold | low | Without the record scope only "the server"; titles only where the lists would show them |
+| Counts | One blocking call per source per status request; a failed count read as 0; tuners.changed with a stale count | low | Cached two seconds, one ask at a time, the last good value kept, events only with fresh counts |
+| One connection | The desktop did arithmetic on the server's counts after its own ends: a channel another device still watched read as freed, so on a limit of 1 a film opened beside it unasked | high | No arithmetic on the counts: after an own end they are marked not known and asked again, the end waited for on its way; only a direct hold's own end is taken out, as a hold is never shared |
+| One connection | Counts after Stop or a zap kept an ended session for minutes: a waiting download never resumed, a running one stopped on each zap; this computer's own session counted on a cast, so it asked every time | medium | Asked once after each own end; readers that ask nothing wait quietly while counts are marked; the player's own session freed for a cast of it |
+| One connection | A recording that had to make way did not stop a player reading through the server; a cast, a multiview cell or a recording taking over left the server's channel open for its grace; external players not all counted, an ended one's hold kept | medium | The player stopped either way; the session ended at once unless another device watches it; every external player counted, its hold ended before the gates ask |
+| One connection | An external player's hold handed on across sources; the player's channel read as freed when the server's word on another device watching it had not come | medium | Handed on only within its source; the channel counted as kept unless the word is fresh; a recording never stops a channel another device watches - it is held and said |
+| One connection | Every device could hold one connection per served source, so a TV asking each source in turn held every account | medium | One hold in all for any device but the desktop; the desktop's only on sources served to it, never over the source's limit, a renewal ended once its source is not served; the cap binds again |
+| One connection | Counts over a minute old that did not come in time decided without a question; a recording's wait for the word decided on the wall clock and asked again in a storm at its deadline | medium | Not known, so the question that already exists is asked; one ask at a time, a monotonic clock, the recording held and said, decided once the word comes |
+| Privacy | An address opened by hand could be told to the server as a hold, its title with a login in it | medium | Never told; a hold's title never carries a login |
+| Server | A channel gone between two locks joined without the box or the guards asked; private viewing begun while the box was asked not respected in the tuner's name; a dead session set apart for nothing; three failed counts said as a full account | low | Asked again before a connection opens; named as each line is written; set apart only once the device's session exists; 503 unavailable |
+| Honest limit | A device that joins within two seconds of the word being asked can go unseen, so the desktop may open one connection more | info | Written down in the design note; an ask on the server that holds only if there is room would close it - assessed and left for a later round (docs/MAINTAINING.md) |
+| One connection | Found by the check after the ninth round: any device but the desktop has one kind of hold for every source, and an ask of a second source made while one of the first was on its way took the first's answer - the second source never counted | medium | The waiting ask compares the source too; it waits, then holds its own |
+| One connection | Found by the same check: a desktop paired as a kids device was told every served source but its hold refused on one its lineup had no channel of, so the film it played there was never counted and a TV could open that source past its limit | medium | The desktop's hold is taken on any source the server serves, kids or not, never over the source's limit |
+| One connection | Found by the same check: three tries that could not be counted, now a 503 rather than a full account, made the desktop play on counts held | medium | A server that answers it is busy is up and its account being taken: asked, never played on counts held |
+| One connection | An external player's hold refused for the source's limit after the core failed, or after going over and stopping the player, untold until the next tick; old counts with a slow server ask the "not known" question after a quiet spell | low | Written down for the later round (docs/MAINTAINING.md) |
+
+## December 2026 - favourite folders' marks, Home's favourites (#75), the trailer, NFO files
+
+Each reviewed before it went in, then the three together once more after
+their fixes. What came of it:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Private viewing | NFO files: a title playing privately could still be looked up on TMDB by another name its row goes by (the NFO's own title, its original title, the folder's) | high | Every name a row goes by is the private playback's (`privacy.more_titles`); the worker checks them all before any request |
+| Outside data | NFO files read without bounds on size, nesting and text; a guide or NFO declaring an escape codec (`unicode_escape`, `undefined`) went past the encoding check | medium | `NFO_MAX`, no DTD, depth and element caps, text capped as it is read, ids by strict patterns, numbers in range; `safe_xml` refuses the `*_escape` and `undefined` codecs |
+| Local files | A cache file written without `O_NOFOLLOW` or a part file; lone surrogates in a name broke the write | medium | `core/cache_file.py`: 0600, `O_NOFOLLOW`, a part file and an atomic replace; surrogates written as "?" |
+| Trailer | A web page's parts with fragments (DASH segments) and an answer naming a home or loopback address could be handed to the player | low | yt-dlp's format filter refuses fragments, checked again on the answer; its addresses judged as an internet source's (`stream_address.refusal(internet=True)`) |
+| Trailer | An external track's title was its address - a web page's sound holds tokens and the person's IP address - in the menus, TV mode, multiview and the phone sheet | medium | `media/tracks.shown_title`: no title for a track whose file is an address |
+| Trailer | Found by the joint review: a web page sent from the window to a multiview cell was opened with the active source's headers, user agent and proxy, through the bridge - the provider's token sent to the video host | high | The cell knows what the docked stream is (`_alone`: a web page or an address opened from outside the lists) and gives neither the source's options, a web page never the bridge; the cast window names tracks as the menus do |
+| Favourites | A folder locked in one source showed its titles elsewhere; the lock shut or opened was not followed outside the category column; the guide's favourite channels kept a locked folder's | medium | One lock for a folder across sources; `ParentalControl.on_change` followed everywhere; locked folders left out of the guide's favourites |
+| Favourites | A badge's star unreadable on light themes; a colour Qt cannot read drew black | low | `BADGE_STAR` at 7:1 on every theme; any spelling Qt reads |
+| Home (#75) | Found by the joint review: Series' ★ folder followed Series' recently-updated default while Home showed the same folder in the person's own order; an order chosen in 1.7.3 for a ★ row was lost | low | A ★ folder never takes that default; 1.7.3's choice carried over once to the folder's one order |
+| Home (#75) | Found by the joint review: with a page opened over Home, the poster's button played the list's row under Home rather than what the column showed | low | It plays what the column shows |
+| Honest limit | A guide or NFO declaring UTF-16 together with an escape codec is not checked for the codec; no DTD gets through either way | info | Left for the next security round (docs/MAINTAINING.md) |

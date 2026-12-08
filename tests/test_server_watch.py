@@ -120,7 +120,8 @@ def test_a_direct_hold_renewed_and_ended(watching):  # noqa: F811
     p = _paired(api)
     sid = sw.hold_direct(p, "p1", title="A film (2021)")
     assert sid.startswith("s_") and home.restream.in_use() == 1
-    assert sw.renew(p, sid) is True
+    got = sw.renew(p, sid)
+    assert got and got.shared is None, "a direct hold shares nothing"
     again = sw.hold_direct(p, "p1")
     assert again != sid and home.restream.in_use() == 1, "one per device, the older replaced"
     assert sw.renew(p, sid) is False, "the older one is gone: a 404"
@@ -130,6 +131,30 @@ def test_a_direct_hold_renewed_and_ended(watching):  # noqa: F811
     assert sw.room(one, None) is False and sw.room(one, None, own_direct=1, here=1) is False
     assert sw.end(p, again) and home.restream.in_use() == 0
     assert sw.renew(p, "not a session") is False and sw.end(p, "") is False
+
+
+def test_renew_says_whether_another_device_watches_and_the_own_sessions_are_listed(
+        watching, monkeypatch):  # noqa: F811
+    home, api, _host, _prov = watching
+    monkeypatch.setattr(home, "limit", lambda _pid: 2)  # the desktop's two holds on one source
+    desk, tv = _paired(api, name="Desk"), _paired(api, name="TV")
+    mine = sw.open_session(desk, "p1", "1")
+    assert sw.renew(desk, mine.session).shared is False
+    theirs = sw.open_session(tv, "p1", "1")
+    assert sw.renew(desk, mine.session).shared is True, "the TV watches it too"
+    ext = sw.hold_direct(desk, "p1", external=True)
+    own = sw.hold_direct(desk, "p1")
+    assert home.restream.in_use() == 3, "the channel, and both holds beside each other"
+    assert sw.own_sessions(desk) == [(mine.session, "p1")], "no hold, no other device's"
+    assert sw.own_sessions(tv) == [(theirs.session, "p1")]
+    admin = _paired(api, "admin", name="Laptop")
+    assert sw.own_sessions(admin) == [], "an admin is listed every device's: none its own"
+    adm = sw.open_session(admin, "p1", "1")
+    assert sw.own_sessions(admin) == [(adm.session, "p1")]
+    assert sw.end(admin, adm.session)
+    for sid in (mine.session, theirs.session, ext, own):
+        assert sw.end(desk if sid != theirs.session else tv, sid)
+    assert sw.own_sessions(desk) == []
 
 
 def test_a_private_session_without_memory_is_said_as_such(watching):  # noqa: F811
@@ -265,3 +290,69 @@ def test_only_watching_connects_within_two_seconds_a_recording_s_file_as_before(
         sl.open_file(p, "r_" + "a" * 20)
     assert made[0] == (sl.STREAM_TIMEOUT, sl.CONNECT_TIMEOUT)
     assert made[1] == (sl.STREAM_TIMEOUT, None), "a recording's file keeps its old timeout"
+
+
+def test_the_counts_are_stamped_with_the_ask_s_start_not_its_answer(monkeypatch):
+    # The window compares that stamp with this computer's own ends, sessions
+    # and holds: an answer stamped late would be taken to know of an end made
+    # while it was on its way.
+    order: list = []
+    clock = iter([10.0, 20.0, 30.0])
+
+    def tick():
+        t = next(clock)
+        order.append(("clock", t))
+        return t
+
+    def request(paired, method, path, **kw):
+        order.append(("asked", path))
+        return {"tuners": {"sources": [{"source": "p1", "in_use": 1, "limit": 2}]}}
+    monkeypatch.setattr(sl, "request", request)
+    c = sw.counts(object(), clock=tick)
+    assert order == [("clock", 10.0), ("asked", "/api/v1/status")]
+    assert c.at == 10.0 and c.of("p1").in_use == 1
+
+
+def test_an_end_at_once_lets_the_channel_go_there_now(watching):  # noqa: F811
+    """D2: this computer hands the stream to a connection of its own (a cast,
+    a multiview cell, a recording): its session ended with ``at_once`` lets
+    the channel's connection go now - a plain end keeps the server's grace."""
+    home, api, _host, _prov = watching
+    home.restream.grace = 30.0
+    p = _paired(api)
+    s = sw.open_session(p, "p1", "1")
+    assert sw.end(p, s.session) and home.restream.in_use() == 1, "its grace"
+    s = sw.open_session(p, "p1", "1")
+    assert sw.end(p, s.session, at_once=True) and home.restream.in_use() == 0
+
+
+def test_a_hold_s_title_never_carries_a_login(monkeypatch):
+    # D-M2: the one body that asks the server for a hold (every hold of the
+    # window's - a film, an episode, an external player, the tick's - goes
+    # through sw.hold_direct): whatever its title was made of, an address
+    # goes as its host alone and no login, a source's own password neither.
+    import pathlib
+    import re
+
+    from dopeiptv.core import log
+    sent = []
+
+    def request(_paired, _method, _path, body=None, **_k):
+        sent.append(body)
+        return {"session": "s_" + "1" * 20, "direct": True}
+    monkeypatch.setattr(sl, "request", request)
+    log.register_secrets("hunter22xyz")
+    for title in ("http://alice:s3cret@203.0.113.9:8080/", "alice:s3cret@203.0.113.9:8080",
+                  "rtsp://admin:s3cret@10.0.0.5:554/live", "News hunter22xyz",
+                  "http://h.example/get.php?username=alice&password=s3cret",
+                  "x.ts?token=s3cretTOKEN1"):
+        sw.hold_direct(object(), "p1", title=title)
+        said = sent[-1].get("title", "")
+        assert "s3cret" not in said and "hunter22xyz" not in said, (title, said)
+        assert not re.search(r"[^\s/:@]+:[^\s/@]+@", said), (title, said)
+    assert sent[0]["title"] == "http://203.0.113.9:8080"
+    assert sw.hold_direct(object(), "p1", title="Film 9001") and sent[-1]["title"] == "Film 9001"
+    root = pathlib.Path(sw.__file__).resolve().parents[1]
+    asks = [str(p.relative_to(root)) for p in root.rglob("*.py")
+            if re.search(r'["\']direct["\']:\s*True', p.read_text(encoding="utf-8"))]
+    assert sorted(asks) == ["core/server_watch.py", "services/server_sessions.py"], asks

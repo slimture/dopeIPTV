@@ -213,6 +213,7 @@ def test_enter_on_the_recordings_questions_keeps_the_recording(app):
         _choice_dialog = _RecordingMixin._choice_dialog
         _rec_ask_stop = _RecordingMixin._rec_ask_stop
         _guard_buffer_switch = _RecordingMixin._guard_buffer_switch
+        _guard_buffer_ask = _RecordingMixin._guard_buffer_ask
         _with_conn_warning = _RecordingMixin._with_conn_warning
 
     done: list = []

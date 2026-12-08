@@ -32,10 +32,21 @@ each slot taken under the lock before the channel is asked for.
 device) is a hold without a stream: the device plays something of a served
 source without the server (a film, catch-up, an external player) and says
 so, so the count is right and other devices are told the connection is
-taken. Never refused - it plays anyway, its person asked first -, one per
-device (a new one replaces the older), ended unless renewed (``GET
-sessions/<id>``) within ``DIRECT_IDLE_S``; never let go by the server
-(core/restream.py's ``make_room``).
+taken. Never refused for the account - it plays anyway, its person asked
+first -, one per device and kind - and for the desktop app per source too
+(a new one replaces the older, so it is no new hold for the caps; one ask
+of a kind at a time, those asked meanwhile waiting for it and the same ask
+taking its answer): the device's own player's, and with ``"external":
+true`` - a device paired as the desktop app alone, the one that starts
+other players - an external player's beside it (each counted as the
+connection it is; two players on two accounts two holds); the desktop's
+never more on one source than its account allows; held only on a source
+served to the device (a kids device: one its lineup has a channel of; the
+desktop app any of the server's, as `/api/v1/sources` lists them), and
+a renewal once it is not ends it; a device's holds and sessions together
+at most its tuners and ``HOLD_KINDS`` more, the server's all SESSIONS_MAX;
+ended unless renewed (``GET sessions/<id>``) within ``DIRECT_IDLE_S``;
+never let go by the server (core/restream.py's ``make_room``).
 
 A private session (``"private": true``, the client's private viewing) is
 private to its end: in memory on the server or not at all (``409
@@ -90,6 +101,12 @@ ALIVE_S = 5.0
 WRITE_S = 30.0
 #: Sessions on the server at most, whatever the tuners.
 SESSIONS_MAX = 256
+#: Direct holds a device may have beside its sessions: its player's and an
+#: external player's.
+HOLD_KINDS = 2
+#: The kind of device that may hold for an external player: the desktop app
+#: (core/server_link.pair), the one that starts other players.
+EXTERNAL_KIND = "desktop"
 _ID = re.compile(r"s_[0-9a-f]{20}")
 _STREAM = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -130,6 +147,7 @@ class Session:
     private: bool = False
     direct: bool = False
     title: str = ""
+    external: bool = False      # a direct hold of an external player, beside the device's own
     key: bytes = field(default=b"", repr=False)
     viewer: Any = None
     held: Any = None
@@ -138,6 +156,18 @@ class Session:
     reading: int = 0
     gen: int = 0
     ended: str = ""
+
+
+@dataclass(eq=False)
+class _HoldAsked:
+    """A direct hold of one device, kind and source on its way: one at a
+    time - those asked meanwhile wait for it, and the same ask (source,
+    privacy and title alike) takes its answer. Any device but the desktop
+    has one kind for every source, so its source is compared too."""
+    private: bool
+    title: str
+    source: str = ""
+    answer: tuple[int, dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +179,7 @@ class Asked:
     direct: bool = False
     title: str = ""
     replaces: str = ""
+    external: bool = False
 
 
 def read_ask(body: Any) -> Asked:
@@ -171,11 +202,18 @@ def read_ask(body: Any) -> Asked:
     title = body.get("title")
     if title is not None and not isinstance(title, str):
         raise _api_error(422, "invalid", "title is text", field="title")
+    external = body.get("external", False)
+    if not isinstance(external, bool):
+        raise _api_error(422, "invalid", "external is true or false", field="external")
     if direct:
         if replaces is not None:
             raise _api_error(422, "invalid", "a direct hold replaces the device's own by itself",
                              field="replaces")
-        return Asked(source, private=private, direct=True, title=plain(title))
+        return Asked(source, private=private, direct=True, title=plain(title),
+                     external=external)
+    if external:
+        raise _api_error(422, "invalid", "external goes with a direct hold alone",
+                         field="external")
     stream = body.get("stream")
     if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
         stream = str(stream)
@@ -196,6 +234,10 @@ class Sessions:
         self._by_id: dict[str, Session] = {}
         #: Slots taken by a POST still asking for its channel, per device.
         self._asking: dict[str, int] = {}
+        #: Of those, the direct hold asked of each device, kind and source -
+        #: one at a time (``_hold_done`` tells those waiting it is through).
+        self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
+        self._hold_done = threading.Condition(self._lock)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -353,11 +395,15 @@ class Sessions:
                         kept=True, device=dev.name, device_id=dev.id,
                         replacing=old.viewer if old is not None else None)
         except PrivateUnavailable as e:
-            raise _api_error(409, "private_unavailable",
+            err = _api_error(409, "private_unavailable",
                              "the server has no memory out of a disk's reach for a private "
-                             "stream") from e
+                             "stream")
+            self._old_ended(r, old, err)
+            raise err from e
         except Busy as b:
-            raise self._refusal(dev, ch.source, b) from b
+            err = self._refusal(dev, ch.source, b)
+            self._old_ended(r, old, err)
+            raise err from b
         if not r.first_data(v):
             # Refused (a page, a message) or silent: the device is told so
             # and the session it would leave plays on - opened again where
@@ -394,39 +440,139 @@ class Sessions:
             out["replaced"] = old.id
         return 201, out
 
+    def _old_ended(self, r: Any, old: Session | None, err: Exception) -> None:
+        """A refused change whose old channel's connection went first and
+        could not be opened again: *old* ended, and *err* says so."""
+        if old is None or old.viewer is None or not r.viewer_gone(old.viewer):
+            return
+        self.end(old, "its channel could not be opened again", at_once=True)
+        extra = getattr(err, "more", None)
+        if isinstance(extra, dict):
+            extra["ended"] = old.id
+
     def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
+        if asked.external and dev.kind != EXTERNAL_KIND:
+            # Only the desktop app starts other players: from anything else
+            # a second connection counted with nothing read.
+            raise _api_error(422, "invalid", "an external player's hold is the desktop app's",
+                             field="external")
+        if not self._serves(dev, asked.source):
+            raise _api_error(404, "not_found", "no such source")
         r = self._restream()
-        before = [s for s in self.of_device(dev.id) if s.direct]
-        try:
-            h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
-        except Busy as b:
-            raise _api_error(503, "unavailable", b.detail) from b
-        now = self._clock()
-        s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
-                    private=asked.private, direct=True,
-                    title="" if (dev.kids or asked.private) else asked.title,
-                    held=h, created=now, seen=now)
+        home = self.api.home
+        most = max(1, int(home.total())) + HOLD_KINDS
+        # The desktop's holds are one per kind and source, any other
+        # device's one in all, whatever its source (9.3).
+        kind = (dev.id, asked.external, asked.source if dev.kind == EXTERNAL_KIND else "")
+        limit = max(1, int(home.limit(asked.source)))
+        title = "" if (dev.kids or asked.private) else asked.title
         with self._lock:
-            self._by_id[s.id] = s
-        for old in before:
-            self.end(old, "replaced by its device")
-        self._started()
-        out = self._view(s, dev, key=None)
-        if before:
-            out["replaced"] = before[-1].id
-        return 201, out
+            while (busy := self._asking_hold.get(kind)) is not None:
+                # One ask of a kind at a time: the same ask takes its answer.
+                def through(b: _HoldAsked | None = busy) -> bool:
+                    return self._asking_hold.get(kind) is not b
+                if not self._hold_done.wait_for(through, WRITE_S):
+                    raise _api_error(503, "unavailable", "the server is busy",
+                                     headers={"Retry-After": "10"})
+                if busy.answer is not None and (busy.private, busy.title, busy.source) == (
+                        asked.private, title, asked.source):
+                    return busy.answer[0], dict(busy.answer[1])
+            # Its own older hold of the kind is replaced: no new hold, so
+            # not counted.
+            same = sum(1 for x in self._by_id.values() if self._same_hold(x, kind))
+            mine = sum(1 for x in self._by_id.values() if x.device_id == dev.id) - same
+            asking = self._asking.get(dev.id, 0)
+            if mine + asking >= most or len(self._by_id) - same + sum(
+                    self._asking.values()) >= SESSIONS_MAX:
+                raise _api_error(409, "too_many_sessions",
+                                 "this device holds as many sessions as it may")
+            on_source = sum(1 for x in self._by_id.values()
+                            if x.direct and x.device_id == dev.id and x.source == asked.source
+                            and not self._same_hold(x, kind)) + \
+                sum(1 for k in self._asking_hold if k[0] == dev.id and k[2] == asked.source)
+            if on_source >= limit:
+                raise _api_error(409, "too_many_sessions",
+                                 "this device holds as many connections to this source as "
+                                 "its account allows")
+            self._asking[dev.id] = asking + 1
+            ask = self._asking_hold[kind] = _HoldAsked(asked.private, title, asked.source)
+        try:
+            try:
+                h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
+            except Busy as b:
+                raise _api_error(503, "unavailable", b.detail) from b
+            now = self._clock()
+            s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
+                        private=asked.private, direct=True, title=title,
+                        external=asked.external, held=h, created=now, seen=now)
+            with self._lock:
+                # One hold per device and kind (the desktop's per source):
+                # its player's, and an external player's beside it - each
+                # replaces every older one of its own kind under the one
+                # lock. An external player on another account is held
+                # beside it.
+                self._by_id[s.id] = s
+                before = [x for x in self._by_id.values()
+                          if x is not s and self._same_hold(x, kind)]
+            for old in before:
+                self.end(old, "replaced by its device")
+            self._started()
+            out = self._view(s, dev, key=None)
+            if before:
+                out["replaced"] = before[-1].id
+            ask.answer = (201, out)
+        finally:
+            with self._lock:
+                n = self._asking.get(dev.id, 0) - 1
+                if n > 0:
+                    self._asking[dev.id] = n
+                else:
+                    self._asking.pop(dev.id, None)
+                if self._asking_hold.get(kind) is ask:
+                    del self._asking_hold[kind]
+                self._hold_done.notify_all()
+        return 201, dict(out)
+
+    @staticmethod
+    def _same_hold(x: Session, kind: tuple[str, bool, str]) -> bool:
+        """Whether *x* is a direct hold of device, kind and source *kind* -
+        "" for its source: of any source."""
+        return x.direct and (x.device_id, x.external) == kind[:2] and kind[2] in ("", x.source)
+
+    def _serves(self, dev: sd.Device, source: str) -> bool:
+        """Whether *source* is served to *dev*: one of the server's, and for
+        a kids device one its lineup has a channel of - but for the desktop
+        app any of the server's, as `/api/v1/sources` lists them: its hold
+        only tells what it plays from its own login, and one refused there
+        would leave that connection uncounted while the server opens the
+        source for another device."""
+        home = self.api.home
+        if home.source(source) is None:
+            return False
+        if not dev.kids or dev.kind == EXTERNAL_KIND:
+            return True
+        from .server_api import device_lineup
+        return any(c.source == source for c in device_lineup(home, self.api.store, dev))
 
     def renew(self, dev: sd.Device, sid: str) -> dict[str, Any]:
         s = self.find(dev, sid)
         if s.direct and s.device_id == dev.id:
+            if not self._serves(dev, s.source):
+                self.end(s, "its source is no longer served")
+                raise _api_error(404, "not_found", "no such session")
             s.seen = self._clock()
         return self._view(s, dev, key=None)
 
-    def delete(self, dev: sd.Device, sid: str) -> None:
+    def delete(self, dev: sd.Device, sid: str, at_once: bool = False) -> None:
+        """*sid* ended. *at_once* (``?at_once=1``, a device's own session):
+        its channel's connection let go now rather than after the grace when
+        nobody else watches it - the device hands its stream to a connection
+        of its own (a cast, another player)."""
         s = self.find(dev, sid)
         if s.device_id != dev.id:
             log.info("server: %s stopped a session of %s", dev.name, s.device_name)
-        self.end(s, "stopped" if s.device_id != dev.id else "ended by its device")
+        self.end(s, "stopped" if s.device_id != dev.id else "ended by its device",
+                 at_once=at_once and s.device_id == dev.id)
 
     def listing(self, dev: sd.Device) -> list[dict[str, Any]]:
         admin = dev.may("admin")
@@ -437,6 +583,8 @@ class Sessions:
         own = s.device_id == dev.id
         out: dict[str, Any] = {"session": s.id, "direct": s.direct, "private": s.private,
                                "expires_idle": int(DIRECT_IDLE_S if s.direct else SESSION_IDLE_S)}
+        if s.external:
+            out["external"] = True
         if not own:
             out["device"] = s.device_name
         if s.private and not own:
@@ -472,6 +620,9 @@ class Sessions:
             return _api_error(409, "busy_tuner",
                               "it would cut off a recording or what the box's TV shows"
                               if dev.may("record") else "the box has no tuner free for it")
+        if not b.account:
+            # Nothing counted (N2): the device asks again, never told it is full.
+            return _api_error(503, "unavailable", b.detail, headers={"Retry-After": "10"})
         if b.whole:
             return _api_error(409, "connection_limit", "Every tuner of the server is in use.",
                               holders=self.holders(dev, None))
@@ -656,7 +807,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     if method == "GET":
         h._send(200, sessions.renew(dev, sid))
         return True
-    sessions.delete(dev, sid)
+    sessions.delete(dev, sid, at_once=q.get("at_once") == "1")
     h._send(204, None)
     return True
 

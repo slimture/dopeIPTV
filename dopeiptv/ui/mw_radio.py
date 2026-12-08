@@ -105,16 +105,20 @@ class _RadioMixin:
         self.cat_list.blockSignals(False)
         # Coming back to Radio lands where it was left - a country open too.
         self._radio_restoring = True
-        self._select_remembered_cat(0 if self.radio_favs.items() else 1)
+        self._select_remembered_cat(
+            0 if self.radio_favs.items(None, exclude_groups=self._fav_shut()) else 1)
         self._radio_restoring = False
 
     def _radio_rows(self, stations: list[dict]) -> list[dict]:
         return [{**st, "_sub": station_sub(st)} for st in stations]
 
-    def _radio_fav_rows(self, group: str | None = None) -> list[dict]:
+    def _radio_fav_rows(self, group: str | None = None,
+                        exclude_groups: tuple[str, ...] = ()) -> list[dict]:
+        """The favourite stations - *group*'s, else every folder's but
+        *exclude_groups*' - as the lists' rows."""
         return self._radio_rows(
             [{**st, "_kind": "radio", "_key": "radio:" + str(st.get("stationuuid"))}
-             for st in self.radio_favs.items(group)])
+             for st in self.radio_favs.items(group, exclude_groups=exclude_groups)])
 
     def _load_radio_items(self, cat) -> None:
         self._radio_gen += 1
@@ -147,7 +151,8 @@ class _RadioMixin:
         # Nothing asked of the directory for these (the Radio place's word).
         self._radio_loading = self._radio_error = False
         if cat == FAVS:
-            self.all_items = self._radio_fav_rows()
+            # None of a folder locked in any store while the lock is shut.
+            self.all_items = self._radio_fav_rows(exclude_groups=self._fav_shut())
             self._apply_filter()
             if not self.all_items:
                 self._set_status(tr("radio_favs_empty"))
@@ -425,7 +430,7 @@ class _RadioMixin:
         else:
             self.radio_favs.add(FAV_DEFAULT_GROUP, fav_snapshot(it))
         if self.mode == "radio" and self._current_cat == FAVS:
-            self.all_items = self._radio_fav_rows()
+            self.all_items = self._radio_fav_rows(exclude_groups=self._fav_shut())
             self._apply_filter()
         elif self.mode == "fav":
             self._load_categories()

@@ -32,6 +32,7 @@ def _stopped_host(last: dict) -> tuple[SimpleNamespace, list]:
         _failover_stopped=lambda: None, _sync_player_buttons=lambda: None,
         _apply_play_icon=lambda: None, setWindowTitle=lambda t: None, _base_title="",
         _source_status_stopped=lambda: None, _sp_refresh_soon=lambda: None, player=None,
+        _hsw_moot=lambda: None,     # nothing waits on the home server here (mw_home_watch)
         listw=SimpleNamespace(viewport=lambda: SimpleNamespace(update=lambda: None)))
     return h, calls
 

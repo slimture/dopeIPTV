@@ -292,7 +292,8 @@ class _PlaceRadioMixin:
 
     def _rap_fav_cards(self) -> list[PlaceCard]:
         """The favourite stations as small cards - over a list of stations
-        other than My stations itself, while nothing is typed."""
+        other than My stations itself, while nothing is typed; none of a
+        folder locked in any store while the lock is shut (``_fav_shut``)."""
         if (self._rap_cat() in (FAVS, PODCASTS) or self._rap_groups()
                 or self.search.text().strip()):
             return []
@@ -300,7 +301,7 @@ class _PlaceRadioMixin:
             return []                   # offline mode: none of them plays
         playing = self._rap_playing_key()
         out = []
-        for it in self._radio_fav_rows():
+        for it in self._radio_fav_rows(exclude_groups=self._fav_shut()):
             key = str(it.get("_key") or "")
             now_on = self._radio_icy_now if key and key == playing else ""
             out.append(PlaceCard(key=key, title=str(it.get("name") or ""),

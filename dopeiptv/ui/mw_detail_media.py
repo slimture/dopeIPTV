@@ -121,6 +121,9 @@ class _DetailMediaMixin:
         else:
             title = str(self._detail_name or "")
         md.set_head(title, self._md_line({}), "")
+        plot = it.get("_plot") if kind == "local" else None
+        if isinstance(plot, str) and plot:
+            md.set_plot(plot)         # its NFO's (ui/mw_local_nfo.py), over TMDB's
         self._md_rating_from(it, {})
         self._md_toggles()
         md.set_extra(cast=self._md_castable(it, kind),
@@ -331,6 +334,8 @@ class _DetailMediaMixin:
             if state in ("pause", "resume", "stop"):
                 self._play_overlay_clicked()
                 return
+            if self._mitt_detail_play(self._md_resumable):
+                return                  # a title shown from Home: as Home plays it
             if kind == "series":
                 self._open_series_page(it)
             elif kind == "vod" and self._md_resumable:
@@ -410,6 +415,8 @@ class _DetailMediaMixin:
             else:
                 self._sp_more_menu(at)
             return
+        if self._mitt_detail_menu(at):
+            return                      # a title shown from Home: Home's own menu
         # The menu shown from here gets what only the form offers at its
         # foot (_md_menu_extras): the trailer.
         self._md_menu_open = True

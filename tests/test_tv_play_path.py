@@ -98,7 +98,8 @@ def test_the_playback_path_asks_before_play_and_never_opens_mpv_in_tv_mode():
     plays = _SRC.index("if self.player.play(url, title, start=resume_at,")
     assert asked < plays
     tv = _SRC.index('elif getattr(self, "_tv_on", False):', plays)
-    external = _SRC.index('launch_player("mpv", url, title, self)', plays)
+    external = _SRC.index('launch_player("mpv", self._external_address(url, key, kind), title, self)',
+                          plays)
     assert tv < external
     assert 'tr("tv_play_refused")' in _SRC[tv:external]
 

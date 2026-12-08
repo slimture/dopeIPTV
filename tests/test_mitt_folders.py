@@ -350,8 +350,8 @@ assert "Sporten" not in w.favs.locked_groups()
 assert "Sporten" not in json.loads(own.value("favorites_pb_locked"))
 w.parental.session_unlocked = False
 w._mitt_render()
-settle(lambda: w._mitt_data.made_for == w._mitt_made_for() and "Sporten" in tiles(),
-       what="read again for the lock shut")
+settle(lambda: w._mitt_data is not None and w._mitt_data.made_for == w._mitt_made_for()
+       and "Sporten" in tiles(), what="read again for the lock shut")
 assert w._mitt_folder == LOOSE or w._mitt_folder in ("Vuxen",)
 
 # -- the parental lock on categories, for every source's titles ---------------------------
@@ -361,12 +361,14 @@ w._mitt_folder_picked(tile("Hemligt"))
 assert titles() == [], titles()                                            # Pirat's own
 w.parental.session_unlocked = True
 w._mitt_render()
-settle(lambda: w._mitt_data.made_for == w._mitt_made_for(), what="read for the lock open")
+settle(lambda: w._mitt_data is not None and w._mitt_data.made_for == w._mitt_made_for(),
+       what="read for the lock open")
 w._mitt_folder_picked(tile("Sporten"))
 settle(lambda: "Nordic Locked" in titles(), what="Nordic's locked category with the lock open")
 w.parental.session_unlocked = False
 w._mitt_render()
-settle(lambda: w._mitt_data.made_for == w._mitt_made_for(), what="the lock shut again")
+settle(lambda: w._mitt_data is not None and w._mitt_data.made_for == w._mitt_made_for(),
+       what="the lock shut again")
 
 # -- out of a source's favorites, and a folder removed in every source --------------------
 w._mitt_folder_picked(tile("Nordic only"))

@@ -384,6 +384,35 @@ def test_a_lower_one_a_device_watches_too_is_not_stopped_for_nothing(served):
         r.close()
 
 
+def test_a_device_asking_a_hold_of_every_source_keeps_no_recording_waiting(served, monkeypatch):
+    """M1: a TV - no desktop app - asks the server for a connection of its
+    own on each served source in turn: each replaces the one before (one in
+    all), so the source it left has room again and the server's recording
+    of it starts, never held by a hold nobody uses."""
+    from dopeiptv.core import server_devices as sd
+    from dopeiptv.services import server_api as sa
+    from tests.test_server_api import PROFILES, SID, Client, FakeSettings, _pair
+    srv = served.srv
+    two = [PL, dict(PL, id="p2", name="Away", server="http://y.invalid")]
+    monkeypatch.setattr(served.host, "sources", lambda: two)
+    srv.config.sources = {"p1": [], "p2": []}
+    settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
+    api = sa.ApiServer(srv, sd.DeviceStore(settings), SID, str(served.tmp / "server-tls"),
+                       port=0, bind="127.0.0.1", rounds=1000)
+    api.start()
+    srv.api = api
+    tv, _ = _pair(api, "watch", name="TV")
+    for pid in ("p1", "p2", "p1", "p2"):
+        status, _h, s = Client(api, tv).call("POST", "/api/v1/sessions",
+                                             {"source": pid, "direct": True})
+        assert status == 201, s
+    assert srv.restream.in_use("p1") == 0 and srv.restream.in_use("p2") == 1
+    job = _job(served.mgr, 1, "News", served.provider.base, stop_in=4.0)
+    assert job["status"] == "recording" and not job.get("_held"), "the TV's hold went to p2"
+    assert spin(lambda: served.provider.connections.get("/live/u/p/1.ts") == 1)
+
+
 def test_a_recording_never_cuts_off_a_device_that_watches(served):
     """The server's own recording makes room only of channels nobody
     watches (the restream's make_room, idle_only): a device watching keeps
@@ -1126,3 +1155,30 @@ def test_the_window_bridge_gives_up_a_late_job_only_when_asked(app, monkeypatch)
     for _ in range(20):
         QCoreApplication.processEvents()
     assert done == ["late"], done
+
+
+def test_x3_a_recording_whose_connection_gave_up_holds_no_connection(tmp_path):
+    """A buffer session a recording keeps whose provider's connection gave
+    up is no connection: never counted for the restream, so a device is
+    not told every tuner is in use until the job ends (and the reopen a
+    device's ask makes, W2, runs)."""
+    class Ingest:
+        def __init__(self, url, store):
+            self.state, self.connections = "streaming", 1
+
+        def start(self):
+            pass
+
+        def stop(self, wait=0.0):
+            self.state = "stopped"
+
+    pool = DvrPool(tmp_path, 60.0, 10 ** 9, ingest_factory=Ingest, min_free=0)
+    try:
+        s = pool.acquire("http://p.invalid/live/u/p/1.ts", "srv:p1:1", "rec:7", source="p1")
+        me = SimpleNamespace(rec=SimpleNamespace(jobs=[]), _pool=lambda: pool,
+                             _ends_with=lambda v, s: False)
+        assert ServerRecorder.connections(me, "p1") == (1, [s.url])
+        s.ingest.state = "failed"
+        assert ServerRecorder.connections(me, "p1") == (0, [])
+    finally:
+        pool.close_all(wait=2.0)

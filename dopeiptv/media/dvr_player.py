@@ -94,6 +94,10 @@ class DvrPlayerMixin:
     # long the player goes on at live instead of waiting on.
     _dvr_eof_since: float | None = None
     EOF_LIVE_AFTER = 5.0
+    # Its session's connection gave up under it: nothing more of it played
+    # by itself until the next play() - the app's own reconnect, or the
+    # person - whatever opens that session again meanwhile.
+    _dvr_gave_up = False
     #: Server mode (ui/mw_server.py) while it runs: asked before a stream
     #: opens, with (url, a live channel's buffer key or None) - the session
     #: the server streams that channel from, to play without a connection of
@@ -181,6 +185,7 @@ class DvrPlayerMixin:
         self._dvr_open_wall = None
         self._dvr_open_seq = None
         self._dvr_reopened = 0.0
+        self._dvr_gave_up = False
         log.info("DVR: own buffer for %s (%d min, %d GB)", url_for_log(url),
                  minutes, self._dvr_space_bytes() >> 30)
         return session.live_url()
@@ -206,6 +211,7 @@ class DvrPlayerMixin:
         self._dvr_open_wall = None
         self._dvr_open_seq = None
         self._dvr_reopened = 0.0
+        self._dvr_gave_up = False
         log.info("DVR: the server's connection for this channel, shared")
         return url
 
@@ -456,13 +462,17 @@ class DvrPlayerMixin:
         """The local stream ended - a reconnect gap, or what it was reading
         was let go. Go on from what follows; True when handled."""
         session = self._dvr
-        if session is None or self._dvr_recording_in_player():
+        if session is None or self._dvr_recording_in_player() or self._dvr_gave_up:
             return False
         if time.monotonic() - self._dvr_reopened < 2.0:
             return True             # the reopen is on its way
         state = session.state
         if state in ("failed", "stopped"):
-            return False            # the app's own reconnect takes over
+            # The app's own reconnect takes over - or, off, the picture
+            # stays: a connection opened under it later (server mode's
+            # pool, a device) is never played on by itself.
+            self._dvr_gave_up = True
+            return False
         at = self._dvr_wall_now()
         seq = self._dvr_open_seq
         seg = session.next_run_after(at if at is not None else 0.0, seq) \
@@ -497,8 +507,13 @@ class DvrPlayerMixin:
         handled; False to let the app reconnect (its own connection gave up,
         or a recording in the player holds the stream)."""
         session = self._dvr
-        if (session is None or session.state == "failed"
-                or self._dvr_recording_in_player()):
+        if session is None or self._dvr_recording_in_player() or self._dvr_gave_up:
+            return False
+        if session.state in ("failed", "stopped"):
+            # As at an end of the stream: the app's own reconnect takes over
+            # - or, off, the picture stays, nothing opened under it played
+            # on by itself (``_dvr_on_eof``).
+            self._dvr_gave_up = True
             return False
         at = self._dvr_wall_now()
         seg = (session.segment_at(at) if at is not None else None) \

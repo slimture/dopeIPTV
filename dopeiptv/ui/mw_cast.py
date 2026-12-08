@@ -52,6 +52,7 @@ from ..core.log import log
 from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
+from ..media.tracks import shown_title
 from ..providers import cast_feed
 from .cast_dialog import CastDialog
 from .mw_cast_moment import _CastMomentMixin
@@ -580,7 +581,9 @@ class _CastMixin(_CastMomentMixin):
                     "index": len(out[key]),
                     "codec": t.get("codec") or "?",
                     "lang": (t.get("lang") or "").strip(),
-                    "title": (t.get("title") or "").strip(),
+                    # As the menus show it: never an external track's
+                    # address (a web page's sound holds the person's IP).
+                    "title": shown_title(t).strip(),
                     "default": bool(t.get("default")),
                 })
         except Exception as e:
@@ -2028,7 +2031,13 @@ class _CastMixin(_CastMomentMixin):
         p = getattr(self, "player", None)
         if p is not None and getattr(p, "current_url", None):
             try:
-                p.stop()
+                # A channel read through the paired home server: let go
+                # there at once, not after its grace (mw_home_watch).
+                hand = getattr(self, "_hsw_hand_over", None)
+                if callable(hand):
+                    hand(p.stop)
+                else:
+                    p.stop()
                 return True
             except Exception:
                 pass

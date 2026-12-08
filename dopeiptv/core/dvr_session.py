@@ -72,6 +72,11 @@ class DvrSession:
         #: Watched in private viewing (core/privacy.py): its history is not
         #: kept once the channel is left (the pool), nor past the app.
         self.private = False
+        #: A device at home watched it privately through the home server
+        #: (core/restream.py): never kept once let go, nor past the app -
+        #: never this computer's own private viewing (the player's), which
+        #: ``private`` alone says.
+        self.device_private = False
         self._closing: threading.Thread | None = None
         self.ingest.start()
 
@@ -82,6 +87,21 @@ class DvrSession:
             mark_private(self.store.root)
         if hasattr(self.ingest, "private"):
             self.ingest.private = True
+
+    def mark_device_private(self) -> None:
+        """A device at home watches it privately: let go of, it is dropped,
+        and its folder never outlives the app - this computer's player is
+        told nothing of it (``private`` is its own viewing's)."""
+        if not self.device_private:
+            self.device_private = True
+            mark_private(self.store.root)
+        if hasattr(self.ingest, "private"):
+            self.ingest.private = True
+
+    @property
+    def any_private(self) -> bool:
+        """Watched privately here or by a device at home."""
+        return self.private or self.device_private
 
     # -- where to play from --------------------------------------------------
 
@@ -274,7 +294,7 @@ class DvrSession:
         self.url = url or self.url
         self.server = LocalServer(self.store, self._gave_up)
         self.ingest = self._factory(self.url, self.store)
-        if self.private and hasattr(self.ingest, "private"):
+        if self.any_private and hasattr(self.ingest, "private"):
             self.ingest.private = True
         self._frozen = False
         self.ingest.start()

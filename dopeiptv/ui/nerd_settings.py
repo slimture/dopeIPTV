@@ -1391,6 +1391,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
           search="metrics Prometheus Grafana monitoring /metrics token")
     # Who may use the tuner without its token (hs.K_OPEN): nobody unless the
     # person lets a device in - its address then needs no token.
+    # Never ran_before here: a device id with no door is also what a restore
+    # of a backup without server mode leaves - the window stays closed.
     open_was = hs.open_mode_of(settings)
     hosts_was = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
     # The door as the card was built - or last written or followed: the
@@ -1589,6 +1591,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             wider = had is not None and hs.open_mode_of(settings) != hs.OPEN_HOME
             if mode == hs.OPEN_HOME and (out.get(hs.K_OPEN) == hs.OPEN_HOME or wider):
                 got[hs.K_OPEN_TOLD] = "true"
+                got[hs.K_OPEN_RETOLD] = "true"
             if str(settings.value(hs.K_OPEN_BY, "") or "").strip():
                 got[hs.K_OPEN_BY] = ""
             if hs.read_flag(settings.value(hs.K_OPEN_RESTORED, False)):

@@ -57,9 +57,11 @@ from PyQt6.QtWidgets import (
     QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+from ..core import view_size
 from ..i18n import tr
 from . import a11y
 from . import media_cards as mc
+from .channel_list import grid_logo_px, paint_logo_tile
 from .list_place import layout_icon
 from .media_cards import Card, ChannelRow, NowNext
 from .theme import P, corner_radius
@@ -1400,11 +1402,29 @@ class FolderItemsView(_RowList):
 
 
 class FolderPosterDelegate(mc.CardDelegate):
-    """A folder's title as a poster card; a channel's logo fitted inside
-    its box rather than covering it."""
+    """A folder's title as a poster card; a channel's logo as TV's grid
+    draws it (#75): its square tile at the grid's logo size for the size
+    picked, the same painter, in the middle of the card's box - never
+    blown up to the poster's box, never cut by it."""
 
     def picture_fits(self, card: Card, pm) -> bool:
         return card.rank == FolderItemsView.LOGO
+
+    def paint_card_picture(self, p, pic, pm, own, card, radius) -> None:
+        if card.rank != FolderItemsView.LOGO:
+            super().paint_card_picture(p, pic, pm, own, card, radius)
+            return
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(pic), radius, radius)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillPath(path, mc.colour("btn"))
+        p.restore()
+        side = min(grid_logo_px(view_size.tv_grid_level(self._view.size)),
+                   pic.width(), pic.height())
+        tile = QRect(pic.x() + (pic.width() - side) // 2, pic.y() + (pic.height() - side) // 2,
+                     side, side)
+        paint_logo_tile(p, tile, pm, card.image or "", card.title)
 
 
 class FolderPosterView(mc.CardView):
@@ -1816,10 +1836,15 @@ class MittPage(QWidget):
     Edit folder…), ``folder_drop(cards, folder)``,
     ``folder_reorder(cards, index)``, ``folders_moved(names)`` (a folder
     dragged to its place), ``folder_step(card, step)`` (Alt with an arrow),
-    ``folder_layout_changed`` (Grid / List: tiles and posters, or rows) and
-    ``folder_size_changed`` (the posters' size); ``back``."""
+    ``folder_layout_changed`` (Grid / List: tiles and posters, or rows),
+    ``folder_size_changed`` (the posters' size) and ``folder_sort_changed``
+    (the order picked for the folder shown: the lists' own, mw_sort);
+    ``picked(section, item)`` (a title picked or rested on - a click, the
+    arrows - which the column under the video follows; ``current_pick``);
+    ``back``."""
 
     activated = pyqtSignal(str, object)
+    picked = pyqtSignal(str, object)
     menu_requested = pyqtSignal(str, object, QPoint)
     #: History's rows picked and Delete pressed (TimelineView.remove_rows).
     history_remove = pyqtSignal(list)
@@ -1842,6 +1867,7 @@ class MittPage(QWidget):
     folder_step = pyqtSignal(object, int)
     folder_layout_changed = pyqtSignal(str)
     folder_size_changed = pyqtSignal(str)
+    folder_sort_changed = pyqtSignal(str)
 
     #: How long typing rests before the filter runs.
     SEARCH_MS = 160
@@ -1873,6 +1899,14 @@ class MittPage(QWidget):
         self._set_layout_options()
         self.layout_switch.hide()
         h.size_changed.connect(self._size_picked)
+        # The folder shown's order - the lists' own orders and words, the
+        # window's (``set_folder_sort``): the header's sort while the
+        # folders show.
+        self.folder_sort = ""
+        self._sorts: list[tuple[str, str]] = []
+        self._sort_shown = ""
+        self._sort_drag = True
+        h.sort_changed.connect(self._sort_picked)
 
         # -- the search field and the chips --------------------------------------------
         bar = QWidget()
@@ -2018,6 +2052,22 @@ class MittPage(QWidget):
             view.drag_started.connect(self._drag_started)
             view.reordered.connect(self.folder_reorder)
         self.folder_posters.hide()
+        # The title picked or rested on, wherever it is: the column under the
+        # video follows it (mw_mitt) - nothing plays for it.
+        self._pick: tuple | None = None
+        picks: list[tuple[str, mc._PaintedView]] = [
+            (name, self.rows[name].strip) for name in ("continue", "favorites", "new")]
+        picks += [("live", self.tiles), ("queue", self.queue), ("history", self.timeline),
+                  ("folder", self.folder_items), ("folder", self.folder_posters)]
+        for name, view in picks:
+            view.current_item_changed.connect(
+                lambda it, n=name, v=view: self._picked(n, v, it))
+            # Its current title picked again after another list's - a click
+            # on it, Tab into its list (eventFilter) - follows too.
+            view.clicked.connect(
+                lambda idx, n=name, v=view: self._picked(n, v, v.model_.item_at(idx.row())))
+            view.installEventFilter(self)
+        self._picks = picks
         self._chain()
         self.restyle()
         self.retranslate()
@@ -2147,8 +2197,35 @@ class MittPage(QWidget):
             self.set_folder_size(size)
             self.folder_size_changed.emit(size)
 
+    def set_folder_sort(self, options: Sequence[tuple[str, str]], current: str,
+                        shown: str = "", drag: bool = True) -> None:
+        """The folder shown's order: the lists' own choices as (key, words)
+        - the first what every list follows -, the one it has, what the
+        button says, and whether its titles are dragged into a new order
+        (only in the person's own order: the tooltip says so otherwise)."""
+        self._sorts = list(options)
+        self.folder_sort = current
+        self._sort_shown = shown
+        self._sort_drag = drag
+        self._show_folder_controls()
+
+    def _sort_picked(self, key: str) -> None:
+        if self.tab() == "folders":
+            # Said once the menu that picked it is done with: the window
+            # makes its entries again.
+            QTimer.singleShot(0, lambda k=key: self.folder_sort_changed.emit(k))
+
+    def _sort_tip(self) -> None:
+        """Outside the person's own order, the sort's tooltip (and a screen
+        reader) says the titles are not dragged into a new order."""
+        btn = self.place.header.sort_btn
+        if not self._sort_drag:
+            btn.setToolTip(btn.toolTip() + "\n" + tr("mitt_sort_no_drag"))
+        btn.setAccessibleDescription("" if self._sort_drag else tr("mitt_sort_no_drag"))
+
     def _show_folder_controls(self) -> None:
-        """Grid / List while the folders show; the size only for posters."""
+        """Grid / List and the sort while the folders show; the size only
+        for posters."""
         h = self.place.header
         folders = self.tab() == "folders"
         self.layout_switch.setVisible(folders)
@@ -2157,6 +2234,11 @@ class MittPage(QWidget):
             h.set_size_key(self.folder_size)
         else:
             h.set_sizes([])
+        if folders and self._sorts:
+            h.set_sort(self._sorts, self.folder_sort, self._sort_shown)
+            self._sort_tip()
+        else:
+            h.set_sort([])
 
     def _show_folder_view(self) -> None:
         grid = self.folder_layout == "grid"
@@ -2288,6 +2370,47 @@ class MittPage(QWidget):
     def _activate(self, name: str, item) -> None:
         if not isinstance(item, Heading):
             self.activated.emit(name, item)
+
+    def _picked(self, name: str, view: mc._PaintedView, item) -> None:
+        if item is None or isinstance(item, Heading) or mc.is_heading(item):
+            return
+        self._pick = (name, view, item)
+        self.picked.emit(name, item)
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        if not e.spontaneous():
+            self.forget_pick()          # left: no title stays picked for next time
+
+    def eventFilter(self, obj, e) -> bool:
+        if e.type() == QEvent.Type.FocusIn and e.reason() in (
+                Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            for name, view in self._picks:
+                if view is obj:
+                    self._picked(name, view, view.current_item())
+        return super().eventFilter(obj, e)
+
+    def forget_pick(self) -> None:
+        """No title picked (the page shown anew: the focus it gives a list
+        makes its first title current, which nobody picked)."""
+        self._pick = None
+
+    def current_pick(self) -> tuple[str, Any] | None:
+        """(section, item) picked last - a click, the arrows - while its
+        list shows and still has it as its current one, or was laid out
+        anew since with none (what plays changed, a store) and still holds
+        that title; None else."""
+        got = self._pick
+        if got is None:
+            return None
+        name, view, item = got
+        if sip.isdeleted(view) or not view.isVisible():
+            return None
+        current = view.current_item()
+        if current is item:
+            return name, item
+        row = view.row_of(item.key) if current is None and item.key else -1
+        return (name, view.item_at(row)) if row >= 0 else None
 
     def set_click_plays(self, fn: Callable[[], bool]) -> None:
         """One click plays only when *fn* says so (Settings > Playback's

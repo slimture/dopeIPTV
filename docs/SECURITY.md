@@ -107,6 +107,7 @@ change a playlist file on its web server.
 | ffmpeg reading `concat:`, `subfile:`, `unix:` or a local file behind an address | `core/player_exec.ffmpeg_protocols`: `-protocol_whitelist` with a stream's protocols wherever ffmpeg or ffprobe is started for a stream |
 | A picture that names a file: `/dev/zero`, or `\\host\share\x.png` (on Windows a login at that host) | `core/picture_files.py`: a file is read as a picture only inside the app's own picture folders, only a plain file, at most 64 MB |
 | An SVG logo that makes Qt open a file or read a stylesheet | `core/svg_safe.screened`: the picture written out again without what it names |
+| An NFO file beside a video (a share a media manager writes to, a folder copied from anywhere) that is huge, a link, a pipe, nested deep, declares entities, names pictures or addresses, or carries markup, control characters or odd numbers | `core/nfo.py`: at most 256 KiB, a plain file alone, never through a link nor a pipe waited on (`nfo.look`); one replaced by a link or grown past the most is nothing any more and what it said forgotten, one on a share that does not answer keeps it - waited for 15 s at most before its row goes on without it (`ui/mw_local_nfo.NFO_WAIT_S`); XML only after `safe_xml.refuse_dtd`, at most 16 levels and 5000 elements, only its root's own fields read, each element's text cut while it is read; numbers through `core/num.py` in range, ids by strict patterns (TMDB's digits, IMDb's `tt` and 7 to 10 digits), Kodi's URL NFO by a whole-line pattern of TMDB's and IMDb's addresses within its first 32 lines, a TMDB address kept to its kind - a film's never taken for a show's file nor the reverse; titles one plain line, plots plain (`core/tagless.py`), both cut, without the marks that turn text right to left, shown as plain text; nothing it names ever fetched; one that is none of that is nothing and the file name's guess stands; what it said kept in the app's cache - read on the pool, never through a link, written whole into a file of its own beside it, opened without following a link or waiting on a pipe (`core/cache_file.py`) - read back through the same checks (`nfo.parse_cache`, `from_dict`), the library's cache keeping only where each NFO lies - beside its video, a show's under its library - and never what it said (`ui/mw_local_nfo.from_cache_row`, `nfo_map`); fuzzed (`tests/test_fuzz_nfo.py`) |
 | An answer that never ends, or JSON nested past what Python reads | `core/_lazy_requests.py`: `RESPONSE_MAX` (32 MiB), a source's lists `LIST_MAX` (512 MiB), then `ResponseTooLarge`; too deep is no JSON |
 | A guide with a DTD or entities, an endless download, a gzip bomb | `providers/epg.py`: `refuse_entities`, `read_capped`, `gunzip_gently` (`GUIDE_DOWNLOAD_MAX`, `GUIDE_UNPACKED_MAX`: 2 GiB); the index is built in a process of its own (`providers/epg_index.py`) |
 | A name shown as markup | `Qt.TextFormat.PlainText` and `ui/widgets.plain_text`, the text over the picture too; a message or a question in `ui/message_box.py`, plain text by itself |
@@ -824,8 +825,11 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   while they do - what it wrote to the disk dropped, never kept, once it
   is let go - and moves into memory, or ends, once only private viewers
   are left; the hosting window's own read of it stays the window's until
-  it lets go. Another device without `admin` never counts a private
-  viewer among a channel's viewers.
+  it lets go - and marked private again as the channel is let go, should
+  the window have read it meanwhile. A fault opening a private channel is
+  logged with where it happened alone, never the exception's words, which
+  may name its address. Another device without `admin` never counts a
+  private viewer among a channel's viewers.
 - **Not on an Intel Mac.** `cryptography` has shipped no macOS x86_64
   wheel since 49.0.0, so the Intel Mac build carries none and the API stays
   off there (`core/server_identity.Unavailable`, said in the log); the
@@ -970,9 +974,15 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   with the external player's process; the player's own ends with its
   play. A multiview cell, a cast, a recording over its own connection and
   a download are not told to the server: before they are asked about, its
-  counts are asked again when they are over a minute old (two seconds at
-  most), so the question knows of the server's devices - but the server's
-  other devices are not told of those connections.
+  counts are asked again when they are over a minute old (0.4 s at most,
+  an answer later than that kept for the next question; a scheduled
+  recording coming due takes the counts at hand and waits for none), so the
+  question knows of the server's devices - but the server's other devices
+  are not told of those connections. All of this holds for a paired
+  computer with Watch through the server off too: only its live channels
+  stop going through the server. A film another device plays is named in
+  a full account's holders only while no parental PIN keeps the lock shut
+  here - what it plays may be of a category hidden here.
 - **Recording on the server** goes to that server's own recorder and list:
   a job made there is recorded there alone, never by this window (where a
   window and the server share the settings folder, core/rec_claims.py's
@@ -1021,48 +1031,68 @@ alone, only the devices that used the tuner without its token this run -
 or, when none did, nobody, with a message that says where a device is let
 in (`closed_mode`, `note_open_use`); dismissed, it is kept and not said
 again (`nerd_server_open_told`). `dopeiptv --server` says it in the log at
-every start (`headless.open_note`). A computer paired with the server as
-its admin can change the door too (step 5, `PATCH /api/v1/settings`): it is
-asked first there, and the server's window says it again on its card,
-naming that device (`nerd_server_open_by`, kept out of sync and backups -
+every start (`headless.open_note`). Server mode turned on for the first
+time stores the door with the switch, as the card shows it - nobody unless
+another choice was made there: up to 1.7.3 only the switch was stored, and
+the server's first start took it for one from before 1.6.9 and opened the
+tuner to every device while the card said nobody (`ui/nerd_settings.py`).
+The open tuner's card goes, unanswered, once a door is chosen in Settings,
+and its "Close it" does nothing unless the tuner is still open to every
+device (`_server_open_card_settle`): up to 1.7.3 a card left up after
+"nobody" was chosen could, answered late, let in by address the devices
+that had used the tuner. Since the first of these went unseen, the card is
+said once more to anyone it told before 1.7.4 whose tuner is still open to
+every device - its words now that dopeIPTV may have opened it itself,
+before 1.6.9 and by mistake in 1.6.9 to 1.7.3, and to keep it only if they
+chose it (`nerd_server_open_retold`, this computer's alone: never in a
+backup, and let go when a restore puts server mode back, so an open tuner
+put back is said again; set only by an answer or by picking it in Settings,
+never by a card that went because another door was chosen);
+`dopeiptv --server`'s line at every start says the same. A restore over
+everything that brings no server mode, or brings it off, leaves the door as
+it is here and brings none of its own (`core/backup.restore`): the server's
+device id is never in a backup, and a device id with no door stored is read
+by `dopeiptv --server` as a server from before 1.6.9 - open to every device.
+The window's card never reads it so: it shows nobody, and stores that.
+
+A computer paired with the server as its admin can change the door too
+(step 5, `PATCH /api/v1/settings`): it is asked first there, and the
+server's window says it again on its card, naming that device
+(`nerd_server_open_by`, kept out of sync and backups -
 `nerd_server_open_told` out of backups with it, so a backup put back never
-says the door answered while the device that opened it is forgotten),
-whatever was dismissed before; closing the door from there closes a card
-already up, the same devices in another order name nobody, and the door
-changed on Nerd's card - its mode or its devices - lets the name go. A
-backup put back that brings the door lets this computer's told mark and
-the device named go with it, and one that opens the tuner to every device
-is said on the card as the backup's ("A backup put back lets every device
-...", `nerd_server_open_restored`, this computer's alone) - never "what it
-did before 1.6.9", never a device that did not open it. A Settings window
-open on that computer never puts the door back as it was: it writes only
-what was changed on its page, and shows what a paired admin changed
-behind it (a narrowed door, a port) where that control was left alone -
-so a door an admin closed is not opened again by the next change or
-Close there, nor its port moved back. Each door the card writes is what
-it shows: opened and closed again in one visit, it is stored closed - never
-left open while the card says Nobody -, and the device that opened it is
-named no longer whichever choice of the card's came after. The door is
-one on the card: a change to who may use the tuner or to the devices
-listed writes both as the card shows them, so a change behind one part
-while the other was being chosen never leaves the tuner open to devices
-the card does not show; a change behind it that was left for the
-person's edit is followed once the edit is written or taken back.
-Devices typed while the devices' field was hidden - picked, typed and
-the card's choice picked again - choose nothing: a door an admin
-narrowed meanwhile stays narrowed, only the devices are written; and
-while a device an admin added waits for the field's focus to leave it,
-the line under the choice already names it, never fewer devices than
-the tuner lets in. Server mode turned on there with no door stored
-stores the door with the switch, as the card shows it. The window's card
-about a tuner open to every device goes once the door is narrowed - over
-the API or in Settings -, names whoever opened it last (narrowed and
-opened again before it was answered, it is put up again in those
-words), and its Close it acts only while the door is still open to every
-device: answered late, it once let in the devices that had used the
-tuner, widening a door chosen closed since (also in 1.7.3). A `dopeiptv --server --port N`
-keeps N through a change of anything else, so the whole settings sent
-back never store a port that was this run's alone.
+says the door answered while the device that opened it is forgotten; the
+API takes back both told marks, `nerd_server_open_retold` too), whatever
+was dismissed before; closing the door from there closes a card already
+up, the same devices in another order name nobody, and the door changed on
+Nerd's card - its mode or its devices - lets the name go. A backup put
+back that brings server mode and its door lets this computer's told marks
+and the device named go with it, and one that opens the tuner to every
+device is said on the card as the backup's ("A backup put back lets every
+device ...", `nerd_server_open_restored`, this computer's alone) - never as
+one dopeIPTV may have opened itself, never a device that did not open it.
+A Settings window open on that computer never puts the door back as it
+was: it writes only what was changed on its page, and shows what a paired
+admin changed behind it (a narrowed door, a port) where that control was
+left alone - so a door an admin closed is not opened again by the next
+change or Close there, nor its port moved back. Each door the card writes
+is what it shows: opened and closed again in one visit, it is stored
+closed - never left open while the card says Nobody -, and the device that
+opened it is named no longer whichever choice of the card's came after.
+The door is one on the card: a change to who may use the tuner or to the
+devices listed writes both as the card shows them, so a change behind one
+part while the other was being chosen never leaves the tuner open to
+devices the card does not show; a change behind it that was left for the
+person's edit is followed once the edit is written or taken back. Devices
+typed while the devices' field was hidden - picked, typed and the card's
+choice picked again - choose nothing: a door an admin narrowed meanwhile
+stays narrowed, only the devices are written; and while a device an admin
+added waits for the field's focus to leave it, the line under the choice
+already names it, never fewer devices than the tuner lets in. The window's
+card also goes once the door is narrowed over the API, and names whoever
+opened it last (narrowed and opened again before it was answered, it is
+put up again in those words). A `dopeiptv --server --port N` keeps N
+through a change of anything else, so the whole settings sent back never
+store a port that was this run's alone.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page
@@ -1274,6 +1304,19 @@ the cast, or the Search page's People: there only once its chip is picked
 (the row that offers it says TMDB is asked) are the words typed sent, the
 newest winning, no adult entries asked for, nothing kept
 (`TmdbClient.search_people`, `PosterResolver.find_people`).
+A person's own film or show whose NFO file names its TMDB or IMDb id
+(Local files, `core/nfo.py`) is asked for its poster by that id instead of
+its words: the key and the id alone - `/movie/<id>`, `/tv/<id>`, or
+`/find/<imdb id>` with `external_source=imdb_id` - and its words after only
+when TMDB knows no poster by the id (`TmdbClient.poster_by_id`,
+`poster_by_imdb`); nothing offline, nothing about a title that plays
+privately by any name it goes by - its NFO's, its file's, its show's, the
+folder it lies in - nor by the words it would be asked by: the names noted
+as it begins to play (`ui/mw_privacy.note_titles`, `every_name`), one its
+NFO gives it after it began added to that playback alone
+(`privacy.more_titles`), each row's own checked before it is asked about
+(`ui/mw_local_library._poster_names`). Nothing else an NFO names - its
+pictures, a person - is ever fetched.
 **Provider artwork, TMDB off**
 (Settings → Posters & info: `services/coverart.OFF`) asks TMDB nothing at
 all: no title search, no ids for Trakt or Simkl, no chart of the week, no

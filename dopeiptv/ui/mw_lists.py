@@ -353,30 +353,29 @@ class _ListsMixin:
 
             def add_fav_section(section: str, label: str, store) -> None:
                 # A section header row (shows everything in the section) with
-                # the user's folders nested underneath. Locks are a
-                # channels-only feature; folders in movies/series just carry a
-                # name.
+                # the user's folders nested underneath - one locked in any
+                # store that holds it marked so while the lock is shut.
                 head = QListWidgetItem(label)
                 head.setData(Qt.ItemDataRole.UserRole, (section, None))
                 self.cat_list.addItem(head)
                 groups = store.custom_groups()          # in the person's order
                 looks = self._fav_folder_looks(store, groups)
                 for g in groups:
-                    locked = (section == "chan" and store.is_locked(g)
-                              and not self.parental.session_unlocked)
+                    locked = g in shut
                     if locked and kids:
                         continue        # a kids profile: not there at all
                     self.cat_list.addItem(
                         self._fav_folder_item((section, g), g, looks[g], locked))
 
             kids = self._profile_kids()
+            shut = self._fav_shut()
             add_fav_section("chan", tr("fav_channels"), self.favs)
             add_fav_section("movie", tr("fav_movies"), self.movie_favs)
             add_fav_section("series", tr("fav_series"), self.series_favs)
-            # Stations and web streams only once there are some.
-            if self.radio_favs.items():
+            # Stations and web streams only once there are some to show.
+            if self.radio_favs.items(None, exclude_groups=shut):
                 add_fav_section("radio", tr("fav_radio"), self.radio_favs)
-            if self.web_favs.items():
+            if self.web_favs.items(None, exclude_groups=shut):
                 add_fav_section("web", tr("fav_web"), self.web_favs)
             if self.trakt.is_connected():
                 trakt_row = QListWidgetItem(tr("watched_trakt"))
@@ -667,11 +666,10 @@ class _ListsMixin:
         locked = False
         if cat is not None:
             if self.mode == "fav":
-                # cat is a (section, group) tuple; only a named channel
-                # group can be parental-locked.
-                section, group = cat
-                locked = (section == "chan" and group is not None
-                          and self.favs.is_locked(group))
+                # cat is a (section, group) tuple: a named folder of any
+                # kind, locked in any store that holds it (_fav_locks).
+                _section, group = cat
+                locked = group is not None and group in self._fav_locks()
             elif self.mode in ("live", "vod", "series"):
                 locked = (self._fav_cat_locked(cat) if fav_cat_group(cat) is not None
                           else self.overrides.is_locked(self.mode, cat))
@@ -796,14 +794,18 @@ class _ListsMixin:
             if section == "all":
                 self._load_favorites_all()
                 return
+            # Every favourite of a kind leaves out a folder locked in any
+            # store while the lock is shut, as the ★ rows and Home do
+            # (``_fav_shut``); a folder opened is the PIN's to say.
+            shut = self._fav_shut()
             if section == "movie":
-                self.all_items = self.movie_favs.items(group)
+                self.all_items = self.movie_favs.items(group, exclude_groups=shut)
             elif section == "radio":
-                self.all_items = self._radio_fav_rows(group)
+                self.all_items = self._radio_fav_rows(group, exclude_groups=shut)
             elif section == "web":
-                self.all_items = self._web_fav_rows(group)
+                self.all_items = self._web_fav_rows(group, exclude_groups=shut)
             elif section == "series":
-                self.all_items = self.series_favs.items(group)
+                self.all_items = self.series_favs.items(group, exclude_groups=shut)
             elif section == "trakt":
                 # Favourites pulled from the Trakt 'dopeIPTV Favorites'
                 # list - fetched over the network, so show an empty list
@@ -813,9 +815,7 @@ class _ListsMixin:
                 self._load_trakt_favorites()
                 return
             else:
-                exclude = (() if self.parental.session_unlocked
-                           else self.favs.locked_groups())
-                self.all_items = self.favs.items(group, exclude_groups=exclude)
+                self.all_items = self.favs.items(group, exclude_groups=shut)
             self._apply_filter()
             return
         if self.mode == "history":
@@ -1127,21 +1127,22 @@ class _ListsMixin:
         self._render_rows(grouped, "rec")
 
     def _load_favorites_all(self) -> None:
-        """Show every favorite at once - channels, movies and series - grouped
-        under section headers, so opening Favorites shows all three kinds
-        immediately instead of just Channels."""
-        exclude = (() if self.parental.session_unlocked
-                   else self.favs.locked_groups())
+        """Show every favorite at once - channels, movies, series, stations
+        and web streams - grouped under section headers, so opening
+        Favorites shows every kind immediately instead of just Channels;
+        none of a folder locked in any store while the lock is shut
+        (``_fav_shut``), as the ★ rows and Home leave them out."""
+        exclude = self._fav_shut()
         # A kind the source does not load shows nowhere (core/source_load.py).
         off = self._load_off()
         chans = [] if source_load.LIVE in off else self._search_filter(
             self.favs.items(None, exclude_groups=exclude))
         movies = [] if source_load.VOD in off else self._search_filter(
-            self.movie_favs.items())
+            self.movie_favs.items(None, exclude_groups=exclude))
         series = [] if source_load.SERIES in off else self._search_filter(
-            self.series_favs.items())
-        radio = self._search_filter(self._radio_fav_rows())
-        web = self._search_filter(self._web_fav_rows())
+            self.series_favs.items(None, exclude_groups=exclude))
+        radio = self._search_filter(self._radio_fav_rows(exclude_groups=exclude))
+        web = self._search_filter(self._web_fav_rows(exclude_groups=exclude))
         self._show_grouped(
             [("fav_channels", "fav", "live", chans),
              ("fav_movies", "vod", "vod", movies),

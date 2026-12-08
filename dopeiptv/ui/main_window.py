@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import ORG
-from ..core.log import log
+from ..core.log import log, note_web
 from ..i18n import tr
 from ..providers.casting import CastHub
 from ..providers.kodi import KodiManager
@@ -145,6 +145,11 @@ from .mw_build import _BuildMixin
 from ..core.workers import (
     LogoLoader, default_image_cache_dir, run_async)
 
+#: The size the lists' pictures are decoded at, at most: the largest logo
+#: drawn (TV's grid at Extra large, ChannelDelegate.GRID: 200 px) on a
+#: screen of twice the pixels. A smaller picture keeps its own size.
+PICTURE_PX = 400
+
 
 class _CloseClock:
     """How long the window's close took, and in which part: said in the
@@ -240,9 +245,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         except Exception as e:
             log.warning("EPG cache prune failed: %s", e)
         self.pool = QThreadPool.globalInstance()
-        # 320 px covers the biggest cell we render (xlarge grid uses a 200 px
-        # logo, and a HiDPI screen doubles the pixel budget), so channel
-        # logos stay crisp even when the user picks large/xlarge grid. The
+        # PICTURE_PX covers the biggest logo we render (the xlarge grid uses
+        # a 200 px logo, and a HiDPI screen doubles the pixel budget), so
+        # channel logos stay crisp even when the user picks large/xlarge
+        # grid - 320 fell short of it and was blown up again (#75). The
         # default 96 was fine when only compact/medium existed but blurred
         # noticeably on 4K displays.
         # Dedicated thread pools per image kind so scrolling through a
@@ -263,7 +269,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         shared_image_dir = default_image_cache_dir("images")
         self._logo_pool = QThreadPool()
         self._logo_pool.setMaxThreadCount(4)
-        self.logos = LogoLoader(self._logo_pool, max_size=320,
+        self.logos = LogoLoader(self._logo_pool, max_size=PICTURE_PX,
                                 cache_dir=shared_image_dir,
                                 max_bytes=48 * 1024 * 1024)
         # A poster plus up to 8 cast photos is up to 9 concurrent
@@ -276,7 +282,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # is still hundreds of posters and evicted ones reload from disk in a
         # few ms.
         self.poster_art = LogoLoader(
-            self._art_pool, max_size=320,
+            self._art_pool, max_size=PICTURE_PX,
             cache_dir=shared_image_dir,
             max_bytes=64 * 1024 * 1024)
         # A URL that fails on one loader may succeed on the other (or
@@ -321,6 +327,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.channel_ov = ChannelOverrides(
             settings, f"channel_overrides_{pid}" if pid else "channel_overrides")
         self.parental = ParentalControl(settings)
+        self.parental.on_change = self._lock_changed
         # Chromecasts, DLNA TVs and Kodis alike, behind one object
         # (casting.py); a Kodi added by hand is remembered in the settings.
         self.cast = CastHub(kodi=KodiManager(settings), settings=settings)
@@ -928,7 +935,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         state = self._overlay_state()
         if state == "play":
-            if not self._detail_play():
+            # What the column shows from a series' page or from Home plays
+            # as that page plays it; else the list's row.
+            if not (self._detail_play() or self._mitt_detail_play()):
                 self.play("mpv")
         elif state == "stop":
             if self.player:
@@ -2127,7 +2136,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._hs_gate(url, title, self._item_key(it), "live", it, False, True, True, False,
                          self._play_preview, quiet=True):
             return
-        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
+        if not self._hsw_guards_done(url) and not self._guard_stream_switch(url, title):
             return
         if self._vpn_guard_blocks(url):
             return
@@ -2846,21 +2855,30 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  kind=kind, record=record, item=item, catchup=catchup,
                                  start_at=start_at, to_cast=to_cast, own_buffer=own_buffer)):
             return
-        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast):
+        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast,
+                                    own_buffer):
             return
-        self._play_leave(url, key, catchup)
-        resume_at = self._play_start_at(key, kind, item, catchup, start_at)
-        self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
-        self._play_tell(title, key, kind, item, restart)
-        log.info("play: embedded path kind=%s player=%s %s",
-                 kind, "yes" if self.player else "NO", for_log(title))
-        if self.player:
-            self._play_prepare(url, title, key, kind, item)
-            self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
-                            resume_at, reconnect)
-        else:
-            # No embedded player (libmpv unavailable): open externally.
-            launch_player("mpv", url, title, self)
+        try:
+            self._play_leave(url, key, catchup)
+            resume_at = self._play_start_at(key, kind, item, catchup, start_at)
+            self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
+            self._play_tell(title, key, kind, item, restart)
+            log.info("play: embedded path kind=%s player=%s %s",
+                     kind, "yes" if self.player else "NO", for_log(title))
+            if self.player:
+                self._play_prepare(url, title, key, kind, item)
+                self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
+                                resume_at, reconnect)
+            else:
+                # No embedded player (libmpv unavailable): open externally.
+                launch_player("mpv", url, title, self)
+        except BaseException:
+            # An external player's hold told for this play (mw_home_watch)
+            # whose launch was never reached - something raised on the way:
+            # ended now, never left for its four hours.
+            if getattr(self, "_hsw_ext_wait", None) is not None:
+                self._external_launched(None)
+            raise
         # Reflect the new playback state on the poster overlay (play -> pause /
         # stop) when the item being played is the one shown in the detail pane.
         self._apply_play_icon()
@@ -2875,7 +2893,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             QTimer.singleShot(5000, lambda t=token: self._verify_catchup(t))
 
     def _play_may_start(self, url: str, title: str, icon_url, key, kind: str, item,
-                        catchup: bool, to_cast: bool) -> bool:
+                        catchup: bool, to_cast: bool, own_buffer: bool = True) -> bool:
         """Whether this may start here at all - nothing is changed when it
         may not, nor when a running cast takes it instead."""
         # A kids profile plays only what its lists may show, however it was
@@ -2886,8 +2904,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._offline_may_play(url, kind):
             return False
         # The home server's gate asked the stream switch's guards already,
-        # before anything was asked of the server (mw_home_watch).
-        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
+        # before anything was asked of the server - what their answers ask
+        # done now (mw_home_watch).
+        if not self._hsw_guards_done(url) and not self._guard_stream_switch(url, title):
             return False
         # The guard is about streams: the user's own files always play.
         if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
@@ -2896,6 +2915,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # player stays as it is (mw_cast). Stopping the cast is explicit.
         if to_cast and self._cast_zap(url, title, icon_url, key, kind, item,
                                       catchup):
+            return False
+        # No embedded player (libmpv missing): an external mpv opens it next,
+        # a served source's told to the home server as every external player
+        # is - asked first where the account may be full (mw_home_watch); an
+        # address opened by hand is no source's.
+        if self.player is None and not self._hsw_external(url, title, kind, key, item,
+                                                          own_buffer):
             return False
         return True
 
@@ -3160,6 +3186,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not catchup:
             self._loop_arm(kind, item)
             self._ytdl_arm(url, kind, own_buffer)
+        if kind == "web":
+            # A web page's address - a googlevideo one carries tokens and the
+            # person's own IP address -: its host alone in every log line.
+            note_web(url)
+        # A web page yt-dlp resolved here: its sound and headers for this
+        # file alone (mw_webstreams._web_arm) - anything else lets them go.
+        web_arm = getattr(self, "_web_arm", None)
+        if callable(web_arm):
+            web_arm(url, kind)
         if self.player.play(url, title, start=resume_at,
                             local_buffer=kind == "live" and not catchup,
                             buffer_key=f"{kind}:{key}" if key else None,
@@ -3179,7 +3214,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._tv_started(kind)
         elif getattr(self.player, "refusal", ""):
             # Not opened on purpose (its certificate cannot be checked
-            # here): said on the video - never another player instead.
+            # here): said on the video - never another player instead. A
+            # session of the home server's taken for it let go there.
+            self._hsw_core_failed(kind, key)
             self._show_stream_error(self.player.refusal)
             if getattr(self, "_tv_on", False):
                 self._tv_refused()
@@ -3188,6 +3225,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # behind it, out of reach of the remote.
             log.warning("embedded play() refused %s in TV mode",
                         url_for_log(url))
+            self._hsw_core_failed(kind, key)
             self._show_stream_error(tr("tv_play_refused"))
             self._tv_refused()      # said on its page, back on it
         else:
@@ -3198,10 +3236,24 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # hold - asked first where the account may be full - or not
             # opened (mw_home_watch).
             self._hsw_core_failed(kind, key)
-            if not self._hsw_external(url, title, kind, key, item):
+            if not self._hsw_external(url, title, kind, key, item, own_buffer):
                 return
             self.player.hide()
-            launch_player("mpv", url, title, self)
+            launch_player("mpv", self._external_address(url, key, kind), title, self)
+
+    @staticmethod
+    def _external_address(url: str, key, kind: str) -> str:
+        """What an external mpv is handed in the player's place: a web page
+        the app asked yt-dlp for itself goes as the page - the picture's
+        address alone would be without its sound, which yt-dlp may have
+        picked apart; the external mpv's own yt-dlp opens the page as it
+        does when asked for one (mw_webstreams._play_web). Anything else,
+        and mpv's own word for a page (ytdl://), as it is."""
+        from ..core import ytdlp
+        if (kind == "web" and isinstance(key, str) and not url.startswith("ytdl://")
+                and ytdlp.is_web_stream(key)):
+            return key
+        return url
 
     def _loop_arm(self, kind: str, item) -> None:
         """A channel the source plays as a film on a loop (the demo's,
@@ -4276,8 +4328,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if walk is not None:
             walk.cancel()
         getattr(self, "_lw_shutdown", lambda: None)()
-        # What Local files found beside the videos, kept for the next start.
-        getattr(self, "_art_cache_save", lambda now=False: None)(now=True)
+        # What Local files found beside the videos, kept for the next start -
+        # nothing a cache does may stop the window closing.
+        getattr(self, "_local_close_caches", lambda: None)()
         # A guide parser is the app's own program: one still parsing held
         # dopeiptv.exe after the window had gone, and the Windows installer
         # could not replace it. Ended here; the worker waiting on it returns.
