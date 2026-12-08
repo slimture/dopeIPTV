@@ -105,6 +105,8 @@ class HeadlessHost:
         #: a paired admin asks (services/server_settings.join_refusal).
         self.standby = False
         self.demo = False
+        #: The resume file (services/server_continue.py), opened at first use.
+        self._resume: Any = None
         #: Where this run listens when ``--port`` (or ``--standby``) chose it:
         #: a change of anything else keeps it as the server's port, never
         #: the stored one - else a client sending the whole settings back
@@ -192,6 +194,32 @@ class HeadlessHost:
         if rec is None:
             raise LookupError("no recorder")
         return rec.call(fn)
+
+    def resume_call(self, profile: str, source: str, fn: Any) -> Any:
+        """(the API's threads) *fn* given profile *profile*'s resume points of
+        *source* (services/server_continue.py): the resume file the window
+        keeps them in too, read again first - a window that runs meanwhile
+        writes it - and written at once, under the lock."""
+        from PyQt6.QtCore import QSettings
+
+        from .core.profiles import PinnedSettings
+        from .services.resume import ResumeStore
+        with self._lock:
+            rs = self._resume
+            if rs is None:
+                rs = self._resume = QSettings(QSettings.Format.IniFormat,
+                                              QSettings.Scope.UserScope, ORG, "resume")
+            try:
+                rs.sync()
+            except Exception as e:  # noqa: BLE001 - what it has, then
+                log.debug("server: the resume file not read again: %s", e)
+            try:
+                return fn(ResumeStore(PinnedSettings(rs, profile), source))
+            finally:
+                try:
+                    rs.sync()
+                except Exception as e:  # noqa: BLE001 - written at the next
+                    log.debug("server: the resume file not written yet: %s", e)
 
     def sync_waiting(self) -> int:
         """How many connection settings from sync wait for a person (its

@@ -624,3 +624,19 @@ def test_the_guide_s_limit_of_too_many_digits_is_a_422():
             assert e.status == 422 and e.more["field"] == "limit", bad
         else:
             raise AssertionError(bad)
+
+
+def test_a_position_of_a_huge_whole_number_is_a_422():
+    """Found by server-continue-position: a position of 10**300 - a whole
+    number no float holds - raised OverflowError out of math.isfinite; read
+    through core/num, it is a 422 naming the field."""
+    from dopeiptv.services import server_api as sa
+    from dopeiptv.services import server_continue as sc
+    for body, field in (({"position": 10 ** 300, "length": 6000}, "position"),
+                        ({"position": 1, "length": 10 ** 300}, "length")):
+        try:
+            sc.position_of(body)
+        except sa.ApiError as e:
+            assert e.status == 422 and e.more["field"] == field, body
+        else:
+            raise AssertionError(body)

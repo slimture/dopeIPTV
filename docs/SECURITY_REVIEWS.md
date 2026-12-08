@@ -1246,6 +1246,45 @@ Reviewed by the round's author, against the rules it touches (1, 3, 5, 6,
   until the session ends; a paused film keeps its connection counted until
   its session ends.
 
+## December 2026 - Continue watching on the server
+
+Reviewed by the round's author, against the rules it touches (4, 5, 6,
+12).
+
+- **A PIN is never got round.** A profile with a PIN is chosen only with
+  it or the parental PIN; a wrong one counts with the app's own wrong tries
+  (the household's `pin_tries`), one check at a time across every device
+  and none while the wait runs (429 `pin_wait` with Retry-After). The
+  choice keeps a stamp of the PIN as kept then - a hash of its hash and
+  salt -, so a PIN set or changed later undoes it. A kids device watches as
+  its kids profile alone. Tested: no PIN, a wrong one and its wait, the
+  parental PIN, a PIN set after the choice, a kids device asking for
+  another profile.
+- **Who watches is not what may be seen.** The profile picks whose resume
+  points, never the lists: Continue watching and a title's `resume` read
+  the same view of the source as its lists (`server_vod._shown_for`), a
+  kids device's rules on top. Tested: a film hidden by its category is not
+  listed though it has a point.
+- **Private viewing.** A private file session keeps nothing (`kept`
+  false), and the host's own private viewing keeps nothing either
+  (ResumeStore's check), the same as the app. A file session's answer says
+  no resume point when it is private.
+- **From outside, read as such.** The position and length are two numbers
+  in range (core/num: "1e999" and a whole number of three hundred digits
+  are a 422 - the fuzzer found the second, `test_fuzz_found`); what the
+  resume file holds is read as from outside before it is listed; a stored
+  choice with a malformed profile or stamp is dropped. Fuzzed
+  (`tests/test_fuzz_server_continue.py`).
+- **No write over another.** The window's own store is used when it is
+  that profile's and source's; otherwise a store over the same file reads
+  it again before each write, and the app's own store does the same now,
+  so a device's point and the window's do not undo each other. Tested with
+  two settings objects over one file and through the headless host.
+- **Written down.** A device that watches as a profile can read and change
+  that profile's resume points; the window shows a device's point once it
+  reads the file again; the wrong tries may be counted apart by the window
+  and a server without one, as the app's are - a slow-down either way.
+
 ## December 2026 - a provider's own no said as such (HTTP 512, 458)
 
 Reviewed by the round's author. Words only: a 4xx or 5xx status HTTP does

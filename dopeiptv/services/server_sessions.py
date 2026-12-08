@@ -585,6 +585,13 @@ class Sessions:
             f"/api/v1/sessions/{s.id}/file"
         if old is not None:
             out["replaced"] = old.id
+        # Where the profile the device watches as got to in it - none for a
+        # private session, which neither keeps nor reads one.
+        from . import server_continue
+        group = "vod" if title.kind == "film" else "episode"
+        key_of = title.key or title.ident
+        out["resume"] = None if asked.private else server_continue.points(
+            self.api, dev, title.source, [(group, key_of)]).get((group, key_of))
         return 201, out
 
     def _close_read(self, s: Session) -> None:
@@ -1282,6 +1289,18 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         token = h._token_now
         who = str(h.client_address[0])
         serve_file(sessions, h, s, method, lambda: api.holds(dev, token, who))
+        return True
+    if what == "position":
+        # Where a film or an episode is (services/server_continue.py).
+        h._only(method, "PUT")
+        s = sessions.find(dev, sid)
+        if s.device_id != dev.id or s.file is None:
+            raise _api_error(404, "not_found", "no such session")
+        from . import server_continue
+        got = server_continue.report(api, dev, s, h._read_body())
+        with sessions._lock:
+            s.seen = sessions._clock()      # a paused player's report renews it
+        h._send(200, got)
         return True
     if what == "stream.ts":
         h._only(method, "GET", "HEAD")

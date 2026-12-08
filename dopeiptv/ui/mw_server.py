@@ -200,6 +200,13 @@ class _WindowHost:
         schedules while it hosts the server."""
         return self.bridge.call("rec_call", {"fn": fn}, abandon=True)
 
+    def resume_call(self, profile: str, source: str, fn: Any) -> Any:
+        """(the API's threads) *fn* run on the window's thread with profile
+        *profile*'s resume points of *source* (services/server_continue.py):
+        the window's own store when it is the one it shows - never two
+        copies of one profile's points writing over each other."""
+        return self.bridge.call("resume", {"pid": source, "profile": profile, "fn": fn})
+
 
 def server_wanted(settings: Any) -> bool:
     """Whether server mode is to run: Settings > Home server's switch
@@ -931,6 +938,8 @@ class _ServerMixin:
             return cfg
         if action == "rec_call":
             return params["fn"](self._server_rec_ctx())
+        if action == "resume":
+            return params["fn"](self._server_resume_store(str(params.get("profile") or ""), pid))
         if action == "page":
             from ..core import server_page
             from ..i18n import current_language, is_rtl
@@ -940,6 +949,19 @@ class _ServerMixin:
             return server_page.render(dark, light, {k: tr(k) for k in server_page.WORDS},
                                       current_language(), is_rtl())
         raise ValueError(action)
+
+    def _server_resume_store(self, profile: str, source: str) -> Any:
+        """Profile *profile*'s resume points of *source* for a paired device
+        (services/server_continue.py): the window's own store when it is that
+        profile's and source's - what it writes is what the window shows -,
+        else one pinned to that profile in the same file."""
+        from ..core import profiles
+        from ..services.resume import ResumeStore
+        own = getattr(self, "resume", None)
+        if (own is not None and profiles.active_id() == profile
+                and getattr(own, "_key", "") == f"resume_positions_{source}"):
+            return own
+        return ResumeStore(profiles.pinned(self._resume_settings, profile), source)
 
     def _server_rec_ctx(self) -> Any:
         """What the API's recordings, jobs and rules work on here: the

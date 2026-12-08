@@ -341,11 +341,24 @@ def film(api: Any, dev: Any, pid: str, ident: str) -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001 - the row alone, then
         log.debug("server: a film's details not read (%s)", type(e).__name__)
         details = {}
-    return film_answer(pid, ident, row, details)
+    from . import server_continue
+    key = series_view_key(row) or ident
+    points = server_continue.points(api, dev, pid, [("vod", key)])
+    return film_answer(pid, ident, row, details, points.get(("vod", key)))
 
 
-def film_answer(pid: str, ident: str, row: dict, details: dict) -> dict[str, Any]:
-    """A film's details as told: its row and its vod_info's "info"."""
+def series_view_key(row: dict) -> str:
+    """The key a title's resume point is kept under, as the window keys
+    what it plays (core/series_view.episode_key: a film's stream id, an
+    episode's id)."""
+    from ..core import series_view
+    return series_view.episode_key(row)
+
+
+def film_answer(pid: str, ident: str, row: dict, details: dict,
+                resume: dict | None = None) -> dict[str, Any]:
+    """A film's details as told: its row and its vod_info's "info";
+    *resume* where the profile the device watches as got to in it."""
     from ..core import film_view
     out = item(pid, FILM, ident, row)
     out.update(year=film_view.year_of(row, details) or None,
@@ -359,6 +372,7 @@ def film_answer(pid: str, ident: str, row: dict, details: dict) -> dict[str, Any
                if _backdrop_of(details.get("backdrop_path")) else None)
     if out["poster"] is None and picture_ok(details.get("movie_image")):
         out["poster"] = poster_path(pid, FILM, ident)
+    out["resume"] = resume
     return out
 
 
@@ -399,11 +413,18 @@ def series(api: Any, dev: Any, pid: str, ident: str) -> dict[str, Any]:
     if row is None:
         raise _api_error(404, "not_found", "no such series")
     info = _read(catalogues_of(api).info, pid, SERIES, ident)
-    return series_answer(pid, ident, row, info)
+    from . import server_continue
+    keys = [("episode", series_view_key(ep)) for _s, eps in _episodes(info, "") for ep in eps]
+    points = server_continue.points(api, dev, pid, [k for k in keys if k[1]])
+    return series_answer(pid, ident, row, info,
+                         {k[1]: v for k, v in points.items() if v is not None})
 
 
-def series_answer(pid: str, ident: str, row: dict, info: dict) -> dict[str, Any]:
-    """A series as told: its row and its series_info, seasons and all."""
+def series_answer(pid: str, ident: str, row: dict, info: dict,
+                  points: dict[str, dict] | None = None) -> dict[str, Any]:
+    """A series as told: its row and its series_info, seasons and all;
+    *points* where the profile the device watches as got to in each
+    episode, by its key (``series_view_key``)."""
     from ..core import film_view, series_view
     details = _details(info)
     out = item(pid, SERIES, ident, row)
@@ -427,7 +448,8 @@ def series_answer(pid: str, ident: str, row: dict, info: dict) -> dict[str, Any]
                           "plot": text(series_view.plot_of(ep)) or None,
                           "minutes": series_view.minutes_of(ep) or None,
                           "still": poster_path(pid, SERIES, ident, str(ep.get("id")))
-                          if picture_ok(series_view.still_of(ep)) else None}
+                          if picture_ok(series_view.still_of(ep)) else None,
+                          "resume": (points or {}).get(series_view.episode_key(ep))}
                          for ep in eps]})
     out["seasons"] = seasons
     return out
@@ -447,6 +469,12 @@ class Title:
     season: int | None = None
     number: int | None = None
     episode_title: str = ""
+    #: The key its resume point is kept under (``series_view_key``), and
+    #: what the desktop's Continue watching keeps of it to show it and
+    #: play it again: the film's or the episode's row, the series' row.
+    key: str = ""
+    item: dict | None = field(default=None, compare=False, hash=False, repr=False)
+    ctx: dict | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 _EXT = re.compile(r"[A-Za-z0-9]{1,5}")
@@ -473,7 +501,8 @@ def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "
         if row is None:
             raise _api_error(404, "not_found", "no such film")
         return Title(pid, "film", film_id, ext=_ext(row.get("container_extension")),
-                     name=text(row.get("name"), NAME_MAX))
+                     name=text(row.get("name"), NAME_MAX),
+                     key=series_view_key(row) or film_id, item=row)
     row = _read(cats.row, dev, pid, SERIES, series_id)
     if row is None:
         raise _api_error(404, "not_found", "no such series")
@@ -485,7 +514,9 @@ def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "
     return Title(pid, "episode", episode_id, series=series_id,
                  ext=_ext(ep.get("container_extension")), name=text(name, NAME_MAX),
                  season=season.number, number=series_view.episode_number(ep),
-                 episode_title=text(series_view.episode_title(ep, name), NAME_MAX))
+                 episode_title=text(series_view.episode_title(ep, name), NAME_MAX),
+                 key=series_view_key(ep) or episode_id,
+                 item={"season": season.number, **ep}, ctx=row)
 
 
 # -- lists ---------------------------------------------------------------------------------

@@ -1729,11 +1729,13 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             # Sessions (step 4), the logos and the guide, films and series,
             # recordings, jobs and series rules (steps 2 and 3), the
             # settings and joining sync (step 5).
-            from . import server_host, server_lineup, server_rec, server_settings, server_vod
+            from . import (server_continue, server_host, server_lineup, server_rec,
+                           server_settings, server_vod)
             if not (server_sessions.answer(self, route, method, dev, q)
                     or server_host.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
                     or server_vod.answer(self, route, method, dev, q)
+                    or server_continue.answer(self, route, method, dev, q)
                     or server_rec.answer(self, route, method, dev, q)
                     or server_settings.answer(self, route, method, dev, q)):
                 raise ApiError(404, "not_found", "no such thing")

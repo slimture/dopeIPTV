@@ -11,7 +11,10 @@ control and format characters taken out - always shown as plain text),
 for a kids device, ``profile``: the kids profile it belongs to
 (core/profiles.py), whose "Only what a grown-up allows" its lineup takes
 (services/server_api.py); a kids device without one, or whose profile is
-gone, gets nothing.
+gone, gets nothing. Any other device that watches, ``viewer``: the profile
+it said it watches as (services/server_continue.py, its resume points), and
+``viewer_pin``, a stamp of that profile's PIN as it was when given - a PIN
+changed since, or one set since, and the choice is gone.
 
 The token: 32 bytes from ``secrets``, handed to the device once as
 ``dpt1_<base64url>`` (48 characters: the prefix lets a secret scanner find
@@ -76,6 +79,8 @@ _HASH = re.compile(r"[0-9a-f]{64}")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 #: A profile's id as core/profiles makes them (and "me").
 _PROFILE = re.compile(r"[A-Za-z0-9_-]{1,32}")
+#: The stamp of a profile's PIN a device's choice was made with.
+_STAMP = re.compile(r"[0-9a-f]{32}")
 NAME_MAX = 64
 #: Devices a server keeps; one more is refused (``Full``).
 MAX_DEVICES = 64
@@ -208,6 +213,10 @@ class Device:
     seen: str = ""
     #: A kids device's kids profile (its id); "" for any other device.
     profile: str = ""
+    #: The profile any other device watches as (services/server_continue.py),
+    #: and the stamp of its PIN then ("" for none): "" when none was chosen.
+    viewer: str = ""
+    viewer_pin: str = ""
     #: The one this computer's dopeiptvctl holds (services/server_api.py):
     #: never stored, never listed.
     local: bool = field(default=False, compare=False)
@@ -216,13 +225,17 @@ class Device:
         """What a client is told of it - never its token's hash."""
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "scopes": list(self.scopes), "kids": self.kids, "created": self.created,
-                "seen": self.seen or None, "profile": self.profile or None}
+                "seen": self.seen or None, "profile": self.profile or None,
+                "viewer": self.viewer or None}
 
     def stored(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "kind": self.kind,
-                "scopes": list(self.scopes), "kids": self.kids,
-                "token_sha256": self.token_sha256, "created": self.created, "seen": self.seen,
-                "profile": self.profile}
+        out = {"id": self.id, "name": self.name, "kind": self.kind,
+               "scopes": list(self.scopes), "kids": self.kids,
+               "token_sha256": self.token_sha256, "created": self.created, "seen": self.seen,
+               "profile": self.profile}
+        if self.viewer:
+            out.update(viewer=self.viewer, viewer_pin=self.viewer_pin)
+        return out
 
     def may(self, need: str) -> bool:
         return allows(self.scopes, need)
@@ -257,8 +270,12 @@ def parse_one(obj: Any) -> Device | None:
     seen = seen if isinstance(seen, str) and _DAY.fullmatch(seen) else ""
     profile = obj.get("profile")
     profile = profile if kids and isinstance(profile, str) and _PROFILE.fullmatch(profile) else ""
+    viewer, stamp = obj.get("viewer"), obj.get("viewer_pin")
+    viewer = viewer if not kids and isinstance(viewer, str) and _PROFILE.fullmatch(viewer) \
+        and any(s in LADDER for s in scopes) else ""
+    stamp = stamp if viewer and isinstance(stamp, str) and _STAMP.fullmatch(stamp) else ""
     return Device(did, name or "Device", clean_kind(obj.get("kind")), scopes, kids, digest,
-                  created, seen, profile)
+                  created, seen, profile, viewer, stamp)
 
 
 def parse_devices(raw: Any) -> list[Device]:
@@ -428,6 +445,30 @@ class DeviceStore:
                 rest = tuple(s for s in d.scopes if s != CONTROL)
                 have[i] = replace(d, scopes=clean_scopes([*rest, CONTROL]) if on else rest)
                 self._write(have)
+                return have[i]
+        return None
+
+    def set_viewer(self, did: str, profile: str, stamp: str = "") -> Device | None:
+        """The profile device *did* watches as (services/server_continue.py)
+        - *stamp* its PIN's as given, "" for none - or none ("" *profile*):
+        its record now, or None for no such device. ValueError for one that
+        cannot choose - a kids device (its kids profile is its own), a
+        metrics token or an Xtream login - or a malformed *profile* or
+        *stamp*."""
+        if profile and not _PROFILE.fullmatch(profile):
+            raise ValueError("no such profile")
+        if stamp and not (profile and _STAMP.fullmatch(stamp)):
+            raise ValueError("no such stamp")
+        with self.lock:
+            have = self.devices()
+            for i, d in enumerate(have):
+                if d.id != did:
+                    continue
+                if d.kids or not any(s in LADDER for s in d.scopes):
+                    raise ValueError("only a device that watches, and is no child's, chooses")
+                if (d.viewer, d.viewer_pin) != (profile, stamp):
+                    have[i] = replace(d, viewer=profile, viewer_pin=stamp if profile else "")
+                    self._write(have)
                 return have[i]
         return None
 

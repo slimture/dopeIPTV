@@ -53,11 +53,41 @@ class ResumeStore:
         self._settings = settings
         self._key = (f"resume_positions_{playlist_id}" if playlist_id
                      else "resume_positions")
+        self._raw: Any = None
+        self._data: dict = {}
+        self._fresh()
+
+    def _fresh(self, look: bool = False) -> None:
+        """What is kept now taken in, when another hand wrote it since: the
+        home server's for a paired device (services/server_resume.py), on
+        this computer's own file - the window's own store and the server's
+        each write what the other wrote too, never over it. *look*: the
+        file read again first (QSettings.sync), as a write does - another
+        process's change is seen only then."""
+        if look:
+            sync = getattr(self._settings, "sync", None)
+            if callable(sync):
+                try:
+                    sync()
+                except Exception:  # noqa: BLE001 - what the object has, then
+                    pass
         try:
-            data = json.loads(settings.value(self._key, "") or "{}")
+            raw = self._settings.value(self._key, "") or ""
+        except Exception:  # noqa: BLE001 - what was read before, then
+            return
+        if raw == self._raw:
+            return
+        try:
+            data = json.loads(raw or "{}")
         except (ValueError, TypeError):
-            data = {}
-        self._data: dict = data if isinstance(data, dict) else {}
+            data = None
+        self._raw = raw
+        self._data = data if isinstance(data, dict) else {}
+
+    def _write(self) -> None:
+        text = json.dumps(self._data)
+        self._settings.setValue(self._key, text)
+        self._raw = text
 
     def record(self, group: str, key, pos: float, dur: float,
                item: dict | None = None,
@@ -72,6 +102,7 @@ class ResumeStore:
             # on after it ended: where it stopped is not kept - the store's
             # own check, whoever calls.
             return
+        self._fresh(look=True)
         rkey = f"{group}:{key}"
         if dur > 0 and 60 < pos < dur * 0.95:
             entry: dict[str, Any] = {"pos": round(pos), "dur": round(dur),
@@ -103,13 +134,14 @@ class ResumeStore:
             self._data[rkey] = entry
         else:
             self._data.pop(rkey, None)
-        self._settings.setValue(self._key, json.dumps(self._data))
+        self._write()
 
     def continue_watching(self) -> list[dict]:
         """Partly-watched movies and episodes as list rows, newest first. Each
         row carries the saved snapshot plus _resume_pos / _resume_dur /
         _progress_pct (for the delegate's progress bar); episode rows also carry
         _series_ctx so they can be replayed from this flat list."""
+        self._fresh()
         out: list[dict] = []
         for rkey, v in self._data.items():
             if not isinstance(v, dict):
@@ -162,9 +194,10 @@ class ResumeStore:
 
     def clear(self, group: str, key) -> None:
         """Drop a single resume point (e.g. 'Remove from Continue watching')."""
+        self._fresh(look=True)
         rkey = f"{group}:{key}"
         if self._data.pop(rkey, None) is not None:
-            self._settings.setValue(self._key, json.dumps(self._data))
+            self._write()
         # Nor kept in the first profile's copy under the old name
         # (core/profiles.left_behind).
         from ..core.profiles import drop_left_behind
@@ -176,6 +209,7 @@ class ResumeStore:
         """The saved start offset in seconds for a title, or 0.0 when there
         is nothing worth resuming (unknown kind, no saved point, or a point
         too near the start)."""
+        self._fresh()
         group = self._KIND_TO_GROUP.get(kind)
         saved = self._data.get(f"{group}:{key}") if group else None
         if not saved:
@@ -187,6 +221,7 @@ class ResumeStore:
         """(position, length, when kept) of a title's resume point in
         seconds and Unix time; zeros when there is none (a series' page
         draws its episodes' bars from it)."""
+        self._fresh()
         group = self._KIND_TO_GROUP.get(kind)
         saved = self._data.get(f"{group}:{key}") if group else None
         if not isinstance(saved, dict):
@@ -201,6 +236,7 @@ class ResumeStore:
         """(key, position, length, when kept) of every resume point filed
         under *group* ("local": the files' own) - Mine's Continue lists
         them beside the films and episodes."""
+        self._fresh()
         out: list[tuple[str, float, float, int]] = []
         head = f"{group}:"
         for rkey, v in self._data.items():
@@ -216,6 +252,7 @@ class ResumeStore:
     def saved_at(self, key, kind: str) -> int:
         """When a title's resume point was kept here (Unix time), 0 for none:
         a media server's own point wins when it is newer."""
+        self._fresh()
         group = self._KIND_TO_GROUP.get(kind)
         saved = self._data.get(f"{group}:{key}") if group else None
         try:

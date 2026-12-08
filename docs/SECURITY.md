@@ -160,6 +160,7 @@ requests they send it.
 | Learning through a full account who watches what | `services/server_sessions.Sessions.holders`: a device without `record` hears only `{"device": "the server"}` for the server's own connections - never a recording's title nor the word; without `admin` only `{"taken": true}` per connection; `admin` also the channel, its source and stream, to join it; a private playback `{"device": "…", "private": true}` for every scope. `info` names no events, recordings or rules to a device without `record`, and `status` no recordings or disk |
 | Another device's session, or a stream with a guessed key | A session is its device's (`find`: another's is a 404, `admin` may end it); its stream opens with that device's token or the session's own key alone (`by_key`: 128 bits, its hash compared in constant time, a wrong key counted towards the address's lock-out); never a token in the address; a device holds at most the server's tuners in sessions |
 | A device listing or playing a film or series its lists hide, or opening two connections with seeks | `services/server_vod.Catalogues.shown`: the source's lists as shown (share.kept_out with the host's filters, Uncategorized when hidden), a kids device's rules and its profile's `allowed_for` on top, a portal's nothing - the list, a title's details, its pictures and a file session alike (`playable`); a file session holds one counted connection from its POST (`Restreamer.hold`, a full account `409 connection_limit` by scope), its reads one at a time (`serve_file`: `file_opening`, the answer read now closed before a newer opens); tests/test_server_vod.py |
+| A device reading or changing another profile's resume points, or guessing a profile's PIN | `services/server_continue.choose`: a profile with a PIN only with it or the parental PIN, counted with the app's wrong tries (`core/pins.Tries`), one check at a time and none while the wait runs (`_PIN_LOCK`, 429 `pin_wait`); the choice kept with the PIN's stamp (`stamp`) and gone once it changes (`viewer`); a kids device its own profile alone; a point kept only for the device's own file session, never a private one (`report`); tests/test_server_continue.py |
 | A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category or of a category its source does not list (a source whose categories cannot be read gives it nothing), and no recordings (`server_api.kids_lineup`, `home_server.LineupChannel.listed`); it belongs to a kids profile, whose "Only what a grown-up allows" it takes too, and gets nothing once that profile is gone (`lineup_for`, `kids_profile`); a category is for adults by the provider's name or the one given in the app ("News" renamed "XXX"), the hosts handing the server both (`category_names`; `LineupChannel.adult`) |
 | Following what the household watches through server mode's event stream | `GET /api/v1/events` needs the `record` scope (`services/server_api._events`); what is told is cut per device (`services/server_events.view`): only an `admin` device hears which channel opened and who joined it, any other only that a connection was taken or freed on a source, a device paired or revoked to `admin` alone; a private playback is named to nobody, a recording of one has no title or channel; no error text (it may name an address) is told |
 | Tying up the server with event streams | At most 32 streams and 4 per device (`STREAMS_MAX`, `PER_DEVICE`: 429); a queue of 128 events per stream - one that cannot keep up is ended, never buffered on (`QUEUE_MAX`) - a write held over 30 s ends it (`WRITE_S`); the recorder and the disk are looked at only while a stream is open and two minutes after (`EventHub._watching`) |
@@ -1055,6 +1056,29 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   down, since asking the lists again on each seek would wait for the
   provider's whole list. A paused film keeps its connection counted until
   its session ends (120 s after its last read unless renewed).
+- **Continue watching through the server** (services/server_continue.py).
+  A device that watches - a child's never - picks which of the household's
+  profiles it watches as; the list it picks from names each profile and
+  whether it has a PIN, never the PIN. A profile with a PIN takes it, or the
+  parental PIN, as the app does, and a wrong one counts with the app's own
+  wrong tries (two free, then waits up to a minute; a slow-down, never a
+  lock); one PIN is checked at a time, whoever asks, and none while the wait
+  runs - so several devices asking at once get no more tries. The choice is
+  kept with the device with a stamp of that profile's PIN as kept then (a
+  hash of its hash and salt, never the PIN): a PIN set or changed since and
+  the choice is gone, so a PIN set later is never got round. A kids device
+  watches as its kids profile alone. Which profile a device watches as
+  decides whose resume points it reads and keeps, never what it may see -
+  that stays the device's own (its kids rules, the lists' hidden and locked
+  categories). Where it says a title is - two numbers, read in range - is
+  kept only for its own file session, never for a private one, nor while
+  the host computer views privately; Continue watching lists only what the
+  source's lists show the device, what was kept read as from outside (a
+  sync may have written it). Nothing new is sent anywhere: the app's own
+  resume points, in the settings folder they were in. Written down: a
+  device that watches as a profile can read and change that profile's
+  resume points - what to come back to, not what was watched -, and the
+  window shows a device's point once it reads the file again.
 - **What the server's own window plays, and changing it** ("take over the
   server", services/server_host.py). Every device that may `watch` can ask
   what the window plays (`GET /api/v1/host`) and follow it on the event

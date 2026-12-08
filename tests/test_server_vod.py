@@ -311,7 +311,9 @@ def test_a_film_s_and_a_series_details_are_plain_and_name_the_server_s_pictures(
     assert [s["number"] for s in show["seasons"]] == [1, 0] and show["seasons"][1]["specials"]
     first = show["seasons"][0]["episodes"][0]
     assert first == {"episode": "100", "number": 1, "title": "Pilot", "plot": None,
-                     "minutes": 45, "still": "/api/v1/posters/p1/series/10/100"}
+                     "minutes": 45, "still": "/api/v1/posters/p1/series/10/100",
+                     "resume": None}
+    assert film["resume"] is None, "no profile chosen: where it got to is nobody's"
     assert show["seasons"][0]["episodes"][1]["still"] is None
     assert show["backdrop"] == "/api/v1/posters/p1/series/10/backdrop"
     status, h, data = _read(api, "/api/v1/posters/p1/film/1", token)

@@ -808,6 +808,8 @@ Each with the least scope it needs.
 | `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below) |
 | `GET /api/v1/logos/<id>` (`HEAD` too) | `watch` | a channel's logo from the server's picture cache, `image/png` kept a day (8.1); `503` with `Retry-After` while the server's fetches are all busy |
 | `GET /api/v1/films…`, `GET /api/v1/series…`, `GET /api/v1/posters/…` | `watch` | films and series, their details and pictures (9.5) |
+| `GET /api/v1/viewers`, `PUT /api/v1/viewer`, `DELETE /api/v1/viewer` | `watch` | who the device watches as: the household's profiles, and the one it chose (9.6) |
+| `GET /api/v1/continue?source=`, `DELETE /api/v1/continue/<source>/film/<id>`, `…/episode/<id>` | `watch` | the films and episodes under way for the profile the device watches as (9.6) |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
@@ -873,6 +875,7 @@ looked at. (`logo` is `null` when there is none.)
 | `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 | `POST /api/v1/sessions` `{"source", "film"}` or `{"source", "series", "episode"}`, `GET /api/v1/sessions/<id>/file` | `watch` | a film or an episode through the server (9.5) |
+| `PUT /api/v1/sessions/<id>/position` `{"position", "length"}` | the session's device | `200 {"kept": true}`: where its film or episode is, kept for the profile it watches as (9.6) |
 
 **What a client takes in its stride** - none of it an error to give up on:
 
@@ -1248,6 +1251,66 @@ What a session plays was checked as it opened; a title hidden since plays
 on until the session ends (asked of the lists again, a seek would wait for
 the provider's whole list). Its connection is counted while nothing is
 read - a paused film keeps its place on the account.
+
+### 9.6 Who is watching, and where a title got to
+
+A film paused on the TV goes on from there on the computer, and the other
+way round: the server keeps where each film and episode got to for the
+profile a device watches as - the very resume points the app keeps for
+that profile (its Continue watching), each profile's own as in the app
+(decision 10) - `services/server_continue.py`.
+
+**Who watches.** A device says which of the household's profiles it
+watches as, as the app asks "Who's watching?":
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/viewers` | `watch` | `{"items": [{"id", "name", "initials", "colour", "emoji", "kids", "pin"}], "chosen": "<id>" \| null}` - `colour` one of the app's ten (`blue`, `purple`, `teal`, `green`, `orange`, `pink`, `red`, `gold`, `indigo`, `mint`), `emoji` or `null`, `pin` whether it has one (never the PIN); a kids device its own profile alone, chosen |
+| `PUT /api/v1/viewer` `{"profile", "pin"?}` | `watch` | `200 {"profile": {…}}`; `403 pin_needed` without the PIN of a profile that has one, `403 pin_wrong` with `wait` (seconds before the next try; `Retry-After` too when more than 0), `429 pin_wait` with `Retry-After` while wrong ones make it wait - not even the right PIN is tried then -, `404` for no such profile, `403 kids` for a kids device asking another |
+| `DELETE /api/v1/viewer` | `watch` | `204`: it watches as nobody (`403 kids` for a kids device) |
+
+The PIN is the profile's own or the parental PIN, as in the app, and a
+wrong one is counted with the app's own wrong tries: two free, then waits
+of 5 s growing to 60 s - a slow-down, never a lock; forgotten after 15
+quiet minutes. The choice is kept on the server with the device until it
+chooses another, `DELETE`s it, or is taken away; a PIN changed or set since
+and the choice is gone (`chosen` `null` again - asked anew). A kids device
+watches as its kids profile and no other. Who a device watches as decides
+whose resume points it reads and keeps, never what it may see: that is
+still the device's own (a kids device's rules, the lists' hidden and locked
+categories).
+
+**Where a title got to** is `resume`: `{"position", "length", "at"}` in
+seconds and Unix time, or `null` - none, or no profile chosen. A film's
+details have it, each episode of a series' details, and a new file
+session's answer (where to start: the player seeks there itself). While
+it plays, the device says where it is:
+
+- `PUT /api/v1/sessions/<id>/position` `{"position": 1830.5, "length":
+  6420}` (numbers; the length at most a week, the position within it) -
+  every half minute or so while it plays, on a pause, and before it
+  `DELETE`s the session; it renews the session too. `{"kept": true}`, or
+  `false` where no point stands now: in the first minute and from 95 % on -
+  begun, or done - as the app keeps one, and always for a `private`
+  session, which neither keeps nor reads one. `409 no_profile` while the
+  device watches as nobody.
+- `GET /api/v1/continue?source=` - the profile's films and episodes under
+  way of the source, newest first, at most 50, as the source's lists show
+  them to the device: a film as the film list tells it with `"kind":
+  "film"`, an episode as its series with `"kind": "episode"`, `episode`,
+  `season`, `number`, `episode_title`; each with its `resume`. What the
+  app played counts as much as what a device did.
+- `DELETE /api/v1/continue/<source>/film/<id>` and `…/episode/<id>` - off
+  Continue watching, here and in the app (`204`).
+
+The app keeps a film's point by its stream id and an episode's by its id,
+so the same title is the same point whoever played it. Honest limits:
+while the computer that hosts the server views privately, nothing is kept
+for a device either (the app's own check); with the window and `dopeiptv
+--server` both on one computer, each reads the file again before it writes
+it, so neither writes over the other - but the window's Continue watching
+shows a device's point only once it reads its file again (a point it
+writes itself, or its next start).
 
 ## 10. Recordings and series rules
 
@@ -2352,7 +2415,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    in Docker it needs `--network host`, as the HDHomeRun discovery does.
 9. **Later clients and more:** the native phone remote, the Apple apps, an
    Android TV app, the web player, films and recordings in the Xtream
-   output, the household's resume points on the server.
+   output; resume points on the server (built: each profile's, 9.6).
 10. **WireGuard built in** - its own design.
 
 ## 18. Decisions (6 December 2026)
@@ -2382,6 +2445,10 @@ The maintainer's answers to the questions this proposal left open:
 9. **A backup** leaves the server's key and its devices out; every device
    pairs again after a move.
 10. **Watched marks and resume points** are each profile's, as in the app.
+    *Built (resume points):* a device chooses the profile it watches as -
+    its PIN asked on the device, checked by the server -, and its films'
+    and episodes' points are that profile's in the app (9.6). Watched marks
+    are a round of their own.
 11. **The server's sources:** the pair code in the server's terminal now
     (docs/DOCKER.md); later also "Send my sources to the server" from a
     paired app, over the pinned connection.

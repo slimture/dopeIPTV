@@ -328,6 +328,7 @@ files = [
     "dopeiptv/services/server_settings.py",
     "dopeiptv/services/server_lineup.py",
     "dopeiptv/services/server_vod.py",
+    "dopeiptv/services/server_continue.py",
     "dopeiptv/services/guide_keeper.py",
     "dopeiptv/services/server_recorder.py",
     "dopeiptv/services/server_sync.py",
