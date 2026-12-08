@@ -87,6 +87,11 @@ class _Stub(_LocalFilesMixin):
 
     tmdb = None
     pool = object()          # only a handle; run_async is inline in tests
+
+    def _art_cache_save_soon(self):
+        # At once, not on a timer: a stub's timer outlived its test and its
+        # save, with run_async no longer stubbed, aborted a later test.
+        self._art_cache_save(now=True)
     # MainWindow's list generation. Read by the frame-grab path, which only
     # runs where ffmpeg is installed - so the suite failed on such a machine.
     _load_gen = 0

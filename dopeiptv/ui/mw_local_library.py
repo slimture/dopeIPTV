@@ -1439,8 +1439,11 @@ class _LocalLibraryMixin:
             except OSError as e:
                 log.debug("local pictures' cache not written: %r", e)
             return
-        run_async(pool, write, lambda _r: None,
-                  lambda e: log.debug("local pictures' cache not written: %r", e))
+        try:
+            run_async(pool, write, lambda _r: None,
+                      lambda e: log.debug("local pictures' cache not written: %r", e))
+        except Exception as e:  # noqa: BLE001 - a timer's slot: never the app's end
+            log.debug("local pictures' cache not written: %r", e)
 
     def _art_cache_clear(self) -> None:
         """What was found forgotten, its file too (Settings > Advanced's
