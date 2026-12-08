@@ -62,6 +62,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     from ..services.server_api import api_port
     port_here = api_port(settings)
     away = ToggleSwitch(remote_find.remote_on(settings))
+    shown = [away.isChecked()]          # as stored when last read or written here
     away.setAccessibleName(tr("srv_away"))
     away_row = c.row(tr("srv_away"), away, tr("srv_away_hint"),
                      search="remote away internet outside travel phone mobile IPv6 port forward")
@@ -136,11 +137,25 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         want = away.isChecked()
         number = forward.spin.value()
         wrote = False
-        if want != remote_find.remote_on(settings):
+        stored = remote_find.remote_on(settings)
+        if want == shown[0]:
+            # Not the person's change here: what is stored is shown - a
+            # pairing with "also from away" turned it on meanwhile, and an
+            # open Settings never turns that off again.
+            if stored != want:
+                away.blockSignals(True)
+                away.setChecked(stored)
+                away.blockSignals(False)
+                shown[0] = stored
+        elif want != stored:
             if put(remote_find.K_REMOTE, "true" if want else "false") is False:
-                away.setChecked(remote_find.remote_on(settings))
+                away.setChecked(stored)
+                shown[0] = stored
                 return
+            shown[0] = want
             wrote = True
+        else:
+            shown[0] = want
         if number != _forwarded(settings, port_here):
             put(remote_find.K_REMOTE_PORT, str(number))
             wrote = True

@@ -87,6 +87,12 @@ class _WindowHost:
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         return self.bridge.call("app_use", {"pid": pid})
 
+    def app_playing(self, pid: str) -> list[dict]:
+        """The live channel of *pid* this window's player plays, for a
+        device the account's connections are full for (server_sessions'
+        ``holders``): its stream id and whether it is private - [] else."""
+        return self.bridge.call("app_playing", {"pid": pid})
+
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
 
@@ -114,9 +120,26 @@ class _WindowHost:
                     and getattr(dvr, "key", None) in own
                     and w._conn_player_source() == pid):
                 return dvr
+            if str(item.get("stream_id")) == sid and w._conn_player_source() == pid:
+                self._unshared(pid, sid, dvr)
         except Exception:
             return None
         return None
+
+    def _unshared(self, pid: str, sid: str, dvr: Any) -> None:
+        """(the restream's thread) A device asks for the very channel this
+        window plays, which it cannot share: said once per channel - why -,
+        so a 409 for it has its reason in the log."""
+        key = (pid, sid)
+        told = self.__dict__.setdefault("_told_unshared", set())
+        if key in told or len(told) >= 64:
+            return
+        told.add(key)
+        why = ("the player plays it without its rewind buffer (rewind off, an HLS or DASH "
+               "channel, an encrypted one, or Nerd's player memory)" if dvr is None
+               else "its rewind buffer is not streaming it now")
+        log.info("server: a device asked for the channel this window plays, and %s - so it is "
+                 "not shared, and the device needs a connection of its own", why)
 
     def guides_kept(self) -> set[str]:
         """The window refreshes its active source's guide itself; the
@@ -241,6 +264,7 @@ class _ServerMixin:
             return
         self._home, self._home_error, self._home_taken = srv, "", 0
         srv.page_keys.on_ask = self._server_page_heard
+        srv.on_tuner_ask = self._server_tuner_heard
         self._server_api_start(srv)
         if p is not None and callable(shared):
             self._server_hook_sync(p, True)
@@ -519,6 +543,53 @@ class _ServerMixin:
         open_url(f"http://127.0.0.1:{srv.port}/")
         return True
 
+    def _server_tuner_heard(self, address: str, player: str) -> None:
+        """(the server's thread) A home device - Plex, say - asked for the
+        tuner without its token and was turned down: said in the log, and a
+        card on the window's thread that lets it in by address."""
+        from ..core.workers import on_gui_thread
+        log.info("server: %s at %s asked for the tuner without its token - it can be let in "
+                 "from the window's card or the server's page", player or "a device", address)
+        on_gui_thread(lambda: self._server_tuner_asked(address, player))
+
+    def _server_tuner_may_ask(self, address: str) -> bool:
+        srv = self._home
+        kids = getattr(self, "_profile_kids", None)
+        return (srv is not None and not (callable(kids) and kids())
+                and any(a["address"] == address for a in srv.asking()))
+
+    def _server_tuner_asked(self, address: str, player: str) -> None:
+        """The card: "Plex at 192.168.1.20 asked for the tuner" with Let
+        in…, which asks first. Never in a kids profile: it opens the tuner."""
+        from .notices import hub_of
+        if not self._server_tuner_may_ask(address):
+            hub_of(self).dismiss_key(f"server-tuner-{address}")
+            return
+        self._show_action_toast(
+            tr("srv_tuner_asks", player=player or tr("srv_a_device"), address=address), 0,
+            lambda: self._server_let_in_review(address, player), label=tr("srv_let_in_review"),
+            decide=True, key=f"server-tuner-{address}")
+
+    def _server_let_in_review(self, address: str, player: str) -> None:
+        """Let the device at *address* in without the tuner's token? No the
+        default, and Escape's; no turns it away for this run."""
+        from . import message_box
+        from .notices import hub_of
+        hub_of(self).dismiss_key(f"server-tuner-{address}")
+        if not self._server_tuner_may_ask(address):
+            return
+        srv = self._home
+        yes = message_box.confirm(
+            self, tr("srv_let_in_title"),
+            tr("srv_let_in_ask", player=player or tr("srv_a_device"), address=address),
+            default_yes=False, yes=tr("srv_let_in"), no=tr("option_no"))
+        if srv is None or srv is not self._home:
+            return
+        if not yes:
+            srv.turn_away(address)
+        elif srv.let_in(address):
+            self._flash_status(tr("srv_let_in_done", address=address))
+
     def _server_page_heard(self, who: str) -> None:
         """(the server's thread) A browser asks for the page: said in the
         log - never its code - and handed to the window's thread."""
@@ -721,6 +792,17 @@ class _ServerMixin:
         if action == "catalogue_filters":
             from ..services.share import catalogue_filters
             return catalogue_filters(self.settings, pid, str(params.get("mode") or ""))
+        if action == "app_playing":
+            from ..core import privacy
+            p = getattr(self, "player", None)
+            last = getattr(self, "_last_playback", None) or {}
+            item = last.get("item") or {}
+            if (p is None or getattr(p, "current_url", None) is None
+                    or last.get("kind") != "live" or item.get("stream_id") is None
+                    or self._conn_player_source() != pid):
+                return []
+            return [{"stream": str(item.get("stream_id")),
+                     "private": bool(privacy.playing_private() or last.get("private"))}]
         if action == "app_use":
             # By account: another source on the same account counts too.
             uses, key = self._conn_by_account(self._conn_uses(), pid)

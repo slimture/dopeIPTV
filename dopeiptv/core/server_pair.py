@@ -184,12 +184,15 @@ class Offer:
     wrong: int = 0
     #: A kids device's kids profile (its id).
     profile: str = ""
+    #: Reach from away turned on once a device pairs with it - the person
+    #: ticked "Also from away" where the code was made.
+    away: bool = False
 
     def left(self, now: float) -> int:
         return max(0, int(self.expires - now))
 
     def __repr__(self) -> str:
-        return f"Offer(scopes={self.scopes}, kids={self.kids}, wrong={self.wrong})"
+        return f"Offer(scopes={self.scopes}, kids={self.kids}, away={self.away}, wrong={self.wrong})"
 
 
 #: What ``Pairing.take`` says.
@@ -209,14 +212,15 @@ class Pairing:
         self._lock = threading.Lock()
         self._offer: Offer | None = None
 
-    def new(self, scopes: tuple[str, ...], kids: bool = False, profile: str = "") -> Offer:
+    def new(self, scopes: tuple[str, ...], kids: bool = False, profile: str = "",
+            away: bool = False) -> Offer:
         """A new code for a device with *scopes* (and *kids*, of the kids
         *profile*) - the one before ends. Slow (ROUNDS of PBKDF2): never the
         window's thread."""
         code = new_code()
         k_device, k_server = keys(code, self.sid, self.rounds)
         offer = Offer(code, tuple(scopes), bool(kids), self.clock() + self.ttl, k_device, k_server,
-                      profile=profile if kids else "")
+                      profile=profile if kids else "", away=bool(away))
         with self._lock:
             self._offer = offer
         return offer

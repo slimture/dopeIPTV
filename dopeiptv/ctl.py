@@ -308,6 +308,9 @@ def show_pairing(made: Any, cred: Credential, out: IO[str], profile: str = "") -
     if kids and profile:
         kids += f", the kids profile {_plain(profile)}'s"
     out.write(f"It may: {_plain(scopes)}{kids}\n")
+    if made.get("away") is True:
+        out.write("Reach from away turns on when the device pairs: the server then answers "
+                  "paired devices on the internet.\n")
     where = ", ".join(f"{a}:{cred.port}" for a in lan_addresses()) or f"this computer, port {cred.port}"
     out.write(f"The server: {where}\n")
     out.write(f"Its key: {server_identity.pin_text(cred.pin)}\n")
@@ -378,6 +381,8 @@ def _parser() -> argparse.ArgumentParser:
                                                           "nothing for adults, no recordings")
     pair.add_argument("--profile", metavar="NAME",
                       help="the kids profile a child's device belongs to (its name)")
+    pair.add_argument("--away", action="store_true",
+                      help="also from away: reach from away turns on once the device pairs")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
     xt = sub.add_parser("xtream", help="logins for Xtream players (TiviMate, IPTV Smarters...)")
     xt.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
@@ -447,6 +452,8 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
     elif args.command == "pair":
         kids = bool(args.kids or args.profile)
         body: dict[str, Any] = {"scopes": ["watch" if kids else args.scope], "kids": kids}
+        if args.away:
+            body["away"] = True
         name = ""
         if kids:
             body["profile"], name = _kids_profile(cred, args.profile or "")

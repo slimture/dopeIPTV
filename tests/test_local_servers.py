@@ -240,7 +240,12 @@ def test_server_mode_s_addresses_are_never_under_a_host_of_the_asker_s_choosing(
         resp, body = _ask(srv.port, path, "evil.example.com")
         assert "evil" not in body.decode(), path
         if path != "/lineup.json":
-            assert resp.status == 200 and f"http://127.0.0.1:{srv.port}/" in body.decode(), path
+            # This computer's address: loopback, or - where the status
+            # gives another device its addresses - its address at home.
+            from dopeiptv.core.remote_api import lan_addresses
+            here = ["127.0.0.1", *lan_addresses()]
+            assert resp.status == 200 and any(f"http://{a}:{srv.port}" in body.decode()
+                                              for a in here), path
     for host in ("mediapc.local:5004", "192.168.1.20:5004", "pc.tail1234.ts.net:5004"):
         _resp, body = _ask(srv.port, f"/playlist.m3u?token={TOKEN}", host)
         assert f"http://{host}/stream/p1/1?token={TOKEN}" in body.decode(), host

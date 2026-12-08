@@ -50,7 +50,7 @@ from .phone_page import _js_literal, _sha, css_vars
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
-         "srv_addresses", "srv_addr_tuner", "srv_addr_tuner_hint", "srv_addr_guide",
+         "srv_addr_tuner", "srv_addr_tuner_hint", "srv_addr_guide",
          "srv_addr_playlist", "problem_copy", "problem_copied", "settings_title",
          "nerd_remote_port", "srv_port_hint", "srv_tuners", "srv_tuners_hint", "srv_sources",
          "srv_sources_hint", "srv_all_categories", "common_save", "srv_saved", "srv_start",
@@ -62,7 +62,14 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
          "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_pair_qr",
-         "srv_pair_gives", "srv_pair_gives_kids", "srv_ask_title",
+         "srv_pair_gives", "srv_pair_gives_kids", "srv_pair_away", "srv_pair_away_hint",
+         "srv_pair_away_on", "srv_pair_away_gives", "srv_pair_done", "srv_connect", "srv_app",
+         "srv_app_sub", "srv_recommended", "srv_app_hint", "srv_plex_sub", "srv_plex_steps",
+         "srv_plex_then", "srv_jellyfin_sub", "srv_jellyfin_hint", "srv_tvapp", "srv_tvapp_sub",
+         "srv_tvapp_hint", "srv_addr_guide_if", "srv_xtream_for", "srv_xtream_sub",
+         "srv_xtream_for_hint", "srv_xtream_turn_on", "srv_xtream_make", "srv_tuner_asks",
+         "srv_a_device", "srv_let_in", "srv_let_in_ask", "option_no", "srv_advanced",
+         "srv_ask_title",
          "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again",
          "srv_xtream", "srv_xtream_hint", "srv_metrics", "srv_metrics_hint", "srv_logins_title",
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
@@ -139,34 +146,62 @@ _HTML = """<!doctype html>
   <section id="sHeld" hidden>
     <div class="card"><div class="row col"><small id="lHeld"></small><code class="block" id="cHeld" dir="ltr"></code></div></div>
   </section>
+  <section id="sAsking" hidden><div class="card" id="askingBox"></div></section>
   <section><h2 id="hWatch"></h2><div class="card" id="watch"></div></section>
   <section id="sRec" hidden><h2 id="hRec"></h2><div class="card" id="recs"></div></section>
-  <section><h2 id="hAddr"></h2>
-    <div class="card">
+  <section id="sConnect"><h2 id="hAddr"></h2>
+    <div class="tiles">
+      <button class="tile" type="button" data-panel="pApp" aria-expanded="false" aria-controls="pApp"><span class="ic" data-icon="app"></span><span class="tt"><span class="head"><b id="lApp"></b><span class="badge" id="lRecommended"></span></span><small id="lAppSub"></small></span></button>
+      <button class="tile" type="button" data-panel="pPlex" aria-expanded="false" aria-controls="pPlex"><span class="ic" data-icon="plex"></span><span class="tt"><b dir="ltr">Plex</b><small id="lPlexSub"></small></span></button>
+      <button class="tile" type="button" data-panel="pJelly" aria-expanded="false" aria-controls="pJelly"><span class="ic" data-icon="server"></span><span class="tt"><b dir="ltr">Jellyfin · Emby</b><small id="lJellySub"></small></span></button>
+      <button class="tile" type="button" data-panel="pTv" aria-expanded="false" aria-controls="pTv"><span class="ic" data-icon="tv"></span><span class="tt"><b id="lTvApp"></b><small id="lTvSub"></small></span></button>
+      <button class="tile" type="button" data-panel="pXt" aria-expanded="false" aria-controls="pXt"><span class="ic" data-icon="key"></span><span class="tt"><b id="lXtFor"></b><small id="lXtSub"></small></span></button>
+    </div>
+    <div class="card panel" id="pApp" hidden>
+      <div class="row col"><small id="lAppHint"></small></div>
+      <div id="sPair" hidden>
+        <div class="row col" hidden><small id="lPairHint"></small></div>
+        <div id="pairHere">
+          <div class="row"><div class="what"><b id="lPairScope"></b></div>
+            <div class="seg" id="pairSeg" role="radiogroup"></div>
+            <select id="pairScope" autocomplete="off" hidden><option value="watch" id="oWatch" selected></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
+          <div class="row"><div class="what"><b id="lPairKids"></b><small id="lPairNoKids" hidden></small></div>
+            <label class="check"><input type="checkbox" id="pairKids"></label></div>
+          <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
+            <select id="pairProfile"></select></div>
+          <div class="row" id="pairAwayRow" hidden><div class="what"><b id="lPairAway"></b><small id="lPairAwayHint"></small></div>
+            <label class="check"><input type="checkbox" id="pairAway"></label></div>
+          <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives"></small></div>
+            <button class="btn" id="pairEnd"></button></div>
+          <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
+          <div class="row" id="pairDoneRow" hidden><span class="done" id="pairDone" role="status"></span></div>
+          <div class="row end"><button class="btn primary" id="pairNew"></button></div>
+        </div>
+        <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
+      </div>
+    </div>
+    <div class="card panel" id="pPlex" hidden>
+      <div class="row col"><small id="lPlexSteps"></small></div>
+      <div class="row"><code id="aPlex" dir="ltr"></code><button class="btn" data-copy="aPlex"></button></div>
+      <div class="row col"><small id="lPlexThen"></small></div>
+    </div>
+    <div class="card panel" id="pJelly" hidden>
+      <div class="row col"><small id="lJellyHint"></small></div>
       <div class="row"><div class="what"><b id="lTuner"></b><small id="lTunerHint"></small></div>
         <code id="aTuner" dir="ltr"></code><button class="btn" data-copy="aTuner"></button></div>
-      <div class="row"><div class="what"><b id="lPlaylist"></b></div>
-        <code id="aPlaylist" dir="ltr"></code><button class="btn" data-copy="aPlaylist"></button></div>
       <div class="row"><div class="what"><b id="lGuide"></b></div>
         <code id="aGuide" dir="ltr"></code><button class="btn" data-copy="aGuide"></button></div>
     </div>
-  </section>
-  <section id="sPair" hidden><h2 id="hPair"></h2>
-    <div class="card">
-      <div class="row col"><small id="lPairHint"></small></div>
-      <div id="pairHere">
-        <div class="row"><div class="what"><b id="lPairScope"></b></div>
-          <select id="pairScope" autocomplete="off"><option value="watch" id="oWatch" selected></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
-        <div class="row"><div class="what"><b id="lPairKids"></b><small id="lPairNoKids" hidden></small></div>
-          <label class="check"><input type="checkbox" id="pairKids"></label></div>
-        <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
-          <select id="pairProfile"></select></div>
-        <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives"></small></div>
-          <button class="btn" id="pairEnd"></button></div>
-        <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
-        <div class="row end"><button class="btn primary" id="pairNew"></button></div>
-      </div>
-      <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
+    <div class="card panel" id="pTv" hidden>
+      <div class="row col"><small id="lTvHint"></small></div>
+      <div class="row"><div class="what"><b id="lPlaylist"></b></div>
+        <code id="aPlaylist" dir="ltr"></code><button class="btn" data-copy="aPlaylist"></button></div>
+      <div class="row"><div class="what"><small id="lGuideIf"></small></div>
+        <code id="aGuide2" dir="ltr"></code><button class="btn" data-copy="aGuide2"></button></div>
+    </div>
+    <div class="card panel" id="pXt" hidden>
+      <div class="row col"><small id="lXtHint"></small></div>
+      <div class="row end"><button class="btn primary" id="xtGo"></button></div>
     </div>
   </section>
   <section id="sLogins" hidden><h2 id="hLogins"></h2>
@@ -185,6 +220,7 @@ _HTML = """<!doctype html>
       <div class="row col" id="loginMade" hidden><small id="lLoginOnce"></small><code class="block" id="cLoginMade" dir="ltr"></code></div>
     </div>
   </section>
+  <details class="fold" id="fAdv"><summary id="hAdv"></summary>
   <section><h2 id="hSet"></h2>
     <div class="card">
       <div class="row"><div class="what"><b id="lPort"></b><small id="lPortHint"></small></div>
@@ -207,6 +243,7 @@ _HTML = """<!doctype html>
   <section><h2 id="hStart"></h2>
     <div class="card"><div class="row col"><small id="lStartHint"></small><code class="block" id="cmd" dir="ltr"></code></div></div>
   </section>
+  </details>
   </div>
 </main>
 <script>@@SCRIPT@@</script>
@@ -259,11 +296,78 @@ label.check input{accent-color:var(--accent);width:18px;height:18px}
 .cats{display:flex;flex-wrap:wrap;gap:2px 16px;padding:2px 0 6px 26px}
 .chan{padding:12px 14px}
 .chan+.chan{box-shadow:inset 0 1px 0 var(--border)}
-.chan b{display:block}
+.chan .body > b{display:block}
 .chan .meta{color:var(--muted);font-size:13px}
 .viewer{font-size:13px;color:var(--text2);padding-top:4px;font-variant-numeric:tabular-nums}
 .empty{padding:14px;color:var(--muted)}
 .note{color:var(--ok);font-size:13px}
+/* What it is doing: a dot that says it runs */
+.pill::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;
+  background:var(--ok);margin-inline-end:7px;vertical-align:1px}
+.pill.busy::before{background:var(--on-accent)}
+/* What plays: a card per channel, its letters on the accent, what is on and how far */
+.chan{display:flex;gap:12px;align-items:flex-start}
+.chan .body{flex:1;min-width:0}
+.logo{flex:none;width:44px;height:44px;border-radius:10px;background:var(--accent);color:var(--on-accent);
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;letter-spacing:.3px}
+.logo.priv{background:var(--btn);color:var(--muted)}
+.prog{margin-top:4px;font-size:14px;color:var(--text2)}
+.bar{height:4px;border-radius:2px;background:var(--btn);margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
+/* Connect a player: tiles, one panel open under them */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.tile{font:inherit;color:var(--text);text-align:start;border:0;cursor:pointer;background:var(--pane);
+  border-radius:var(--r);padding:14px;display:flex;align-items:center;gap:12px;position:relative;
+  box-shadow:inset 0 0 0 2px transparent}
+.tile:hover{background:var(--btn)}
+.tile[aria-expanded=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tile .tt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.ic{flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:var(--btn);color:var(--accent)}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{background:var(--accent);color:var(--on-accent);border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+input[type=number],input[type=text],select{box-shadow:inset 0 0 0 1px var(--border)}
+.num{color:var(--muted);font-weight:600;margin-inline-end:8px;font-variant-numeric:tabular-nums;unicode-bidi:isolate}
+.nm{unicode-bidi:isolate}
+.logo.small{font-size:12px}
+.badge:empty{display:none}
+.panel{margin-top:10px}
+/* A choice of a few, side by side */
+.seg{display:inline-flex;background:var(--input);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:14px;border:0;background:transparent;color:var(--text2);border-radius:8px;
+  padding:6px 12px;cursor:pointer}
+.seg button[aria-checked=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.seg button:disabled{opacity:.45;cursor:default}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* Switches where a setting is on or off */
+.row > label.check input{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;
+  background:var(--btn);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.row > label.check input::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;
+  border-radius:50%;background:var(--text2);transition:transform .15s}
+.row > label.check input:checked{background:var(--accent)}
+.row > label.check input:checked::after{transform:translateX(18px);background:var(--on-accent)}
+[dir=rtl] .row > label.check input:checked::after{transform:translateX(-18px)}
+.row > label.check input:disabled{opacity:.45;cursor:default}
+.row > label.check input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* A device that asked for the tuner, to be let in */
+.ask{display:flex;align-items:center;gap:12px;padding:12px 14px;flex-wrap:wrap}
+.ask+.ask{box-shadow:inset 0 1px 0 var(--border)}
+.ask .what{flex:1 1 240px}
+.done{color:var(--ok);font-weight:600}
+/* The rest, folded away */
+details.fold{margin-top:26px}
+details.fold > summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+  font-size:15px;font-weight:600;color:var(--text2);padding:12px 14px;background:var(--pane);border-radius:var(--r)}
+details.fold > summary::-webkit-details-marker{display:none}
+details.fold > summary::before{content:"";width:8px;height:8px;border-inline-end:2px solid currentColor;
+  border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin-inline-end:4px}
+[dir=rtl] details.fold > summary::before{transform:rotate(45deg)}
+details.fold[open] > summary::before{transform:rotate(45deg)}
+details.fold > summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+@media (max-width:520px){.tiles{grid-template-columns:1fr}main{padding:16px 12px 40px}}
 """
 
 _JS = r"""
@@ -370,6 +474,26 @@ function allowed(a) {
 function banner(text) { $("banner").textContent = text || ""; $("banner").hidden = !text; }
 function mins(s) { return fill(W.srv_minutes, {n: Math.max(1, Math.round(s / 60))}); }
 
+function initials(name) {
+  // A short first word is the channel's own short name ("SVT1"); else the
+  // first letters of its first two words.
+  const words = String(name || "").replace(/[^\p{L}\p{N} ]+/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words[0].length <= 4) return words[0].toUpperCase();
+  return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+}
+function hm(t) {
+  try { return new Date(t * 1000).toLocaleTimeString(document.documentElement.lang || undefined,
+                                                      {hour: "2-digit", minute: "2-digit"}); }
+  catch (e) { return ""; }
+}
+function share(a, b) { return Math.max(0, Math.min(100, (Date.now() / 1000 - a) / Math.max(1, b - a) * 100)); }
+function tick() {
+  // How far what is on has got, moved on each second between the polls.
+  for (const i of document.querySelectorAll(".bar i[data-a]")) {
+    i.style.width = share(Number(i.dataset.a), Number(i.dataset.b)).toFixed(1) + "%";
+  }
+}
 function showStatus(st) {
   const busy = st.in_use > 0;
   $("usage").textContent = fill(W.srv_in_use, {n: st.in_use, total: st.tuners});
@@ -379,19 +503,126 @@ function showStatus(st) {
   if (!st.channels.length) { box.appendChild(el("div", "empty", W.srv_nobody)); }
   for (const ch of st.channels) {
     const d = el("div", "chan");
-    d.appendChild(el("b", "", ch.private ? W.private_menu : (ch.name || ch.stream)));
+    const name = ch.private ? W.private_menu : (ch.name || ch.stream);
+    const short = ch.private ? "·" : initials(name);
+    d.appendChild(el("div", (ch.private ? "logo priv" : "logo") + (short.length > 2 ? " small" : ""), short));
+    const body = el("div", "body"), title = el("b");
+    if (ch.number && !ch.private) title.appendChild(el("span", "num", String(ch.number)));
+    title.appendChild(el("span", "nm", name));
+    body.appendChild(title);
+    if (ch.now && typeof ch.now.title === "string") {
+      body.appendChild(el("div", "prog", ch.now.title + " · " + hm(ch.now.start) + "–" + hm(ch.now.stop)));
+      const bar = el("div", "bar"), fillBar = el("i");
+      fillBar.dataset.a = String(ch.now.start); fillBar.dataset.b = String(ch.now.stop);
+      bar.appendChild(fillBar); body.appendChild(bar);
+    }
     const state = W["srv_state_" + ch.state] || ch.state;
     const meta = [ch.source_name || ch.source, state, mins(ch.since)];
     if (ch.shared) meta.push(W.srv_shared);
-    d.appendChild(el("div", "meta", meta.join(" · ")));
-    for (const v of ch.viewers) d.appendChild(el("div", "viewer", v.client + " · " + mins(v.since) + " · " + v.mb + " MB"));
+    body.appendChild(el("div", "meta", meta.join(" · ")));
+    for (const v of ch.viewers) body.appendChild(el("div", "viewer", v.client + " · " + mins(v.since) + " · " + v.mb + " MB"));
+    d.appendChild(body);
     box.appendChild(d);
   }
+  tick();
   $("aTuner").textContent = st.addresses.tuner;
   $("aPlaylist").textContent = st.addresses.playlist;
   $("aGuide").textContent = st.addresses.guide;
+  $("aGuide2").textContent = st.addresses.guide;
+  $("aPlex").textContent = st.addresses.plex || "";
+  showAsking(st.asking || []);
   showRecordings(st.recordings);
   showHeld(st.sync_held);
+}
+
+// A home device the tuner turned down for want of its token - Plex, say -
+// let in by its address with a click, after asking; or not asked again.
+function showAsking(list) {
+  const box = $("askingBox");
+  box.textContent = "";
+  $("sAsking").hidden = !list.length;
+  for (const a of list) {
+    if (typeof a.address !== "string") continue;
+    const who = typeof a.player === "string" && a.player ? a.player : W.srv_a_device;
+    const r = el("div", "ask");
+    r.appendChild(el("span", "ic", "")).appendChild(icon("server"));
+    const w = el("div", "what");
+    w.appendChild(el("b", "", fill(W.srv_tuner_asks, {player: who, address: a.address})));
+    r.appendChild(w);
+    const no = el("button", "btn", W.option_no), yes = el("button", "btn primary", W.srv_let_in);
+    no.addEventListener("click", () => letIn(a.address, false));
+    yes.addEventListener("click", () => {
+      if (confirm(fill(W.srv_let_in_ask, {player: who, address: a.address}))) letIn(a.address, true);
+    });
+    r.append(no, yes);
+    box.appendChild(r);
+  }
+}
+async function letIn(address, allow) {
+  try { showAsking((await api("api/let_in", {address: address, allow: allow})).asking || []); }
+  catch (e) { banner(W.srv_offline); }
+}
+
+// The players' tiles: one panel open under them at a time.
+const ICONS = {
+  app: ["M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 18h2"],
+  plex: ["M8 5l11 7-11 7z"],
+  server: ["M4 5h16v5H4z", "M4 14h16v5H4z", "M8 7.5h.01", "M8 16.5h.01"],
+  tv: ["M3 6h18v11H3z", "M8 21h8", "M12 17v4"],
+  key: ["M15 7a4 4 0 1 1-3.5 6L5 19.5V22h3v-2h2v-2h2l1-1", "M16 8h.01"],
+};
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name] || []) {
+    const path = document.createElementNS(ns, "path"); path.setAttribute("d", d); svg.appendChild(path);
+  }
+  return svg;
+}
+function openPanel(id) {
+  for (const t of document.querySelectorAll(".tile")) {
+    const mine = t.dataset.panel === id && t.getAttribute("aria-expanded") !== "true";
+    t.setAttribute("aria-expanded", mine ? "true" : "false");
+    $(t.dataset.panel).hidden = !mine;
+  }
+}
+
+// A choice of a few as a row of buttons, for a select kept as it was.
+function segmented(select, holder) {
+  holder.textContent = "";
+  for (const o of select.options) {
+    const b = el("button", "", o.textContent);
+    b.type = "button"; b.setAttribute("role", "radio"); b.dataset.value = o.value;
+    b.addEventListener("click", () => { select.value = o.value; segSync(select, holder); });
+    holder.appendChild(b);
+  }
+  segSync(select, holder);
+}
+function segSync(select, holder) {
+  for (const b of holder.children) {
+    b.setAttribute("aria-checked", b.dataset.value === select.value ? "true" : "false");
+    b.disabled = select.disabled;
+  }
+}
+
+// TiviMate and the like: Xtream turned on, as the page's settings stand,
+// then the login form - nothing else of what is typed below saved.
+async function xtGo() {
+  if (settings && !settings.xtream) {
+    const sources = {};
+    for (const src of settings.sources) if (src.served) sources[src.id] = src.categories || [];
+    try {
+      await api("api/settings", {port: settings.port, tuners: settings.tuners, sources: sources,
+                                 adult: !!settings.adult, xtream: true, metrics: !!settings.metrics});
+      settings.xtream = true; $("xtream").checked = true; xtWords(); loginsShown();
+    } catch (e) { banner(W.srv_offline); return; }
+  }
+  $("loginKind").value = "xtream"; loginKindChanged();
+  $("sLogins").scrollIntoView({behavior: "smooth", block: "start"});
+  $("loginName").focus({preventScroll: true});
+}
+function xtWords() {
+  $("xtGo").textContent = settings && settings.xtream ? W.srv_xtream_make : W.srv_xtream_turn_on;
 }
 
 function showHeld(h) {
@@ -476,6 +707,7 @@ function showSettings(s) {
   settings = s;
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
   $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics;
+  xtWords(); loginsShown();
   $("lTunersHint").textContent = W.srv_tuners_hint;
   $("cmd").textContent = s.command;
   // No source yet: how one comes in, from a terminal on this computer.
@@ -524,7 +756,7 @@ async function save() {
 // Pair a device: a code for the API's pairing - made and shown only to this
 // page opened on the server's own computer (the server says "here"); else
 // the command that makes one there.
-let pair = null, pairTimer = null;
+let pair = null, pairTimer = null, pairLooking = false;
 function showPair(p) {
   $("sPair").hidden = !p.running;
   if (!p.running) return;
@@ -542,9 +774,23 @@ function showPair(p) {
   if (!profiles.length) $("pairKids").checked = false;
   $("lPairNoKids").hidden = profiles.length > 0;
   kidsChanged();
+  // "Also from away": asked here, unticked until the person ticks it; on
+  // once the device has paired. Said as on when it is already.
+  const awayOn = p.away_on === true;
+  $("pairAwayRow").hidden = p.away_offered !== true;
+  $("pairAway").disabled = awayOn;
+  if (awayOn) $("pairAway").checked = true;
+  else if ($("pairAway").dataset.on === "1") $("pairAway").checked = false;
+  $("pairAway").dataset.on = awayOn ? "1" : "";
+  $("lPairAwayHint").textContent = awayOn ? W.srv_pair_away_on : W.srv_pair_away_hint;
+  if (pair && !p.code && pair.until - Date.now() > 3000) {
+    // The code went before its time: a device paired with it.
+    $("pairDone").textContent = W.srv_pair_done; $("pairDoneRow").hidden = false;
+    setTimeout(() => { $("pairDoneRow").hidden = true; }, 8000);
+  }
   pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000,
                    scope: ["watch", "record", "admin"].indexOf(p.scope) >= 0 ? p.scope : "",
-                   kids: p.kids === true,
+                   kids: p.kids === true, away: p.away === true,
                    qr: typeof p.qr_image === "string" && p.qr_image.indexOf("data:image/svg+xml;base64,") === 0
                      ? p.qr_image : ""} : null;
   drawPair();
@@ -558,12 +804,18 @@ function drawPair() {
   $("pairQrRow").hidden = !(pair && pair.qr);
   if (!(pair && pair.qr)) $("pairQr").removeAttribute("src");
   if (!pair) { if (pairTimer) clearInterval(pairTimer); pairTimer = null; return; }
+  // Looked at again every few seconds while it shows: paired, or ended elsewhere.
+  if (left % 3 === 0 && !pairLooking) {
+    pairLooking = true;
+    api("api/pair").then(showPair).catch(() => {}).finally(() => { pairLooking = false; });
+  }
   if (pair.qr && $("pairQr").getAttribute("src") !== pair.qr) $("pairQr").src = pair.qr;
   $("pairCode").textContent = pair.code;
   // What a device that pairs with it may - said with the code, whatever the
   // choice above says now.
   const may = {watch: W.srv_pair_watch, record: W.srv_pair_record, admin: W.srv_pair_admin}[pair.scope];
-  $("pairGives").textContent = may ? fill(pair.kids ? W.srv_pair_gives_kids : W.srv_pair_gives, {scope: may}) : "";
+  $("pairGives").textContent = may ? fill(pair.kids ? W.srv_pair_gives_kids : W.srv_pair_gives, {scope: may})
+    + (pair.away ? " " + W.srv_pair_away_gives : "") : "";
   $("pairLeft").textContent = fill(W.srv_pair_left,
     {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
   if (!pairTimer) pairTimer = setInterval(drawPair, 1000);
@@ -571,12 +823,16 @@ function drawPair() {
 function kidsChanged() {
   const kids = $("pairKids").checked;
   $("pairScope").disabled = kids;
+  if (kids) $("pairScope").value = "watch";
+  segSync($("pairScope"), $("pairSeg"));
   $("pairProfileRow").hidden = !kids;
 }
 async function pairNew() {
+  $("pairDoneRow").hidden = true;
   const kids = $("pairKids").checked;
   const body = {scope: kids ? "watch" : $("pairScope").value, kids: kids};
   if (kids) body.profile = $("pairProfile").value;
+  if (!$("pairAwayRow").hidden && !$("pairAway").disabled && $("pairAway").checked) body.away = true;
   try { showPair(await api("api/pair", body)); }
   catch (e) { banner(W.srv_offline); }
 }
@@ -587,7 +843,7 @@ async function pairEnd() {
 // Logins for players and Prometheus: listed, one made - its secret in that
 // answer alone, shown once -, one revoked after asking.
 function showLogins(st) {
-  $("sLogins").hidden = false;
+  loginCount = st.logins.length; loginsShown();
   const box = $("logins");
   box.textContent = "";
   if (!st.logins.length) box.appendChild(el("div", "empty", W.srv_login_none));
@@ -623,6 +879,12 @@ function showLogins(st) {
     $("loginMade").hidden = false;
   }
 }
+// The logins only where they are wanted: some made, or Xtream or the
+// metrics turned on.
+let loginCount = 0;
+function loginsShown() {
+  $("sLogins").hidden = !(loginCount || (settings && (settings.xtream || settings.metrics)));
+}
 function loginKindChanged() {
   const xt = $("loginKind").value === "xtream";
   $("loginKidsRow").hidden = !xt;
@@ -655,7 +917,7 @@ async function poll() {
 
 function init() {
   $("title").textContent = W.srv_page_title; document.title = W.srv_page_title;
-  $("hWatch").textContent = W.srv_watching; $("hAddr").textContent = W.srv_addresses;
+  $("hWatch").textContent = W.srv_watching;
   $("hRec").textContent = W.nav_recordings;
   $("hSet").textContent = W.settings_title; $("hStart").textContent = W.srv_start;
   $("hAdd").textContent = W.srv_add_title; $("lAddHint").textContent = W.srv_add_hint;
@@ -689,13 +951,31 @@ function init() {
       b.textContent = W.problem_copied; setTimeout(() => { b.textContent = W.problem_copy; }, 1500);
     });
   }
-  $("hPair").textContent = W.srv_pair_title; $("lPairHint").textContent = W.srv_pair_hint;
+  $("lPairHint").textContent = W.srv_pair_hint;
   $("lPairScope").textContent = W.srv_pair_scope; $("oWatch").textContent = W.srv_pair_watch;
   $("oRecord").textContent = W.srv_pair_record; $("oAdmin").textContent = W.srv_pair_admin;
   $("lPairKids").textContent = W.srv_pair_kids; $("pairNew").textContent = W.srv_pair_new;
   $("pairEnd").textContent = W.srv_pair_end; $("lPairElsewhere").textContent = W.srv_pair_elsewhere;
   $("lPairQr").textContent = W.srv_pair_qr; $("pairQr").alt = W.srv_pair_qr;
   $("lPairProfile").textContent = W.srv_pair_profile; $("lPairNoKids").textContent = W.srv_pair_no_kids;
+  $("lPairAway").textContent = W.srv_pair_away;
+  segmented($("pairScope"), $("pairSeg"));
+  $("pairSeg").setAttribute("aria-label", W.srv_pair_scope);
+  $("hAddr").textContent = W.srv_connect;
+  $("lApp").textContent = W.srv_app; $("lAppSub").textContent = W.srv_app_sub;
+  $("lRecommended").textContent = W.srv_recommended; $("lAppHint").textContent = W.srv_app_hint;
+  $("lPlexSub").textContent = W.srv_plex_sub; $("lPlexSteps").textContent = W.srv_plex_steps;
+  $("lPlexThen").textContent = W.srv_plex_then;
+  $("lJellySub").textContent = W.srv_jellyfin_sub; $("lJellyHint").textContent = W.srv_jellyfin_hint;
+  $("lTvApp").textContent = W.srv_tvapp; $("lTvSub").textContent = W.srv_tvapp_sub;
+  $("lTvHint").textContent = W.srv_tvapp_hint; $("lGuideIf").textContent = W.srv_addr_guide_if;
+  $("lXtFor").textContent = W.srv_xtream_for; $("lXtSub").textContent = W.srv_xtream_sub;
+  $("lXtHint").textContent = W.srv_xtream_for_hint;
+  $("hAdv").textContent = W.srv_advanced;
+  for (const i of document.querySelectorAll("[data-icon]")) i.appendChild(icon(i.dataset.icon));
+  for (const t of document.querySelectorAll(".tile")) t.addEventListener("click", () => openPanel(t.dataset.panel));
+  $("xtGo").addEventListener("click", xtGo);
+  setInterval(tick, 1000);
   $("pairKids").addEventListener("change", kidsChanged);
   $("pairNew").addEventListener("click", pairNew);
   $("pairEnd").addEventListener("click", pairEnd);

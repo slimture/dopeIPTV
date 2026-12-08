@@ -621,8 +621,48 @@ class Sessions:
             if v is not None else 0
         out.update(stream=s.stream, viewers=viewers, shared=viewers > 1,
                    reading=s.reading > 0)
+        if v is not None and not s.private and not v.channel.private:
+            # The server's own computer reads it too - its window plays it, or
+            # it records it - on the one connection (the app's own session).
+            out["host"] = bool(getattr(v.channel, "joined_app", False))
+            out.update(self._playing(s, dev))
         if key is not None:
             out["stream_key"] = key
+        return out
+
+    def _playing(self, s: Session, dev: sd.Device) -> dict[str, Any]:
+        """What session *s* plays, as its device's lineup names it: the
+        channel (name, number, logo) and what is on now and next from the
+        guide's copy on disk (never a download) - nothing for a channel not
+        in that device's lineup."""
+        from .server_api import device_lineup
+        from .server_lineup import logos_of
+        from .server_xtream import Programmes
+        api = self.api
+        try:
+            ch = next((c for c in device_lineup(api.home, api.store, dev)
+                       if c.source == s.source and c.stream == s.stream), None)
+        except Exception:  # noqa: BLE001 - the session stands without its name
+            return {}
+        if ch is None:
+            return {}
+        out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number,
+                                           "logo": logos_of(api).address(ch)}}
+        progs = getattr(api, "_programmes", None)
+        if not isinstance(progs, Programmes):
+            progs = Programmes(getattr(api.home, "_guide_path", None))
+            api._programmes = progs
+        now = time.time()                   # the guide's clock, not the sessions'
+        try:
+            _state, rows = progs.read(s.source, ch, now, 2)
+        except Exception:  # noqa: BLE001
+            rows = []
+        on = [r for r in rows if r[0] <= now][:1]
+        later = [r for r in rows if r[0] > now][:1]
+        for name, got in (("now", on), ("next", later)):
+            if got:
+                a, b, title, _desc = got[0]
+                out[name] = {"start": a, "stop": b, "title": title}
         return out
 
     # -- the full account --------------------------------------------------------------------
@@ -657,14 +697,30 @@ class Sessions:
         live = [s for s in self.all() if not s.ended]
         by_held = {s.held.id: s for s in live if s.held is not None}
         out: list[dict[str, Any]] = []
+        named = self._lineup_names(dev)
         if source is not None:
-            for _ in range(max(0, int(self.api.home._others(source)))):
-                out.append({"device": THE_SERVER})
+            playing = [p for p in self.api.home.app_playing(source) if not p["private"]]
+            for i in range(max(0, int(self.api.home._others(source)))):
+                entry: dict[str, Any] = {"device": THE_SERVER}
+                ch = named(source, playing[i]["stream"]) if i < len(playing) else None
+                if ch is not None:
+                    entry.update(channel=ch.name, source=source, stream=ch.stream)
+                out.append(entry)
             if record:
                 self._recordings_named(source, out)
         for h in r.holders(source):
             if not admin:
-                out.append({"taken": True})
+                entry = {"taken": True}
+                # The channel - never the device - where it is in this
+                # device's own lineup and not private: so a phone can offer
+                # to watch that one instead (a kids device hears only of its
+                # own lineup's).
+                src = h.get("source") or source
+                ch = named(src, h.get("stream")) \
+                    if h["kind"] == "channel" and not h["private"] and src else None
+                if ch is not None:
+                    entry.update(channel=ch.name, source=src, stream=ch.stream)
+                out.append(entry)
                 continue
             names = sorted({n for n, _d, _p in h["viewers"] if n}) or ["a device"]
             who = ", ".join(names)[:200]
@@ -678,16 +734,34 @@ class Sessions:
                 out.append({"device": who, "channel": h["name"], "source": src,
                             "stream": h["stream"], "sessions": sorted(sessions)})
             elif h["kind"] == "direct":
-                entry: dict[str, Any] = {"device": who, "direct": True}
+                hold: dict[str, Any] = {"device": who, "direct": True}
                 held = by_held.get(h.get("id"))
                 if held is not None:
-                    entry["session"] = held.id
+                    hold["session"] = held.id
                     if held.title:
-                        entry["title"] = held.title
-                out.append(entry)
+                        hold["title"] = held.title
+                out.append(hold)
             else:
                 out.append({"device": who})
         return out
+
+    def _lineup_names(self, dev: sd.Device) -> Any:
+        """(source, stream) -> *dev*'s own lineup channel, or None - the
+        lineup read once, on the first question."""
+        from .server_api import device_lineup
+        got: dict[tuple[str, str], Any] = {}
+        read = [False]
+
+        def named(source: str, stream: Any) -> Any:
+            if not read[0]:
+                read[0] = True
+                try:
+                    got.update({(c.source, c.stream): c for c in
+                                device_lineup(self.api.home, self.api.store, dev)})
+                except Exception:  # noqa: BLE001 - no name, never a failure
+                    pass
+            return got.get((str(source), str(stream)))
+        return named
 
     def _recordings_named(self, source: str, out: list[dict[str, Any]]) -> None:
         """(a device with ``record``) The server's own entries named by the
@@ -704,6 +778,7 @@ class Sessions:
         rows = [r for r in (got.get("now") or []) if isinstance(r, dict)
                 and r.get("state") == "recording" and r.get("source_name") == name] \
             if isinstance(got, dict) else []
+        # The entries not named by the channel the window plays.
         servers = [e for e in out if e == {"device": THE_SERVER}]
         for entry, row in zip(servers, rows, strict=False):
             if row.get("private"):

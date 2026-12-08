@@ -91,6 +91,9 @@ class Host:
     def app_session(self, pid, sid):
         return None
 
+    def app_playing(self, pid):
+        return list(getattr(self, "playing", []))
+
     def pool(self):
         return self._pool
 
@@ -211,7 +214,8 @@ def test_the_full_account_is_said_by_scope(watching):
     held = _open(api, tv, {"source": "p1", "stream": "1"})[2]
     status, _h, err = _open(api, rec, {"source": "p1", "stream": "2"})
     assert status == 409 and err["error"]["code"] == "connection_limit"
-    assert err["error"]["holders"] == [{"taken": True}], "only that a connection is taken"
+    assert err["error"]["holders"] == [{"taken": True, "channel": "One", "source": "p1",
+                                        "stream": "1"}], "the channel, never the device"
     status, _h, err = _open(api, admin, {"source": "p1", "stream": "2"})
     assert status == 409
     assert err["error"]["holders"] == [{"device": "Living room TV", "channel": "One",
@@ -229,6 +233,31 @@ def test_the_full_account_is_said_by_scope(watching):
     assert "recording" not in json.dumps(err).lower() and "News" not in json.dumps(err)
     err = _open(api, rec, {"source": "p1", "stream": "2"})[2]
     assert err["error"]["holders"] == [{"device": "the server", "recording": "News at Nine"}]
+
+
+def test_the_full_account_names_the_channel_the_server_s_window_plays(watching):
+    home, api, host, _provider = watching
+    tv, _ = _pair(api, "watch", name="Living room TV")
+    kid, _ = _pair(api, "watch", kids=True, name="Tablet")
+    host.app = 1
+    host.playing = [{"stream": "1", "private": False}]
+    status, _h, err = _open(api, tv, {"source": "p1", "stream": "2"})
+    assert status == 409 and err["error"]["holders"] == [
+        {"device": "the server", "channel": "One", "source": "p1", "stream": "1"}]
+    # Not in a kids device's lineup: the channel goes unnamed to it.
+    host.playing = [{"stream": "5", "private": False}]
+    assert _open(api, kid, {"source": "p1", "stream": "2"})[2]["error"]["holders"] == [
+        {"device": "the server"}]
+    # Private: as before, nothing of what.
+    host.playing = [{"stream": "1", "private": True}]
+    assert _open(api, tv, {"source": "p1", "stream": "2"})[2]["error"]["holders"] == [
+        {"device": "the server"}]
+    # What the host says is read as from outside.
+    host.playing = [{"stream": "1/../x", "private": False}, "nonsense"]
+    assert home.app_playing("p1") == []
+    host.playing = [{"stream": "1"}]
+    assert home.app_playing("p1") == [{"stream": "1", "private": True}], \
+        "not said to be shown is private"
 
 
 def test_a_watch_that_could_not_count_is_told_to_ask_again_not_that_it_is_full(watching):
@@ -965,6 +994,34 @@ def test_the_guide_says_pending_until_its_texts_are_on_disk(watching, tmp_path):
                 "streams=" + ",".join(str(i) for i in range(101))):
         status, _h, err = Client(api, token).call("GET", f"/api/v1/guide?source=p1&{bad}")
         assert status in (414, 422), bad
+
+
+def test_a_session_names_its_channel_and_what_is_on(watching, tmp_path):
+    home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    now = int(time.time())
+
+    def stamp(t):
+        return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
+    (tmp_path / "epg_p1.xml").write_text(
+        '<?xml version="1.0"?><tv><channel id="one.tv"><display-name>One</display-name>'
+        f'</channel><programme channel="one.tv" start="{stamp(now - 600)}" '
+        f'stop="{stamp(now + 1800)}"><title>News at Nine</title><desc>Today.</desc>'
+        f'</programme><programme channel="one.tv" start="{stamp(now + 1800)}" '
+        f'stop="{stamp(now + 3600)}"><title>Weather</title></programme></tv>',
+        encoding="utf-8")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    assert s["channel"]["name"] == "One" and s["channel"]["number"]
+    assert "logo" in s["channel"] and s["channel"]["logo"] is None, \
+        "its provider's logo holds a login: never handed on"
+    assert s["host"] is False, "the server's own computer plays nothing of it"
+    deadline = time.monotonic() + 15
+    got = s
+    while time.monotonic() < deadline and "now" not in got:
+        time.sleep(0.2)
+        got = Client(api, token).call("GET", f"/api/v1/sessions/{s['session']}")[2]
+    assert got["now"] == {"start": now - 600, "stop": now + 1800, "title": "News at Nine"}
+    assert got["next"]["title"] == "Weather" and "desc" not in got["now"]
 
 
 def test_the_guide_reads_every_id_asked_and_never_one_cut_short(watching):

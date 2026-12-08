@@ -2143,3 +2143,226 @@ def test_headless_leaves_a_hangup_ignored_as_nohup_set_it():
     finally:
         for s, was in zip(sigs, before, strict=True):
             signal.signal(s, was)
+
+
+# -- a device the tuner turned down, let in by address ---------------------------------------
+
+def test_a_home_device_turned_down_is_kept_to_be_let_in_by_address(server):
+    srv, host, _p, _pool = server
+    told: list = []
+    srv.on_tuner_ask = lambda a, n: told.append((a, n))
+    srv.config.open = hs.OPEN_OFF
+    assert srv.note_asking("::ffff:192.168.1.20", "PlexMediaServer/1.40 (Plex)")
+    assert told == [("192.168.1.20", "Plex")], "the name from the list, the address plain"
+    assert not srv.note_asking("192.168.1.20", "Plex"), "told once"
+    # Another name than the list's is none: never the words a device sent.
+    assert srv.note_asking("192.168.1.21", "<b>Evil</b> TV")
+    assert srv.asking() == [{"address": "192.168.1.20", "player": "Plex"},
+                            {"address": "192.168.1.21", "player": ""}]
+    # An address of the internet, or none, is never asked about.
+    assert not srv.note_asking("8.8.8.8", "Plex")
+    assert not srv.note_asking("not an address", "Plex")
+    # Only an address that asked is let in; it joins the devices let in.
+    assert not srv.let_in("192.168.1.99")
+    assert srv.let_in("192.168.1.20")
+    assert host.saved[hs.K_OPEN] == hs.OPEN_DEVICES
+    assert host.saved[hs.K_OPEN_HOSTS].splitlines() == ["192.168.1.20"]
+    assert srv.asking() == [{"address": "192.168.1.21", "player": ""}]
+    # Turned away: not asked about again this run.
+    srv.turn_away("192.168.1.21")
+    assert srv.asking() == [] and not srv.note_asking("192.168.1.21", "Plex")
+    assert not srv.let_in("192.168.1.21")
+
+
+def test_no_device_is_asked_about_while_every_home_device_is_let_in(server):
+    srv = server[0]
+    srv.config.open = hs.OPEN_HOME
+    assert not srv.note_asking("192.168.1.20", "Plex") and srv.asking() == []
+
+
+def test_the_devices_asking_stay_few_and_are_forgotten_after_a_while(server, monkeypatch):
+    srv = server[0]
+    srv.config.open = hs.OPEN_OFF
+    for i in range(hs.ASKING_MAX + 3):
+        srv.note_asking(f"192.168.1.{i + 1}", "Jellyfin")
+    assert len(srv.asking()) == hs.ASKING_MAX
+    later = time.monotonic() + hs.ASKING_KEEP_S + 1
+    monkeypatch.setattr(hs.time, "monotonic", lambda: later)
+    assert srv.asking() == []
+    assert srv.note_asking("192.168.1.200", "Emby"), "room again once they are old"
+
+
+def test_the_page_lets_a_device_in_only_as_asked(server):
+    srv, host, _p, _pool = server
+    srv.config.open = hs.OPEN_OFF
+    srv.note_asking("192.168.1.30", "Plex")
+
+    def post(body: object) -> tuple[int, dict]:
+        req = urllib.request.Request(_url(srv, "/api/let_in"), data=json.dumps(body).encode(),
+                                     method="POST", headers={"X-Dopeiptv-Token": TOKEN,
+                                                             "Content-Type": "application/json"})
+        try:
+            r = OPENER.open(req, timeout=5)
+            return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}") if e.code == 409 else {}
+
+    status = json.loads(_get(srv, "/api/status", {"X-Dopeiptv-Token": TOKEN}).read())
+    assert status["asking"] == [{"address": "192.168.1.30", "player": "Plex"}]
+    assert post({"address": "192.168.1.31", "allow": True})[0] == 409
+    assert post({"address": "192.168.1.30", "allow": "yes"})[0] == 400
+    assert hs.K_OPEN_HOSTS not in host.saved
+    code, answer = post({"address": "192.168.1.30", "allow": True})
+    assert code == 200 and answer == {"ok": True, "asking": []}
+    assert host.saved[hs.K_OPEN_HOSTS] == "192.168.1.30"
+    # Without the page's token nothing is let in.
+    srv.config.open = hs.OPEN_OFF
+    srv.note_asking("192.168.1.32", "Plex")
+    req = urllib.request.Request(_url(srv, "/api/let_in"), method="POST",
+                                 data=json.dumps({"address": "192.168.1.32", "allow": True}).encode())
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(req, timeout=5)
+    assert e.value.code in (401, 403)
+    assert srv.asking() == [{"address": "192.168.1.32", "player": "Plex"}]
+
+
+def test_the_status_gives_another_device_the_home_address_and_plex_s_words(server, monkeypatch):
+    srv = server[0]
+    monkeypatch.setattr(hs, "lan_addresses", lambda: ["192.168.1.10"])
+    st = srv.status(f"http://127.0.0.1:{srv.port}")
+    assert st["addresses"]["plex"] == f"192.168.1.10:{srv.port}"
+    assert "192.168.1.10" in st["addresses"]["playlist"] and "127.0.0.1" not in str(st["addresses"])
+    # Opened at the home address, that address is the one given.
+    st = srv.status(f"http://192.168.1.11:{srv.port}")
+    assert st["addresses"]["plex"] == f"192.168.1.11:{srv.port}"
+
+
+def test_the_page_s_cards_name_what_is_on_and_never_a_private_one(server):
+    from dopeiptv.services.server_xtream import Programmes
+    srv = server[0]
+    srv.api = None
+    srv._on_now([{"source": "p1", "stream": "1"}])          # no API: nothing, no error
+    now = time.time()
+    asked: list = []
+
+    class Guide(Programmes):
+        def read(self, pid, ch, at, limit, until=None):
+            asked.append((pid, ch.stream))
+            return "ready", [(int(now) - 600, int(now) + 600, "News", "x"),
+                             (int(now) + 600, int(now) + 1200, "Later", "")]
+
+    class Api:
+        _programmes = Guide(None)
+
+        def stop(self):
+            pass
+    srv.api = Api()
+    lc = srv.lineup()[0]
+    chans = [{"source": lc.source, "stream": lc.stream},
+             {"source": lc.source, "stream": lc.stream, "private": True},
+             {"source": lc.source, "stream": "not in the lineup"}]
+    srv._on_now(chans)
+    assert chans[0]["number"] == lc.number
+    assert chans[0]["now"]["title"] == "News" and chans[0]["now"]["stop"] == int(now) + 600
+    assert "number" not in chans[1] and "now" not in chans[1], "a private one names nothing"
+    assert "now" not in chans[2]
+    assert asked == [(lc.source, lc.stream)], "the guide asked of the one it may name alone"
+    srv.api = None
+
+
+def _window_asked(monkeypatch, kids=False):
+    pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.ui import message_box
+    from dopeiptv.ui.mw_server import _ServerMixin
+    _window_asked.app = QApplication.instance() or QApplication([])
+
+    class Srv:
+        def __init__(self):
+            self.waiting = [{"address": "192.168.1.20", "player": "Plex"}]
+            self.let, self.away = [], []
+
+        def asking(self):
+            return list(self.waiting)
+
+        def let_in(self, a):
+            self.let.append(a)
+            return True
+
+        def turn_away(self, a):
+            self.away.append(a)
+
+    class W(QWidget, _ServerMixin):
+        def __init__(self):
+            super().__init__()
+            from dopeiptv.ui.notices import NoticeHub
+            self.notices = NoticeHub()
+            self._home = Srv()
+            self.cards, self.flashed = [], []
+
+        def _profile_kids(self):
+            return kids
+
+        def _show_action_toast(self, text, _ms, act, label="", decide=False, key=""):
+            self.cards.append((text, label, decide, key, act))
+
+        def _flash_status(self, text, *_a):
+            self.flashed.append(text)
+    W.answer, W.asked = False, []
+
+    def confirm(*_a, **k):
+        W.asked.append(k)
+        return W.answer
+    monkeypatch.setattr(message_box, "confirm", confirm)
+    return W()
+
+
+def test_the_window_offers_to_let_a_device_in_and_asks_first(monkeypatch):
+    from dopeiptv.i18n import tr
+    w = _window_asked(monkeypatch)
+    w._server_tuner_asked("192.168.1.20", "Plex")
+    (text, label, decide, key, act), = w.cards
+    assert text == tr("srv_tuner_asks", player="Plex", address="192.168.1.20")
+    assert decide and key == "server-tuner-192.168.1.20" and label == tr("srv_let_in_review")
+    act()                                   # No, the default: turned away, nothing let in
+    assert w.asked[0]["default_yes"] is False
+    assert w._home.away == ["192.168.1.20"] and w._home.let == []
+    type(w).answer = True
+    act()
+    assert w._home.let == ["192.168.1.20"]
+    assert w.flashed == [tr("srv_let_in_done", address="192.168.1.20")]
+    # An address that did not ask gets no card.
+    w._server_tuner_asked("192.168.1.99", "Plex")
+    assert len(w.cards) == 1
+
+
+def test_a_kids_profile_is_never_offered_to_let_a_device_in(monkeypatch):
+    w = _window_asked(monkeypatch, kids=True)
+    w._server_tuner_asked("192.168.1.20", "Plex")
+    assert w.cards == []
+    w._server_let_in_review("192.168.1.20", "Plex")
+    assert w._home.let == [] and w._home.away == []
+
+
+def test_the_page_leads_with_the_app_and_shows_each_player_its_own_way():
+    from dopeiptv.i18n import tr
+    html, _csp = server_page.render({"bg": "#17171c"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    text = html.decode("utf-8")
+    panels = re.findall(r'data-panel="(\w+)"', text)
+    assert panels == ["pApp", "pPlex", "pJelly", "pTv", "pXt"], "the app first"
+    for p in panels:
+        assert re.search(rf'id="{p}"[^>]*hidden', text), f"{p} folded until its tile is picked"
+    assert re.search(r'id="pApp"[^>]*>.*?id="sPair"', text, re.S), "pairing inside the app's panel"
+    # The devices asking: drawn from the status as text, let in by POST alone.
+    box = re.search(r'<section id="sAsking" hidden>(.*?)</section>', text, re.S)
+    assert box and not re.search(r"<(input|textarea|form)", box.group(1))
+    assert 'api("api/let_in", {address: address, allow: allow})' in text
+    assert "confirm(fill(W.srv_let_in_ask" in text, "asked before it is let in"
+    # The advanced settings folded away; the logins only when they are in use.
+    assert '<details class="fold" id="fAdv">' in text
+    for key in ("srv_app", "srv_recommended", "srv_plex_steps", "srv_tuner_asks", "srv_let_in",
+                "srv_pair_away", "srv_advanced", "option_no"):
+        assert key in server_page.WORDS
+    assert "srv_addresses" not in server_page.WORDS

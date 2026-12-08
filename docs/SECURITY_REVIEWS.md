@@ -1104,9 +1104,48 @@ Two asks of the Apple session, reviewed by the round's author.
   lock-out is. The bucket is chosen from the same parse of the path the
   route takes (no normalisation, so a crafted path cannot draw on it for
   another route). Tested: the bucket used, the device's not counted, a wrong
-  token counted.- **A session gone, by its key: 404, not a counted 401** (found answering
+  token counted.
+- **A session gone, by its key: 404, not a counted 401** (found answering
   the Apple session: a device away stops at a 401 until it pairs again).
   Guessing a key needs a session there - its id 80 bits from `secrets` - so
   a key for a session that is gone is no guess; a wrong key for a session
   there is still a 401 counted. Tested.
 
+## December 2026 - the server's page laid out as the app, a device let in by address, what a session plays
+
+Reviewed by the round's author, against the rules it touches (5, 7, 11, 12).
+
+- **A device let in by address from a card or the page.** Only an address
+  that was turned down for want of the token and asked can be let in
+  (`let_in` checks it is in `asking`); the page's route sits behind the
+  page's own token or session like every `api/` route, takes a JSON object
+  of `MAX_BODY` with typed fields, and answers 409 for anything else. The
+  name shown comes from a fixed list matched in the User-Agent, never the
+  sent words; since a User-Agent is anyone's to send, the address is said
+  beside it and is what is let in. Never an internet address, never while
+  every home device is let in, at most eight kept for an hour; No turns the
+  address away for the run. The window asks first, No the default, never in
+  a kids profile. Tested: each of these, the route, the card.
+- **What a session plays and who holds a channel.** A session's answer
+  names its channel (name, number, a logo only through the server's logo
+  cache - one with a login has none), now and next from the guide's copy on
+  disk, and whether the server's window plays it too. A full account's
+  holders now name the channel watched - by another device or the window's
+  player - with its source and stream to every device of the household, so
+  it can watch that channel instead: a kids device only for a channel in
+  its own lineup, a private one never (its entry stays bare, as before;
+  the window's player says private for anything private viewing or the
+  playback marked). The host's answer is read as from outside: a stream id
+  of a fixed shape, a missing private flag read as private, at most four.
+  Tested: named, kids, private.
+- **Also from away at pairing.** A code made on the server's page or with
+  `dopeiptvctl pair new --away` turns Reach from away on once a device has
+  paired with it, never before; offered only where the API is not bound to
+  loopback, and through the API only from dopeiptvctl on this computer
+  (422 otherwise) - a paired device that may run the server cannot open the
+  server to the internet by itself. Settings left open never turns it back
+  off (it writes only the person's own change). Tested.
+- **The page.** Everything it draws is text (`textContent`), its icons
+  constant path data built with createElementNS, no new source in its CSP;
+  addresses for another device are never a loopback one (the home address
+  when the page is opened on localhost). Its words in every language.

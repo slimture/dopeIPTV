@@ -739,6 +739,17 @@ class Host(Protocol):
     # what MARK says), ``guides_kept``.
 
 
+#: A stream id the host may name (home_server.app_playing).
+_PLAYING_ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
+#: A media server that asked for the tuner without its token, told apart by
+#: its User-Agent: a name from this list alone, never the words it sent
+#: (``note_asking``) - one any device can claim, so the address is said too.
+ASKER_LABELS = (("plex", "Plex"), ("jellyfin", "Jellyfin"), ("emby", "Emby"),
+                ("channels", "Channels DVR"))
+#: How many such devices are kept to be let in, and for how long.
+ASKING_MAX = 8
+ASKING_KEEP_S = 3600.0
+
 @dataclass(frozen=True)
 class LineupChannel:
     number: str
@@ -795,6 +806,13 @@ class HomeServer:
         #: The addresses that used the tuner without its token this run
         #: (``note_open_use``): who "Close it" keeps letting in.
         self._open_seen: dict[str, None] = {}
+        #: Home devices the tuner turned down for want of its token, to be
+        #: let in by address with a click (``note_asking``, ``let_in``):
+        #: address -> (the name it goes by, when); those turned away this run.
+        self._asking: dict[str, tuple[str, float]] = {}
+        self._asked_no: set[str] = set()
+        #: Told (address, name) of each new one - the window's card.
+        self.on_tuner_ask: Any = None
         self.restream = Restreamer(host.pool, self.limit, self.total, others=self._others,
                                    app_session=host.app_session, ingest_for=self._ingest_for,
                                    check=self._check)
@@ -1247,6 +1265,24 @@ class HomeServer:
         it is too often wrong)."""
         return self.host.app_use(pid)[0]
 
+    def app_playing(self, pid: str) -> list[dict[str, Any]]:
+        """The live channels of *pid* the app itself plays now - its window's
+        player - as its host says: [{"stream", "private"}], at most a few;
+        [] for a host that does not say (``--server``) or one that fails."""
+        fn = getattr(self.host, "app_playing", None)
+        if not callable(fn):
+            return []
+        try:
+            got = fn(pid)
+        except Exception:  # noqa: BLE001 - never in the way of an answer
+            return []
+        out: list[dict[str, Any]] = []
+        for e in got if isinstance(got, list) else []:
+            sid = str(e.get("stream") or "") if isinstance(e, dict) else ""
+            if _PLAYING_ID.fullmatch(sid):
+                out.append({"stream": sid, "private": e.get("private") is not False})
+        return out[:4]
+
     def _ingest_for(self, pid: str) -> Any:
         """Each channel opened with its own source's options (user agent,
         headers, proxy, route) - not the window's active source's."""
@@ -1357,6 +1393,69 @@ class HomeServer:
             if norm not in self._open_seen and len(self._open_seen) < OPEN_HOSTS_MAX:
                 self._open_seen[norm] = None
 
+    def note_asking(self, ip: str, agent: str = "") -> bool:
+        """A home device asked for the tuner without its token and was
+        turned down: kept to be let in by address, under the name its
+        User-Agent gives from ASKER_LABELS (else none) - never while every
+        home device is let in anyway, nor an address of the internet or one
+        turned away this run. True for a new one (told to ``on_tuner_ask``)."""
+        norm = _plain_address(ip)
+        if norm is None or self.config.open == OPEN_HOME or not parse_open_hosts(norm)[0]:
+            return False
+        low = str(agent or "")[:256].lower()
+        name = next((n for k, n in ASKER_LABELS if k in low), "")
+        now = time.monotonic()
+        with self._refused_lock:
+            for k in [k for k, (_n, t) in self._asking.items() if now - t > ASKING_KEEP_S]:
+                del self._asking[k]
+            if norm in self._asked_no or norm in self._asking \
+                    or len(self._asking) >= ASKING_MAX:
+                return False
+            self._asking[norm] = (name, now)
+        tell = self.on_tuner_ask
+        if callable(tell):
+            try:
+                tell(norm, name)
+            except Exception:  # noqa: BLE001 - never in the way of the answer
+                pass
+        return True
+
+    def asking(self) -> list[dict[str, str]]:
+        """The home devices waiting to be let in: [{"address", "player"}]."""
+        now = time.monotonic()
+        with self._refused_lock:
+            return [{"address": a, "player": n} for a, (n, t) in self._asking.items()
+                    if now - t <= ASKING_KEEP_S]
+
+    def let_in(self, address: str) -> bool:
+        """The device at *address* - one that asked (``asking``), never any
+        other - let in without the tuner's token from now on: added to the
+        devices let in (K_OPEN_HOSTS, K_OPEN = OPEN_DEVICES), the rest as
+        it was. False for an address that did not ask, or no room."""
+        norm = _plain_address(address)
+        with self._refused_lock:
+            if norm is None or norm not in self._asking:
+                return False
+            del self._asking[norm]
+        if self.config.open == OPEN_HOME:
+            return True                     # every home device is let in already
+        hosts = [h for h in self.config.open_hosts if h != norm]
+        if len(hosts) >= OPEN_HOSTS_MAX:
+            return False
+        self.save({K_OPEN: OPEN_DEVICES, K_OPEN_HOSTS: "\n".join([*hosts, norm])})
+        log.info("server: %s let in to the tuner without its token, as asked", norm)
+        return True
+
+    def turn_away(self, address: str) -> None:
+        """The device at *address* not let in: not asked about again this run."""
+        norm = _plain_address(address)
+        if norm is None:
+            return
+        with self._refused_lock:
+            self._asking.pop(norm, None)
+            if len(self._asked_no) < REFUSED_NAMES_MAX:
+                self._asked_no.add(norm)
+
     def open_seen(self) -> list[str]:
         """The addresses that used the tuner without its token this run."""
         with self._refused_lock:
@@ -1373,12 +1472,56 @@ class HomeServer:
         return self.config.device_id, self.total(), f"http://{hdhr.address_towards(ip)}:{self.port}"
 
     # -- what it says ---------------------------------------------------------------------------
+    def _on_now(self, chans: list[dict[str, Any]]) -> None:
+        """Each channel watched - never a private one - its number and what
+        is on now from the guide's copy on disk (never a download), for the
+        page's cards."""
+        api = self.api
+        if api is None or not chans:
+            return
+        from .server_xtream import Programmes
+        progs = getattr(api, "_programmes", None)
+        if not isinstance(progs, Programmes):
+            progs = Programmes(self._guide_path)
+            api._programmes = progs
+        try:
+            by = {(c.source, c.stream): c for c in self.lineup()}
+        except Exception:  # noqa: BLE001 - the cards stand without it
+            return
+        now = time.time()
+        for ch in chans:
+            lc = None if ch.get("private") else by.get((str(ch.get("source")), str(ch.get("stream"))))
+            if lc is None:
+                continue
+            ch["number"] = lc.number
+            try:
+                _state, rows = progs.read(lc.source, lc, now, 1)
+            except Exception:  # noqa: BLE001
+                continue
+            on = [r for r in rows if r[0] <= now < r[1]]
+            if on:
+                a, b, title, _desc = on[0]
+                ch["now"] = {"title": title, "start": a, "stop": b}
+
     def status(self, base: str) -> dict[str, Any]:
         st = self.restream.status()
         names = {str(p["id"]): str(p.get("name") or "") for p in self.served()}
         for ch in st["channels"]:
             ch["source_name"] = names.get(ch["source"], "")
+        self._on_now(st["channels"])
+        # The page opened on this computer by loopback: the addresses another
+        # device is given are this computer's on the home network.
+        if (urlsplit(base).hostname or "").lower() in ("localhost", "127.0.0.1", "::1"):
+            lan = lan_addresses()
+            if lan:
+                base = f"http://{lan[0]}:{self.port}"
         st["addresses"] = self.addresses(base)
+        # What a media server is given to type by hand (Plex's "enter its
+        # network address"): the tuner's host and port, no scheme.
+        st["addresses"]["plex"] = urlsplit(base).netloc
+        # The home devices the tuner turned down for want of its token,
+        # each to be let in by address with a click (``let_in``).
+        st["asking"] = self.asking()
         # What the server records (a host with a recorder: dopeiptv --server).
         recordings = getattr(self.host, "recordings", None)
         if callable(recordings):
@@ -1659,6 +1802,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                         # No token here: only the devices let in without it
                         # (Settings > Nerd > Remote and automation).
                         server.refused_address(who)
+                        server.note_asking(who, self.headers.get("User-Agent") or "")
                         if server.config.open == OPEN_HOME:
                             self._text(403, "only this computer's own network")
                         else:
@@ -1856,6 +2000,27 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._json(200, {"ok": True, "port": server.moving_to or server.port})
             elif action == "pair" and method in ("GET", "HEAD", "POST"):
                 self._pair(method)
+            elif action == "let_in" and method == "POST":
+                # A device the tuner turned down let in by address, or not
+                # asked about again: only one that asked (``asking``).
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if not 0 < length <= MAX_BODY:
+                    raise ValueError("the body is a JSON object")
+                self._idle_limit(ANSWER_TIMEOUT)
+                from ..core import safe_json
+                body = safe_json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict) or not isinstance(body.get("address"), str) \
+                        or not isinstance(body.get("allow"), bool):
+                    raise ValueError('"address" is text, "allow" true or false')
+                if body["allow"]:
+                    ok = server.let_in(body["address"])
+                else:
+                    server.turn_away(body["address"])
+                    ok = True
+                self._json(200 if ok else 409, {"ok": ok, "asking": server.asking()})
             elif action == "forget_strm" and method == "POST":
                 server.forget_strm()
                 self._json(200, {"ok": True})
@@ -1916,17 +2081,23 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 else:
                     scope = body.get("scope")
                     if scope not in ("watch", "record", "admin") \
-                            or not isinstance(body.get("kids", False), bool):
-                        raise ValueError('"scope" is watch, record or admin; "kids" true or false')
+                            or not isinstance(body.get("kids", False), bool) \
+                            or not isinstance(body.get("away", False), bool):
+                        raise ValueError('"scope" is watch, record or admin; "kids" and "away" '
+                                         'true or false')
                     profile = body.get("profile", "")
+                    # "Also from away": asked here, on the server's own
+                    # computer alone; in force once the device has paired.
                     api.new_pairing((scope,), bool(body.get("kids")), by="the server's page",
-                                    profile=profile if isinstance(profile, str) else "")
+                                    profile=profile if isinstance(profile, str) else "",
+                                    away=bool(body.get("away")))
             state: dict[str, Any] = {"running": api is not None, "here": here,
                                      "command": ctl_command("pair new")}
             offer = api.pairing.live() if api is not None and here else None
             if offer is not None:
                 state.update(code=offer.code, left=offer.left(time.time()),
-                             scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids)
+                             scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids,
+                             away=offer.away)
                 # Its QR beside it (7.3), to the same page alone: it holds the code.
                 qr = api.pair_qr(offer)
                 if qr:
@@ -1935,6 +2106,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             if api is not None and here:
                 # Which kids profile a kids device belongs to.
                 state["profiles"] = [{"id": p.id, "name": p.name} for p in api.kids_profiles()]
+                # Reach from away: offered where a code is made, said when on.
+                state.update(away_offered=api.away_offered(), away_on=bool(api.remote))
             if api is not None:
                 state["port"] = api.port
             self._json(200, state)

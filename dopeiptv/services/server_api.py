@@ -647,16 +647,45 @@ class ApiServer:
                 "page": [f"http://{h}:{port}/" for h in hosts]}
 
     def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str,
-                    profile: str = "") -> sp.Offer:
+                    profile: str = "", away: bool = False) -> sp.Offer:
         """A new pairing code (the one before ends). Slow: PBKDF2. A kids
         device's names the kids *profile* it belongs to - ValueError for
-        none or one that is not the household's kids profile."""
+        none or one that is not the household's kids profile. *away*: reach
+        from away turned on once a device pairs with it (``away_on``) -
+        never for an API on loopback alone."""
         if kids and self.kids_profile(profile) is None:
             raise ValueError("a kids device belongs to one of the household's kids profiles")
-        offer = self.pairing.new(("watch",) if kids else scopes, kids, profile)
-        log.info("server: a pairing code made by %s (%s%s), %d min", by, ", ".join(offer.scopes),
-                 ", kids" if kids else "", sp.TTL // 60)
+        away = bool(away) and self.away_offered()
+        offer = self.pairing.new(("watch",) if kids else scopes, kids, profile, away=away)
+        log.info("server: a pairing code made by %s (%s%s%s), %d min", by,
+                 ", ".join(offer.scopes), ", kids" if kids else "",
+                 ", also from away" if away else "", sp.TTL // 60)
         return offer
+
+    def away_offered(self) -> bool:
+        """Whether "Also from away" may be asked where a code is made: not
+        for an API on loopback alone (a standby's)."""
+        return not home_gate.this_computer(self.bind)
+
+    def away_on(self) -> None:
+        """Reach from away turned on by a pairing that asked for it: stored
+        as the Settings switch is (core/remote_find.py), then in force."""
+        settings, lock = self.store.settings, self.store.lock
+        try:
+            with lock:
+                settings.setValue(remote_find.K_REMOTE, "true")
+                try:
+                    settings.sync()
+                except Exception:  # noqa: BLE001 - a test's store has none
+                    pass
+                secret = remote_find.master(settings)
+                out_port = remote_find.outside_port(settings, self.port)
+        except Exception as e:  # noqa: BLE001 - the pairing stands either way
+            log.warning("server: reach from away could not be stored (%s)", type(e).__name__)
+            return
+        self.set_remote(True, secret, out_port)
+        log.info("server: reach from away turned on - the device paired with a code that "
+                 "asked for it")
 
     def pair_addresses(self) -> list[tuple[str, int]]:
         """The home addresses this server's API answers on, for a QR (7.3):
@@ -722,6 +751,8 @@ class ApiServer:
                                         offer.kids, offer.profile)
         except (sd.Full, ValueError) as e:
             raise ApiError(409, "conflict", str(e)) from e
+        if offer.away and not self.remote:
+            self.away_on()
         register_secrets(token)
         n_s = secrets.token_bytes(sp.NONCE_LEN)
         p_s = sp.server_proof(offer.k_server, ident.pin, self.pairing.sid, n_d, n_s, dev.id)
@@ -1581,11 +1612,20 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             if kids and (not isinstance(profile, str) or api.kids_profile(profile) is None):
                 raise ApiError(422, "invalid", "a kids device names one of the household's kids "
                                "profiles (GET /api/v1/profiles)", field="profile")
+            away = body.get("away", False)
+            if not isinstance(away, bool):
+                raise ApiError(422, "invalid", "away is true or false", field="away")
+            if away and not dev.local:
+                # Opening the server to the internet is decided on its own
+                # computer - dopeiptvctl or its page -, never by a device.
+                raise ApiError(422, "invalid", "away is chosen on the server's own computer",
+                               field="away")
             offer = api.new_pairing((scopes[0],), kids, by=dev.name,
-                                    profile=profile if kids else "")
+                                    profile=profile if kids else "", away=away)
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
                              "scopes": list(offer.scopes), "kids": offer.kids,
-                             "profile": offer.profile or None, "qr": api.pair_qr(offer)})
+                             "profile": offer.profile or None, "away": offer.away,
+                             "qr": api.pair_qr(offer)})
         elif route == "page_requests":
             # The browsers asking for the server's page, allowed or denied by
             # dopeiptvctl page on the server's own computer alone.

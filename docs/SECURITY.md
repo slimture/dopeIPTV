@@ -1142,6 +1142,20 @@ put up again in those words). A `dopeiptv --server --port N` keeps N
 through a change of anything else, so the whole settings sent back never
 store a port that was this run's alone.
 
+A home device the tuner turns down for want of its token is kept, for an
+hour and at most eight at once, to be let in by its address with a click
+(`home_server.note_asking`, `let_in`): on a decision card in the window -
+never to a kids profile, asked first with No the default
+(`ui/mw_server._server_let_in_review`) - or with Let in on the server's page,
+asked there too (`api/let_in`, behind the page's own token or session).
+Only an address that asked can be let in; it joins the addresses listed,
+nothing else changes; No leaves it out for the rest of the run. An address
+of the internet is never kept, nor any while every home device is let in.
+The name it is shown by (Plex, Jellyfin, Emby, Channels DVR) comes from its
+User-Agent, read against that list alone - never the words it sent - and
+any device can send one, so the address is always said beside it: the
+person lets in an address, not a name.
+
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page
 (`cross_site`), never under a name that is not a home's (`tuner_host_ok`).

@@ -192,6 +192,52 @@ def test_the_switch_off_closes_the_ipv6_door_and_a_standby_never_opens_it(served
     assert not api.remote
 
 
+def test_a_pairing_also_from_away_turns_reaching_from_away_on(served, monkeypatch):  # noqa: F811
+    import json
+    import os
+    import time
+
+    from dopeiptv.core import server_pair as sp
+    from dopeiptv.services import server_api as sa
+    from tests.test_server_api import Client
+    _home, api, _host, settings = served
+    # An API on loopback alone (a standby's) is never offered it.
+    assert not api.away_offered()
+    assert api.new_pairing(("watch",), False, by="a test", away=True).away is False
+    monkeypatch.setattr(api, "away_offered", lambda: True)
+    # A code made with it that runs out turns nothing on.
+    offer = api.new_pairing(("watch",), False, by="a test", away=True)
+    assert offer.away is True and "away" in repr(offer)
+    api.pairing.end()
+    assert not remote_find.remote_on(settings) and not api.remote
+    # Made with it and paired: on, as the Settings switch stores it.
+    offer = api.new_pairing(("watch",), False, by="a test", away=True)
+    c = Client(api)
+    c.call("GET", "/api/v1/info")
+    body, k_server, n_d = sp.device_request(offer.code, bytes.fromhex(api.sid), c.last_pin,
+                                            {"name": "Phone", "kind": "iphone"}, rounds=1000)
+    status, _h, answer = c.call("POST", "/api/v1/pair", body)
+    assert status == 201, answer
+    assert remote_find.remote_on(settings) and api.remote
+    # A pairing without it never turns it off again.
+    _pair(api, name="TV")
+    assert api.remote and remote_find.remote_on(settings)
+    # Asked of the API: by dopeiptvctl on the server's own computer alone,
+    # never by a paired device - an admin one neither.
+    doc = json.loads(open(os.path.join(api.folder, sa.LOCAL_FILE), encoding="utf-8").read())
+    local = Client(api, doc["token"])
+    status, _h, made = local.call("POST", "/api/v1/pairings", {"scopes": ["watch"], "away": True})
+    assert status == 201 and made["away"] is True and made["expires"] > time.time()
+    status, _h, err = local.call("POST", "/api/v1/pairings", {"scopes": ["watch"], "away": 1})
+    assert status == 422 and err["error"]["field"] == "away"
+    admin, _ = _pair(api, "admin", name="MacBook", kind="desktop")
+    status, _h, err = Client(api, admin).call("POST", "/api/v1/pairings",
+                                              {"scopes": ["watch"], "away": True})
+    assert status == 422 and err["error"]["field"] == "away", "chosen on the server alone"
+    status, _h, made = Client(api, admin).call("POST", "/api/v1/pairings", {"scopes": ["watch"]})
+    assert status == 201 and made["away"] is False
+
+
 def test_strangers_from_outside_never_take_the_home_s_room(served, monkeypatch):  # noqa: F811
     import time
 

@@ -783,7 +783,7 @@ Each with the least scope it needs.
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/pairings` `{"scopes": ["watch"], "kids": false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "qr": "dopeiptv-server:…"}` |
+| `POST /api/v1/pairings` `{"scopes": ["watch"], "kids": false, "away"?: false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "away": false, "qr": "dopeiptv-server:…"}`; `"away": true` (only from `dopeiptvctl` on the server's computer, else `422`) turns reaching from away on once the device pairs |
 | `DELETE /api/v1/pairings` | `admin` | `204`: the live code ended |
 | `POST /api/v1/pair` | none (the proof) | 7.2 |
 | `POST /api/v1/pair/requests`, `…/<id>/reveal`, `GET …/<id>` | none | 7.4 |
@@ -862,7 +862,7 @@ looked at. (`logo` is `null` when there is none.)
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
-| `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
+| `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 
@@ -1006,7 +1006,11 @@ connections (its recordings, the hosting window's player and casts) are
 `record`; every other connection is `{"taken": true}` to a device without
 `admin`, and to `admin` the device's name with the channel's source and
 stream to join and the sessions to stop, a direct hold's title, or
-`{"device": "…", "private": true}`. When the server's own tuners are full
+`{"device": "…", "private": true}`. A live channel watched - the hosting
+window's player, or another device's session - also carries its `channel`
+with its `source` and `stream` to every device of the household, so it can
+offer "Watch that channel instead": a kids device only for a channel of its
+own lineup, never for one watched privately (that one stays bare). When the server's own tuners are full
 rather than the account, the message says so and the holders are every
 source's - a client shows them whatever their source. The `in_use` a
 client weighs against `limit` takes the server's own connections in (8.4). A box whose tuner would cut off a recording or its TV answers

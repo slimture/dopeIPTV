@@ -195,6 +195,31 @@ def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tm
     assert not hs.switched_on(settings) and followed[-1] == {hs.K_ON}
 
 
+def test_an_open_settings_never_turns_off_what_a_pairing_turned_on(app, tmp_path):
+    """A pairing "also from away" turns reaching from away on while Settings
+    is open with the switch off: Settings' next commit shows it on and
+    writes nothing back; the person's own change is written."""
+    from dopeiptv.core import remote_find
+    settings = _ini(tmp_path)
+    _page, commit, _links, _shell = _card(settings)
+    away = commit.away
+    assert not away.isChecked()
+    settings.setValue(remote_find.K_REMOTE, "true")      # the pairing, on the API's thread
+    wrote: list = []
+
+    def put(k, v):
+        wrote.append((k, v))
+        settings.setValue(k, v)
+        return True
+    commit(put, set(), False)
+    assert wrote == [] and away.isChecked() and remote_find.remote_on(settings)
+    away.blockSignals(True)
+    away.setChecked(False)              # the person's own change
+    away.blockSignals(False)
+    commit(put, set(), False)
+    assert (remote_find.K_REMOTE, "false") in wrote and not remote_find.remote_on(settings)
+
+
 def test_a_device_id_without_a_door_keeps_the_tuner_closed(app, tmp_path):
     """A device id with no door stored - a server that ran here, or a
     restore of a backup without server mode, which leaves the id and takes

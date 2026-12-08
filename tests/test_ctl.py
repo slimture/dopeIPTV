@@ -96,6 +96,17 @@ def _shown_qr(out):
     return lines[i + 1:]
 
 
+def test_pair_new_away_asks_for_reach_from_away_and_says_so(served, monkeypatch):  # noqa: F811
+    _home, api, _host, _s = served
+    monkeypatch.setattr(api, "away_offered", lambda: True)
+    code, out, err = _run(api, "pair", "new", "--away")
+    assert code == 0, err
+    assert api.pairing.live().away is True
+    assert "Reach from away turns on when the device pairs" in out
+    code, out, _e = _run(api, "pair", "new")
+    assert code == 0 and api.pairing.live().away is False and "Reach from away" not in out
+
+
 @pytest.mark.parametrize(("no_color", "tty"), [("", True), ("1", True), ("", False)])
 def test_pair_new_draws_the_qr_that_reads_back_to_its_parts(served, monkeypatch,  # noqa: F811
                                                             no_color, tty):
