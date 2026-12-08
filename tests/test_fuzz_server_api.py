@@ -98,7 +98,9 @@ def test_fuzz_the_api_s_query_cursor_and_body():
         except sa.ApiError as e:
             assert e.status in (400, 414)
             q = {}
-        assert len(q) <= sa.QUERY_FIELDS and all(len(v) <= 128 for v in q.values())
+        assert len(q) <= sa.QUERY_FIELDS and all(
+            len(v) <= (sa.QUERY_MAX if k in sa.WHOLE_FIELDS else sa.VALUE_MAX)
+            for k, v in q.items())
         try:
             n = sa.page_limit(q)
             assert 1 <= n <= sa.PAGE_MAX

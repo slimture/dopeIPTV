@@ -50,7 +50,8 @@ Someone in between, with a key of their own, can do neither.
 The primitives are those sync's pair code uses (core/sync_pair.py: PBKDF2,
 core/sync.hkdf, HMAC - hashlib, hmac and secrets alone), under labels of
 their own; tests/test_server_pair.py holds the test vectors (AGENTS.md
-rule 9). ``device_request`` and ``answer_ok`` are a device's side, for the
+rule 9), and docs/design/server-api.md 7.2 gives them to anyone writing a
+client - tests/test_server_api_doc.py holds that block to this code. ``device_request`` and ``answer_ok`` are a device's side, for the
 app's own client and for anyone writing one.
 """
 from __future__ import annotations

@@ -889,6 +889,25 @@ def test_the_guide_says_pending_until_its_texts_are_on_disk(watching, tmp_path):
         assert status in (414, 422), bad
 
 
+def test_the_guide_reads_every_id_asked_and_never_one_cut_short(watching):
+    """``streams=`` is read whole (server_api.WHOLE_FIELDS): cut to 128
+    characters as other values are, a long list lost its last ids - or
+    named a channel never asked for, "29" read as "2"."""
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    pad = ["a" * 9] * 12 + ["zzzzzz"]          # 127 characters with their commas
+    assert len(",".join(pad) + ",") == 127
+
+    def asked(ids):
+        status, _h, got = Client(api, token).call(
+            "GET", "/api/v1/guide?source=p1&streams=" + ",".join(ids))
+        assert status == 200, got
+        return {i["stream"] for i in got["items"]}
+    assert asked(pad + ["29"]) == set(), "29 is no channel: never channel 2"
+    assert asked(pad + ["a", "2"]) == {"2"}, "the last id asked is answered"
+    assert asked(["2"] + pad + ["1"]) == {"1", "2"}
+
+
 def test_logos_under_dopeiptv_server_never_abort_on_an_svg_and_survive_no_qtgui(tmp_path):
     import subprocess
     import sys

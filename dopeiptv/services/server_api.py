@@ -98,6 +98,12 @@ PREFIX = "/api/v1/"
 PATH_MAX = 1024
 QUERY_MAX = 2048
 QUERY_FIELDS = 16
+#: A field's value is cut to VALUE_MAX characters - all but these, kept
+#: whole (the query is QUERY_MAX at most all the same): a list of ids cut
+#: short would name other channels than those asked for (the guide's
+#: ``streams``, services/server_lineup.guide).
+VALUE_MAX = 128
+WHOLE_FIELDS = frozenset({"streams"})
 HEADERS_MAX = 16 * 1024
 MAX_BODY = 64 * 1024
 #: A body refused unread is read and left up to this, so the answer is not
@@ -219,9 +225,10 @@ def bearer(headers: Any) -> str:
 # -- what a request asks ---------------------------------------------------------------------
 
 def read_query(query: str) -> dict[str, str]:
-    """A query as the API reads it: at most QUERY_FIELDS fields, each name
-    once (the first), each value at most 128 characters. ApiError 400 for
-    one that does not read."""
+    """A query as the API reads it, percent-decoded: at most QUERY_FIELDS
+    fields, each name once (the first), each value cut to VALUE_MAX
+    characters but those of WHOLE_FIELDS. ApiError 400 for one that does not
+    read, 414 for one longer than QUERY_MAX."""
     if len(query) > QUERY_MAX:
         raise ApiError(414, "bad_request", "the address is too long")
     try:
@@ -232,7 +239,7 @@ def read_query(query: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for k, v in parsed.items():
         if v:
-            out[k[:32]] = v[0][:128]
+            out[k[:32]] = v[0] if k in WHOLE_FIELDS else v[0][:VALUE_MAX]
     return out
 
 

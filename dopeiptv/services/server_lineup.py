@@ -35,7 +35,9 @@ keeps the logos of the lineup the server holds: each lineup built prunes
 the others (``prune``, at most ``PRUNE_MAX`` entries looked at).
 
 **The guide.** ``GET /api/v1/guide?source=&streams=&from=&to=`` - at most
-``GUIDE_CHANNELS`` channels and ``GUIDE_SPAN_S`` a request - answers each
+``GUIDE_CHANNELS`` channels and ``GUIDE_SPAN_S`` a request; ``streams`` the
+ids ``/channels`` gives, joined by commas, read whole (server_api
+.WHOLE_FIELDS: cut short, it named other channels) - answers each
 channel's programmes from the source's guide texts beside its copy on disk
 (providers/epg_texts.py, written once per copy on a thread of their own
 from the copy alone, never a download: services/server_xtream.Programmes);

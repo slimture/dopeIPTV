@@ -381,10 +381,11 @@ k_server  = HKDF-SHA256(seed, salt = "dopeIPTV server pair v1", info = "server",
 
 The salt carries the server id, so no work done against one server's codes
 helps against another's. Text labels are ASCII; "canonical JSON of device"
-is the `device` object as `docs/SYNC_PROTOCOL.md` 6.3 writes it; nonces and
-proofs travel as base64. These are the primitives sync's pair code uses
-(`core/sync_pair.py`), under labels of their own; test vectors come with the
-code (AGENTS.md rule 9).
+is the `device` object as `docs/SYNC_PROTOCOL.md` 6.3 writes it, in UTF-8;
+the device id in `p_s` is its ASCII text; nonces and proofs travel as
+base64 (the flavours below). These are the primitives sync's pair code uses
+(`core/sync_pair.py`), under labels of their own; the test vectors follow
+the exchange (AGENTS.md rule 9).
 
 ```
 device                                                  server
@@ -425,6 +426,80 @@ device                                                  server
   not even keeps the token - before `p_s` checks out.
 - **Guessing online:** 3 wrong proofs end the code, one code at a time, and
   every wrong proof counts towards the address's lock-out.
+
+**Base64, which flavour where.** Every base64 in pairing is RFC 4648's,
+in one of two forms, never mixed:
+
+| Where | Form | 32 bytes are |
+|---|---|---|
+| `nonce` and `proof` in `POST /api/v1/pair`'s body and its answer | section 4, the standard alphabet (`+` `/`) **with** `=` padding | 44 characters |
+| F in the QR (7.3) | section 5, the URL-safe alphabet (`-` `_`) **without** padding | 43 characters |
+| a pin as the server's page and `dopeiptvctl` write it, `sha256/<…>` | section 4 with padding, as in the body | 44 characters |
+
+The server reads the body's strictly (`core/server_pair.unb64`): exactly
+44 characters of the standard alphabet with its padding, no whitespace or
+line break, no URL-safe character, no missing `=` - anything else is
+`400 bad_request` and counts as no try. A device writes them so and reads
+the answer's the same way (`answer_ok`).
+
+#### Test vectors
+
+Made by the app's own code (`core/server_pair.py`: `keys`,
+`device_proof`, `server_proof`, `canonical`, `b64`, `b64url`), and
+`tests/test_server_api_doc.py` reads the block below and holds every line
+of it to that code, so the two cannot drift. Bytes are hex unless the name
+ends in `_b64` (section 4, padded) or `_b64url` (section 5, unpadded).
+`F` here is a stand-in - SHA-256 of the ASCII text of `F_of` -; a real F is
+SHA-256 of the certificate's DER SubjectPublicKeyInfo
+(`core/server_identity.pin_of`). The nonces are the bytes 0 to 31 and 32 to
+63. `device2` - a key more, `"` escaped, `/` and every non-ASCII character
+as itself - checks a canonical-JSON writer: its `_utf8` line is the bytes
+hashed. A JSON writer that escapes `/` as `\/` (Apple's
+`JSONSerialization` and `JSONEncoder` do, unless given
+`.withoutEscapingSlashes`), writes `Å` as `\u00c5`, or puts the keys in
+any order but code point's makes another hash, and the server refuses the
+proof - check a writer on `device2` before trusting it.
+
+<!-- vectors: pairing v1 -->
+```text
+code            = K7PQM-2XDH9
+code_ascii      = K7PQM2XDH9
+sid             = 3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6
+F_of            = the server's SubjectPublicKeyInfo
+F               = acb9f5e449af40426608f574deb1bb6ae12a32cac0050fb01d214ddb0e77bf22
+F_b64url        = rLn15EmvQEJmCPV03rG7auEqMsrABQ-wHSFN2w53vyI
+seed            = a92bfe94e122765acef1d228c2ac92de11cf562a66032e438487e664338ca9c4
+k_device        = 40f224f1343a6059b0d772ce83df1082ec72d85fcbef8984ee1d99a58a02efa6
+k_server        = 3d79201146c48cd0ee8276b5ea3d7ac5f6320d832428810512fa0cdd092dadf8
+device          = {"kind":"apple-tv","name":"Living room Apple TV"}
+device_sha256   = 86d65f40dc8bf6b6e45c543dda62cfbf83fb5ecc2c4e4c2c43a50f16a8e7091b
+n_d             = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+n_d_b64         = AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+p_d             = e61b4bf09513363491a52ef20ef8a7c07e5b0249b3632e076145092466ccd8d0
+p_d_b64         = 5htL8JUTNjSRpS7yDvinwH5bAkmzYy4HYUUJJGbM2NA=
+device_id       = d_7f3a9c2e1b4d5a60
+n_s             = 202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
+n_s_b64         = ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=
+p_s             = d38dd40a26eb90aafe8e70a1363b12dedbd742a452a7517991af8e0b11eab4a3
+p_s_b64         = 043UCibrkKr+jnChNjsS3tvXQqRSp1F5ka+OCxHqtKM=
+device2         = {"app":"1.0","kind":"apple-tv","name":"Åsa's \"TV\" / vardagsrum 📺"}
+device2_utf8    = 7b22617070223a22312e30222c226b696e64223a226170706c652d7476222c226e616d65223a22c38573612773205c2254565c22202f207661726461677372756d20f09f93ba227d
+device2_sha256  = 7804d714306277c6936d199ba084e7e815b303b0205d799583602b9a28b98020
+p_d2            = 367f38e6f2001b4978656b2b3b455d55a5901e14f82559191027338e3d796932
+p_d2_b64        = Nn845vIAG0l4ZWsrO0VdVaWQHhT4JVkZECczjj15aTI=
+```
+
+So the request for `device` is
+
+```json
+{"nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+ "device": {"name": "Living room Apple TV", "kind": "apple-tv"},
+ "proof": "5htL8JUTNjSRpS7yDvinwH5bAkmzYy4HYUUJJGbM2NA="}
+```
+
+Its own key order and spacing do not matter: the proof is over the
+canonical JSON of the `device` object as it arrives, which the server works
+out again.
 
 ### 7.3 Pairing by QR
 
@@ -589,12 +664,45 @@ comes after the code.
 - **Lists** are pages: `?limit=` (1-500, default 100) and `?cursor=` from
   the last answer's `next` (`null` at the end). A cursor holds the list's
   version; a list that changed answers `410 cursor_expired`, and the client
-  starts again. Each list answer carries an `ETag`; `If-None-Match` gives
-  `304`.
+  starts again. A cursor, like an id, is opaque (today URL-safe base64
+  without padding - never to be read).
+- **The query** is percent-decoded before it is read; each name counts
+  once (the first), at most 16 names, the whole query at most 2048
+  characters as sent (`414` past it), and a value is cut to 128 characters
+  - all but `streams` (8.4), which is read whole.
 - **Every answer:** `Cache-Control: no-store`, `X-Content-Type-Options:
   nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
-  `X-dopeIPTV-Server`.
-- **HTTP/1.1** with keep-alive (today's port speaks 1.0).
+  `X-dopeIPTV-Server` - a logo's `Cache-Control` its own (below).
+- **ETag.** Every `GET` answered `200` with JSON - a list, the guide, a
+  session, `info`, `status` - carries a strong `ETag`: `"`, the first 32
+  hex digits of SHA-256 of the body exactly as sent, `"`. `If-None-Match`
+  holding that tag - among at most 16, comma-separated, each compared
+  exactly (no `W/` form, no `*`) - answers `304` with the same headers and
+  no body. `no-store` stays: nothing in between keeps a copy; a client that
+  keeps one itself asks again with its tag. The tag is of the body, so an
+  answer that names the time changes with it: the guide asked without
+  `from` takes `from` as now and has a new tag every second - a client that
+  wants its `304`s sends `from` and `to` itself, rounded (to the half hour,
+  say).
+- **A logo** (`GET /api/v1/logos/<id>`, or `HEAD` for its head alone) is
+  `image/png` with `Cache-Control: private, max-age=86400` and no `ETag`:
+  its address names its picture - the id is 20 hex digits of an HMAC of
+  the source, the channel and the provider's logo address, keyed from the
+  server's own key, so a new logo address is a new id and a server made
+  again has new ids. A client keeps a logo a day and asks again after that
+  (a whole answer; conditional requests are not answered `304`); the server
+  fetches its own copy again once it is seven days old.
+- **Connections.** HTTP/1.1, kept alive between requests unless either
+  side says `Connection: close`. A connection is **idle** while it waits
+  for the next request: after `IDLE_S` (30 s) of that the server closes it
+  - nothing is lost, the client opens another. Within a request, each read
+  or write may wait `ANSWER_S` (60 s); the TLS handshake has 10 s; at most
+  256 connections at once, 64 from one address. Two answers end their
+  connection with themselves, saying `Connection: close`, and run as long
+  as they are read: a session's stream (9.1) and the events (11.2) - each
+  on a connection of its own that a client never shares with other
+  requests. Neither has a `Content-Length`: the end of the connection is
+  the end of the body.
 
 ### 8.2 The gate, in this order
 
@@ -686,21 +794,41 @@ Each with the least scope it needs.
 | `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use` - never an address, a login or an option |
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
-| `GET /api/v1/guide?source=&streams=&from=&to=` | `watch` | programmes, at most 100 channels and 24 hours a request |
-| `GET /api/v1/logos/<id>` | `watch` | a channel's logo from the server's picture cache; `503` with `Retry-After` while the server's fetches are all busy |
+| `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below) |
+| `GET /api/v1/logos/<id>` (`HEAD` too) | `watch` | a channel's logo from the server's picture cache, `image/png` kept a day (8.1); `503` with `Retry-After` while the server's fetches are all busy |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
             "name": "Channel One HD", "category": "7", "guide_id": "one.example",
-            "logo": "/api/v1/logos/9f2c41d0a7", "archive": false}],
+            "logo": "/api/v1/logos/9f2c41d0a7e35b8c164d", "archive": false}],
  "next": "eyJ2IjozLCJvIjoxMDB9", "total": 812}
 ```
 
 ```json
-{"items": [{"source": "a1b2c3d4", "stream": "12345",
+{"items": [{"source": "a1b2c3d4", "stream": "12345", "pending": false,
             "programmes": [{"start": 1767225600, "stop": 1767229200,
-                            "title": "News at Nine", "desc": "…"}]}]}
+                            "title": "News at Nine", "desc": "…"}]}],
+ "next": null, "total": 1, "pending": false}
 ```
+
+**`streams=`** names the channels whose programmes are asked, each by the
+`stream` it has in `GET /api/v1/channels` - the ids as they are, joined by
+commas (`streams=12345,12346`); never another separator, never the field
+again (`streams=1&streams=2` reads `1` alone). An id is 1-64 characters of
+`0-9 A-Z a-z . _ : -` - nothing in it needs percent-encoding, and a comma
+sent as `%2C` reads the same. At most 100 ids, the query as sent at most
+2048 characters (`414` past it), so ids longer than about 19 characters fit
+fewer - asked in turns; anything else is `422 invalid` with `field`.
+Without `streams`, every channel of the source the device may watch, a page
+at a time (`limit` 1-100, `cursor`). An id the device's lineup does not
+have is passed over without an error; the answer is in the lineup's order,
+each channel once, whatever the order asked. `from` and `to` are whole
+seconds: `from` is now and `to` six hours after `from` when not given, `to`
+after `from` and at most 24 hours on. A channel's programmes are those that
+end after `from` and begin before `to`, at most 200 each. `"pending":
+true` - on a channel, and on the answer when any is - the server is still
+writing down its guide's texts from its copy on disk: asked again in a few
+seconds. (No copy of the guide at all: no programmes, not pending.)
 
 The lineup is the one the tuner serves (2.2): the same rules for hidden,
 locked and adult categories, the person's own channel numbers first. A
@@ -829,7 +957,18 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   the refusal names it (`"ended"`, 8.4).
 - A session ends with `DELETE`, when its stream has had no reader for 30
   seconds, or with its device's revocation - one revoked while its `POST`
-  was on its way keeps none (`401`). `DELETE ...?at_once=1` from its own
+  was on its way keeps none (`401`). **No reader** means no `GET
+  .../stream.ts` reading it: the 30 seconds (`SESSION_IDLE_S`, said as the
+  session's `expires_idle`) count from the session's start until its first
+  read, and from the end of each read until the next - however long a read
+  lasts, the session lives while it is read. A newer read of the same
+  session takes the older one's place (a client reconnecting after a drop
+  needs no `DELETE` first); the server looks at its sessions once a second.
+  A write the reader does not take for 30 s ends that read. A **direct
+  hold** (9.3) has no stream: it lasts `DIRECT_IDLE_S` (120 s, its
+  `expires_idle`) from its start or from the last `GET
+  /api/v1/sessions/<id>` by its own device, which renews it - a client
+  renews well within that (every 30-60 s). `DELETE ...?at_once=1` from its own
   device - handing the stream to a connection of its own (a cast, another
   player, a recording) - lets its channel go at once instead of after the
   grace, never while another device or the hosting window watches it.
@@ -1045,7 +1184,12 @@ data: {"job": "a1b2c3d4e5", "title": "News at Nine", "channel": "Channel One HD"
 - `id` grows through the server's run; a reconnect with `Last-Event-ID`
   gets what it missed of the last 256 events, else
   `event: reset`.
-- A comment line every 15 seconds keeps a connection alive. At most 4
+- The stream opens with a comment (`: dopeIPTV events`), and a comment
+  line (`: keep-alive`) follows whenever nothing was sent for 15 seconds
+  (`KEEPALIVE_S`; events are looked at every 5, so a quiet stream says
+  something at least every 20 s). A client that heard nothing for 45 s
+  takes the connection for lost and reconnects with `Last-Event-ID`. A
+  write the client does not take for 30 s ends the stream. At most 4
   streams per device and 32 in all.
 - An event of a private playback says what happened, never what (as
   `core/events.py` does today for webhooks and MQTT).
