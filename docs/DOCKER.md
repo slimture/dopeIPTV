@@ -151,6 +151,11 @@ never stored, and a backup put back does not change them:
   opens. Forward the API's port on your router yourself (with
   `--network host` the server's IPv6 is reached directly where your router
   lets it in). Leave it out unless a device away needs it.
+- `--router` - with `--remote`, asks your router (PCP, NAT-PMP or UPnP) to
+  forward the API's port and let it in over IPv6 for the run, renewed while
+  it runs and taken away as it stops. A router answers only a container on
+  the host's network (`--network host`); on the bridge network forward the
+  port yourself.
 
 ```yaml
     command: ["--other-networks", "192.168.20.0/24, 100.64.1.0/24", "--api-port", "3686"]

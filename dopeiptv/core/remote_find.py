@@ -36,6 +36,14 @@ K_FIND = "nerd_server_find"
 #: The router's outside port forwarded to the API, where it is not the
 #: API's own (a person's number, or one the router gave - way A).
 K_REMOTE_PORT = "nerd_server_remote_port"
+#: Whether the person said yes to asking the router to let the API in
+#: (UPnP / PCP / NAT-PMP - providers/port_map.py): this computer's alone.
+K_ROUTER = "nerd_server_remote_router"
+#: What the router opened, kept to renew it - and take it away - after a
+#: restart (providers/port_map.Mapping.to_dict for "v4" and "v6").
+K_ROUTER_KEPT = "nerd_server_remote_router_kept"
+#: The longest K_ROUTER_KEPT read.
+KEPT_MAX = 8 * 1024
 NAME_SUFFIX = ".dopeiptv.invalid"
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _SALT = b"dopeiptv remote v1"
@@ -48,6 +56,34 @@ def remote_on(settings: Any) -> bool:
     except Exception:  # noqa: BLE001 - settings that fail read as off
         return False
     return v is True or str(v).strip().lower() in ("true", "1", "yes", "on")
+
+
+def router_on(settings: Any) -> bool:
+    """Whether the person said yes to asking the router (Reach from away's
+    "Open it on my router"); only in force while devices away are let in."""
+    try:
+        v = settings.value(K_ROUTER, False)
+    except Exception:  # noqa: BLE001 - settings that fail read as no
+        return False
+    return v is True or str(v).strip().lower() in ("true", "1", "yes", "on")
+
+
+def router_kept(settings: Any) -> dict[str, Any]:
+    """What the router opened in a run before, as kept - read as from
+    outside ({} for nothing usable); each mapping is checked again by
+    providers/port_map.Mapping.from_dict."""
+    from .safe_json import loads
+    try:
+        raw = settings.value(K_ROUTER_KEPT, "")
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(raw, str) or not raw or len(raw) > KEPT_MAX:
+        return {}
+    try:
+        got = loads(raw)
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
 
 
 def outside_port(settings: Any, api_port: int) -> int:

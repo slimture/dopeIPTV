@@ -236,6 +236,7 @@ files = [
     "dopeiptv/providers/dlna.py",
     "dopeiptv/providers/device_urls.py",
     "dopeiptv/providers/downloaded.py",
+    "dopeiptv/providers/port_map.py",
     "dopeiptv/core/safe_xml.py",
     "dopeiptv/core/tagless.py",
     "dopeiptv/core/site_out.py",

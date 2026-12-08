@@ -294,6 +294,41 @@ later; 3675 inside a tunnel.
   server taking this one and the last), so a name seen in clear text goes
   stale; not now - it only gates the handshake, the token holds behind it.
 
+**The router's port** (testing, December 2026):
+
+- Settings > Home server > *Reach from away* > *Open the port on my
+  router* (`ui/set_home_run.py`), under the switch and shown only while it
+  is on: off until turned on, asked first - No the default. How the router
+  answered said under it in words, read once a second while it shows:
+  forwarded and by which protocol, the address on the internet, carrier NAT
+  (100.64.0.0/10: nothing from the internet reaches this home over IPv4), a
+  second router in front of it, IPv6 let in, or why not - no router that
+  answers, it said no, the port taken. `dopeiptv --server --router` for one
+  run, else the yes the window stored.
+- `providers/port_map.py`: the gateway from the system's own routing table
+  (a home address alone), then PCP (RFC 6887), NAT-PMP (RFC 6886) only
+  where the router speaks the older protocol, else UPnP IGD - its
+  description from the gateway first, control addresses on that host alone.
+  IPv6: a PCP mapping from this computer's stable global address, else a
+  UPnP pinhole (WANIPv6FirewallControl). The suggested outside port is the
+  person's own forward number, else the API's; the router may give another,
+  which is the one advertised. Leases of two hours, renewed before they run
+  out by a thread of its own (`RouterPort`); what was opened kept
+  (`nerd_server_remote_router_kept`) so the next run renews it - or takes it
+  away when the port changed - and everything taken away when the switch
+  goes off, away goes off or the server stops. Every answer read as from
+  outside (sizes, the PCP nonce, ports, the XML through the DLNA reader's
+  safe parse; fuzzed). Nothing goes past the home network.
+- `/info`'s `remote.addresses`: `{"kind": "ipv4", "host", "port"}` - the
+  router's outside address and the port it forwards - only where that
+  address is on the internet; never behind carrier NAT or a second router.
+- Honest limits: a router that says yes may still not let anything in (a
+  firewall of its own, an operator's NAT it does not know of) - the check
+  from outside (section 6) tells that; a server in a container reaches its
+  router only with the host's network; the router is believed about its
+  outside address until `whoami` can say otherwise.
+
 Next: the meeting point (its service on dopeiptv.org and the two host
-names), `whoami` and the outside IPv4, the check (section 6) with UPnP /
-PCP, the desktop app as a device away; then WireGuard in the server.
+names), `whoami` and the outside IPv4 as the internet sees it, the check
+(section 6), the desktop app as a device away; then WireGuard in the
+server.

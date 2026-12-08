@@ -446,6 +446,7 @@ SETTINGS_DENY = frozenset({
     # alone (named here as well as under "nerd_", which may change).
     "nerd_server_id", "nerd_server_devices",
     "nerd_server_remote", "nerd_server_find", "nerd_server_remote_port",
+    "nerd_server_remote_router", "nerd_server_remote_router_kept",
     # Whether the server starts with this computer: what the desktop's
     # Background portal said here (core/server_autostart.py) - another
     # computer's desktop never said it.

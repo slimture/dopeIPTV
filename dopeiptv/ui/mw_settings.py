@@ -218,7 +218,7 @@ SIDE_KEY = "settings_side_w"
 _SERVER_SWITCH = "nerd_server"
 #: Reaching the server from away (core/remote_find.py), refused from a kids
 #: profile as the switch is.
-_SERVER_AWAY = ("nerd_server_remote", "nerd_server_remote_port")
+_SERVER_AWAY = ("nerd_server_remote", "nerd_server_remote_port", "nerd_server_remote_router")
 
 #: Each everyday page's title by its key: a menu's way to it reads
 #: "Settings › <title>…" (settings_link_text).

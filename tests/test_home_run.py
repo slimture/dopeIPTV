@@ -5,6 +5,8 @@ hidden, and refused through Settings' commit and a backup put back; Nerd's
 card a way to it; the door stored with a first switch-on."""
 from __future__ import annotations
 
+import time
+
 from types import SimpleNamespace
 
 import pytest
@@ -120,7 +122,7 @@ def test_a_kids_profile_puts_back_no_server_mode():
 
 # -- the card ------------------------------------------------------------------------------
 
-def _card(settings, kids=False, follows=None, opener=None):
+def _card(settings, kids=False, follows=None, opener=None, win_extra=None):
     from PyQt6.QtGui import QPixmap
 
     from dopeiptv.ui import set_home_run
@@ -131,8 +133,9 @@ def _card(settings, kids=False, follows=None, opener=None):
                           page_icon("box", lambda k, sz, c: QPixmap(sz, sz)))
     links: list = []
     win = SimpleNamespace(settings=settings, _profile_kids=lambda: kids,
-                          _server_open_page=opener or (lambda: False))
-    ctx = SimpleNamespace(win=win, pages={"home_server": page}, page_follows=follows or {},
+                          _server_open_page=opener or (lambda: False), **(win_extra or {}))
+    ctx = SimpleNamespace(win=win, dialog=None, pages={"home_server": page},
+                          page_follows=follows or {},
                           nerd_link=lambda card, key, names, part: links.append((key, names, part)))
     return page, set_home_run.build(ctx), links, shell
 
@@ -365,3 +368,59 @@ def test_a_backup_put_back_from_a_kids_profile_never_offers_server_mode(app, mon
         else:
             _OnboardingMixin._wizard_restore(win)
     assert offered == [[], ["nerd_server"]]
+
+
+
+def test_the_router_is_asked_only_after_a_yes_and_its_state_is_said(app, tmp_path, monkeypatch):
+    """Reach from away's "Open the port on my router": shown with the
+    switch and devices away on, asked first - no, and nothing changes -,
+    written and put on the running server; the router's answer said under
+    it as the server's keeper has it (providers/port_map.py)."""
+    from dopeiptv.core import remote_find
+    from dopeiptv.ui import message_box
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true",
+                                 remote_find.K_REMOTE: "true"})
+    state: dict = {"busy": True, "why4": "", "why6": "", "kind": "unknown", "v4": None,
+                   "v6": None}
+    applied: list = []
+    api = SimpleNamespace(router_state=lambda: dict(state))
+    page, commit, _links, shell = _card(settings, win_extra={
+        "_home": SimpleNamespace(api=api), "_server_remote_apply": lambda: applied.append(1)})
+    shell.show()
+    app.processEvents()
+    router = commit.router
+    assert not router.isChecked() and router.isVisibleTo(page)
+    notes = [lbl for lbl in page.findChildren(QLabel) if lbl.text() == i18n.tr("srv_router_busy")]
+    assert notes and not notes[0].isVisibleTo(page), "its state only once it is asked"
+    asked: list = []
+    monkeypatch.setattr(message_box, "confirm",
+                        lambda _w, _title, text, **_k: asked.append(text) or False)
+    router.setChecked(True)
+    assert not router.isChecked() and asked, "no: nothing changes"
+    assert "3676" in asked[0] and "UPnP" in asked[0]
+    monkeypatch.setattr(message_box, "confirm", lambda *_a, **_k: True)
+    router.setChecked(True)
+    app.processEvents()
+    assert router.isChecked() and notes[0].isVisibleTo(page)
+    wrote: list = []
+
+    def put(k, v):
+        wrote.append((k, v))
+        settings.setValue(k, v)
+        return True
+    commit(put, set(), False)
+    assert (remote_find.K_ROUTER, "true") in wrote and remote_find.router_on(settings)
+    assert applied == [1], "put on the running server at once"
+    commit(put, set(), False)
+    assert applied == [1], "nothing written twice"
+    state.update(busy=False, kind="public",
+                 v4={"way": "upnp", "port": 3676, "outside": "81.2.69.160"})
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and "81.2.69.160" not in notes[0].text():
+        app.processEvents()
+        time.sleep(0.05)
+    assert notes[0].text().startswith(i18n.tr("srv_router_v4", port=3676, way="UPnP"))
+    router.setChecked(False)
+    commit(put, set(), False)
+    assert (remote_find.K_ROUTER, "false") in wrote and applied == [1, 1]
+    shell.close()

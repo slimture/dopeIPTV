@@ -31,7 +31,10 @@ lets paired devices reach the API from away this run alone (core/
 remote_find.py, docs/design/remote-access.md - never a standby server);
 ``--test-away`` does too and takes every device at home but this computer
 for one away - its hidden name needed, no pairing - to test a device away
-without leaving home (stricter only).
+without leaving home (stricter only); ``--router`` asks the router, by PCP,
+NAT-PMP or UPnP, to let the API in while devices away are let in, this run
+alone - taken away as it stops (providers/port_map.py; a container's host
+router answers only with the container on the host's network).
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -688,7 +691,8 @@ def main(argv: list[str] | None = None) -> int:
         from .services.server_api import start_api
         server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at,
                                remote=True if "--remote" in argv else None,
-                               test_away="--test-away" in argv)
+                               test_away="--test-away" in argv,
+                               router=True if "--router" in argv else None)
         if server.api is not None and server.api.remote:
             log.info("server: paired devices may reach its API from away - on the internet it "
                      "answers only under a paired device's hidden name")

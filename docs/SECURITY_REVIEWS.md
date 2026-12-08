@@ -1295,3 +1295,42 @@ sent, asked or kept; the reconnect's codes that end it at once are as
 before, so playback goes on as it did. A CDN's 520-530 stays a server in
 trouble. Tested: the codes either way, the connect step's words through a
 real server.
+
+## December 2026 - the router asked to open the port (way A)
+
+Reviewed by the round's author, against the rules it touches (1, 5, 6, 8,
+11, 12).
+
+- **Nothing without a yes.** *Open the port on my router* is off until the
+  person turns it on and says yes to a question whose default is No; it is
+  shown and asked only while Reach from away is on, never on an API bound
+  to loopback alone, never from a kids profile, and its keys are this
+  computer's - never synced, never in a backup. `dopeiptv --server
+  --router` asks for one run. Tested: none for away off, a no, loopback, the
+  settings deciding when nobody says.
+- **Only the home network is asked.** The router is the gateway in the
+  system's own table, a home address alone (Linux's files, macOS's and
+  Windows' route command with an argument list, never a shell, output
+  capped); a UPnP description from that host first, its control addresses
+  on the host that answered alone, http, no redirect. Nothing is sent past
+  the home network, so nothing new for the transparency page's hosts.
+- **What the router says is hostile.** PCP and NAT-PMP answers matched to
+  their request (the nonce, the ports, the size), the IGD's XML through the
+  DLNA reader's safe parse, a routing table's numbers read as ASCII digits
+  alone - the fuzzer found `str.isdigit` taking "²" and `int` refusing it
+  (`test_fuzz_found`) -, what was kept in the settings checked field by
+  field before it is used. Fuzzed (`tests/test_fuzz_port_map.py`).
+- **What a lying router can do.** Say it opened a port it did not, or name
+  an outside address that is not one. The address goes to a device only
+  when it is on the internet (never carrier NAT or a private one: tested),
+  and a device away still needs the hidden name, the pinned key and its
+  token - the door is the one step 1 reviewed, reached another way.
+- **Taken away.** A mapping is renewed before its two hours run out, kept
+  so the next run renews it, and taken away when the switch goes off,
+  Reach from away goes off, the port changes (the old one first, then the
+  new one asked) and the server stops. Tested against a fake router over
+  UDP and a fake IGD over HTTP.
+- **Written down.** A router that says yes may still keep the port shut; a
+  UPnP router lets any program at home ask the same, which is why it is
+  off by default; a server in a container reaches its router only with the
+  host's network.

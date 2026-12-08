@@ -155,6 +155,9 @@ _LEFT_OUT = frozenset({
     # alone; a backup put back elsewhere never opens a server to the
     # internet, and the devices pair again anyway.
     "nerd_server_remote", "nerd_server_find", "nerd_server_remote_port",
+    # Whether the router may be asked to let it in, and what it opened
+    # (providers/port_map.py): this computer's router, never another's.
+    "nerd_server_remote_router", "nerd_server_remote_router_kept",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

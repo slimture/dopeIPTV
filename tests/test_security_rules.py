@@ -581,6 +581,8 @@ OWN_PROGRAMS = {
     "providers/cast_feed.py": (None, "its reader reads an alias through the bridge, which "
                                      "asks offline mode of every connection"),
     "providers/epg.py": (None, "the guide's parser on the file already downloaded"),
+    "providers/port_map.py": (None, "the system's own route command, read for the gateway at "
+                                    "home - no address"),
     "ui/mw_local_library.py": (None, "ffmpeg on a local file for its frame"),
 }
 

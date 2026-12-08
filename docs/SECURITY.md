@@ -233,6 +233,7 @@ answers an address on the internet (docs/design/remote-access.md, way A).
 | A lost or stolen phone | Revoking it, or a new token, ends it at once: its find secret is the HKDF of the server's find master with its id and its token's hash (`core/remote_find.find_secret`), so its hidden name opens nothing more, and its token nothing either |
 | The other servers - the tuner and its playlist on 3675, the phone remote, the remote API, the page | Unchanged: home addresses only (`core/home_gate.at_home`), plain http that never crosses the internet. `tests/test_security_rules.py` holds that nothing but the API's door answers a public address |
 | A server reached at a public IPv6 address of the computer | The API's IPv6 door (`_Listener6`, IPv6 only) is open only while the switch is on and never for an API on loopback alone (a standby run); the stable address is shown, never a temporary one |
+| A router that lies, or something on the home network posing as the router | The router is asked only after the person's yes (*Open the port on my router*, `nerd_server_remote_router`, off by default, this computer's alone) and only while Reach from away is on. It is the gateway in the system's own routing table, a home address alone; a UPnP description is fetched from that host first and its control addresses taken only on the host that answered, over http, without redirects. Every answer is read as from outside (`providers/port_map.py`: sizes capped, the PCP nonce matched, ports range-checked, the XML through the DLNA reader's safe parse - no DTD or entity; fuzzed, `tests/test_fuzz_port_map.py`). The worst a lying router does is say it opened a port it did not, or name an outside address that is not one: the address is handed to a device only when it is on the internet, and the device still needs the hidden name, the pinned key and its token. Nothing is sent past the home network; what was opened is taken away when the switch goes off, Reach from away goes off or the server stops |
 
 ### A web page in the person's browser
 
@@ -1124,9 +1125,15 @@ While *Reach from away* is on, the API's port is open to the internet:
   reachable from the internet while the switch is on. Leave it off unless a
   device away needs it; a VPN of one's own (Nerd's other networks,
   `--other-networks`) keeps every port shut.
-- **Not yet**: the meeting point that finds a server whose address changed,
-  the reachability check and opening the router's port are later steps of
-  way A; until then a device away tries the addresses `/info` gave it.
+- **The router's port is opened only with a yes.** *Open the port on my
+  router* asks the router, by PCP, NAT-PMP or UPnP, to forward the API's
+  port and to let it in over IPv6; that is the same door made reachable
+  through the router, not another. A router that says yes may still keep it
+  shut, and one that cannot say no (UPnP without authentication) also lets
+  any program at home ask the same - which is why it is off until asked.
+- **Not yet**: the meeting point that finds a server whose address changed
+  and the reachability check from outside are later steps of way A; until
+  then a device away tries the addresses `/info` gave it.
 
 ### The tuner without its token, when the person lets a device in
 

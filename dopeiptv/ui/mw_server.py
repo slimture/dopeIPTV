@@ -357,7 +357,8 @@ class _ServerMixin:
             with self._home_api_lock:
                 master = remote_find.master(settings)
             on = remote_find.remote_on(self.settings) and not home_gate.this_computer(api.bind)
-            api.set_remote(on, master, remote_find.outside_port(self.settings, api.port))
+            api.set_remote(on, master, remote_find.outside_port(self.settings, api.port),
+                           router=on and remote_find.router_on(self.settings))
         except Exception as e:          # never in the way of the tuner
             log.info("server: devices away not put on its API: %s", e)
 

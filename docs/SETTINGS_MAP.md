@@ -298,7 +298,13 @@ one way in before pairing - the maintainer's decision 6)
   alone: never synced, never in a backup), with what it is reached at
   (IPv6, else what a forward needs) and Port on your router:
   `nerd_server_remote_port` (the router's outside port forwarded to the API;
-  0: the API's own). The find master `nerd_server_find` beside them, no row
+  0: the API's own), and Open the port on my router: `nerd_server_remote_router`
+  (shown while Reach from away is on; asked first; the router asked by PCP,
+  NAT-PMP or UPnP to forward that port and let it in over IPv6, how it
+  answered said under it; this computer's alone: never synced, never in a
+  backup, never from a kids profile). What the router opened is kept in
+  `nerd_server_remote_router_kept`, no row. The find master
+  `nerd_server_find` beside them, no row
 - This computer as the server (ui/set_home_run.py; never for a kids profile:
   not built, and Settings' commit refuses the key from one): `nerd_server`
   (server mode - this computer serves its channels to the home network:

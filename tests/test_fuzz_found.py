@@ -640,3 +640,12 @@ def test_a_position_of_a_huge_whole_number_is_a_422():
             assert e.status == 422 and e.more["field"] == field, body
         else:
             raise AssertionError(body)
+
+
+def test_a_routing_table_s_superscript_metric_is_no_number():
+    """Fuzzing providers/port_map.parse_route_print: "²" is a digit to
+    str.isdigit and no number to int - a ValueError out of a table Windows'
+    route printed."""
+    from dopeiptv.providers import port_map
+    assert port_map.parse_route_print("3 ² ::/0 fe80::1", 6) == ("", "")
+    assert port_map.parse_route_print("0.0.0.0 0.0.0.0 192.168.1.1 192.168.1.2 ²") == ("", "")

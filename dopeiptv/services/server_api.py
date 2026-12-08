@@ -392,6 +392,11 @@ class ApiServer:
         self._names_lock = threading.Lock()
         self._v6: _Listener | None = None
         self._v6_thread: threading.Thread | None = None
+        #: The router asked to let it in while devices away are let in
+        #: (providers/port_map.RouterPort), None while it is not; the one
+        #: being taken away (``_router_apply``).
+        self.router: Any = None
+        self._router_leaving: Any = None
         self.identity: server_identity.Identity | None = None
         self._ctx: ssl.SSLContext | None = None
         self._ctx_lock = threading.Lock()
@@ -467,6 +472,9 @@ class ApiServer:
         if restream is not None and restream.on_event == self._from_restream:
             restream.on_event = None
         self._stop_v6()
+        keeper, self.router = self.router, None
+        if keeper is not None:
+            keeper.stop(wait=3.0)       # what the router opened taken away
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
@@ -474,10 +482,13 @@ class ApiServer:
             log.info("server: its API stopped")
 
     # -- devices away (docs/design/remote-access.md) ------------------------------------------
-    def set_remote(self, on: bool, master: bytes, outside_port: int | None = None) -> None:
+    def set_remote(self, on: bool, master: bytes, outside_port: int | None = None,
+                   router: bool | None = None) -> None:
         """Devices away let in (*on*) or not, with the server's find master
         and the router's outside port; the API on IPv6 too while it is on
-        (a listener of its own, IPv6 alone - the IPv4 one is as before)."""
+        (a listener of its own, IPv6 alone - the IPv4 one is as before).
+        *router*: whether the router is asked to let it in (None: as the
+        API's own settings say - ``_router_apply``)."""
         self._master = bytes(master)
         self.outside_port = int(outside_port or self.port)
         with self._names_lock:
@@ -489,6 +500,73 @@ class ApiServer:
             self._stop_v6()
         if was != self.remote:
             log.info("server: devices away %s", "let in" if self.remote else "not let in")
+        self._router_apply(router)
+
+    # -- the router (providers/port_map.py) ---------------------------------------------------
+    def _router_apply(self, want: bool | None = None) -> None:
+        """The router asked to forward the outside port to the API, and to
+        let it in over IPv6, while devices away are let in and the person
+        said yes - taken away otherwise. *want* None: as the API's own
+        settings say (the switch and the yes, not ``--test-away``)."""
+        if want is None:
+            try:
+                with self.store.lock:
+                    try:
+                        self.store.settings.sync()
+                    except Exception:  # noqa: BLE001 - a test's store has none
+                        pass
+                    want = remote_find.router_on(self.store.settings) and \
+                        remote_find.remote_on(self.store.settings)
+            except Exception:  # noqa: BLE001 - settings that fail ask no router
+                want = False
+        want = bool(want) and self.remote and self.running and \
+            not home_gate.this_computer(self.bind)
+        keeper = self.router
+        external = int(self.outside_port or self.port)
+        if keeper is not None and (not want or keeper.external != external
+                                   or keeper.internal != self.port):
+            self.router, self._router_leaving = None, keeper
+            keeper.stop(wait=0)         # taken away on its own thread
+            keeper = None
+        if not want or keeper is not None:
+            return
+        from ..providers import port_map
+        try:
+            with self.store.lock:
+                kept = remote_find.router_kept(self.store.settings)
+        except Exception:  # noqa: BLE001
+            kept = {}
+        keeper = port_map.RouterPort(
+            self.port, external, kept, self._router_changed,
+            v6=lambda: remote_find.global_ipv6() if self._v6 is not None else [])
+        self.router = keeper
+        leaving = self._router_leaving
+        if leaving is None or not leaving.alive():
+            keeper.start()
+            return
+
+        def after() -> None:            # what the one before opened gone first
+            leaving.stop(wait=15.0)
+            if self.router is keeper:
+                keeper.start()
+        threading.Thread(target=after, name="router-port-wait", daemon=True).start()
+
+    def _router_changed(self, kept: dict[str, Any], _port: int) -> None:
+        """What the router opened, kept for the next run (to renew it, or
+        take it away after a crash) - from the keeper's thread."""
+        text = json.dumps(kept, separators=(",", ":")) if any(kept.values()) else ""
+        with self.store.lock:
+            self.store.settings.setValue(remote_find.K_ROUTER_KEPT, text)
+            try:
+                self.store.settings.sync()
+            except Exception:  # noqa: BLE001 - a test's store has none
+                pass
+
+    def router_state(self) -> dict[str, Any] | None:
+        """How the router stands (port_map.RouterPort.state), None while it
+        is not asked."""
+        keeper = self.router
+        return keeper.state() if keeper is not None else None
 
     def _start_v6(self) -> None:
         if self._v6 is not None or self.bind not in ("0.0.0.0", "", "::") or not socket.has_ipv6:
@@ -553,6 +631,10 @@ class ApiServer:
         if self.remote:
             addresses += [{"kind": "ipv6", "host": h, "port": self.port}
                           for h in remote_find.global_ipv6()]
+            st = self.router_state()
+            v4 = st.get("v4") if st else None
+            if v4 and st and st.get("kind") == "public":
+                addresses.append({"kind": "ipv4", "host": v4["outside"], "port": v4["port"]})
         return {"on": self.remote, "find": self.find_of(dev).hex(),
                 "name": remote_find.hidden_name(self.find_of(dev)),
                 "t": int(self.clock()), "addresses": addresses}
@@ -1751,7 +1833,8 @@ def api_port(settings: Any) -> int:
 
 def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
               folder: str | None = None, discovery: bool | None = None,
-              remote: bool | None = None, test_away: bool = False) -> ApiServer | None:
+              remote: bool | None = None, test_away: bool = False,
+              router: bool | None = None) -> ApiServer | None:
     """The API of *home* started on its host's *settings* (read and written
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
@@ -1762,7 +1845,10 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
     (its HDHomeRun answer: none when its port is 0). *remote*: whether
     devices away are let in (``dopeiptv --server --remote``, for the run
     alone); None follows the settings' switch (core/remote_find.py) - never
-    for an API on loopback alone (a standby server's). *test_away*
+    for an API on loopback alone (a standby server's). *router*: whether
+    the router is asked to let it in while devices away are (``--router``,
+    for the run alone); None follows the person's yes in the settings.
+    *test_away*
     (``--test-away``): devices away let in, and every device at home but
     this computer taken for one - the hidden name needed, no pairing."""
     lock = lock if lock is not None else threading.RLock()
@@ -1778,9 +1864,10 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
             secret = remote_find.master(settings)
             on = remote_find.remote_on(settings) if remote is None else remote
             out_port = remote_find.outside_port(settings, api.port)
+            ask = remote_find.router_on(settings) if router is None else router
         api.test_away = bool(test_away)
         api.set_remote((on or api.test_away) and not home_gate.this_computer(api.bind), secret,
-                       out_port)
+                       out_port, router=bool(ask and on))
         if discovery is None:
             discovery = bool(getattr(home, "discovery_port", 0))
         api.finder = start_finder(api) if discovery else None

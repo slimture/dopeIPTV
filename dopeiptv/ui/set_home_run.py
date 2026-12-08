@@ -71,9 +71,48 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     forward.spin.setAccessibleName(tr("srv_away_port"))
     port_row = c.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
                      search="router port forward NAT")
+    # The router asked to let it in (providers/port_map.py): asked first,
+    # this computer's alone, in force only while devices away are let in.
+    router = ToggleSwitch(remote_find.router_on(settings))
+    router_shown = [router.isChecked()]
+    router.setAccessibleName(tr("srv_router"))
+    router_row = c.row(tr("srv_router"), router, tr("srv_router_hint"),
+                       search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
+    state = c.note("")
     c.shown_if(away_row, on.isChecked)
     c.shown_if(where.parentWidget(), lambda: on.isChecked() and away.isChecked())
     c.shown_if(port_row, lambda: on.isChecked() and away.isChecked())
+    c.shown_if(router_row, lambda: on.isChecked() and away.isChecked())
+    c.shown_if(state.parentWidget(),
+               lambda: on.isChecked() and away.isChecked() and router.isChecked())
+
+    def router_words() -> None:
+        if sip.isdeleted(state):
+            return
+        api = getattr(getattr(win, "_home", None), "api", None)
+        text = router_text(api.router_state() if api is not None else None,
+                           forward.spin.value() or port_here)
+        if state.text() != text:
+            state.setText(text)
+
+    def router_toggled(want: bool) -> None:
+        if want and not remote_find.router_on(settings):
+            from . import message_box
+            if not message_box.confirm(ctx.dialog, tr("srv_router"),
+                                       tr("srv_router_ask",
+                                          port=forward.spin.value() or port_here),
+                                       default_yes=False):
+                router.blockSignals(True)
+                router.setChecked(False)
+                router.blockSignals(False)
+        router_words()
+        c.refresh()
+    router.toggled.connect(router_toggled)
+    look = QTimer(state)
+    look.setInterval(1000)
+    look.timeout.connect(router_words)
+    look.start()
+    router_words()
 
     def where_words() -> None:
         if sip.isdeleted(where):
@@ -136,7 +175,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     def commit_away(put: Callable[[str, str], Any]) -> None:
         want = away.isChecked()
         number = forward.spin.value()
-        wrote = False
+        wrote = commit_router(put)
         stored = remote_find.remote_on(settings)
         if want == shown[0]:
             # Not the person's change here: what is stored is shown - a
@@ -162,9 +201,55 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         apply = getattr(win, "_server_remote_apply", None)
         if wrote and callable(apply):
             apply()
+    def commit_router(put: Callable[[str, str], Any]) -> bool:
+        ask, stored = router.isChecked(), remote_find.router_on(settings)
+        if ask == router_shown[0] or ask == stored:
+            router_shown[0] = ask
+            return False
+        if put(remote_find.K_ROUTER, "true" if ask else "false") is False:
+            router.setChecked(stored)
+            router_shown[0] = stored
+            return False
+        router_shown[0] = ask
+        return True
     commit.switch = on  # type: ignore[attr-defined]
     commit.away = away  # type: ignore[attr-defined]
+    commit.router = router  # type: ignore[attr-defined]
     return commit
+
+
+#: The ways a router opened it, as named to the person (names, never words).
+_WAYS = {"pcp": "PCP", "natpmp": "NAT-PMP", "upnp": "UPnP"}
+
+
+def router_text(st: dict[str, Any] | None, port: int) -> str:
+    """How the router stands, in words (providers/port_map.RouterPort.state;
+    None while the server does not ask it)."""
+    if st is None:
+        return tr("srv_router_wait")
+    if st.get("busy") and not st.get("v4") and not st.get("why4"):
+        return tr("srv_router_busy")
+    parts: list[str] = []
+    v4, why4 = st.get("v4"), st.get("why4") or ""
+    if v4:
+        parts.append(tr("srv_router_v4", port=v4["port"], way=_WAYS.get(v4["way"], v4["way"])))
+        kind = st.get("kind")
+        if kind == "public":
+            parts.append(tr("srv_router_public", address=v4["outside"]))
+        elif kind == "cgnat":
+            parts.append(tr("srv_router_cgnat"))
+        elif kind == "private":
+            parts.append(tr("srv_router_double", address=v4["outside"]))
+    elif why4:
+        key = {"none": "srv_router_none", "refused": "srv_router_refused",
+               "taken": "srv_router_taken"}.get(why4, "srv_router_failed")
+        parts.append(tr(key, port=port))
+    v6, why6 = st.get("v6"), st.get("why6") or ""
+    if v6:
+        parts.append(tr("srv_router_v6", way=_WAYS.get(v6["way"], v6["way"])))
+    elif why6:
+        parts.append(tr("srv_router_v6_no"))
+    return " ".join(parts) or tr("srv_router_busy")
 
 
 def _forwarded(settings: Any, port_here: int) -> int:
