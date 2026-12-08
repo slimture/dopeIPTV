@@ -297,6 +297,8 @@ files = [
     "dopeiptv/core/doh.py",
     "dopeiptv/core/cert_pin.py",
     "dopeiptv/core/server_identity.py",
+    "dopeiptv/core/tls_hello.py",
+    "dopeiptv/core/remote_find.py",
     "dopeiptv/core/server_devices.py",
     "dopeiptv/core/server_pair.py",
     "dopeiptv/core/server_find.py",

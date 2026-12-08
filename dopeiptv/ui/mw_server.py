@@ -275,6 +275,23 @@ class _ServerMixin:
         except Exception as e:          # never in the way of the tuner
             log.warning("server: its API not started: %s", e)
 
+    def _server_remote_apply(self) -> None:
+        """Settings > Home server's devices away put on the running API
+        (core/remote_find.py): let in or not, its outside port; the find
+        master read on the API's own settings under its lock."""
+        api = getattr(getattr(self, "_home", None), "api", None)
+        settings = self.__dict__.get("_home_api_settings")
+        if api is None or settings is None:
+            return
+        from ..core import home_gate, remote_find
+        try:
+            with self._home_api_lock:
+                master = remote_find.master(settings)
+            on = remote_find.remote_on(self.settings) and not home_gate.this_computer(api.bind)
+            api.set_remote(on, master, remote_find.outside_port(self.settings, api.port))
+        except Exception as e:          # never in the way of the tuner
+            log.info("server: devices away not put on its API: %s", e)
+
     # -- the tuner open to every device, perhaps unasked ------------------------------------
     #: The decision card's key (ui/notices.py).
     _OPEN_CARD = "server_open_home"

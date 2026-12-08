@@ -844,7 +844,10 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
     s = sessions_of(api).by_key(sid, q.get("key") or "")
     if s is None:
         who = str(h.client_address[0])
-        home_gate.wrong_token(api.limiter, who, h.headers, here=home_gate.this_computer(who),
+        outside = bool(getattr(h, "_outside", False))
+        limiter = h._limiter() if hasattr(h, "_limiter") else api.limiter
+        home_gate.wrong_token(limiter, who, h.headers,
+                              here=home_gate.this_computer(who) and not outside,
                               said="server API: an address on the network kept guessing a "
                                    "session's key")
         time.sleep(0.25)

@@ -133,7 +133,7 @@ On Docker's bridge network, publish the ports (`-p 3675:3675 -p 3676:3676`)
 and type the tuner's address into Plex or Jellyfin by hand; devices are then
 let in by their token alone.
 
-Two settings that have no window here are given to the server's command
+Three settings that have no window here are given to the server's command
 instead, after the image's name (Compose: `command:`), for that run alone -
 never stored, and a backup put back does not change them:
 
@@ -145,6 +145,12 @@ never stored, and a backup put back does not change them:
   stops the server with a line saying which and why.
 - `--api-port N` - the API on N (1024-65535, not the tuner's) in place of
   3676; publish that one on the bridge network.
+- `--remote` - *Reach from away* for the run (docs/design/remote-access.md,
+  way A): the API also answers your paired devices from the internet, only
+  under each one's hidden name, never pairing; nothing else of the server
+  opens. Forward the API's port on your router yourself (with
+  `--network host` the server's IPv6 is reached directly where your router
+  lets it in). Leave it out unless a device away needs it.
 
 ```yaml
     command: ["--other-networks", "192.168.20.0/24, 100.64.1.0/24", "--api-port", "3686"]

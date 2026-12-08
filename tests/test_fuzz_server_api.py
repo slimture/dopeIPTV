@@ -483,3 +483,27 @@ def test_fuzz_the_pairing_as_kept_and_an_address_as_typed():
             return fz.mutate_text(rng, "https://nas.local:3676/").encode("utf-8", "surrogatepass")
         return fz.json_body(rng, good)
     fz.fuzz("server-link-kept", target, make, seeds=[json.dumps(good).encode(), b"10.0.0.1"])
+
+
+def test_fuzz_a_client_hello_s_name():
+    """A ClientHello's first bytes from any address on the internet while
+    devices away are let in (core/tls_hello.py): a name of printable ASCII
+    in lower case within NAME_MAX, None, or Incomplete - never another
+    exception, and never more read than MAX_BYTES."""
+    from dopeiptv.core import tls_hello
+    from tests.test_server_remote import _hello
+    seeds = [_hello("0123456789abcdef.dopeiptv.invalid"), _hello(None)]
+
+    def target(data: bytes) -> object:
+        try:
+            got = tls_hello.server_name(data)
+        except tls_hello.Incomplete:
+            assert len(data) < tls_hello.MAX_BYTES
+            return None
+        assert got is None or (0 < len(got) <= tls_hello.NAME_MAX and got == got.lower()
+                               and all(0x21 <= ord(c) <= 0x7E for c in got))
+        return got
+
+    def make(rng: random.Random) -> bytes:
+        return fz.mutate_bytes(rng, rng.choice(seeds))
+    fz.fuzz("client-hello", target, make, seeds=seeds)

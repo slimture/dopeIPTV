@@ -1,6 +1,8 @@
 # Remote access: the home server from away - a design
 
-Status: **a proposal for the maintainer's yes; nothing of it is built.**
+Status: **decided 8 December 2026 (section 11); way A being built** -
+its first step is in: the switch, the hidden name, the outside budgets,
+`/info`'s `remote` (section 12).
 License: CC0, as `docs/design/server-api.md`.
 
 The home server (`docs/design/server-api.md`) answers the home network
@@ -62,7 +64,8 @@ Only the API's TLS port, and on it only what a paired device needs:
 - **Silent to a scanner.** The API asks for a server name in TLS (SNI) that
   only paired devices know: `<16 hex>.dopeiptv.invalid`, from the device's
   find secret (5.2). A handshake without it is closed before the server's
-  certificate is sent (`ssl.SSLContext.sni_callback` returning an alert), so
+  certificate is sent - the ClientHello is read before the TLS handshake
+  answers (`core/tls_hello.py`, peeked) and the connection closed - so
   a scan of the internet sees a port that closes and nothing that says
   dopeIPTV. At home the name is not needed (devices paired before this keep
   working), so nothing changes there.
@@ -73,8 +76,9 @@ Only the API's TLS port, and on it only what a paired device needs:
   (step 5).
 - **Same key at home and away.** The device pins the server's SPKI, so a
   connection to an IP literal is checked the same way everywhere. A new key
-  is announced signed by the old one (the Apple session's ask), so devices
-  follow it without pairing again.
+  is announced over a connection the old one pinned (the Apple session's
+  ask; how, decided when a key is first replaced), so devices follow it
+  without pairing again.
 - **Reverse proxies** stay refused (decision 13).
 
 Rule 7 changes with it: *servers bind only where they must; one server - the
@@ -98,9 +102,12 @@ else answers a public address.
   the address is in 100.64.0.0/10 on the router's side), and no global
   IPv6: said plainly, with what fixes it.
 - The list - home addresses, tunnel address, outside IPv6, outside IPv4 and
-  port, each marked - is **signed by the server's key** (the Apple session's
-  agreed form) and handed to a device at pairing and by `/info`, and to the
-  meeting point sealed (section 5).
+  port, each marked - is handed to a device at pairing and by `/info`, over
+  the TLS whose key the device pins: that pin is the proof it is the
+  server's. To the meeting point it goes **sealed under that device's own
+  key** (5.2), which only the server and the device know, so the seal is the
+  proof there - no new signature scheme (rule 9). This replaces "signed by
+  the server's key" of the first draft; the Apple session is told.
 
 ## 5. The meeting point on dopeiptv.org
 
@@ -118,9 +125,12 @@ logs nothing (the privacy policy's line, and Audit us').
 
 ### 5.2 One slot per device
 
-At pairing every device gets a **find secret** of 256 bits from `secrets`
-over the pinned TLS (a device paired before gets it from `/info` at home).
-From it, by HKDF-SHA256 (as `core/sync.py`):
+Every device has a **find secret** of 256 bits: HKDF-SHA256 of the
+server's find master (256 bits from `secrets`, this computer's alone, never
+in a backup or synced) with the device's id and its token's hash
+(`core/remote_find.find_secret`) - a new token gives a new secret, a revoked
+device's opens nothing. The device reads it over the pinned TLS from
+`/info`, at home or away. From it, by HKDF-SHA256 (as `core/sync.py`):
 
 - the **slot**: what the meeting point files the blob under;
 - the **seal key**: the blob is ChaCha20-Poly1305 (`core/chacha20poly1305.py`)
@@ -131,9 +141,10 @@ The server alone writes a slot: the first write binds it to a write
 credential the server keeps (its hash at the meeting point, as sync's
 `auth_of`); a device can only read. One slot per device, so revoking a
 device deletes its slot and its secret opens nothing more; at most 64
-slots per server. The blob inside the seal is the signed address list
-(section 4), so a meeting point that hands back an old or another blob is
-caught by the signature and the time in it.
+slots per server. The blob inside the seal is the address list (section
+4) with the time it was written: a meeting point cannot make one, nor move
+one to another slot (the seal, with the slot as associated data, fails),
+and an old one is caught by its time - a device keeps the newest it saw.
 
 ### 5.3 What dopeiptv.org learns, honestly
 
@@ -173,7 +184,8 @@ What the Apple session asked, which the server keeps to:
 - a session continues from a new client address within its idle time
   (Wi-Fi to mobile) - sessions are the token's today, not the address's;
 - relative paths in every answer, never an absolute stream address;
-- the signed address list in `/info`, the tunnel's address marked in it;
+- the address list in `/info` (over the pinned TLS), the tunnel's address
+  marked in it;
 - later, a lower picture quality for mobile data (with transcoding).
 
 The desktop app paired with a server uses the same order (home, tunnel,
@@ -219,7 +231,7 @@ back on: such a case is said plainly. Decided again after A.
   the page, 3675 and `/metrics` refuse one; no handshake without the
   hidden name from outside; the budgets; a revoked device's slot gone.
 - The meeting point's answers read as from outside (size, JSON depth,
-  the signature, the time), fuzzed (`tests/test_fuzz_*.py`).
+  the seal, the time), fuzzed (`tests/test_fuzz_*.py`).
 - The threat model in `docs/SECURITY.md` grows a row per new door
   (an internet scanner, a stolen phone, a hostile meeting point, a
   router that lies), the transparency page names the meeting point and
@@ -227,17 +239,48 @@ back on: such a case is said plainly. Decided again after A.
 - A security round of its own before release (rule 13's kit, its record in
   `docs/SECURITY_REVIEWS.md`).
 
-## 11. Questions for the maintainer
+## 11. Decisions (8 December 2026)
 
-1. **Order:** A first (directly: IPv6, a public IPv4 and a forward), then
-   decide B-in-the-server and C again - or another?
-2. **Opening the router's port** (UPnP / PCP) from the check, with the
-   person's yes - or only by hand?
-3. **The hidden name** (silent to scanners): yes? Devices paired before it
-   need one visit home, or `/info` over the home network, to learn it.
-4. **The meeting point's host names** for IPv4 and IPv6 (`whoami`): which,
-   and dopeiptv-server builds them - the maintainer deploys.
-5. **WireGuard in the server** (section 8): way 2 now and 1 decided again
-   after A - or wireguard-go now?
-6. **Inside a tunnel**, 3675's plain-http parts as at home: offered as a
-   choice, off by default?
+1. **Way A first**, then **WireGuard in the server (wireguard-go) right
+   after it** - not decided again: it is what lets any player (VLC, Kodi,
+   Plex through the playlist and the tuner) reach the server from away,
+   since 3675 never opens to the internet. Hole punching (C) decided again
+   after both.
+2. **The router's port** may be opened from the check (UPnP / PCP), after
+   the person's yes; removed when the switch is turned off.
+3. **The hidden name**: yes.
+4. **The meeting point's host names**: two of their own, one for IPv4 and
+   one for IPv6; the maintainer sets up DNS, dopeiptv-server builds the
+   service.
+5. **Inside a tunnel**, 3675's plain-http parts reachable as at home: a
+   choice, off by default (with WireGuard).
+
+The questions as they were asked: way A first; the router's port from the
+check; the hidden name; the meeting point's host names; WireGuard now or
+later; 3675 inside a tunnel.
+
+## 12. Built so far
+
+**Step 1 of way A** (testing, December 2026):
+
+- Settings > Home server > *Reach from away* (`ui/set_home_run.py`): the
+  switch, asked first; where a device finds the server (this computer's
+  stable IPv6, or why there is none); the router's port forwarded to the
+  API, if not the same. `dopeiptv --server --remote` for one run.
+- The API (`services/server_api.py`): an address on the internet admitted
+  only while the switch is on and only under a paired device's hidden name
+  (`where`, `_hello_name`; `core/tls_hello.py`), else closed without a
+  certificate; an IPv6 door of its own while on, never for an API on
+  loopback alone; from outside a device's own routes alone - pairing 403
+  `home_only`, `/metrics` 404 - on budgets of their own (`OUTSIDE_*`).
+- `/info`'s `remote`: `on`, the device's `find` secret (hex) and hidden
+  `name`, `t` (the server's clock as it answered, seconds) and `addresses` -
+  each `{kind, host, port}`, `home` ones always, `ipv6` (the API's own
+  port) while on; the outside IPv4 and its forwarded port come with
+  `whoami`.
+- The keys (`core/remote_find.py`): the switch, the find master, a device's
+  find secret and hidden name - never synced, never in a backup.
+
+Next: the meeting point (its service on dopeiptv.org and the two host
+names), `whoami` and the outside IPv4, the check (section 6) with UPnP /
+PCP, the desktop app as a device away; then WireGuard in the server.

@@ -216,6 +216,9 @@ SIDE_KEY = "settings_side_w"
 #: Server mode's switch (services/home_server.K_ON, not imported here: the
 #: server's module stays off the start), refused from a kids profile.
 _SERVER_SWITCH = "nerd_server"
+#: Reaching the server from away (core/remote_find.py), refused from a kids
+#: profile as the switch is.
+_SERVER_AWAY = ("nerd_server_remote", "nerd_server_remote_port")
 
 #: Each everyday page's title by its key: a menu's way to it reads
 #: "Settings › <title>…" (settings_link_text).
@@ -1483,7 +1486,7 @@ class _SettingsMixin:
             # from a kids profile, which never turns it on or off.
             if _profiles.is_own(key) and _profiles.active_id() != built_for:
                 return False
-            if key == _SERVER_SWITCH and kids_now():
+            if (key == _SERVER_SWITCH or key in _SERVER_AWAY) and kids_now():
                 log.info("settings: server mode's switch refused for a kids profile")
                 return False
             cur = self.settings.value(key)

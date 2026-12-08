@@ -150,6 +150,11 @@ _LEFT_OUT = frozenset({
     # beside the settings no backup reads - and every device pairs again
     # after a move (the maintainer's decision 9).
     "nerd_server_id", "nerd_server_devices",
+    # Devices away (core/remote_find.py): whether this server answers the
+    # internet, its find master and the router's port - this computer's
+    # alone; a backup put back elsewhere never opens a server to the
+    # internet, and the devices pair again anyway.
+    "nerd_server_remote", "nerd_server_find", "nerd_server_remote_port",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

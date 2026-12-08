@@ -763,7 +763,7 @@ Each with the least scope it needs.
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/info` | none | `{"server": {"id", "name"}, "api": ["v1"], "pairing": {"code": true, "request": false}}` |
-| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`events`, `recordings` and `rules` named only to a device with `record`), `device` (this device's record without its token hash) |
+| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`events`, `recordings` and `rules` named only to a device with `record`), `device` (this device's record without its token hash), `remote` for a device that finds the server from away - `on`, its `find` secret, the hidden `name` it asks for in TLS from outside, `t`, `addresses` (`docs/design/remote-access.md`, section 12) |
 
 ```json
 {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",

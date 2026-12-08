@@ -610,3 +610,41 @@ def test_every_program_the_app_starts_asks_offline_mode_or_reaches_nothing_outsi
     # A route's adapter is the capped one's: the same send.
     text = (PKG / "core/net_adapter.py").read_text(encoding="utf-8")
     assert "capped_adapter()" in text and "def send" not in text
+
+
+#: Rule 7: the one server that may answer the internet, and the calls that
+#: let it - a door anywhere else is a new way in from outside.
+OUTSIDE_DOOR = "services/server_api.py"
+OUTSIDE_CALLS = ("outside_address", "name_known")
+
+
+def test_nothing_but_the_api_answers_an_address_on_the_internet():
+    """Rule 7: the home server's API alone may admit a public address, only
+    under a paired device's hidden name; every other server keeps
+    ``home_gate``'s own judge, and the API keeps it while the switch is off."""
+    for rel, tree in _modules():
+        if rel in (OUTSIDE_DOOR, "core/remote_find.py"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = _dotted(node.func).rsplit(".", 1)[-1]
+                assert name not in OUTSIDE_CALLS, f"{rel}:{node.lineno} admits outside ({name})"
+                for kw in node.keywords:
+                    if kw.arg == "admits" and _dotted(node.func).endswith("front"):
+                        assert not isinstance(kw.value, ast.Lambda), \
+                            f"{rel}:{node.lineno} lets the gate admit anyone"
+    # The door itself: a public address only while remote is on, and only
+    # once the hello named a paired device.
+    src = (PKG / OUTSIDE_DOOR).read_text(encoding="utf-8")
+    assert "if self.remote and remote_find.outside_address(who):" in src
+    assert "remote_find.name_known(_hello_name(request), self.api.hidden_names())" in src
+    from dopeiptv.core import home_gate
+    from dopeiptv.core.phone_remote import PhoneServer
+    from dopeiptv.core.remote_api import RemoteServer
+    from dopeiptv.services.server_api import ApiServer
+    for who in ("8.8.8.8", "2a00:1450:4001::1", "::ffff:1.1.1.1"):
+        assert not home_gate.at_home(who, "")
+        assert not RemoteServer.client_ok(who) and not PhoneServer.client_ok(who)
+        api = ApiServer.__new__(ApiServer)
+        api.remote = False
+        assert ApiServer.where(api, who, "") is None, who

@@ -291,6 +291,14 @@ one way in before pairing - the maintainer's decision 6)
 - Sources from sync: Send the sync code… (an action, only where the server can
   join and this computer syncs: asked first; the code is read from this
   computer's settings, never typed or shown)
+- Reach from away (ui/set_home_run.py, under the server's switch, shown while it
+  is on; never for a kids profile): `nerd_server_remote` (paired devices reach
+  the server's API from the internet, only under their hidden name -
+  docs/design/remote-access.md; asked before it is turned on; this computer's
+  alone: never synced, never in a backup), with what it is reached at
+  (IPv6, else what a forward needs) and Port on your router:
+  `nerd_server_remote_port` (the router's outside port forwarded to the API;
+  0: the API's own). The find master `nerd_server_find` beside them, no row
 - This computer as the server (ui/set_home_run.py; never for a kids profile:
   not built, and Settings' commit refuses the key from one): `nerd_server`
   (server mode - this computer serves its channels to the home network:

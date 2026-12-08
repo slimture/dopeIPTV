@@ -26,7 +26,9 @@ UDP 3676 too - the API's answer to a search of the home network
 home, as Nerd's other networks are typed - as the networks counted as home
 besides this computer's own, in place of Nerd's, this run alone and never
 stored (core/home_net.set_run_networks: a container has no window to type
-them in); ``--api-port N`` puts the API on N this run alone.
+them in); ``--api-port N`` puts the API on N this run alone; ``--remote``
+lets paired devices reach the API from away this run alone (core/
+remote_find.py, docs/design/remote-access.md - never a standby server).
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -653,7 +655,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--no-api" not in argv and not standby:
         # Its API for paired devices, beside the tuner (services/server_api.py).
         from .services.server_api import start_api
-        server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at)
+        server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at,
+                               remote=True if "--remote" in argv else None)
+        if server.api is not None and server.api.remote:
+            log.info("server: paired devices may reach its API from away - on the internet it "
+                     "answers only under a paired device's hidden name")
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {base}/ - a browser there is allowed with: "
                          f"{ctl_command('page')}\n")

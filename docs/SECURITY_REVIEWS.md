@@ -1036,3 +1036,50 @@ together once more. What came of it:
 | Server's page | A stacked setting's words stood 220 px tall | info | CSS alone; its hash in the page's CSP made from the page as served; a test measures it in Chromium |
 | Home (#75) | A drop in one of the folder's bands had to land at the same place in the folder's own list, whatever kind is around it | low | `_band_reordered`: after the card before it of the dragged kind, else before the card there; a test for each kind |
 | Honest limit | The test guard sees Python's sockets: what libmpv or Qt opens by itself in a test is not refused | info | Written down in AGENTS.md and `tests/no_internet.py` |
+
+## December 2026 - Reach from away, step 1 (way A of docs/design/remote-access.md)
+
+The first door to the internet: the home server's API answers devices
+paired with it from outside, while the person turned *Reach from away* on.
+Reviewed by the round's author against rules 1-12; rule 7's text changed in
+AGENTS.md in the same round.
+
+- **What answers outside.** Only the API, and only `services/server_api.py`
+  admits a public address (`where`): `tests/test_security_rules.py`'s
+  `test_nothing_but_the_api_answers_an_address_on_the_internet` fails if
+  another module calls `outside_address` / `name_known` or hands the gate a
+  judge that admits anyone; the phone remote, the remote API, the page and
+  3675 refuse 8.8.8.8 and a public IPv6 as before.
+- **Silent to a scan.** The ClientHello is peeked (MSG_PEEK) within
+  `HELLO_S` and read by `core/tls_hello.py` - bounded to `MAX_BYTES`, every
+  length checked, no recursion, fuzzed (`test_fuzz_a_client_hello_s_name`,
+  a 30-second run clean); no paired device's hidden name, no TLS at all:
+  the test shows no certificate for no name, the server's own name, a
+  wrong one, and a revoked device's.
+- **Keys** (rule 9): HKDF-SHA256 as core/sync.py has it, `secrets` for the
+  find master, `hmac.compare_digest` for the name; nothing new. The address
+  list is proved by the pinned TLS and, at the meeting point later, by the
+  per-device seal - the draft's "signed" replaced, so no new signature
+  scheme.
+- **Secrets** (rule 6): the switch, the master and the outside port are
+  this computer's - left out of a backup (`backup._LEFT_OUT`) and sync
+  (`SETTINGS_DENY`), tested; the find secret goes to a device only over the
+  pinned TLS, never in a log.
+- **Budgets.** From outside its own `RateLimiter` (10/s, 30/s together, 5
+  wrong tokens a half-hour lock-out), loopback's spare never applied to it;
+  a wrong session key counted the same way (`server_sessions.by_key`).
+  Found in review: strangers could hold the listener's 256 connections in
+  the hello wait - fixed with a share of their own (64, 16 an address),
+  tested.
+- **What a device away may do.** Its token's routes; never pairing (403),
+  `/metrics` (404), an Xtream login or a metrics device - tested.
+- **IPv6.** A door of its own (IPV6_V6ONLY) only while the switch is on and
+  never for an API on loopback (a standby) - tested; its own test skips
+  where the machine has no IPv6.
+- **Honest limits** written in docs/SECURITY.md: the hidden name travels in
+  clear text in TLS, the address is seen, and a flaw in the hello reader or
+  Python's TLS would be reachable while the switch is on.
+
+Not in this round, and nothing contacted yet: the meeting point, `whoami`,
+the reachability check, UPnP / PCP.
+

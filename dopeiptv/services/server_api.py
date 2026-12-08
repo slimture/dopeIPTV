@@ -75,6 +75,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import ssl
 import sys
 import threading
@@ -84,7 +85,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from ..core import hdhr, home_gate, num, safe_json, server_identity, source_load
+from ..core import hdhr, home_gate, num, remote_find, safe_json, server_identity, source_load
+from ..core import tls_hello
 from ..core import server_devices as sd
 from ..core import server_pair as sp
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -124,6 +126,22 @@ ANSWER_S = 60.0
 #: A device's own budget (8.2, step 7).
 DEVICE_RATE = 20.0
 DEVICE_BURST = 120.0
+#: A device away (docs/design/remote-access.md, section 3): every address on
+#: the internet together has a budget below the home's, each a lower one,
+#: and fewer wrong tokens before a longer lock-out.
+OUTSIDE_RATE = 10.0
+OUTSIDE_BURST = 60.0
+OUTSIDE_TOTAL_RATE = 30.0
+OUTSIDE_TOTAL_BURST = 180.0
+OUTSIDE_FAILS = 5
+OUTSIDE_LOCKOUT = 1800.0
+#: How long a connection from outside may take to send its ClientHello whole.
+HELLO_S = 5.0
+#: Connections from the internet at once, in all and from one address - a
+#: share of the listener's own cap (core/exclusive_bind.py), so strangers
+#: holding connections open never take the home's room.
+OUTSIDE_CONNECTIONS = 64
+OUTSIDE_PER_ADDRESS = 16
 #: A list's page.
 PAGE_DEFAULT = 100
 PAGE_MAX = 500
@@ -338,6 +356,21 @@ class ApiServer:
                                              total_burst=home_gate.SERVER_BURST,
                                              spare=home_gate.this_computer)
         self.devices_rate = home_gate.RateLimiter(rate=DEVICE_RATE, burst=DEVICE_BURST)
+        self.outside_limiter = home_gate.RateLimiter(
+            rate=OUTSIDE_RATE, burst=OUTSIDE_BURST, fails=OUTSIDE_FAILS, lockout=OUTSIDE_LOCKOUT,
+            total_rate=OUTSIDE_TOTAL_RATE, total_burst=OUTSIDE_TOTAL_BURST,
+            full_note="the server's API was asked from the internet more often than its budget "
+                      "for it; answered 429")
+        #: Whether devices away may reach it, and at which outside port
+        #: (core/remote_find.py): the host's to set (``set_remote``), read on
+        #: no connection's thread.
+        self.remote = False
+        self.outside_port = port
+        self._master = b""
+        self._names: tuple[str, tuple[str, ...]] = ("", ())
+        self._names_lock = threading.Lock()
+        self._v6: _Listener | None = None
+        self._v6_thread: threading.Thread | None = None
         self.identity: server_identity.Identity | None = None
         self._ctx: ssl.SSLContext | None = None
         self._ctx_lock = threading.Lock()
@@ -409,11 +442,94 @@ class ApiServer:
         restream = getattr(self.home, "restream", None)
         if restream is not None and restream.on_event == self._from_restream:
             restream.on_event = None
+        self._stop_v6()
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
             self._drop_local()
             log.info("server: its API stopped")
+
+    # -- devices away (docs/design/remote-access.md) ------------------------------------------
+    def set_remote(self, on: bool, master: bytes, outside_port: int | None = None) -> None:
+        """Devices away let in (*on*) or not, with the server's find master
+        and the router's outside port; the API on IPv6 too while it is on
+        (a listener of its own, IPv6 alone - the IPv4 one is as before)."""
+        self._master = bytes(master)
+        self.outside_port = int(outside_port or self.port)
+        with self._names_lock:
+            self._names = ("", ())
+        was, self.remote = self.remote, bool(on)
+        if self.remote and self.running:
+            self._start_v6()
+        elif not self.remote:
+            self._stop_v6()
+        if was != self.remote:
+            log.info("server: devices away %s", "let in" if self.remote else "not let in")
+
+    def _start_v6(self) -> None:
+        if self._v6 is not None or self.bind not in ("0.0.0.0", "", "::") or not socket.has_ipv6:
+            return
+        try:
+            v6 = _Listener6(("::", self.port), _Handler, self)
+        except OSError as e:
+            log.info("server: its API is not on IPv6 (%s)", e)
+            return
+        self._v6 = v6
+        self._v6_thread = threading.Thread(target=v6.serve_forever, name="server-api-v6",
+                                           daemon=True)
+        self._v6_thread.start()
+
+    def _stop_v6(self) -> None:
+        v6, self._v6 = self._v6, None
+        if v6 is not None:
+            v6.shutdown()
+            v6.server_close()
+
+    def where(self, who: str, own: str) -> str | None:
+        """Where a connection from *who* comes from: "home", "outside" - a
+        public address while devices away are let in -, or None (closed)."""
+        if home_gate.at_home(who, own):
+            return "home"
+        if self.remote and remote_find.outside_address(who):
+            return "outside"
+        return None
+
+    def hidden_names(self) -> tuple[str, ...]:
+        """The names the paired devices ask for from outside, made again
+        whenever the devices change."""
+        raw = str(getattr(self.store, "_raw", "") or "")
+        with self._names_lock:
+            if self._names[0] == raw and raw:
+                return self._names[1]
+        names = tuple(remote_find.hidden_name(self.find_of(d)) for d in self.store.devices()
+                      if self._finds(d))
+        with self._names_lock:
+            self._names = (raw, names)
+        return names
+
+    def _finds(self, dev: sd.Device) -> bool:
+        return bool(self._master) and not dev.local and dev.kind not in ("xtream", "metrics") \
+            and dev.may("watch")
+
+    def find_of(self, dev: sd.Device) -> bytes:
+        """*dev*'s find secret (core/remote_find.py)."""
+        return remote_find.find_secret(self._master, dev.id, dev.token_sha256)
+
+    def remote_view(self, dev: sd.Device) -> dict[str, Any] | None:
+        """What a device is told of reaching the server from away (``/info``):
+        whether it is on, its find secret, and the addresses it may ask at -
+        the home's, and while it is on the stable global IPv6 ones; None
+        for a device that finds nothing (dopeiptvctl's, a login, a metrics
+        token)."""
+        if not self._finds(dev):
+            return None
+        addresses = [{"kind": "home", "host": h, "port": p} for h, p in self.pair_addresses()]
+        if self.remote:
+            addresses += [{"kind": "ipv6", "host": h, "port": self.port}
+                          for h in remote_find.global_ipv6()]
+        return {"on": self.remote, "find": self.find_of(dev).hex(),
+                "name": remote_find.hidden_name(self.find_of(dev)),
+                "t": int(self.clock()), "addresses": addresses}
 
     def tls_context(self) -> ssl.SSLContext:
         """The TLS for a new connection - the certificate made again first
@@ -617,6 +733,9 @@ class ApiServer:
                 caps += ["settings", "sync_join"]   # step 5: services/server_settings.py
             out["capabilities"] = caps
             out["device"] = _device_view(dev)
+            away = self.remote_view(dev)
+            if away is not None:
+                out["remote"] = away
         return out
 
     def _in_use(self) -> tuple[dict[str, Any], dict[str, int]]:
@@ -958,6 +1077,7 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
 
     def __init__(self, address: Any, handler: Any, api: ApiServer) -> None:
         self.api = api
+        self._outside_by: dict[str, int] = {}
         super().__init__(address, handler)
 
     def verify_request(self, request: Any, client_address: Any) -> bool:
@@ -966,17 +1086,48 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
             own = str(request.getsockname()[0])
         except (OSError, IndexError):
             own = ""
-        if not home_gate.at_home(who, own):
+        where = self.api.where(who, own)
+        if where is None:
             return False                    # closed without a word (8.2, 1)
-        return bool(super().verify_request(request, client_address))
+        if where == "outside":
+            with self._conn_lock:
+                if (sum(self._outside_by.values()) >= OUTSIDE_CONNECTIONS
+                        or self._outside_by.get(who, 0) >= OUTSIDE_PER_ADDRESS):
+                    self.turned_away += 1
+                    return False
+        if not super().verify_request(request, client_address):
+            return False
+        if where == "outside":
+            with self._conn_lock:
+                self._outside_by[who] = self._outside_by.get(who, 0) + 1
+        return True
+
+    def _conn_done(self, client_address: Any) -> None:
+        who = self._conn_who(client_address)
+        with self._conn_lock:
+            left = self._outside_by.get(who, 0) - 1
+            if left > 0:
+                self._outside_by[who] = left
+            else:
+                self._outside_by.pop(who, None)
+        super()._conn_done(client_address)
 
     def finish_request(self, request: Any, client_address: Any) -> None:
         """The handshake here, on the connection's own thread, within
         HANDSHAKE_S; then the requests on it."""
+        who = str(client_address[0]) if client_address else ""
+        try:
+            own = str(request.getsockname()[0])
+        except (OSError, IndexError):
+            own = ""
+        outside = self.api.where(who, own) == "outside"
+        if outside and not remote_find.name_known(_hello_name(request), self.api.hidden_names()):
+            return                          # no paired device's name: closed, nothing sent
         try:
             request.settimeout(HANDSHAKE_S)
             tls = self.api.tls_context().wrap_socket(request, server_side=True,
                                                      do_handshake_on_connect=False)
+            tls.dpt_outside = outside       # type: ignore[attr-defined]
         except (OSError, ValueError, ssl.SSLError):
             return
         try:
@@ -1000,6 +1151,42 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
         if isinstance(exc, (OSError, ssl.SSLError, TimeoutError)):
             return
         log.info("server API: a request failed (%s)", type(exc).__name__)
+
+
+class _Listener6(_Listener):
+    """The API on IPv6 alone, while devices away are let in."""
+
+    address_family = socket.AF_INET6
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "IPV6_V6ONLY"):
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        super().server_bind()
+
+
+def _hello_name(request: Any) -> str | None:
+    """The server name a connection's ClientHello asks for, peeked - nothing
+    read off the socket - within HELLO_S; None for none, a malformed one or
+    one that never came whole."""
+    end = time.monotonic() + HELLO_S
+    seen = -1
+    try:
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            request.settimeout(left)
+            data = request.recv(tls_hello.MAX_BYTES, socket.MSG_PEEK)
+            if not data:
+                return None
+            try:
+                return tls_hello.server_name(data)
+            except tls_hello.Incomplete:
+                if len(data) == seen:
+                    time.sleep(0.02)        # the rest is on its way
+                seen = len(data)
+    except (OSError, ValueError):
+        return None
 
 
 def etag_of(body: bytes) -> str:
@@ -1175,7 +1362,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(403, "proxied", "requests through a proxy are not taken")
         host = self.headers.get("Host")
         foreign = home_gate.cross_site(self.headers, None)
-        said = home_gate.front(who, home_gate.own_address(self), host, api.limiter,
+        outside = bool(getattr(self.connection, "dpt_outside", False))
+        self._outside = outside
+        said = home_gate.front(who, home_gate.own_address(self), host, self._limiter(),
+                               admits=(lambda _w, _o: True) if outside else home_gate.at_home,
                                foreign=foreign)
         if said == home_gate.AWAY:
             raise ApiError(403, "unauthorized", "only the home network")
@@ -1186,7 +1376,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(403, "cross_site", "not for a web page")
         if said == home_gate.TOO_OFTEN:
             raise ApiError(429, "too_many", "asked too often - try again later",
-                           {"Retry-After": "60" if api.limiter.blocked(who) else "5"})
+                           {"Retry-After": "60" if self._limiter().blocked(who) else "5"})
         try:
             parts = urlsplit(self.path)
         except ValueError as e:         # "http://[::1/...": no address at all
@@ -1195,6 +1385,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         token = bearer(self.headers)
         self._token_now = token
         if path == "/metrics":
+            if outside:                     # the home's alone (remote-access.md, 3)
+                raise ApiError(404, "not_found", "no such thing")
             # Prometheus with a metrics token (section 11.3), on this port
             # as on 3675's plain http (services/server_metrics.py).
             self._metrics(method, token, who)
@@ -1208,6 +1400,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._only(method, "GET")
             self._send(200, api.info(dev))
             return
+        if route == "pair" and outside:
+            raise ApiError(403, "home_only", "a device is paired at home")
         if route == "pair":
             self._only(method, "POST")
             body = self._read_body()
@@ -1285,15 +1479,26 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         computer. An unknown one: 401, the wrong try counted."""
         api = self.api
         dev = api.local_device(token, who) or api.store.by_token(token)
+        if dev is not None and self._outside and not api._finds(dev):
+            dev = None                      # a login or a metrics token: the home's alone
         if dev is None:
-            home_gate.wrong_token(api.limiter, who, self.headers,
-                                  here=home_gate.this_computer(who),
+            home_gate.wrong_token(self._limiter(), who, self.headers,
+                                  here=home_gate.this_computer(who) and not self._outside,
                                   said="server API: an address on the network kept guessing "
                                        "a device's token")
             time.sleep(0.25)
             raise ApiError(401, "unauthorized", "this token opens nothing",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV", error="invalid_token"'})
         return dev
+
+    #: Whether this connection came from the internet (``_route`` sets it).
+    _outside = False
+
+    def _limiter(self) -> home_gate.RateLimiter:
+        """The budget this connection draws on: the internet's for one from
+        outside, the home's for the rest."""
+        api = self.api
+        return api.outside_limiter if self._outside else api.limiter
 
     @staticmethod
     def _only(method: str, *allowed: str) -> None:
@@ -1435,7 +1640,8 @@ def api_port(settings: Any) -> int:
 
 
 def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
-              folder: str | None = None, discovery: bool | None = None) -> ApiServer | None:
+              folder: str | None = None, discovery: bool | None = None,
+              remote: bool | None = None) -> ApiServer | None:
     """The API of *home* started on its host's *settings* (read and written
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
@@ -1443,7 +1649,10 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
     it answers a search of the home network (core/server_find.py) and
     mDNS questions for its service (services/server_mdns.py) -
     ``--no-discovery`` says not; None follows server mode's own discovery
-    (its HDHomeRun answer: none when its port is 0)."""
+    (its HDHomeRun answer: none when its port is 0). *remote*: whether
+    devices away are let in (``dopeiptv --server --remote``, for the run
+    alone); None follows the settings' switch (core/remote_find.py) - never
+    for an API on loopback alone (a standby server's)."""
     lock = lock if lock is not None else threading.RLock()
     try:
         with lock:
@@ -1453,6 +1662,11 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
                         bind=getattr(home, "bind", "0.0.0.0"))
         api.start()
+        with lock:
+            secret = remote_find.master(settings)
+            on = remote_find.remote_on(settings) if remote is None else remote
+            out_port = remote_find.outside_port(settings, api.port)
+        api.set_remote(on and not home_gate.this_computer(api.bind), secret, out_port)
         if discovery is None:
             discovery = bool(getattr(home, "discovery_port", 0))
         api.finder = start_finder(api) if discovery else None

@@ -20,7 +20,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QPushButton
 
 from ..i18n import tr
-from .settings_ui import ToggleSwitch
+from .settings_ui import Stepper, ToggleSwitch
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -56,6 +56,43 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     c.shown_if(open_row, on.isChecked)
     on.toggled.connect(lambda _v: c.refresh())
 
+    # -- devices away (docs/design/remote-access.md, way A): asked before it
+    # is turned on, this computer's alone (never synced, never in a backup).
+    from ..core import remote_find
+    from ..services.server_api import api_port
+    port_here = api_port(settings)
+    away = ToggleSwitch(remote_find.remote_on(settings))
+    away.setAccessibleName(tr("srv_away"))
+    away_row = c.row(tr("srv_away"), away, tr("srv_away_hint"),
+                     search="remote away internet outside travel phone mobile IPv6 port forward")
+    where = c.note("")
+    forward = Stepper(lo=0, hi=65535, value=_forwarded(settings, port_here), width=140)
+    forward.spin.setAccessibleName(tr("srv_away_port"))
+    port_row = c.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
+                     search="router port forward NAT")
+    c.shown_if(away_row, on.isChecked)
+    c.shown_if(where.parentWidget(), lambda: on.isChecked() and away.isChecked())
+    c.shown_if(port_row, lambda: on.isChecked() and away.isChecked())
+
+    def where_words() -> None:
+        if sip.isdeleted(where):
+            return
+        v6 = remote_find.global_ipv6()
+        where.setText(tr("srv_away_v6", address=v6[0]) if v6 else tr("srv_away_no_v6"))
+
+    def away_toggled(want: bool) -> None:
+        if want and not remote_find.remote_on(settings):
+            from . import message_box
+            if not message_box.confirm(ctx.dialog, tr("srv_away"), tr("srv_away_ask"),
+                                       default_yes=False, danger=True):
+                away.blockSignals(True)
+                away.setChecked(False)
+                away.blockSignals(False)
+        where_words()
+        c.refresh()
+    away.toggled.connect(away_toggled)
+    where_words()
+
     def flash(words: str) -> None:
         label = open_btn.text()
         open_btn.setText(words)
@@ -73,6 +110,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     ctx.nerd_link(c, "set_link_server", names, "serve")
 
     def commit(put: Callable[[str, str], Any], _changed: set, _final: bool) -> None:
+        commit_away(put)
         want = on.isChecked()
         if want == hs.switch_on(settings):
             return
@@ -94,5 +132,28 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         follow = ctx.page_follows.get("nerd")
         if callable(follow):
             follow(wrote)
+    def commit_away(put: Callable[[str, str], Any]) -> None:
+        want = away.isChecked()
+        number = forward.spin.value()
+        wrote = False
+        if want != remote_find.remote_on(settings):
+            if put(remote_find.K_REMOTE, "true" if want else "false") is False:
+                away.setChecked(remote_find.remote_on(settings))
+                return
+            wrote = True
+        if number != _forwarded(settings, port_here):
+            put(remote_find.K_REMOTE_PORT, str(number))
+            wrote = True
+        apply = getattr(win, "_server_remote_apply", None)
+        if wrote and callable(apply):
+            apply()
     commit.switch = on  # type: ignore[attr-defined]
+    commit.away = away  # type: ignore[attr-defined]
     return commit
+
+
+def _forwarded(settings: Any, port_here: int) -> int:
+    """The router's port as Settings shows it: 0 where it is the API's own."""
+    from ..core import remote_find
+    got = remote_find.outside_port(settings, port_here)
+    return 0 if got == port_here else got

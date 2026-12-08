@@ -71,7 +71,9 @@ disagree, the code is what runs and the sentence is a bug: report it.
   (port 3676, `services/server_api.py`; not on an Intel Mac, where the
   package that makes its key has no build) is TLS alone, with a key of the
   server's own that a paired device pins, and a token per device
-  ([below](#the-servers-api-what-pairing-and-its-key-leave)).
+  ([below](#the-servers-api-what-pairing-and-its-key-leave)) Only that API
+  may answer the internet, and only while the person turned *Reach from
+  away* on ([below](#someone-on-the-internet-reach-from-away)).
 - **The update path.** Only what dopeIPTV's release key signed is
   installed, only a signed file that names the release offered - an
   older release's file under a newer tag is refused, since the
@@ -211,6 +213,23 @@ requests they send it.
 - The app's servers speak plain http: [below](#the-home-networks-servers-speak-plain-http).
 - Server mode's tuner endpoints take no token: [below](#the-tuner-endpoints-of-server-mode-take-no-token).
 - "Home" is any private address: [below](#home-means-any-private-address).
+
+### Someone on the internet (Reach from away)
+
+Off until the person turns on Settings > Home server > *Reach from away*
+(or `dopeiptv --server --remote` for one run); this computer's alone, never
+synced or put back from a backup. Then the server's API - and nothing else -
+answers an address on the internet (docs/design/remote-access.md, way A).
+
+| Attack | What stops it |
+|---|---|
+| A scan of the internet finding a dopeIPTV server | A connection from outside must ask, in its TLS ClientHello, for a paired device's hidden name (`<16 hex>.dopeiptv.invalid`, 64 bits of HKDF of that device's find secret). The hello is read before the handshake answers (`core/tls_hello.py`, peeked within `HELLO_S`) and a connection without such a name is closed with no certificate sent (`services/server_api.py`'s `finish_request`): a scanner sees a port that closes, nothing that says dopeIPTV. At home the name is not needed |
+| Guessing the name, then a token | The name is 64 bits a device learns only over the pinned TLS (`/info`); behind it the device's own token of 256 bits. From outside a budget of its own, lower than the home's - 10 requests a second per address, 30 for every address together, a lock-out of half an hour after 5 wrong tokens (`OUTSIDE_*`, `outside_limiter`) |
+| Pairing from away, or reading the server's numbers | Pairing is refused from outside (403 `home_only`): a device is paired where the person sees both screens. `/metrics`, an Xtream login and a metrics device answer nothing from there |
+| Holding connections open from the internet to crowd out the home's devices | Connections from outside have a share of their own - 64 at once, 16 from one address (`OUTSIDE_CONNECTIONS`, `OUTSIDE_PER_ADDRESS`) - within the listener's 256, and a ClientHello must come whole within 5 seconds (`HELLO_S`), so the home's room stays |
+| A lost or stolen phone | Revoking it, or a new token, ends it at once: its find secret is the HKDF of the server's find master with its id and its token's hash (`core/remote_find.find_secret`), so its hidden name opens nothing more, and its token nothing either |
+| The other servers - the tuner and its playlist on 3675, the phone remote, the remote API, the page | Unchanged: home addresses only (`core/home_gate.at_home`), plain http that never crosses the internet. `tests/test_security_rules.py` holds that nothing but the API's door answers a public address |
+| A server reached at a public IPv6 address of the computer | The API's IPv6 door (`_Listener6`, IPv6 only) is open only while the switch is on and never for an API on loopback alone (a standby run); the stable address is shown, never a temporary one |
 
 ### A web page in the person's browser
 
@@ -1007,6 +1026,28 @@ computer; pinning the server's own key at pairing gives the same assurance
 on the home network and over a VPN. The code's strength holds only for the
 minutes it lives; the proofs bound to the key keep someone in between from
 pairing in the device's place without knowing it.
+
+### Reach from away: the API answers the internet
+
+While *Reach from away* is on, the API's port is open to the internet:
+
+- **The hidden name is in clear text.** TLS sends the ClientHello's server
+  name unencrypted; someone on the path between a device away and the
+  server (its mobile network, a café's Wi-Fi) sees it and can then get the
+  server's certificate - its self-signed key and id, nothing more. Behind
+  it the token still holds, and the device pins the key, so they can
+  neither use nor impersonate the server.
+- **The address is seen.** Whoever the device connects through learns that
+  it talks to that address and how much.
+- **One more door to keep shut.** The API's own code now answers strangers'
+  bytes: the ClientHello's reader is bounded and fuzzed, Python's TLS does
+  the rest, and the budgets slow a guesser - but a flaw in either is
+  reachable from the internet while the switch is on. Leave it off unless a
+  device away needs it; a VPN of one's own (Nerd's other networks,
+  `--other-networks`) keeps every port shut.
+- **Not yet**: the meeting point that finds a server whose address changed,
+  the reachability check and opening the router's port are later steps of
+  way A; until then a device away tries the addresses `/info` gave it.
 
 ### The tuner without its token, when the person lets a device in
 
