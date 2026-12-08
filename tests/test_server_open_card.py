@@ -612,6 +612,8 @@ def visit(dlg):
         app.processEvents()
         sw = next(t for t in dlg.findChildren(ToggleSwitch)
                   if t.accessibleName() == tr("nerd_server"))
+        from dopeiptv.ui import message_box
+        message_box.confirm = lambda *_a, **_k: True    # its question: yes
         sw.setChecked(True)
         # Settings stores it a moment later and the server starts after;
         # waited for, not timed - a busy machine took longer than 2.5 s.

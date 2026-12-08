@@ -3,7 +3,8 @@
 asked first, this computer's alone, never synced or in a backup -, what it
 runs as, the server's own name a device is told, and the way to its devices
 (ui/wg_devices.py). Shown only where ``dopeiptv-wg`` is part of the build,
-while server mode and Reach from away are on."""
+while server mode and Reach from away are on; the name under the page's
+Advanced where it has one (``rows``' *advanced*)."""
 
 from __future__ import annotations
 
@@ -46,10 +47,14 @@ def clean_host(text: str) -> str:
     return text.strip().rstrip(".").lower()
 
 
-def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
-         away: ToggleSwitch) -> Callable[[Callable[[str, str], Any]], bool]:
+def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch, away: ToggleSwitch,
+         advanced: Callable[[], bool] | None = None
+         ) -> Callable[[Callable[[str, str], Any]], bool]:
     """The rows on *c*, shown while *on* (server mode) and *away* (Reach
-    from away) are; their commit (put) -> whether anything was written."""
+    from away) are; their commit (put) -> whether anything was written.
+    With *advanced*, the name of one's own is put on the card only by the
+    commit's ``advanced_rows()`` - where the page's Advanced begins - and
+    shown only while *advanced()* holds."""
     from ..core import wireguard as wg
     win = ctx.win
     settings = win.settings
@@ -68,13 +73,8 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
     host.setPlaceholderText("myhome.duckdns.org")
     host.setAccessibleName(tr("srv_wg_host"))
     host.setMaxLength(253)
-    host_row = c.row(tr("srv_wg_host"), host, tr("srv_wg_host_hint"), stretch_control=True,
-                     search="DNS dynamic DDNS domain name endpoint address")
-    host_bad = c.note(tr("srv_wg_host_bad"))
     devices = QPushButton(tr("srv_wg_devices_btn"))
     devices.setAccessibleName(tr("srv_wg_devices"))
-    devices_row = c.row(tr("srv_wg_devices"), devices, tr("srv_wg_devices_hint"),
-                        search="WireGuard add device phone laptop QR code remove")
 
     def base() -> bool:
         return available and on.isChecked() and away.isChecked()
@@ -83,11 +83,26 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
         text = clean_host(host.text())
         return bool(text) and not wg.host_ok(text)
 
+    def host_rows() -> None:
+        named = advanced or (lambda: True)
+        # Under Advanced, away from the switch: named with WireGuard.
+        label = tr("srv_wg_host") if advanced is None else \
+            f"{tr('srv_wg')} \u00b7 {tr('srv_wg_host')}"
+        host_row = c.row(label, host, tr("srv_wg_host_hint"),
+                         stretch_control=True,
+                         search="WireGuard DNS dynamic DDNS domain name endpoint address")
+        host_bad = c.note(tr("srv_wg_host_bad"))
+        c.shown_if(host_row, lambda: base() and switch.isChecked() and named())
+        c.shown_if(host_bad.parentWidget(),
+                   lambda: base() and switch.isChecked() and named() and typed_bad())
+
     c.shown_if(switch_row, base)
     c.shown_if(state.parentWidget(),
                lambda: base() and switch.isChecked() and bool(state.text()))
-    c.shown_if(host_row, lambda: base() and switch.isChecked())
-    c.shown_if(host_bad.parentWidget(), lambda: base() and switch.isChecked() and typed_bad())
+    if advanced is None:
+        host_rows()
+    devices_row = c.row(tr("srv_wg_devices"), devices, tr("srv_wg_devices_hint"),
+                        search="WireGuard add device phone laptop QR code remove")
     c.shown_if(devices_row, lambda: base() and switch.isChecked())
     host.textChanged.connect(lambda _t: c.refresh())
 
@@ -114,7 +129,8 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
     def toggled(want: bool) -> None:
         if want and not wg.is_on(settings):
             from . import message_box
-            if not message_box.confirm(ctx.dialog, tr("srv_wg"), tr("srv_wg_ask"),
+            if not message_box.confirm(ctx.dialog, tr("srv_wg"),
+                                       tr("srv_wg_what") + "\n\n" + tr("srv_wg_ask"),
                                        default_yes=False):
                 switch.blockSignals(True)
                 switch.setChecked(False)
@@ -155,4 +171,5 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
     commit.host = host  # type: ignore[attr-defined]
     commit.state = state  # type: ignore[attr-defined]
     commit.devices = devices  # type: ignore[attr-defined]
+    commit.advanced_rows = host_rows if advanced is not None else (lambda: None)  # type: ignore[attr-defined]
     return commit

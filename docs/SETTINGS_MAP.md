@@ -295,8 +295,12 @@ one way in before pairing - the maintainer's decision 6)
   is on; never for a kids profile): `nerd_server_remote` (paired devices reach
   the server's API from the internet, only under their hidden name -
   docs/design/remote-access.md; asked before it is turned on; this computer's
-  alone: never synced, never in a backup), with what it is reached at
-  (IPv6, else what a forward needs) and Port on your router:
+  alone: never synced, never in a backup; dopeiptv.org's meeting point
+  said in its question), how it stands from the internet in one line -
+  reached, not reached, not checked yet - with Check now (an action, only as
+  pressed: dopeiptv.org connects back once), and under Advanced (folded; a
+  search that names one of its rows shows it) what it is reached at (IPv6,
+  else what a forward needs), Port on your router:
   `nerd_server_remote_port` (the router's outside port forwarded to the API;
   0: the API's own), and Open the port on my router: `nerd_server_remote_router`
   (shown while Reach from away is on; asked first; the router asked by PCP,
@@ -308,7 +312,8 @@ one way in before pairing - the maintainer's decision 6)
   shown while Reach from away is on and only where `dopeiptv-wg` is part of
   the build - docs/design/remote-access.md, section 8): `nerd_server_wg`
   (asked before it is turned on), what it runs as (its UDP port and the
-  address a device is told), Name of your own: `nerd_server_wg_host` (a
+  address a device is told; what it is said in its question), Name of your
+  own under Advanced: `nerd_server_wg_host` (a
   name on the internet that points at this computer; a home name or an
   address is not kept), and WireGuard devices (Devices…: an action, the
   window of ui/wg_devices.py - add a device, its configuration shown once
@@ -325,9 +330,10 @@ one way in before pairing - the maintainer's decision 6)
   Nerd up to 1.7.3, where it ran only while Nerd was on too - the first
   start since reads it once as it ran, `nerd_server_moved`, no row: one left
   on while Nerd was off turned off, so an upgrade starts nothing; kept with
-  the switch in a backup, never synced), what it costs said beside it (one
-  more connection to the provider for each channel a device watches, one
-  this computer plays itself shared; this computer works as a server), Open
+  the switch in a backup, never synced; asked before it is turned on, what it
+  does and what it costs in the question - one more connection to the
+  provider for each channel a device watches, one this computer plays itself
+  shared; this computer works as a server -, No the default), Open
   in the browser (an action, while it is on: the server's page on loopback,
   no secret in its address), and a link to the server's details under
   Nerd > Remote and automation (shown while Nerd is on). Turned on with no

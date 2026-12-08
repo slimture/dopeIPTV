@@ -27,7 +27,9 @@ def _put(settings, wrote):
     return put
 
 
-def test_the_card_only_while_the_server_runs_and_never_for_kids(app, tmp_path):
+def test_the_card_only_while_the_server_runs_and_never_for_kids(app, tmp_path, monkeypatch):
+    from dopeiptv.ui import message_box
+    monkeypatch.setattr(message_box, "confirm", lambda *_a, **_k: True)  # the server's question
     page, commit, _l, shell = _card(_ini(tmp_path))
     shell.show()
     app.processEvents()

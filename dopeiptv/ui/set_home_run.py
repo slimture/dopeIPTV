@@ -1,6 +1,8 @@
 """Settings > Home server's "This computer as the server": server mode's
 switch (services/home_server.K_ON, the household's), out of Nerd since
-1.7.4 - what it costs said beside it, its page in a browser, the way to its
+1.7.4 - what it costs said in the question it asks first -, its page in a
+browser, Reach from away with one line of how it stands and the rest folded
+under Advanced (``ADVANCED``), the way to its
 details, which stay under Nerd > Remote and automation (ui/nerd_settings
 ``_server_card``), and Your files under it (ui/set_library.py). Built with
 the page (ui/set_services.build_home_server), never for a kids profile:
@@ -18,11 +20,11 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from ..core.workers import run_async
 from ..i18n import tr
-from .settings_ui import Stepper, ToggleSwitch
+from .settings_ui import FoldButton, Stepper, ToggleSwitch
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -49,14 +51,24 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     c.row(tr("nerd_server"), on, tr("nerd_server_hint"),
           search="server HDHomeRun Plex Jellyfin Emby Channels DVR tuner restream VLC Kodi "
                  "headless --server NAS Threadfin xTeVe connection cost")
-    cost = c.note(tr("srv_run_cost"))
-    cost.setAccessibleName(tr("srv_run_cost"))
     open_btn = QPushButton(tr("nerd_server_open"))
     open_btn.setAccessibleName(tr("nerd_server_open"))
     open_row = c.row(tr("srv_addresses"), open_btn, tr("srv_run_open_hint"),
                      search="address browser page Plex VLC Kodi tuner playlist")
     c.shown_if(open_row, on.isChecked)
-    on.toggled.connect(lambda _v: c.refresh())
+
+    def server_toggled(want: bool) -> None:
+        # Asked first, what it costs in the question (one connection per
+        # channel a device watches): a switch only looked at asks nothing.
+        if want and not hs.switch_on(settings):
+            from . import message_box
+            if not message_box.confirm(ctx.dialog, tr("srv_run_q"), run_question(),
+                                       default_yes=False):
+                on.blockSignals(True)
+                on.setChecked(False)
+                on.blockSignals(False)
+        c.refresh()
+    on.toggled.connect(server_toggled)
 
     # -- devices away (docs/design/remote-access.md, way A): asked before it
     # is turned on, this computer's alone (never synced, never in a backup).
@@ -68,11 +80,37 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     away.setAccessibleName(tr("srv_away"))
     away_row = c.row(tr("srv_away"), away, tr("srv_away_hint"),
                      search="remote away internet outside travel phone mobile IPv6 port forward")
+    # How it stands, in one line: reached, not reached, or not checked -
+    # dopeiptv.org asked to connect back once (core/meet.check), only on the
+    # person's press, on a worker - never by itself.
+    check_btn = QPushButton(tr("srv_check_now"))
+    check_btn.setAccessibleName(tr("srv_check_now"))
+    check_row = c.row(reach_text(None), check_btn, tr("srv_check_hint"),
+                      search="check test reach reached internet outside port forward router "
+                             "firewall dopeiptv.org " + tr("srv_check"))
+    check_said = check_row.hint_label
+    # WireGuard, one of the ways from away (ui/set_wireguard.py): its switch
+    # and devices here, its name of one's own under Advanced.
+    from . import set_wireguard
+
+    def away_on() -> bool:
+        return on.isChecked() and away.isChecked()
+
+    fold = FoldButton(tr("srv_advanced"))
+    wg_commit = set_wireguard.rows(ctx, c, on, away, advanced=lambda: advanced())
+    holder = QWidget()
+    h = QHBoxLayout(holder)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.addWidget(fold)
+    h.addStretch(1)
+    fold_row = c.widget(holder, search=tr("srv_advanced") + " " + ADVANCED)
+
+    def advanced() -> bool:
+        return away_on() and (fold.isChecked() or c.searching())
+
+    # -- under Advanced: where devices away find it, the router's port, the
+    # router asked to let it in, a WireGuard name of one's own.
     where = c.note("")
-    # The meeting point on dopeiptv.org (services/meet_keeper.py): said only
-    # where it is used - never from a modified build.
-    from ..core import build_check
-    meet_note = c.note(tr("srv_away_meet"))
     forward = Stepper(lo=0, hi=65535, value=_forwarded(settings, port_here), width=140)
     forward.spin.setAccessibleName(tr("srv_away_port"))
     port_row = c.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
@@ -85,28 +123,15 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     router_row = c.row(tr("srv_router"), router, tr("srv_router_hint"),
                        search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
     state = c.note("")
-    # dopeiptv.org asked to connect back once (core/meet.check): only on the
-    # person's press, on a worker - never by itself.
-    check_btn = QPushButton(tr("srv_check_now"))
-    check_btn.setAccessibleName(tr("srv_check_now"))
-    check_row = c.row(tr("srv_check"), check_btn, tr("srv_check_hint"),
-                      search="check test reach internet outside port forward router firewall "
-                             "dopeiptv.org")
-    check_said = c.note("")
+    wg_commit.advanced_rows()
     c.shown_if(away_row, on.isChecked)
-    c.shown_if(where.parentWidget(), lambda: on.isChecked() and away.isChecked())
-    c.shown_if(meet_note.parentWidget(),
-               lambda: on.isChecked() and away.isChecked() and build_check.allowed())
-    c.shown_if(check_row, lambda: on.isChecked() and away.isChecked())
-    c.shown_if(check_said.parentWidget(),
-               lambda: on.isChecked() and away.isChecked() and bool(check_said.text()))
-    c.shown_if(port_row, lambda: on.isChecked() and away.isChecked())
-    c.shown_if(router_row, lambda: on.isChecked() and away.isChecked())
-    c.shown_if(state.parentWidget(),
-               lambda: on.isChecked() and away.isChecked() and router.isChecked())
-    # WireGuard, one of the ways from away (ui/set_wireguard.py).
-    from . import set_wireguard
-    wg_commit = set_wireguard.rows(ctx, c, on, away)
+    c.shown_if(check_row, away_on)
+    c.shown_if(fold_row, away_on)
+    c.shown_if(where.parentWidget(), advanced)
+    c.shown_if(port_row, advanced)
+    c.shown_if(router_row, advanced)
+    c.shown_if(state.parentWidget(), lambda: advanced() and router.isChecked())
+    fold.toggled.connect(lambda _v: c.refresh())
 
     def router_words() -> None:
         if sip.isdeleted(state):
@@ -148,9 +173,11 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         if where.text() != text:
             where.setText(text)
 
-    def say_check(words: str) -> None:
+    def say_check(words: str, got: Any = None) -> None:
         if sip.isdeleted(check_said):
             return
+        if got is not None:
+            check_row.label.setText(reach_text(got))
         check_said.setText(words)
         c.refresh()
 
@@ -158,7 +185,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         if sip.isdeleted(check_btn):
             return
         check_btn.setEnabled(True)
-        say_check(check_text(got))
+        say_check(check_text(got), got)
 
     def check_now() -> None:
         api = getattr(getattr(win, "_home", None), "api", None)
@@ -173,7 +200,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     def away_toggled(want: bool) -> None:
         if want and not remote_find.remote_on(settings):
             from . import message_box
-            if not message_box.confirm(ctx.dialog, tr("srv_away"), tr("srv_away_ask"),
+            if not message_box.confirm(ctx.dialog, tr("srv_away"), away_question(),
                                        default_yes=False, danger=True):
                 away.blockSignals(True)
                 away.setChecked(False)
@@ -274,10 +301,44 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.check = check_btn  # type: ignore[attr-defined]
     commit.check_said = check_said  # type: ignore[attr-defined]
     commit.where = where  # type: ignore[attr-defined]
-    commit.meet_note = meet_note  # type: ignore[attr-defined]
+    commit.check_row = check_row  # type: ignore[attr-defined]
+    commit.advanced = fold  # type: ignore[attr-defined]
+    commit.port = forward  # type: ignore[attr-defined]
     commit.wg = wg_commit  # type: ignore[attr-defined]
     commit.library = lib_commit  # type: ignore[attr-defined]
     return commit
+
+
+#: What Advanced holds, for the search: a word for one of them shows it.
+ADVANCED = ("router port forward NAT UPnP PCP NAT-PMP IPv6 IPv4 address WireGuard name "
+            "DNS DuckDNS dynamic")
+
+
+def run_question() -> str:
+    """The question before the server is turned on: what it does, then what
+    it costs."""
+    return tr("srv_run_what") + "\n\n" + tr("srv_run_cost")
+
+
+def away_question() -> str:
+    """The question before devices away are let in, with the meeting point
+    on dopeiptv.org where it is used - never from a modified build."""
+    from ..core import build_check
+    text = tr("srv_away_ask")
+    if build_check.allowed():
+        text += "\n\n" + tr("srv_away_meet")
+    return text
+
+
+def reach_text(got: tuple[str, str, str, int] | None) -> str:
+    """How it stands from the internet, in the row's line: reached, not
+    reached, or not checked (no check yet, or one that could not be made)."""
+    what = got[0] if got else ""
+    if what == "reached":
+        return "\u2713 " + tr("srv_reach_ok")
+    if what == "not":
+        return tr("srv_reach_no")
+    return tr("srv_reach_unknown")
 
 
 def where_text(v6: list[str], v4: str | None) -> str:

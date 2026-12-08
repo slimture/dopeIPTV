@@ -1,5 +1,6 @@
 """Server mode's switch on Settings > Home server (ui/set_home_run.py, out
-of Nerd since 1.7.4): what it costs said beside it; an upgrade starts
+of Nerd since 1.7.4): what it costs said in the question before it runs,
+Reach from away in one line with the rest under Advanced; an upgrade starts
 nothing (services/home_server.settle_switch); never for a kids profile -
 hidden, and refused through Settings' commit and a backup put back; Nerd's
 card a way to it; the door stored with a first switch-on."""
@@ -20,6 +21,13 @@ from dopeiptv.services import home_server as hs
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _yes(monkeypatch):
+    """The questions the card asks answered yes, unless a test answers."""
+    from dopeiptv.ui import message_box
+    monkeypatch.setattr(message_box, "confirm", lambda *_a, **_k: True)
 
 
 class _S(dict):
@@ -147,13 +155,16 @@ def _ini(tmp_path, name="s.ini", **values):
     return s
 
 
-def test_the_card_says_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path):
+def test_the_card_asks_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path, monkeypatch):
+    """Turned on, the switch asks first - what it does and what it costs,
+    No the default: no, and it stays off. The card says little itself."""
+    from dopeiptv.ui import message_box, set_home_run
     settings = _ini(tmp_path)
     page, commit, links, shell = _card(settings)
     shell.show()
     app.processEvents()
     words = " ".join(lbl.text() for lbl in page.findChildren(QLabel))
-    assert i18n.tr("srv_run_card") in words and i18n.tr("srv_run_cost") in words
+    assert i18n.tr("srv_run_card") in words and i18n.tr("srv_run_cost") not in words
     cost = i18n.tr("srv_run_cost")
     for said in ("one more connection", "never more than your account allows", "a server",
                  "home network", "token"):
@@ -165,12 +176,32 @@ def test_the_card_says_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path):
     open_btn = next(b for b in page.findChildren(QPushButton)
                     if b.text() == i18n.tr("nerd_server_open"))
     assert not open_btn.isVisibleTo(page), "its page only while the switch is on"
+    asked: list = []
+    answer = [False]
+    monkeypatch.setattr(message_box, "confirm",
+                        lambda _w, title, text, **k: asked.append((title, text, k)) or answer[0])
+    commit.switch.setChecked(True)
+    assert not commit.switch.isChecked() and len(asked) == 1
+    title, text, k = asked[0]
+    assert title == i18n.tr("srv_run_q") and text == set_home_run.run_question()
+    assert cost in text and k.get("default_yes") is False, "No the default"
+    wrote: list = []
+    commit(lambda key, v: wrote.append(key) or True, set(), False)
+    assert hs.K_ON not in wrote, "no: nothing written"
+    answer[0] = True
     commit.switch.setChecked(True)
     app.processEvents()
-    assert open_btn.isVisibleTo(page)
+    assert commit.switch.isChecked() and open_btn.isVisibleTo(page)
     open_btn.click()
     assert open_btn.text() == i18n.tr("nerd_ck_server_off")
     shell.close()
+    # On as stored: turning it on again after a moment off asks nothing.
+    on = _ini(tmp_path, "on.ini", **{hs.K_ON: "true", hs.K_ON_MOVED: "true"})
+    _page, commit, _links, _shell = _card(on)
+    asked.clear()
+    commit.switch.setChecked(False)
+    commit.switch.setChecked(True)
+    assert asked == []
 
 
 def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tmp_path):
@@ -389,7 +420,11 @@ def test_the_router_is_asked_only_after_a_yes_and_its_state_is_said(app, tmp_pat
     shell.show()
     app.processEvents()
     router = commit.router
-    assert not router.isChecked() and router.isVisibleTo(page)
+    assert not router.isChecked() and not router.isVisibleTo(page), "under Advanced"
+    assert commit.advanced.isVisibleTo(page) and not commit.advanced.isChecked()
+    commit.advanced.click()
+    app.processEvents()
+    assert router.isVisibleTo(page) and commit.port.isVisibleTo(page)
     notes = [lbl for lbl in page.findChildren(QLabel) if lbl.text() == i18n.tr("srv_router_busy")]
     assert notes and not notes[0].isVisibleTo(page), "its state only once it is asked"
     asked: list = []
@@ -457,10 +492,13 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
     shell.show()
     app.processEvents()
     assert not asked, "nothing asked by itself"
-    assert commit.check.isVisibleTo(page) and not commit.check_said.isVisibleTo(page)
+    assert commit.check.isVisibleTo(page)
+    assert commit.check_row.label.text() == i18n.tr("srv_reach_unknown")
+    assert commit.check_said.text() == i18n.tr("srv_check_hint")
     assert commit.where.text() == i18n.tr("srv_away_no_v6")
+    assert not commit.where.isVisibleTo(page), "where it is found: under Advanced"
     assert "later version" not in commit.where.text()
-    assert commit.meet_note.isVisibleTo(page) == build_check.allowed()
+    assert (i18n.tr("srv_away_meet") in set_home_run.away_question()) == build_check.allowed()
 
     commit.check.click()
     app.processEvents()
@@ -479,10 +517,13 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
         return commit.check_said.text()
     api.remote = True
     assert press() == i18n.tr("srv_check_reached", address="81.2.69.160", port=3676)
+    assert commit.check_row.label.text() == "\u2713 " + i18n.tr("srv_reach_ok")
     outcome[0] = ("81.2.69.160", False, 3676)
     assert press() == i18n.tr("srv_check_not_reached", address="81.2.69.160", port=3676)
+    assert commit.check_row.label.text() == i18n.tr("srv_reach_no")
     outcome[0] = sync.SyncError("inside")
     assert press() == i18n.tr("srv_check_inside")
+    assert commit.check_row.label.text() == i18n.tr("srv_reach_unknown")
     outcome[0] = sync.SyncError("off")
     assert press() == i18n.tr("srv_check_failed")
     outcome[0] = OSError("boom")
@@ -500,8 +541,6 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
         i18n.tr("srv_away_v6", address="2001:db8::5")
     assert set_home_run.check_text(("error", "modified", "", 0)) == i18n.tr("srv_check_modified")
     monkeypatch.setattr(build_check, "allowed", lambda: False)
-    commit.switch.setChecked(False)
-    commit.switch.setChecked(True)
-    app.processEvents()
-    assert not commit.meet_note.isVisibleTo(page), "a modified build uses no meeting point"
+    assert i18n.tr("srv_away_meet") not in set_home_run.away_question(), \
+        "a modified build uses no meeting point"
     shell.close()

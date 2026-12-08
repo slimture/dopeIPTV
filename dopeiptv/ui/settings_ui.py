@@ -299,6 +299,11 @@ class SettingsCard(QFrame):
     def refresh(self) -> None:
         self.apply_filter(self._needle, self._whole, self._context)
 
+    def searching(self) -> bool:
+        """Whether a search is narrowing the card's rows now: what folds
+        rows away (an Advanced section) shows those it finds."""
+        return bool(_words(self._needle)) and not self._whole
+
     def apply_filter(self, needle: str, whole: bool, context: str = "") -> bool:
         """Show the rows that match *needle* (all of them when *whole*):
         each of its words in the row's text or in *context* (its page's and

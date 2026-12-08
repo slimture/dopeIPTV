@@ -82,6 +82,7 @@ def test_turned_on_only_after_a_yes_and_a_name_kept_only_when_it_is_one(
         settings.setValue(k, v)
     commit.wg.switch.setChecked(True)
     assert len(asked) == 1 and asked[0][1].get("default_yes") is False, "No the default"
+    assert asked[0][0][2].startswith(i18n.tr("srv_wg_what"))
     assert not commit.wg.switch.isChecked()
     commit.wg(put)
     assert wg.K_ON not in wrote
@@ -90,7 +91,10 @@ def test_turned_on_only_after_a_yes_and_a_name_kept_only_when_it_is_one(
     commit.wg(put)
     assert wrote[wg.K_ON] == "true"
     app.processEvents()
-    assert commit.wg.devices.isVisibleTo(page) and commit.wg.host.isVisibleTo(page)
+    assert commit.wg.devices.isVisibleTo(page) and not commit.wg.host.isVisibleTo(page)
+    commit.advanced.click()
+    app.processEvents()
+    assert commit.wg.host.isVisibleTo(page), "its name of one's own under Advanced"
     commit.wg.switch.setChecked(False)
     commit.wg.switch.setChecked(True)
     assert len(asked) == 2, "once it is on, turning it on again asks nothing new"
