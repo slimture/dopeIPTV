@@ -13,7 +13,7 @@ import time
 import pytest
 
 from dopeiptv.core.gcguard import collect_due
-from tests import shard
+from tests import no_internet, shard
 
 _state = {"last_full": time.monotonic()}
 
@@ -37,6 +37,16 @@ os.environ["PYTHONFAULTHANDLER"] = "1"
 # would see every window offline. A test that wants it says a word of its
 # own (DOPEIPTV_NETWORK=disconnected) in its child's environment.
 os.environ["DOPEIPTV_NETWORK"] = "0"
+# No test reaches the internet (tests/no_internet.py): here, and in every
+# program a test starts - this folder's sitecustomize first on their path.
+# A proxy of the machine's would carry the requests past the guard: none.
+no_internet.install()
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    p for p in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "netguard"),
+                os.environ.get("PYTHONPATH", "")) if p)
+for _proxy in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy",
+               "all_proxy"):
+    os.environ.pop(_proxy, None)
 
 
 def pytest_collection_modifyitems(config, items):
