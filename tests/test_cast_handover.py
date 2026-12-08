@@ -2999,3 +2999,34 @@ def test_an_apple_tv_plays_a_channel_live_and_never_goes_back():
     w.cast = _CastAirPlay(airplay=False)
     assert w._cast_can_go_back() is True
     assert w._cast_timeline() is not None
+
+
+def test_the_cast_window_never_names_a_track_by_its_address():
+    """A web page's sound yt-dlp found plays as an external track whose
+    title mpv takes from its address - tokens and the person's own IP
+    address: the cast window's track list shows it as the menus do
+    (media/tracks.shown_title), with no title of its own."""
+    w = _window()
+    w._playing_key = 5
+    w._item_key = lambda it: it.get("stream_id")
+    w._play_kind_for = lambda it: "movie"
+
+    class Mpv:
+        duration = 100.0
+        height = 720
+        container_fps = 25.0
+        track_list = [{"type": "audio", "codec": "opus", "external": True,
+                       "external-filename": "https://rr1.googlevideo.com/videoplayback?ip=1.2.3.4",
+                       "title": "videoplayback?expire=1&ip=1.2.3.4"},
+                      {"type": "audio", "codec": "aac", "lang": "swe", "title": "Svenska"}]
+
+    class Video:
+        mpv = Mpv()
+
+    class Player:
+        video = Video()
+
+    w.player = Player()
+    got = w._local_tracks({"stream_id": 5})
+    titles = [a["title"] for a in got["audio"]]
+    assert titles == ["", "Svenska"], titles

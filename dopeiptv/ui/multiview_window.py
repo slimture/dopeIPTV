@@ -221,13 +221,15 @@ class _MultiviewWindow(WindowChanges, QWidget):
     def add_stream(self, url: str, title: str, cell: int | None = None,
                    item: dict | None = None, client=None, guide=None,
                    playlist: str = "", start: float = 0.0, source: str = "",
-                   web_file: tuple[str, dict[str, str]] | None = None) -> None:
+                   web_file: tuple[str, dict[str, str]] | None = None,
+                   alone: str = "") -> None:
         if cell is not None and 0 <= cell < len(self.cells):
             target = self.cells[cell]
         else:
             target = next((c for c in self.cells if c.url is None),
                           self._focused or self.cells[0])
-        target.play(url, title, item, client, guide, playlist, start, web_file=web_file)
+        target.play(url, title, item, client, guide, playlist, start, web_file=web_file,
+                    alone=alone)
         target.source_id = source
         # Settings: a newly added channel can either take audio focus (the
         # default) or start muted, leaving the current audio alone.
@@ -256,8 +258,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
               b.playlist_name, b.resume_pos())
         src_a, src_b = a.source_id, b.source_id
         web_a, web_b = a._web_file, b._web_file
-        a.play(*sb, web_file=web_b) if sb[0] else a.clear()
-        b.play(*sa, web_file=web_a) if sa[0] else b.clear()
+        alone_a, alone_b = a._alone, b._alone
+        a.play(*sb, web_file=web_b, alone=alone_b) if sb[0] else a.clear()
+        b.play(*sa, web_file=web_a, alone=alone_a) if sa[0] else b.clear()
         a.source_id = src_b if sb[0] else ""
         b.source_id = src_a if sa[0] else ""
         self._focus_cell(self._focused if self._focused in self.cells else a)

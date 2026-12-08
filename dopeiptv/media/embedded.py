@@ -2137,6 +2137,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # the sound, then the load.
         live = local_buffer
         self._play_outside = outside
+        self._play_web = web
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
         source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
         try:

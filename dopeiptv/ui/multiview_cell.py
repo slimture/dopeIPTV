@@ -123,6 +123,11 @@ class _MultiviewCell(QWidget):
     #: A web page's sound apart and headers (the docked player's, handed
     #: over with its picture: media/embedded.web_file_options), or None.
     _web_file: tuple[str, dict[str, str]] | None = None
+    #: What plays is no source's: "web" (a web page - never through the
+    #: bridge), "outside" (an address opened from outside the source's
+    #: lists), or "" (the source's own). Neither gets its headers, proxy or
+    #: route - the docked player's rule (media/embedded._play_nerd).
+    _alone: str = ""
     hovered = pyqtSignal(object)
     maximize_requested = pyqtSignal()
 
@@ -312,7 +317,7 @@ class _MultiviewCell(QWidget):
         if self.url == url:
             self.play(url, self.title, item=self._item, client=self._client,
                       guide=self._guide, playlist=self.playlist_name,
-                      web_file=self._web_file)
+                      web_file=self._web_file, alone=self._alone)
 
     def _apply_live_style(self, live: bool) -> None:
         """Red solid '● LIVE' pill at the live edge; a bordered '⏭ LIVE'
@@ -411,7 +416,8 @@ class _MultiviewCell(QWidget):
 
     def play(self, url: str, title: str, item: dict | None = None,
              client=None, guide=None, playlist: str = "",
-             start: float = 0.0, web_file: tuple[str, dict[str, str]] | None = None) -> bool:
+             start: float = 0.0, web_file: tuple[str, dict[str, str]] | None = None,
+             alone: str = "") -> bool:
         # The last look, as the docked player's (core/stream_address.py):
         # what is no stream, whoever asks, is never handed to mpv.
         why = stream_address.refusal(url or "", remote=False)
@@ -422,6 +428,7 @@ class _MultiviewCell(QWidget):
         self.title = title
         self._live_url = url
         self._web_file = web_file
+        self._alone = alone if alone in ("web", "outside") else ""
         self._item = item
         self._client = client
         self._guide = guide
@@ -503,7 +510,8 @@ class _MultiviewCell(QWidget):
             # and its certificate checked, or the cell plays nothing.
             try:
                 self._nerd_applied = nerd.apply_stream(
-                    m, nerd.source(), self._nerd_applied, url=url)
+                    m, None if self._alone else nerd.source(), self._nerd_applied, url=url,
+                    guard=self._alone != "web")
                 # A ClearKey stream's keys, for this stream alone
                 # (core/stream_extras.py) - the last one's taken out.
                 from ..core import stream_extras
@@ -535,7 +543,8 @@ class _MultiviewCell(QWidget):
             # pins (core/nerd.opened_for), else the address itself - said to
             # the hook that judges what a playlist it answers with names.
             target = url if opts else _opened_for(m, url)
-            open_guard.expect(m, target, nerd.source())
+            open_guard.expect(m, target, None if self._alone else nerd.source(),
+                              web=self._alone == "web")
             if web:
                 if not load_with_options(m, url, web_file_options(web), plain=not web[0]) \
                         and web[0]:
@@ -988,6 +997,7 @@ class _MultiviewCell(QWidget):
         self._win_span = 0.0
         self._live_url = None
         self._web_file = None
+        self._alone = ""
         self._item = None
         self._client = None
         self._ts_capable = False

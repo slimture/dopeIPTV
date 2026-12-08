@@ -240,6 +240,58 @@ held[0]()
 app.processEvents()
 assert w.cells[0].url == WEB and w.cells[0]._web_file == WEB_FILE
 
+# A web page, or an address opened from outside the source's lists, is no
+# source's in a cell either: Nerd's stream options get no source - never its
+# headers, proxy or route -, a web page never the bridge's guard (the docked
+# player's own rule), kept through a swap and a replay, gone as it clears.
+from dopeiptv.core import nerd as _nerd
+_applied = []
+_real_apply, _real_source = _nerd.apply_stream, _nerd.source
+def _apply(m, source, applied, url="", opened=None, guard=True):
+    _applied.append((url, source, guard))
+    return applied
+class _FakeMpv(dict):
+    def __getitem__(self, k): return self.get(k)
+    def command(self, *a, **k): pass
+    def observe_property(self, *a, **k): pass
+    def unobserve_property(self, *a, **k): pass
+_nerd.apply_stream = _apply
+_nerd.source = lambda: {"name": "P", "kind": "xtream", "server": "http://iptv.example.com"}
+_Web._web_file = WEB_FILE
+_Web._play_web = True
+h._send_docked_to_multiview()
+app.processEvents()
+web_cell = next(c for c in w.cells if c.url == WEB)
+assert web_cell._alone == "web"
+other = next(c for c in w.cells if c.url and c is not web_cell)
+w._swap_cells(web_cell, other)
+app.processEvents()
+assert other._alone == "web" and web_cell._alone == ""
+other.video.mpv = _FakeMpv()
+_applied.clear()
+other._replay(WEB)
+assert other._alone == "web" and (WEB, None, False) in _applied, _applied
+_applied.clear()
+other.play(WEB, "T", alone="outside")
+assert (WEB, None, True) in _applied, _applied
+_applied.clear()
+other.play(WEB, "T")
+assert any(a[1] is not None and a[2] is True for a in _applied), _applied
+other.video.mpv = None
+other.clear()
+assert other._alone == ""
+_Web._play_web = False
+_Web._play_outside = True
+_Web._web_file = None
+h._send_docked_to_multiview()
+app.processEvents()
+assert next(c for c in w.cells if c.url == WEB)._alone == "outside"
+_Web._play_outside = False
+h._send_docked_to_multiview()
+app.processEvents()
+assert next(c for c in w.cells if c.url == WEB)._alone == ""
+_nerd.apply_stream, _nerd.source = _real_apply, _real_source
+
 # A live cell never reports a resume position (its mpv has no duration).
 assert w.cells[0].resume_pos() == 0.0
 

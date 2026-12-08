@@ -311,13 +311,18 @@ class _MultiviewMixin:
         # A web page's sound apart and headers go with its picture.
         web_file = getattr(p, "_web_file", None)
         web_file = web_file if web_file and (web_file[0] or web_file[1]) else None
+        # A web page, or an address opened from outside the source's lists,
+        # is no source's in the cell either: never its headers, proxy or
+        # route, a web page never through the bridge (the player's own rule).
+        alone = "web" if getattr(p, "_play_web", False) else \
+            "outside" if getattr(p, "_play_outside", False) else ""
         self._mv_note_docked(url, title)
         self.add_to_multiview(url, title, item=it,
                               client=getattr(self, "client", None),
                               guide=getattr(self, "xmltv", None),
                               playlist=self._active_playlist_name(),
                               start=start, source=self._mv_source(docked=True),
-                              web_file=web_file)
+                              web_file=web_file, alone=alone)
 
     #: How many of the window's titles sent to cells are remembered at most.
     MV_DOCKED_MAX = 16
@@ -351,7 +356,8 @@ class _MultiviewMixin:
                          cell: int | None = None, item: dict | None = None,
                          client=None, guide=None, playlist: str = "",
                          start: float = 0.0, source: str = "",
-                         web_file: tuple[str, dict[str, str]] | None = None) -> None:
+                         web_file: tuple[str, dict[str, str]] | None = None,
+                         alone: str = "") -> None:
         if not url or not self._multiview_available():
             return
         # What the playlist said of the channel (mw_stream_extras): a DRM
@@ -361,7 +367,7 @@ class _MultiviewMixin:
         if gate is not None and gate(url, title, partial(
                 self.add_to_multiview, url, title, cell, item=item, client=client,
                 guide=guide, playlist=playlist, start=start, source=source,
-                web_file=web_file), look=False):
+                web_file=web_file, alone=alone), look=False):
             return
         # Nerd's VPN guard, said as the docked player says it - before the
         # docked player lets its stream go for a cell that would stay black.
@@ -382,7 +388,7 @@ class _MultiviewMixin:
             self._stop_docked_for_multiview()
         self._ensure_multiview_window().add_stream(
             url, title, cell, item=item, client=client, guide=guide,
-            playlist=playlist, start=start, source=source, web_file=web_file)
+            playlist=playlist, start=start, source=source, web_file=web_file, alone=alone)
         # Watching only multiview is watching video too: without this the
         # screensaver came on mid-match (the docked player had let go).
         self.wake.acquire(f"Multiview: {title}")
