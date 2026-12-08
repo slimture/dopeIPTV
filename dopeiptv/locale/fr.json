@@ -2331,6 +2331,7 @@
   "web_copy_address": "Copier l'adresse",
   "web_opening": "Ouverture avec yt-dlp…",
   "web_play_failed": "yt-dlp n'a pas pu ouvrir cette page : elle est peut-être privée, terminée ou pas encore en direct, ou yt-dlp doit être mis à jour (Paramètres › Lecture).",
+  "web_play_no_runtime": "yt-dlp a aussi indiqué n'avoir trouvé aucun environnement d'exécution JavaScript, désormais nécessaire pour YouTube : installer Deno peut aider.",
   "web_rename": "Renommer…",
   "web_rename_prompt": "Nom :",
   "web_save_offer": "Enregistrer cette adresse dans vos favoris ? Cliquez ici.",

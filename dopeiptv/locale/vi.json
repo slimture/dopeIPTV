@@ -2331,6 +2331,7 @@
   "web_copy_address": "Sao chép địa chỉ",
   "web_opening": "Đang mở bằng yt-dlp…",
   "web_play_failed": "yt-dlp không mở được trang này: có thể trang ở chế độ riêng tư, đã kết thúc hoặc chưa phát trực tiếp - hoặc yt-dlp cần cập nhật (Cài đặt › Phát).",
+  "web_play_no_runtime": "yt-dlp cũng cho biết không tìm thấy môi trường chạy JavaScript mà YouTube giờ cần - cài đặt Deno có thể giúp ích.",
   "web_rename": "Đổi tên…",
   "web_rename_prompt": "Tên:",
   "web_save_offer": "Lưu địa chỉ này vào mục yêu thích? Nhấp vào đây.",

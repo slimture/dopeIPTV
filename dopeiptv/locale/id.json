@@ -2331,6 +2331,7 @@
   "web_copy_address": "Salin alamat",
   "web_opening": "Membuka dengan yt-dlp…",
   "web_play_failed": "yt-dlp tidak dapat membuka halaman ini: mungkin privat, sudah selesai, atau belum tayang langsung - atau yt-dlp perlu diperbarui (Pengaturan › Pemutaran).",
+  "web_play_no_runtime": "yt-dlp juga menyebutkan tidak menemukan runtime JavaScript, yang kini dibutuhkan YouTube - memasang Deno mungkin membantu.",
   "web_rename": "Ganti nama…",
   "web_rename_prompt": "Nama:",
   "web_save_offer": "Simpan alamat ini ke favorit? Klik di sini.",

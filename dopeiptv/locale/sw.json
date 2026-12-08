@@ -2331,6 +2331,7 @@
   "web_copy_address": "Nakili anwani",
   "web_opening": "Inafungua kwa yt-dlp…",
   "web_play_failed": "yt-dlp haikuweza kufungua ukurasa huu: huenda ni wa faragha, umeisha au bado si mubashara - au yt-dlp inahitaji kusasishwa (Mipangilio › Uchezaji).",
+  "web_play_no_runtime": "yt-dlp pia ilisema haikupata mazingira ya kuendesha JavaScript, ambayo YouTube inahitaji sasa - kusakinisha Deno kunaweza kusaidia.",
   "web_rename": "Badilisha jina…",
   "web_rename_prompt": "Jina:",
   "web_save_offer": "Hifadhi anwani hii kwenye vipendwa vyako? Bofya hapa.",

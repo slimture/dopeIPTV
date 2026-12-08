@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import ORG
-from ..core.log import log
+from ..core.log import log, note_web
 from ..i18n import tr
 from ..providers.casting import CastHub
 from ..providers.kodi import KodiManager
@@ -3186,6 +3186,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not catchup:
             self._loop_arm(kind, item)
             self._ytdl_arm(url, kind, own_buffer)
+        if kind == "web":
+            # A web page's address - a googlevideo one carries tokens and the
+            # person's own IP address -: its host alone in every log line.
+            note_web(url)
+        # A web page yt-dlp resolved here: its sound and headers for this
+        # file alone (mw_webstreams._web_arm) - anything else lets them go.
+        web_arm = getattr(self, "_web_arm", None)
+        if callable(web_arm):
+            web_arm(url, kind)
         if self.player.play(url, title, start=resume_at,
                             local_buffer=kind == "live" and not catchup,
                             buffer_key=f"{kind}:{key}" if key else None,
@@ -3230,7 +3239,21 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if not self._hsw_external(url, title, kind, key, item, own_buffer):
                 return
             self.player.hide()
-            launch_player("mpv", url, title, self)
+            launch_player("mpv", self._external_address(url, key, kind), title, self)
+
+    @staticmethod
+    def _external_address(url: str, key, kind: str) -> str:
+        """What an external mpv is handed in the player's place: a web page
+        the app asked yt-dlp for itself goes as the page - the picture's
+        address alone would be without its sound, which yt-dlp may have
+        picked apart; the external mpv's own yt-dlp opens the page as it
+        does when asked for one (mw_webstreams._play_web). Anything else,
+        and mpv's own word for a page (ytdl://), as it is."""
+        from ..core import ytdlp
+        if (kind == "web" and isinstance(key, str) and not url.startswith("ytdl://")
+                and ytdlp.is_web_stream(key)):
+            return key
+        return url
 
     def _loop_arm(self, kind: str, item) -> None:
         """A channel the source plays as a film on a loop (the demo's,

@@ -2331,6 +2331,7 @@
   "web_copy_address": "Adres kopiëren",
   "web_opening": "Openen met yt-dlp…",
   "web_play_failed": "yt-dlp kon deze pagina niet openen: misschien is ze privé, voorbij of nog niet live - of yt-dlp moet worden bijgewerkt (Instellingen › Afspelen).",
+  "web_play_no_runtime": "yt-dlp meldde ook dat het geen JavaScript-runtime vond, die YouTube nu nodig heeft - Deno installeren kan helpen.",
   "web_rename": "Naam wijzigen…",
   "web_rename_prompt": "Naam:",
   "web_save_offer": "Dit adres bewaren in je favorieten? Klik hier.",

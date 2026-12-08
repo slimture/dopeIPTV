@@ -1,7 +1,10 @@
 """yt-dlp: what lets the player open YouTube Live, Twitch and sites like
 them. mpv's ytdl hook runs it for such an address; where the libmpv has no
 hook (the Flatpak's is built without Lua) the app runs it itself and hands
-the player the stream it names (``resolve``).
+the player the stream it names (``resolve``) - a picture and its sound
+apart, as YouTube mostly offers them now, the sound as a track of that file
+alone - its answer read as from outside (``read_answer``), its warnings
+kept out of what the person is told and left in the log scrubbed.
 
 Where it comes from:
 
@@ -29,7 +32,7 @@ No Qt: the window runs these on a worker thread.
 from __future__ import annotations
 
 import hashlib
-import json
+import itertools
 import os
 import platform
 import re
@@ -48,8 +51,8 @@ from urllib.parse import urlsplit
 
 from .. import VERSION
 from ._lazy_requests import requests
-from . import ytdlp_pin
-from .log import log, redact_url
+from . import safe_json, stream_address, ytdlp_pin
+from .log import for_people, log, note_web, redact_url
 from .xdg import BUNDLE_VARS, system_env
 
 RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
@@ -68,10 +71,40 @@ _TAG_FILE = "release.txt"
 _MARK_FILE = "pinned.txt"
 _TAG_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
 _WRAPPER = "yt-dlp-run"
-#: The format the app asks for when it resolves an address itself: picture
-#: and sound in one stream (a live stream's HLS always is).
-FORMAT = ("best[vcodec!=none][acodec!=none][height<=1080]"
-          "/best[vcodec!=none][acodec!=none]/best")
+#: The format the app asks for when it resolves an address itself (a libmpv
+#: without the ytdl hook), quality first: picture and sound in one stream
+#: from 720p up to 1080p - a live stream's HLS is, at those sizes -, else
+#: the best picture up to 1080p with the best sound beside it - YouTube now
+#: mostly offers the two apart, and its one stream with both (format 18)
+#: is 360p, which must not win over a 1080p pair -, else one stream with
+#: both up to 1080p, else any picture with any sound, else the best there
+#: is (yt-dlp's "best": one stream, its codecs told or not). The player
+#: plays a sound apart as an external track of that picture's file alone
+#: (media/embedded.web_file_options), as mpv's own hook merges what yt-dlp
+#: picks for it. A part of a pair is never DASH's fragments: their address
+#: is the manifest's, no stream of that part alone.
+_WHOLE = "[protocol!=http_dash_segments]"
+FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
+          f"/bestvideo[height<=1080]{_WHOLE}+bestaudio{_WHOLE}"
+          "/best[vcodec!=none][acodec!=none][height<=1080]"
+          f"/bestvideo{_WHOLE}+bestaudio{_WHOLE}"
+          "/best")
+#: The longest stream address taken from yt-dlp's answer: a googlevideo
+#: address is a few kilobytes; past this it is not one.
+ADDRESS_MAX = 16 * 1024
+#: The longest title read from it.
+_TEXT_MAX = 4096
+#: Headers looked at in its answer (a format's http_headers are a handful).
+_HEADERS_LOOKED = 64
+#: How many of yt-dlp's last warnings a page that failed leaves in the log.
+WARNINGS_KEPT = 4
+#: What yt-dlp says when it has no JavaScript runtime to solve YouTube's
+#: challenges with - "No supported JavaScript runtime could be found",
+#: "YouTube extraction without a JS runtime has been deprecated, and some
+#: formats may be missing", "... Ensure you have a supported JavaScript
+#: runtime ..." (yt-dlp 2025.11.12 on; its wiki's EJS page): YouTube's
+#: formats are then fewer, at times none the app asks for.
+_NO_RUNTIME = re.compile(r"\b(?:JavaScript|JS) runtime\b", re.IGNORECASE)
 
 #: Sites whose addresses go through yt-dlp (the host or a subdomain of it).
 WEB_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com", "twitch.tv",
@@ -87,12 +120,14 @@ class YtdlpError(Exception):
     build names no release, or none for this computer), download, checksum, runs (the
     downloaded binary does not start), busy (the copy is in use), missing,
     failed (yt-dlp could not open the address; *detail* says why), offline
-    (offline mode is on: not run)."""
+    (offline mode is on: not run). *no_runtime*: a page that failed while
+    yt-dlp said it has no JavaScript runtime to use (``_NO_RUNTIME``)."""
 
-    def __init__(self, reason: str, detail: str = "") -> None:
+    def __init__(self, reason: str, detail: str = "", no_runtime: bool = False) -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
         self.detail = detail
+        self.no_runtime = no_runtime
 
 
 # -- the addresses ----------------------------------------------------------------
@@ -358,11 +393,25 @@ def version_of(path: str, run: Callable[..., Any] = subprocess.run,
 
 
 def _last_error(text: str) -> str:
+    """Why yt-dlp failed, in its own words: its last ERROR line, else its
+    last line that is no warning (those go to the log, ``_warnings``) - an
+    address in it cut to its scheme and host (core/log.for_people): it is
+    shown to the person and logged."""
     lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
     for ln in reversed(lines):
         if ln.startswith("ERROR:"):
-            return ln[6:].strip()[:300]
-    return lines[-1][:300] if lines else ""
+            return for_people(ln[6:].strip()[:2000])[:300]
+    said = [ln for ln in lines if not ln.startswith("WARNING:")]
+    return for_people(said[-1][:2000])[:300] if said else ""
+
+
+def _warnings(text: str) -> list[str]:
+    """yt-dlp's last ``WARNINGS_KEPT`` warnings as the log may keep them:
+    every address cut to its scheme and host and what the log masks masked
+    (core/log.for_people), each cut to 300 characters."""
+    said = [ln.strip()[8:].strip() for ln in str(text or "").splitlines()
+            if ln.strip().startswith("WARNING:")]
+    return [for_people(w[:2000])[:300] for w in said[-WARNINGS_KEPT:] if w]
 
 
 #: The most yt-dlp may answer ``resolve`` with, read as it comes: a page's
@@ -430,16 +479,21 @@ def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
 
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
             timeout: float = 60.0) -> dict[str, Any]:
-    """Ask yt-dlp for the stream behind *url* (one stream with picture and
-    sound): {"url", "title", "live", "headers"}. For a libmpv without the
-    ytdl hook. The app's own copy is hashed against its mark first; while
-    offline mode refuses *url* nothing runs - yt-dlp goes to the page itself."""
+    """Ask yt-dlp for the stream behind *url* (``FORMAT``): {"url", "audio",
+    "title", "live", "headers"} - "url" the picture's address (or the one
+    stream with picture and sound, or sound alone), "audio" the sound's own
+    address where yt-dlp picked the two apart, else "" (``read_answer``).
+    For a libmpv without the ytdl hook. The app's own copy is hashed against
+    its mark first; while offline mode refuses *url* nothing runs - yt-dlp
+    goes to the page itself. A page that fails leaves yt-dlp's last
+    warnings in the log, scrubbed - never in what the person is told - and
+    says in the error's *no_runtime* that yt-dlp had no JavaScript runtime."""
     from . import offline
     if offline.refusal(url):
         raise YtdlpError("offline", "offline mode")
     if not _may_run(path):
         raise YtdlpError("checksum", "the app's copy changed since it was checked")
-    cmd = [path, "-J", "--no-playlist", "--no-warnings", "-f", FORMAT, "--", url]
+    cmd = [path, "-J", "--no-playlist", "-f", FORMAT, "--", url]
     try:
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:
@@ -448,26 +502,120 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         raise YtdlpError("failed", "an answer too large") from e
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         raise YtdlpError("missing", type(e).__name__) from e
-    if getattr(done, "returncode", 1) != 0:
-        raise YtdlpError("failed", _last_error(getattr(done, "stderr", "")))
+    said = getattr(done, "stderr", "") or ""
+    said = said.decode("utf-8", "replace") if isinstance(said, bytes) else str(said)
     try:
-        info = json.loads(getattr(done, "stdout", "") or "")
+        if getattr(done, "returncode", 1) != 0:
+            raise YtdlpError("failed", _last_error(said))
+        info = read_answer(getattr(done, "stdout", "") or "")
+        # Their tokens and the person's own IP address never in a log line:
+        # each named by its scheme and host alone from now on.
+        note_web(url, info["url"], info["audio"])
+        return info
+    except YtdlpError as e:
+        warned = _warnings(said)
+        if warned:
+            from .privacy import for_log
+            log.info("yt-dlp: what it warned of before the page failed: %s",
+                     for_log(" | ".join(warned)))
+        e.no_runtime = bool(_NO_RUNTIME.search(said))
+        raise
+
+
+def _address(value: Any) -> str:
+    """An http(s) address from yt-dlp's answer, or "": text of printable
+    ASCII with no space, a host, at most ``ADDRESS_MAX``, and never one a
+    source on the internet may not hand the player - this computer, a
+    link-local host, the home network (core/stream_address.refusal): the
+    pages yt-dlp is asked for are the internet's (``is_web_stream``).
+    Nothing else is handed to the player."""
+    if not isinstance(value, str) or not 0 < len(value) <= ADDRESS_MAX:
+        return ""
+    if not value.isascii() or not value.isprintable() or " " in value:
+        return ""
+    if stream_address.refusal(value, internet=True):
+        return ""
+    return value if _host(value) else ""
+
+
+def _sound_alone(fmt: dict) -> bool:
+    """A format of sound and no picture (yt-dlp's vcodec "none")."""
+    return fmt.get("vcodec") == "none" and fmt.get("acodec") != "none"
+
+
+def _picked(info: dict) -> tuple[str, str, list[Any]]:
+    """(the address to play, the sound's own address or "", the http_headers
+    to read, in order) of yt-dlp's pick: one format - its own ``url`` - or
+    two merged - ``requested_formats``, the picture's and the sound's, each
+    with its own ``url`` and ``http_headers``. One part alone is played as
+    the stream, sound alone too. ("", "", []) for anything else: more parts
+    than two, two that are not a picture and a sound, a part that is no
+    format, DASH's fragments (its address the manifest's) or whose address
+    is no http(s) one - never a picture played without the sound it was
+    picked with."""
+    parts = info.get("requested_formats")
+    if isinstance(parts, list) and parts:
+        if len(parts) > 2 or not all(isinstance(p, dict) and "fragments" not in p
+                                     for p in parts):
+            return "", "", []
+        sound = next((p for p in parts if _sound_alone(p)), None)
+        picture = next((p for p in parts if not _sound_alone(p)), None)
+        if len(parts) == 2 and (sound is None or picture is None):
+            return "", "", []
+        first = picture if picture is not None else sound
+        assert first is not None
+        stream = _address(first.get("url"))
+        other = sound if picture is not None and sound is not None else None
+        audio = _address(other.get("url")) if other is not None else ""
+        if not stream or (other is not None and not audio):
+            return "", "", []
+        return stream, audio, [info.get("http_headers"), first.get("http_headers"),
+                               other.get("http_headers") if other is not None else None]
+    return _address(info.get("url")), "", [info.get("http_headers")]
+
+
+def _headers_of(places: list[Any]) -> dict[str, str]:
+    """The first of *places* that is a set of headers, as a header may be
+    sent (core/playlist_extras.clean_header): names and values text, at most
+    HEADERS_MAX of them."""
+    from .playlist_extras import HEADERS_MAX, clean_header
+    for found in places:
+        if not isinstance(found, dict):
+            continue
+        out: dict[str, str] = {}
+        for k, v in itertools.islice(found.items(), _HEADERS_LOOKED):
+            got = clean_header(k, v) if isinstance(k, str) and isinstance(v, str) else None
+            if got is not None and len(out) < HEADERS_MAX:
+                out[got[0]] = got[1]
+        return out
+    return {}
+
+
+def _text(value: Any) -> str:
+    return " ".join(value[:_TEXT_MAX].split()) if isinstance(value, str) else ""
+
+
+def read_answer(text: str | bytes) -> dict[str, Any]:
+    """yt-dlp's ``-J`` answer read as from outside (AGENTS.md rule 5): JSON
+    no deeper than core/safe_json takes, the addresses http(s) alone
+    (``_picked``), the headers as a header may be sent (``_headers_of``), the
+    title words cut short, live only for a true ``is_live``. YtdlpError
+    ("failed") for an answer with nothing to play."""
+    try:
+        info = safe_json.loads(text)
     except ValueError as e:
         raise YtdlpError("failed", "no answer") from e
     if not isinstance(info, dict):
         raise YtdlpError("failed", "no answer")
-    stream = str(info.get("url") or "")
-    if not stream.lower().startswith(("http://", "https://")):
-        raise YtdlpError("failed", "no single stream")
-    headers = info.get("http_headers")
-    title = " ".join(str(info.get("title") or "").split())
-    who = " ".join(str(info.get("uploader") or info.get("channel") or "").split())
+    stream, audio, places = _picked(info)
+    if not stream:
+        raise YtdlpError("failed", "no stream to play")
+    title = _text(info.get("title"))
+    who = _text(info.get("uploader")) or _text(info.get("channel"))
     if who and title and who.casefold() not in title.casefold():
         title = f"{who} - {title}"
-    return {"url": stream, "title": (title or who)[:200],
-            "live": bool(info.get("is_live")),
-            "headers": {str(k): str(v) for k, v in headers.items()}
-            if isinstance(headers, dict) else {}}
+    return {"url": stream, "audio": audio, "title": (title or who)[:200],
+            "live": info.get("is_live") is True, "headers": _headers_of(places)}
 
 
 #: What a wrapper may hash the app's copy with, the first this system has:

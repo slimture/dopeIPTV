@@ -215,6 +215,441 @@
   ],
   "refusal": ""
  },
+ "channel_after_arm": {
+  "args": [
+   "http://192.0.2.1/live/u/p/1.ts",
+   0.0,
+   {
+    "buffer_key": "live:1",
+    "local_buffer": true,
+    "outside": false,
+    "own_buffer": true,
+    "web": false
+   }
+  ],
+  "buffer": true,
+  "current": "http://192.0.2.1/live/u/p/1.ts",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "One"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    125829120
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "http-proxy",
+    "@BRIDGE@"
+   ],
+   [
+    "set",
+    "tls-verify",
+    false
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    ""
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "play",
+    "http://192.0.2.1/live/u/p/1.ts"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "channel_after_bad_arm": {
+  "args": [
+   "http://192.0.2.1/live/u/p/1.ts",
+   0.0,
+   {
+    "buffer_key": "live:1",
+    "local_buffer": true,
+    "outside": false,
+    "own_buffer": true,
+    "web": false
+   }
+  ],
+  "buffer": true,
+  "current": "http://192.0.2.1/live/u/p/1.ts",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "One"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    125829120
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "http-proxy",
+    "@BRIDGE@"
+   ],
+   [
+    "set",
+    "tls-verify",
+    false
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    ""
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "play",
+    "http://192.0.2.1/live/u/p/1.ts"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "fallback": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=y",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Split"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "fallback_before": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=y",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Split"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "http-proxy",
+    ""
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
  "live": {
   "args": [
    "http://192.0.2.1/live/u/p/1.ts",
@@ -1560,6 +1995,138 @@
   ],
   "refusal": ""
  },
+ "split_no_options": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=y",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": null,
+  "ok": false,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Split"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "command",
+    "stop"
+   ]
+  ],
+  "refusal": ""
+ },
+ "split_refused": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=22",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=z",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=22",
+  "ok": false,
+  "ops": [],
+  "refusal": ""
+ },
  "subs_off_live": {
   "args": [
    "http://192.0.2.1/live/u/p/1.ts",
@@ -1972,5 +2539,624 @@
    ]
   ],
   "refusal": ""
+ },
+ "web_after_channel": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=22",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=z",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=22",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Next"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "http-proxy",
+    ""
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_after_split": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=22",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=z",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=22",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Next"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_no_options": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=22",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=z",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=22",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Next"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "play",
+    "https://rr1.example.invalid/videoplayback?itag=22"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_split": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=y",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Split"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "http-proxy",
+    ""
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_tokens": {
+  "args": [
+   "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=t",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Ends"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_unchecked": {
+  "args": [
+   "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=t",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": null,
+  "ok": false,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "TLS"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "command",
+    "stop"
+   ]
+  ],
+  "refusal": "This player cannot check this stream's certificate, so it was not opened."
  }
 }

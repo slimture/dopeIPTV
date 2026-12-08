@@ -3528,6 +3528,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "web_copy_address": {"en": "Copy address"},
     "web_opening": {"en": "Opening with yt-dlp…"},
     "web_play_failed": {"en": "yt-dlp could not open this page: it may be private, over or not live yet - or yt-dlp needs an update (Settings › Playback)."},
+    "web_play_no_runtime": {"en": "yt-dlp also said it found no JavaScript runtime, which YouTube now needs - installing Deno may help."},
     "web_rename": {"en": "Rename…"},
     "web_rename_prompt": {"en": "Name:"},
     "web_save_offer": {"en": "Save this address to your favorites? Click here."},

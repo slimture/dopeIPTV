@@ -2331,6 +2331,7 @@
   "web_copy_address": "주소 복사",
   "web_opening": "yt-dlp로 여는 중…",
   "web_play_failed": "yt-dlp가 이 페이지를 열지 못했습니다. 비공개이거나, 끝났거나, 아직 생방송이 아닐 수 있습니다. 아니면 yt-dlp 업데이트가 필요합니다(설정 › 재생).",
+  "web_play_no_runtime": "yt-dlp는 이제 YouTube에 필요한 JavaScript 런타임을 찾지 못했다고도 알렸으며, Deno를 설치하면 도움이 될 수 있습니다.",
   "web_rename": "이름 바꾸기…",
   "web_rename_prompt": "이름:",
   "web_save_offer": "이 주소를 즐겨찾기에 저장할까요? 여기를 클릭하세요.",

@@ -2331,6 +2331,7 @@
   "web_copy_address": "نسخ العنوان",
   "web_opening": "جارٍ الفتح عبر yt-dlp…",
   "web_play_failed": "تعذّر على yt-dlp فتح هذه الصفحة: قد تكون خاصة أو منتهية أو لم تبدأ بعد - أو أن yt-dlp يحتاج إلى تحديث (الإعدادات › التشغيل).",
+  "web_play_no_runtime": "قال yt-dlp أيضًا إنه لم يجد بيئة تشغيل JavaScript، وهي ما يحتاجه YouTube الآن - قد يفيد تثبيت Deno.",
   "web_rename": "إعادة التسمية…",
   "web_rename_prompt": "الاسم:",
   "web_save_offer": "هل تريد حفظ هذا العنوان في المفضلة؟ انقر هنا.",

@@ -28,6 +28,8 @@ import logging
 import os
 import re
 import sys
+import threading
+from collections import OrderedDict
 from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 log = logging.getLogger("dopeiptv")
@@ -271,6 +273,64 @@ def redact_url(url: object) -> str:
         return redact(text)
 
 
+#: The hosts of the web pages played and of every address yt-dlp resolved
+#: one to (note_web): a googlevideo address carries tokens and the person's
+#: own IP address in its query - a live stream's manifest in its path. A log
+#: line names an address on one of them by its scheme and host alone
+#: (web_site: core/privacy.url_for_log, and the filter for one that came
+#: raw, _address_masked), and mpv's word for a page, ytdl://, too. In memory
+#: alone, the newest WEB_KEPT.
+WEB_KEPT = 256
+_web_hosts: OrderedDict[str, None] = OrderedDict()
+_web_lock = threading.RLock()
+
+
+def _host_of(address: object) -> str:
+    try:
+        return urlsplit(str(address or "").strip()).hostname or ""
+    except ValueError:
+        return ""
+
+
+def note_web(*addresses: object) -> None:
+    """Addresses of a web page played (kind "web") or that yt-dlp resolved
+    one to: from now on a log line names any address on their hosts by its
+    scheme and host alone (web_site). mpv's ytdl:// word for a page is the
+    page's."""
+    for address in addresses:
+        text = str(address or "").strip()
+        host = _host_of(text[7:] if text[:7].lower() == "ytdl://" else text)
+        if not host:
+            continue
+        with _web_lock:
+            _web_hosts[host] = None
+            _web_hosts.move_to_end(host)
+            while len(_web_hosts) > WEB_KEPT:
+                _web_hosts.popitem(last=False)
+
+
+def forget_web() -> None:
+    """The web pages' hosts let go (the tests)."""
+    with _web_lock:
+        _web_hosts.clear()
+
+
+def web_site(address: object) -> str | None:
+    """*address* as a log line names it when it is a web page's (note_web,
+    or mpv's ytdl:// word for one): its scheme and host alone - no path, no
+    query. None for any other address."""
+    text = str(address or "").strip()
+    if text[:7].lower() == "ytdl://":
+        inner = text[7:]
+        return "ytdl://" + (_site_of(inner) if "://" in inner else "…")
+    host = _host_of(text)
+    if not host:
+        return None
+    with _web_lock:
+        known = host in _web_hosts
+    return _site_of(text) if known else None
+
+
 def _masked_pair(pair: str) -> str:
     key, eq, value = pair.partition("=")
     if not eq:
@@ -290,6 +350,9 @@ def _address_masked(url: str) -> str:
     while end and url[end - 1] in ".,;:!?":
         end -= 1                             # the sentence's, not the address's
     url, tail = url[:end], url[end:]
+    site = web_site(url)
+    if site is not None:
+        return site + tail                   # a web page's: its host alone
     try:
         parts = urlsplit(url)
     except ValueError:

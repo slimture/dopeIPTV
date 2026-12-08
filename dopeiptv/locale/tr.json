@@ -2331,6 +2331,7 @@
   "web_copy_address": "Adresi kopyala",
   "web_opening": "yt-dlp ile açılıyor…",
   "web_play_failed": "yt-dlp bu sayfayı açamadı: gizli, bitmiş ya da henüz canlı olmayabilir; ya da yt-dlp'nin güncellenmesi gerekiyor (Ayarlar › Oynatma).",
+  "web_play_no_runtime": "yt-dlp ayrıca YouTube'un artık ihtiyaç duyduğu bir JavaScript çalışma ortamı bulamadığını söyledi; Deno'yu kurmak işe yarayabilir.",
   "web_rename": "Yeniden adlandır…",
   "web_rename_prompt": "Ad:",
   "web_save_offer": "Bu adres favorilerinize kaydedilsin mi? Buraya tıklayın.",

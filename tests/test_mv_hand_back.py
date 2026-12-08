@@ -182,3 +182,127 @@ def test_the_titles_kept_for_the_hand_back_are_bounded():
         h._last_playback = {"url": f"u{n}", "key": n, "kind": "movie"}
         h._mv_note_docked(f"u{n}", "t")
     assert len(h._mv_docked) == h.MV_DOCKED_MAX and "u0" not in h._mv_docked
+
+
+# -- a web page's sound and headers go with its picture to a cell and back ----------
+
+PIC = "https://rr1.example.googlevideo.com/videoplayback?itag=137"
+SOUND = "https://rr1.example.googlevideo.com/videoplayback?itag=140"
+HEADERS = {"Referer": "https://www.youtube.com/", "User-Agent": "Mozilla/5.0"}
+
+
+class _WebPlayer:
+    current_url = PIC
+    _web_file = (SOUND, dict(HEADERS))
+
+    def __init__(self):
+        self.armed = []
+
+    def set_web_file(self, audio, headers):
+        self.armed.append((audio, dict(headers)))
+
+
+def test_a_web_page_sent_from_the_window_comes_back_with_its_sound_and_headers():
+    """The window's own pick of a page (mw_webstreams._web_pick) may be
+    another page's by the time multiview closes: what went to the cell is
+    kept with the title and armed again for that picture alone."""
+    from dopeiptv.ui.mw_webstreams import _WebStreamsMixin
+    h = _Lister()
+    h.player = _WebPlayer()
+    h._last_playback = {"url": PIC, "title": "A Trailer", "key": "https://www.youtube.com/watch?v=x",
+                        "kind": "web", "item": {"name": "A Trailer"}}
+    h._mv_note_docked(PIC, "A Trailer")
+    assert h._mv_docked[PIC]["web_file"] == (SOUND, HEADERS)
+    h._web_pick = {"url": "https://other.example/v.mp4", "audio": "https://other.example/a.m4a",
+                   "headers": {}}
+    h.player = _Player()                        # the window's player let go for the cell
+    h._mv_back = h._mv_hand_back_pick(_Win([_Cell(PIC, muted=False, duration=120.0)]))
+    h._mv_hand_back_due()
+    assert h.seen[-1]["kind"] == "web" and h.seen[-1]["url"] == PIC
+    assert h._web_pick == {"url": PIC, "audio": SOUND, "headers": HEADERS}
+    # The start's own arm (main_window._play_open) takes it for that picture.
+    h.player = _WebPlayer()
+    _WebStreamsMixin._web_arm(h, PIC, "web")
+    assert h.player.armed == [(SOUND, HEADERS)]
+    # A film sent to a cell sets no pick of a page.
+    h2 = _Lister()
+    h2.player = _WebPlayer()
+    h2._last_playback = {"url": "http://x/movie/1.mkv", "key": "vod-1", "kind": "movie"}
+    h2._mv_note_docked("http://x/movie/1.mkv", "F")
+    h2.player = _Player()
+    h2._mv_back = h2._mv_hand_back_pick(_Win([_Cell("http://x/movie/1.mkv", muted=False,
+                                                     duration=99.0)]))
+    h2._mv_hand_back_due()
+    assert getattr(h2, "_web_pick", None) is None and h2.seen[-1]["kind"] == "movie"
+
+
+class _CoreMpv(dict):
+    """A cell's mpv: what it was told, and whether it takes a file's options."""
+
+    def __init__(self, takes=True):
+        super().__init__()
+        self.takes = takes
+        self.ops: list = []
+
+    def play(self, url):
+        self.ops.append(("play", url))
+
+    def command(self, *args):
+        if args[0] == "loadfile" and len(args) > 2 and not self.takes:
+            raise SystemError("this libmpv takes no options for a file")
+        self.ops.append(args)
+
+
+def _web_cell(m, web_file):
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.multiview_cell import _MultiviewCell
+    cell = _MultiviewCell.__new__(_MultiviewCell)     # its mpv only, no GL surface
+    cell.video = SimpleNamespace(mpv=m, show=lambda: None)
+    cell.title, cell._ts_capable, cell._muted = "A Trailer", False, True
+    cell._want_aid = cell._want_sid = None
+    cell._nerd_applied = False
+    cell._live_url = PIC
+    cell._web_file = web_file
+    return cell
+
+
+@pytest.fixture
+def _no_proxy(monkeypatch):
+    pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtWidgets import QApplication
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    return QApplication.instance() or QApplication([])
+
+
+def test_a_cell_plays_a_web_pages_picture_with_its_sound_and_headers(_no_proxy):
+    m = _CoreMpv()
+    cell = _web_cell(m, (SOUND, dict(HEADERS)))
+    assert cell._mpv_play(PIC)
+    load = [op for op in m.ops if op[0] == "loadfile"]
+    assert len(load) == 1 and load[0][1] == PIC and ("play", PIC) not in m.ops
+    opts = load[0][-1]
+    assert "audio-files-append=" in opts and SOUND in opts
+    assert "referrer=" in opts and "user-agent=" in opts
+    # Another address through the same cell (an archive's): never with them.
+    m.ops.clear()
+    assert cell._mpv_play("https://rr1.example.googlevideo.com/other")
+    assert ("play", "https://rr1.example.googlevideo.com/other") in m.ops
+    assert not [op for op in m.ops if op[0] == "loadfile"]
+    # No page's file: played as before.
+    m.ops.clear()
+    plain = _web_cell(m, None)
+    assert plain._mpv_play(PIC) and ("play", PIC) in m.ops
+
+
+def test_a_cell_never_plays_a_web_pages_picture_without_its_sound(_no_proxy):
+    """A libmpv that takes no options for a file: the picture is not played
+    alone - stopped, the cell says it did not start."""
+    m = _CoreMpv(takes=False)
+    assert _web_cell(m, (SOUND, dict(HEADERS)))._mpv_play(PIC) is False
+    assert ("play", PIC) not in m.ops and ("stop",) in m.ops
+    # Headers alone, no sound apart: the picture plays as it would anyway.
+    m = _CoreMpv(takes=False)
+    assert _web_cell(m, ("", dict(HEADERS)))._mpv_play(PIC)
+    assert ("play", PIC) in m.ops
