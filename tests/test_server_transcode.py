@@ -248,3 +248,34 @@ def test_a_device_that_plays_none_of_it_is_told_so(library):
     status, _h, body = Client(api, token).call("POST", f"/api/v1/library/items/{clip['id']}/play",
                                                {"can": ["mp4", "hevc", "aac"]})
     assert status == 415 and body["error"]["code"] == "cannot_play"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script for ffmpeg")
+def test_a_play_still_starting_says_so_and_never_looks_missing(library, tmp_path, monkeypatch):
+    api, work = library
+    slow = tmp_path / "slow-ffmpeg"
+    slow.write_text("#!/bin/sh\nexec sleep 30\n")
+    slow.chmod(0o755)
+    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: str(slow),
+                                 probe=lambda _f, _p: MKV_MPEG2, encoder=lambda: "libx264")
+    monkeypatch.setattr(st, "FIRST_WAIT_S", 0.3)
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    clip = _film(api, token, "Clip")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
+                              {"can": sorted(APPLE)})
+    assert status == 201 and play["how"] == "hls" and play["making"] is True
+    assert play["done"] is False, "making and done are true or false"
+    url = play["url"]
+    assert url.startswith(f"/api/v1/library/play/{play['play']}/") and url.endswith("/index.m3u8")
+    started = time.monotonic()
+    status, headers, body = _raw(api, "GET", url)
+    assert status == 503 and headers["Retry-After"] == str(st.STARTING_RETRY_S), body
+    assert b'"starting"' in body and time.monotonic() - started < 5, "a short wait, then said"
+    status, headers, _b = _raw(api, "GET", url.replace("index.m3u8", "init.mp4"))
+    assert status == 503 and headers["Retry-After"] == "2"
+    status, _h, _b = _raw(api, "GET", url.replace("index.m3u8", "seg00000.m4s"))
+    assert status == 404, "a segment not made yet is no start to wait for"
+    c.call("DELETE", f"/api/v1/library/play/{play['play']}")
+    status, _h, _b = _raw(api, "GET", url)
+    assert status == 404, "a play that is gone is gone"

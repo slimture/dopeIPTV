@@ -818,7 +818,9 @@ def by_key(h: Any, route: str, method: str) -> bool:
     """``GET library/play/<id>/<key>/<name>`` (``HEAD`` too): a play's file
     or HLS opened by its own key alone, as a session's stream is
     (server_sessions.by_key): a wrong key for a play there is is a 401
-    counted as a wrong token; a play that is gone a 404, never counted."""
+    counted as a wrong token; a play that is gone a 404, never counted; its
+    playlist or init segment while ffmpeg still starts a 503 ``starting``
+    with Retry-After (server_transcode.STARTS)."""
     if not route.startswith("library/play/"):
         return False
     bits = route[len("library/play/"):].split("/")
@@ -862,6 +864,9 @@ def by_key(h: Any, route: str, method: str) -> bool:
     if path is None:
         if play.failed:
             raise _api_error(502, play.failed, "the server could not convert the file")
+        if name in st.STARTS and play.making:
+            raise _api_error(503, "starting", "the server is still starting this play",
+                             headers={"Retry-After": str(st.STARTING_RETRY_S)})
         raise _api_error(404, "not_found", "not made yet")
     from . import server_rec
     server_rec.serve_file(h, _HlsFile(path), head,

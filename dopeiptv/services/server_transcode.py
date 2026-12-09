@@ -27,7 +27,11 @@ reads the file alone (``-protocol_whitelist file``, ``file:`` before the
 path, so no name reads as an option) and writes fMP4 segments of
 ``SEGMENT_S`` seconds and an EVENT playlist into a folder of the play's own
 - 0700 in the app's cache, ``FOLDER``, swept of what a crash left at start -,
-removed with the play. At most ``CONVERT_MAX`` conversions and
+removed with the play. The playlist is waited for up to ``FIRST_WAIT_S``
+while ffmpeg starts, and past that - ffmpeg still at work - its device is
+told to ask again (``STARTS``: a 503 ``starting`` with Retry-After
+``STARTING_RETRY_S``), so a slow computer is not taken for a missing file;
+a segment not made yet is not waited for. At most ``CONVERT_MAX`` conversions and
 ``REMUX_MAX`` remuxes at once (a 503 with Retry-After beyond); one stopped
 when the disk there has less than ``DISK_FLOOR`` free. ``start`` begins it
 that many seconds in (a resume point, a seek past what is made); a device
@@ -66,7 +70,10 @@ PROBE_MAX = 256 * 1024
 PROBES_KEPT = 500
 SEGMENT_S = 6
 IDLE_S = 120.0
-FIRST_WAIT_S = 20.0
+FIRST_WAIT_S = 5.0
+#: What a device is told to ask for again while ffmpeg starts, and in how long.
+STARTS = ("index.m3u8", "init.mp4")
+STARTING_RETRY_S = 2
 CONVERT_MAX = 1
 REMUX_MAX = 2
 DISK_FLOOR = 2 * 1024 ** 3
@@ -611,10 +618,12 @@ def view(play: Play) -> dict[str, Any]:
 
 
 def wait_for(play: Play, name: str, clock: Callable[[], float] = time.monotonic,
-             wait: float = FIRST_WAIT_S) -> str | None:
+             wait: float | None = None) -> str | None:
     """The path of *name* in *play*'s folder once ffmpeg wrote it - the
-    playlist waited for up to *wait* while ffmpeg starts -, or None."""
+    playlist waited for up to *wait* (FIRST_WAIT_S) while ffmpeg starts -,
+    or None."""
     path = os.path.join(play.folder, name)
+    wait = FIRST_WAIT_S if wait is None else wait
     deadline = clock() + (wait if name == "index.m3u8" else 0.0)
     while True:
         if os.path.isfile(path) and not os.path.islink(path):

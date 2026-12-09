@@ -2668,9 +2668,14 @@ TV - asks for a play:
   device ends it, when the device is revoked or the file no longer shared
   with it, or with the server. Its folder (0700, in the app's cache) goes
   with it; what a crash left is swept at the next start.
-- A segment not made yet is waited for up to 20 s, then `404`; a play whose
-  conversion failed answers `502 convert_failed` (`disk_full` when the disk
-  filled meanwhile). At most one conversion and
+- The playlist is waited for up to 5 s while ffmpeg starts; past that, while
+  ffmpeg is still at work, the playlist and `init.mp4` answer `503 starting`
+  with `Retry-After: 2`, so the device shows that it is preparing and asks
+  again - a slow computer is never taken for a missing file. A segment not
+  made yet is not waited for (`404`; the EVENT playlist lists only what is
+  made). `404` otherwise means the play is gone; a play whose conversion
+  failed answers `502 convert_failed` (`disk_full` when the disk filled
+  meanwhile). At most one conversion and
   two remuxes run at once (`503` with `Retry-After: 30` beyond); none starts,
   and a running one stops, when the cache's disk has less than 2 GB free
   (`507`).
