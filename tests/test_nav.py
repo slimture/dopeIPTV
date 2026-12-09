@@ -168,7 +168,7 @@ pump(10)
 
 # -- the order: the places, a hairline, the lower places, the foot ------------
 upper = ["mitt", "live", "vod", "series", "guide", "search"]
-lower = ["local", "radio", "rec", "dl"]
+lower = ["local", "music", "radio", "rec", "dl"]
 assert list(w.nav_btns) == upper + lower, list(w.nav_btns)
 assert not ({"home", "fav", "watchlist", "history", "watched"} & set(w.nav_btns))
 content = w._side      # the part that scrolls and the foot under it

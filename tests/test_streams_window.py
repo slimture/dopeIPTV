@@ -66,9 +66,9 @@ def names():
 
 w.resize(1200, 800)
 w.show()
-# -- the place, beside Local files ------------------------------------------------
+# -- the place, under Local files and Music ---------------------------------------
 keys = list(w.nav_btns)
-assert keys.index("radio") == keys.index("local") + 1, keys
+assert keys.index("radio") == keys.index("music") + 1 == keys.index("local") + 2, keys
 w._on_nav_clicked("radio")
 assert w.mode == "radio" and w.cat_list.count() == 8   # Podcasts last
 assert w.cat_list.item(7).data(Qt.ItemDataRole.UserRole) == "__podcasts__"

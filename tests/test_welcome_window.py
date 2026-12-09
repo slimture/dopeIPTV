@@ -280,6 +280,10 @@ elif SCENARIO == "m3u_sv":
 elif SCENARIO == "demo":
     QTest.mouseClick(ov._w_demo, Qt.MouseButton.LeftButton)
     settle(lambda: not ov.isVisible(), what="the guide gone")
+    # Its list in first, as the other scenarios have it before the foot:
+    # the place it opens on takes the keys once that is in - later on a
+    # loaded machine than the Tab tried below.
+    settle(lambda: w.list_model.rowCount() == 6, what="every channel on All")
     foot_after("the demo")
     assert isinstance(w.client, DemoClient) and w.windowTitle().startswith(tr("demo_title"))
     assert privacy.keeping_nothing()

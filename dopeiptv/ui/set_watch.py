@@ -336,8 +336,11 @@ def build_audio(ctx: SettingsContext) -> None:
             win.player.set_night_mode(night_box.isChecked())
         if chvol_box.isChecked() != channel_volume.enabled(win.settings):
             put(channel_volume.SWITCH, flag(chvol_box))     # on and never set: no setting
-        put(np_keys.LEVEL_KEY, flag(level_box))
-        put(np_keys.COVER_KEY, flag(cover_box))
+        # On and never set: no setting, as the switches above.
+        if level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
+            put(np_keys.LEVEL_KEY, flag(level_box))
+        if cover_box.isChecked() != is_on(np_keys.COVER_KEY, "true"):
+            put(np_keys.COVER_KEY, flag(cover_box))
         if np_keys.LEVEL_KEY in changed and win.player:
             lp = getattr(win, "_last_playback", None) or {}
             win._np_level(lp.get("url"), False)
@@ -569,15 +572,17 @@ def _wake_card(win, d, c):
         run_async(win.pool, win.rec.wake_check, checked, failed)
     box.toggled.connect(lambda _on: say())
     win.rec.wake_changed.connect(say)
-    d.destroyed.connect(lambda *_: _let_go(win.rec.wake_changed, say))
+    d.destroyed.connect(lambda *_: _let_go(lambda: win.rec.wake_changed, say))
     say()
     return box
 
 
-def _let_go(signal, slot) -> None:
+def _let_go(signal_of, slot) -> None:
+    # The signal looked up here, inside the try: the recorder may be gone
+    # first as the window closes, and reading its signal then raised.
     try:
-        signal.disconnect(slot)
-    except (TypeError, RuntimeError):
+        signal_of().disconnect(slot)
+    except (TypeError, RuntimeError, AttributeError):
         pass
 
 

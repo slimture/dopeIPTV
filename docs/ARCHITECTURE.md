@@ -705,7 +705,8 @@ and `providers`; `services` builds on `providers`/`core` but never
 imports `ui`; `media` and `providers` may use `core`; `core` depends on
 nothing above it.  (The cross-edges are the player's overlays -
 `media.embedded`, `media.loading_overlay`, `media.audio_effects` (the
-visualiser) and `media.sleep_timer` (the number typed) - -> `ui.theme`
+visualiser), `media.sleep_timer` (the number typed) and
+`media.now_playing` (the cover while only sound plays) - -> `ui.theme`
 for their colours, and `media.players`, `media.sleep_timer` and
 `media.teletext_subs` -> `ui.message_box` for what they tell or ask (an
 external player not found, the sleep timer's minutes, a teletext page),
