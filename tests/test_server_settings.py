@@ -147,10 +147,13 @@ def test_only_what_changed_is_stored(admin):
 def test_a_new_port_is_moved_to_and_the_api_port_never(admin):
     home, api, _settings, saving, c, _did = admin
     port = api.port
-    status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": 40123})
-    assert status == 200 and saving.calls[0] == {hs.K_PORT: "40123"}
+    # A port nobody holds now: a fixed one may be another test's connection
+    # while the suite runs in parts at once.
+    new = _free_port()
+    status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
+    assert status == 200 and saving.calls[0] == {hs.K_PORT: str(new)}
     time.sleep(0.7)
-    assert ("move", 40123) in saving.calls and api.port == port
+    assert ("move", new) in saving.calls and api.port == port
 
 
 def test_a_port_of_the_api_or_another_of_the_app_s_servers_is_refused(admin):
