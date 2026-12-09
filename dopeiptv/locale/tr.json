@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Dosya oraya kaydedilemedi.",
   "srv_lib_card": "Dosyalarınız",
   "srv_lib": "Dosyalarımı paylaş",
-  "srv_lib_hint": "Eşlenmiş cihazlar seçtiğiniz klasörlerdeki videoları oynatır.",
-  "srv_lib_ask": "Bu sunucuyla eşlenmiş cihazlar, seçtiğiniz klasörlerdeki her videoyu oynatabilir – bu bilgisayardaki başka hiçbir şeyi değil. Çocuk cihazı yalnızca çocuklar için işaretlediğiniz klasörleri görür.\n\nDosyalarınız paylaşılsın mı?",
+  "srv_lib_hint": "Eşlenmiş cihazlar ve onun girişlerinden birini kullanan IPTV uygulamaları seçtiğiniz klasörlerdeki videoları oynatır.",
+  "srv_lib_ask": "Bu sunucuyla eşlenmiş cihazlar ve onun girişlerinden birini kullanan IPTV uygulamaları seçtiğiniz klasörlerdeki her videoyu oynatabilir – bu bilgisayarda başka hiçbir şeyi değil. Çocuk cihazı veya çocuk girişi yalnızca çocuklar için işaretlediğiniz klasörleri görür.\n\nDosyalarınız paylaşılsın mı?",
   "srv_lib_folders": "Paylaşılan klasörler",
   "srv_lib_add": "Klasör ekle…",
   "srv_lib_add_title": "Bir klasör paylaş",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Müzik için eşit ses düzeyi",
   "set_music_level_hint": "Kendi şarkıların, etiketlerindeki ReplayGain değerlerine göre aynı seste çalar. Dosyalar değişmez.",
   "set_music_cover": "Kapağı ve şarkı sözlerini göster",
-  "set_music_cover_hint": "Müzik ve radyo, görüntünün yerinde kapağı, şarkıyı ve sözlerini gösterir. Kapalıyken oynatıcının seçenekler menüsü bir görselleştirme sunar."
+  "set_music_cover_hint": "Müzik ve radyo, görüntünün yerinde kapağı, şarkıyı ve sözlerini gösterir. Kapalıyken oynatıcının seçenekler menüsü bir görselleştirme sunar.",
+  "xt_lib_label": "Dosyalarım"
 }

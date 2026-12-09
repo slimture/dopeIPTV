@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Die Datei konnte dort nicht gespeichert werden.",
   "srv_lib_card": "Deine Dateien",
   "srv_lib": "Meine Dateien freigeben",
-  "srv_lib_hint": "Gekoppelte Geräte spielen die Videos in den Ordnern, die du wählst.",
-  "srv_lib_ask": "Mit diesem Server gekoppelte Geräte können dann jedes Video in den gewählten Ordnern abspielen – sonst nichts auf diesem Computer. Ein Kindergerät sieht nur die Ordner, die du für Kinder markierst.\n\nDeine Dateien freigeben?",
+  "srv_lib_hint": "Gekoppelte Geräte und IPTV-Apps mit einer seiner Anmeldungen spielen die Videos in den Ordnern, die du wählst.",
+  "srv_lib_ask": "Mit diesem Server gekoppelte Geräte und IPTV-Apps mit einer seiner Anmeldungen können dann jedes Video in den gewählten Ordnern abspielen – sonst nichts auf diesem Computer. Ein Kindergerät oder eine Kinderanmeldung sieht nur die Ordner, die du für Kinder markierst.\n\nDeine Dateien freigeben?",
   "srv_lib_folders": "Freigegebene Ordner",
   "srv_lib_add": "Ordner hinzufügen…",
   "srv_lib_add_title": "Einen Ordner freigeben",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Gleiche Lautstärke für Musik",
   "set_music_level_hint": "Deine eigenen Titel spielen gleich laut, nach den ReplayGain-Werten in ihren Tags. Die Dateien bleiben unverändert.",
   "set_music_cover": "Cover und Liedtext zeigen",
-  "set_music_cover_hint": "Musik und Radio zeigen Cover, Titel und Liedtext dort, wo sonst das Bild ist. Aus bietet das Optionsmenü des Players eine Visualisierung."
+  "set_music_cover_hint": "Musik und Radio zeigen Cover, Titel und Liedtext dort, wo sonst das Bild ist. Aus bietet das Optionsmenü des Players eine Visualisierung.",
+  "xt_lib_label": "Meine Dateien"
 }

@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Non è stato possibile salvare il file lì.",
   "srv_lib_card": "I tuoi file",
   "srv_lib": "Condividi i miei file",
-  "srv_lib_hint": "I dispositivi associati riproducono i video nelle cartelle che scegli.",
-  "srv_lib_ask": "I dispositivi associati a questo server potranno riprodurre ogni video delle cartelle che scegli, e nient’altro di questo computer. Un dispositivo per bambini vede solo le cartelle che segni per i bambini.\n\nCondividere i tuoi file?",
+  "srv_lib_hint": "I dispositivi associati e le app IPTV con uno dei suoi accessi riproducono i video nelle cartelle che scegli.",
+  "srv_lib_ask": "I dispositivi associati a questo server e le app IPTV con uno dei suoi accessi potranno allora riprodurre ogni video nelle cartelle che scegli – nient’altro su questo computer. Un dispositivo o un accesso per bambini vede solo le cartelle che segni per i bambini.\n\nCondividere i tuoi file?",
   "srv_lib_folders": "Cartelle condivise",
   "srv_lib_add": "Aggiungi cartella…",
   "srv_lib_add_title": "Condividi una cartella",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Volume uniforme per la musica",
   "set_music_level_hint": "I tuoi brani suonano allo stesso volume, secondo i valori ReplayGain nei loro tag. I file non vengono modificati.",
   "set_music_cover": "Mostra copertina e testo",
-  "set_music_cover_hint": "Musica e radio mostrano copertina, brano e testo al posto dell'immagine. Disattivato, il menu opzioni del lettore offre una visualizzazione."
+  "set_music_cover_hint": "Musica e radio mostrano copertina, brano e testo al posto dell'immagine. Disattivato, il menu opzioni del lettore offre una visualizzazione.",
+  "xt_lib_label": "I miei file"
 }

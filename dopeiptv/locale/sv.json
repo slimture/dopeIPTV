@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Filen kunde inte sparas där.",
   "srv_lib_card": "Dina filer",
   "srv_lib": "Dela mina filer",
-  "srv_lib_hint": "Parade enheter spelar videorna i mapparna du väljer.",
-  "srv_lib_ask": "Enheter som är parade med den här servern kan då spela alla videor i mapparna du väljer – inget annat på den här datorn. En barnenhet ser bara mapparna du markerar för barn.\n\nDela dina filer?",
+  "srv_lib_hint": "Parade enheter och IPTV-appar med en av dess inloggningar spelar videorna i mapparna du väljer.",
+  "srv_lib_ask": "Enheter som är parade med den här servern och IPTV-appar med en av dess inloggningar kan då spela alla videor i mapparna du väljer – inget annat på den här datorn. En barnenhet eller barninloggning ser bara mapparna du markerar för barn.\n\nDela dina filer?",
   "srv_lib_folders": "Delade mappar",
   "srv_lib_add": "Lägg till mapp…",
   "srv_lib_add_title": "Dela en mapp",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Jämn ljudnivå för musik",
   "set_music_level_hint": "Dina egna låtar spelas lika högt, utifrån ReplayGain-värdena i deras taggar. Filerna ändras inte.",
   "set_music_cover": "Visa omslag och låttext",
-  "set_music_cover_hint": "Musik och radio visar omslaget, låten och dess text där bilden annars är. Av erbjuder spelarens alternativmeny en visualisering."
+  "set_music_cover_hint": "Musik och radio visar omslaget, låten och dess text där bilden annars är. Av erbjuder spelarens alternativmeny en visualisering.",
+  "xt_lib_label": "Mina filer"
 }

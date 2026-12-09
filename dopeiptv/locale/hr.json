@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Datoteka se nije mogla spremiti tamo.",
   "srv_lib_card": "Vaše datoteke",
   "srv_lib": "Dijeli moje datoteke",
-  "srv_lib_hint": "Upareni uređaji reproduciraju videozapise iz mapa koje odaberete.",
-  "srv_lib_ask": "Uređaji upareni s ovim poslužiteljem tada mogu reproducirati svaki videozapis iz odabranih mapa – ništa drugo s ovog računala. Dječji uređaj vidi samo mape koje označite za djecu.\n\nDijeliti vaše datoteke?",
+  "srv_lib_hint": "Upareni uređaji i IPTV aplikacije s jednom od njegovih prijava reproduciraju videozapise iz mapa koje odaberete.",
+  "srv_lib_ask": "Uređaji upareni s ovim poslužiteljem i IPTV aplikacije s jednom od njegovih prijava tada mogu reproducirati svaki videozapis u mapama koje odaberete – ništa drugo na ovom računalu. Dječji uređaj ili dječja prijava vidi samo mape koje označite za djecu.\n\nDijeliti vaše datoteke?",
   "srv_lib_folders": "Dijeljene mape",
   "srv_lib_add": "Dodaj mapu…",
   "srv_lib_add_title": "Dijeli mapu",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Ujednačena glasnoća glazbe",
   "set_music_level_hint": "Vaše pjesme sviraju jednako glasno, prema ReplayGain vrijednostima u oznakama. Datoteke se ne mijenjaju.",
   "set_music_cover": "Prikaži omot i tekst",
-  "set_music_cover_hint": "Glazba i radio prikazuju omot, pjesmu i tekst ondje gdje bi bila slika. Isključeno, izbornik opcija playera nudi vizualizaciju."
+  "set_music_cover_hint": "Glazba i radio prikazuju omot, pjesmu i tekst ondje gdje bi bila slika. Isključeno, izbornik opcija playera nudi vizualizaciju.",
+  "xt_lib_label": "Moje datoteke"
 }

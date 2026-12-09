@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Não foi possível guardar o ficheiro aí.",
   "srv_lib_card": "Seus arquivos",
   "srv_lib": "Compartilhar meus arquivos",
-  "srv_lib_hint": "Dispositivos pareados reproduzem os vídeos das pastas que você escolher.",
-  "srv_lib_ask": "Os dispositivos pareados com este servidor poderão reproduzir qualquer vídeo das pastas que você escolher – nada mais deste computador. Um dispositivo infantil vê só as pastas marcadas para crianças.\n\nCompartilhar seus arquivos?",
+  "srv_lib_hint": "Dispositivos pareados e apps de IPTV com um dos seus logins reproduzem os vídeos das pastas que você escolher.",
+  "srv_lib_ask": "Os dispositivos pareados com este servidor e os apps de IPTV com um dos seus logins poderão reproduzir todos os vídeos das pastas que você escolher – nada mais neste computador. Um dispositivo ou login infantil vê só as pastas que você marcar para crianças.\n\nCompartilhar seus arquivos?",
   "srv_lib_folders": "Pastas compartilhadas",
   "srv_lib_add": "Adicionar pasta…",
   "srv_lib_add_title": "Compartilhar uma pasta",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Volume uniforme para música",
   "set_music_level_hint": "As suas músicas tocam com o mesmo volume, pelos valores ReplayGain nas etiquetas. Os arquivos não são alterados.",
   "set_music_cover": "Mostrar capa e letra",
-  "set_music_cover_hint": "Música e rádio mostram a capa, a música e a letra no lugar da imagem. Desligado, o menu de opções do player oferece uma visualização."
+  "set_music_cover_hint": "Música e rádio mostram a capa, a música e a letra no lugar da imagem. Desligado, o menu de opções do player oferece uma visualização.",
+  "xt_lib_label": "Meus arquivos"
 }

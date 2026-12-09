@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Le fichier n'a pas pu être enregistré à cet endroit.",
   "srv_lib_card": "Vos fichiers",
   "srv_lib": "Partager mes fichiers",
-  "srv_lib_hint": "Les appareils associés lisent les vidéos des dossiers que vous choisissez.",
-  "srv_lib_ask": "Les appareils associés à ce serveur pourront alors lire toutes les vidéos des dossiers que vous choisissez – rien d’autre sur cet ordinateur. Un appareil enfant ne voit que les dossiers marqués pour les enfants.\n\nPartager vos fichiers ?",
+  "srv_lib_hint": "Les appareils associés et les apps IPTV avec l’un de ses identifiants lisent les vidéos des dossiers que vous choisissez.",
+  "srv_lib_ask": "Les appareils associés à ce serveur et les apps IPTV avec l’un de ses identifiants pourront alors lire toutes les vidéos des dossiers que vous choisissez – rien d’autre sur cet ordinateur. Un appareil ou un identifiant enfant ne voit que les dossiers que vous marquez pour les enfants.\n\nPartager vos fichiers ?",
   "srv_lib_folders": "Dossiers partagés",
   "srv_lib_add": "Ajouter un dossier…",
   "srv_lib_add_title": "Partager un dossier",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Volume égal pour la musique",
   "set_music_level_hint": "Vos propres titres sont lus au même volume, d'après les valeurs ReplayGain de leurs tags. Les fichiers ne sont pas modifiés.",
   "set_music_cover": "Afficher la pochette et les paroles",
-  "set_music_cover_hint": "La musique et la radio affichent la pochette, le titre et ses paroles à la place de l'image. Désactivé, le menu d'options du lecteur propose une visualisation."
+  "set_music_cover_hint": "La musique et la radio affichent la pochette, le titre et ses paroles à la place de l'image. Désactivé, le menu d'options du lecteur propose une visualisation.",
+  "xt_lib_label": "Mes fichiers"
 }

@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Faili haikuweza kuhifadhiwa hapo.",
   "srv_lib_card": "Faili zako",
   "srv_lib": "Shiriki faili zangu",
-  "srv_lib_hint": "Vifaa vilivyooanishwa hucheza video zilizo kwenye folda unazochagua.",
-  "srv_lib_ask": "Vifaa vilivyooanishwa na seva hii vitaweza kucheza kila video katika folda unazochagua – si kitu kingine kwenye kompyuta hii. Kifaa cha mtoto huona folda unazoweka alama kwa ajili ya watoto pekee.\n\nUshiriki faili zako?",
+  "srv_lib_hint": "Vifaa vilivyooanishwa na programu za IPTV zenye mojawapo ya kuingia kwake hucheza video zilizo kwenye folda unazochagua.",
+  "srv_lib_ask": "Vifaa vilivyooanishwa na seva hii na programu za IPTV zenye mojawapo ya kuingia kwake vitaweza kucheza kila video kwenye folda unazochagua - hakuna kingine kwenye kompyuta hii. Kifaa au kuingia kwa mtoto huona tu folda unazoweka alama kwa ajili ya watoto.\n\nShiriki faili zako?",
   "srv_lib_folders": "Folda zinazoshirikiwa",
   "srv_lib_add": "Ongeza folda…",
   "srv_lib_add_title": "Shiriki folda",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Sauti sawa kwa muziki",
   "set_music_level_hint": "Nyimbo zako hucheza kwa sauti sawa, kutokana na thamani za ReplayGain kwenye lebo zake. Faili hazibadilishwi.",
   "set_music_cover": "Onyesha jalada na maneno",
-  "set_music_cover_hint": "Muziki na redio huonyesha jalada, wimbo na maneno yake mahali pa picha. Ukizimwa, menyu ya chaguo za kicheza hutoa taswira."
+  "set_music_cover_hint": "Muziki na redio huonyesha jalada, wimbo na maneno yake mahali pa picha. Ukizimwa, menyu ya chaguo za kicheza hutoa taswira.",
+  "xt_lib_label": "Faili zangu"
 }

@@ -95,6 +95,8 @@ JOBS_MAX = 500
 RULES_MAX = 200
 #: What a file is read in.
 CHUNK = 256 * 1024
+#: How often a file read asks its *alive* whether to go on (seconds).
+ALIVE_S = 1.0
 _RID = re.compile(r"r_[0-9a-f]{20}")
 _JID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 _RANGE = re.compile(r"bytes=(\d{0,18})-(\d{0,18})")
@@ -344,9 +346,12 @@ class Servable(Protocol):
     def ext(self) -> str: ...
 
 
-def serve_file(h: Any, item: Servable, head: bool, ctype: str = "") -> None:
+def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
+               mark: str | None = None, alive: Any = None) -> None:
     """The recording *item* to handler *h*: whole or the range asked; *ctype*
-    its type where its extension does not say it (the library's HLS)."""
+    its type where its extension does not say it (the library's HLS);
+    *mark* the server's kind where *h* has no API (the Xtream output's);
+    *alive*, asked every ALIVE_S while it is read, saying no ends it."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(item.path, flags)
@@ -359,7 +364,8 @@ def serve_file(h: Any, item: Servable, head: bool, ctype: str = "") -> None:
         size = int(st.st_size)
         want = read_range(h.headers.get("Range"), size)
         from .server_api import SAFE_HEADERS
-        base = {**SAFE_HEADERS, "X-dopeIPTV-Server": str(h.api.home.mark)}
+        base = {**SAFE_HEADERS, "X-dopeIPTV-Server":
+                mark if mark is not None else str(h.api.home.mark)}
         if h.close_connection:
             base["Connection"] = "close"
         ctype = (ctype or TYPES.get(item.ext) or mimetypes.types_map.get(item.ext)
@@ -385,7 +391,13 @@ def serve_file(h: Any, item: Servable, head: bool, ctype: str = "") -> None:
         os.lseek(fd, first, os.SEEK_SET)
         left = length
         from .server_api import ANSWER_S
+        looked = time.monotonic()
         while left > 0:
+            if alive is not None and time.monotonic() - looked >= ALIVE_S:
+                looked = time.monotonic()
+                if not alive():
+                    h.close_connection = True
+                    break
             chunk = os.read(fd, min(CHUNK, left))
             if not chunk:
                 break

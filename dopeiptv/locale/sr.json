@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Datoteka nije mogla da se sačuva tamo.",
   "srv_lib_card": "Vaše datoteke",
   "srv_lib": "Deli moje datoteke",
-  "srv_lib_hint": "Upareni uređaji puštaju video zapise iz fascikli koje izaberete.",
-  "srv_lib_ask": "Uređaji upareni sa ovim serverom tada mogu da puste svaki video iz izabranih fascikli – ništa drugo sa ovog računara. Dečji uređaj vidi samo fascikle koje označite za decu.\n\nDeliti vaše datoteke?",
+  "srv_lib_hint": "Upareni uređaji i IPTV aplikacije s jednom od njegovih prijava puštaju video zapise iz fascikli koje izaberete.",
+  "srv_lib_ask": "Uređaji upareni sa ovim serverom i IPTV aplikacije s jednom od njegovih prijava tada mogu da puste svaki video u fasciklama koje izaberete – ništa drugo na ovom računaru. Dečji uređaj ili dečja prijava vidi samo fascikle koje označite za decu.\n\nDeliti vaše datoteke?",
   "srv_lib_folders": "Deljene fascikle",
   "srv_lib_add": "Dodaj fasciklu…",
   "srv_lib_add_title": "Deli fasciklu",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Ujednačena jačina muzike",
   "set_music_level_hint": "Vaše pesme sviraju jednako glasno, prema ReplayGain vrednostima u oznakama. Datoteke se ne menjaju.",
   "set_music_cover": "Prikaži omot i tekst",
-  "set_music_cover_hint": "Muzika i radio prikazuju omot, pesmu i tekst tamo gde bi bila slika. Isključeno, meni opcija plejera nudi vizualizaciju."
+  "set_music_cover_hint": "Muzika i radio prikazuju omot, pesmu i tekst tamo gde bi bila slika. Isključeno, meni opcija plejera nudi vizualizaciju.",
+  "xt_lib_label": "Moje datoteke"
 }

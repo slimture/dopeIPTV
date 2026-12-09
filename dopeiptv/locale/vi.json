@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Không thể lưu tệp ở đó.",
   "srv_lib_card": "Tệp của bạn",
   "srv_lib": "Chia sẻ tệp của tôi",
-  "srv_lib_hint": "Thiết bị đã ghép nối phát video trong các thư mục bạn chọn.",
-  "srv_lib_ask": "Các thiết bị đã ghép nối với máy chủ này sẽ có thể phát mọi video trong các thư mục bạn chọn – không gì khác trên máy tính này. Thiết bị của trẻ chỉ thấy các thư mục bạn đánh dấu cho trẻ em.\n\nChia sẻ tệp của bạn?",
+  "srv_lib_hint": "Thiết bị đã ghép nối và ứng dụng IPTV dùng một thông tin đăng nhập của máy chủ phát video trong các thư mục bạn chọn.",
+  "srv_lib_ask": "Thiết bị đã ghép nối với máy chủ này và ứng dụng IPTV dùng một thông tin đăng nhập của nó khi đó có thể phát mọi video trong các thư mục bạn chọn - không gì khác trên máy tính này. Thiết bị hoặc thông tin đăng nhập cho trẻ em chỉ thấy các thư mục bạn đánh dấu cho trẻ em.\n\nChia sẻ tệp của bạn?",
   "srv_lib_folders": "Thư mục được chia sẻ",
   "srv_lib_add": "Thêm thư mục…",
   "srv_lib_add_title": "Chia sẻ một thư mục",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Âm lượng đều cho nhạc",
   "set_music_level_hint": "Bài hát của bạn phát với âm lượng như nhau, theo giá trị ReplayGain trong thẻ. Tệp không bị thay đổi.",
   "set_music_cover": "Hiện bìa và lời bài hát",
-  "set_music_cover_hint": "Nhạc và radio hiện bìa, bài hát và lời ở chỗ hình ảnh. Khi tắt, menu tùy chọn của trình phát có hiệu ứng hình ảnh."
+  "set_music_cover_hint": "Nhạc và radio hiện bìa, bài hát và lời ở chỗ hình ảnh. Khi tắt, menu tùy chọn của trình phát có hiệu ứng hình ảnh.",
+  "xt_lib_label": "Tệp của tôi"
 }

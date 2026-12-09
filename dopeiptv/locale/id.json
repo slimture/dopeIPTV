@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "File tidak bisa disimpan di sana.",
   "srv_lib_card": "Berkas Anda",
   "srv_lib": "Bagikan berkas saya",
-  "srv_lib_hint": "Perangkat yang dipasangkan memutar video di folder yang Anda pilih.",
-  "srv_lib_ask": "Perangkat yang dipasangkan dengan server ini akan dapat memutar setiap video di folder yang Anda pilih – tidak ada hal lain dari komputer ini. Perangkat anak hanya melihat folder yang Anda tandai untuk anak.\n\nBagikan berkas Anda?",
+  "srv_lib_hint": "Perangkat yang dipasangkan dan aplikasi IPTV dengan salah satu loginnya memutar video di folder yang Anda pilih.",
+  "srv_lib_ask": "Perangkat yang dipasangkan dengan server ini dan aplikasi IPTV dengan salah satu loginnya lalu dapat memutar setiap video di folder yang Anda pilih - tidak ada hal lain di komputer ini. Perangkat atau login anak hanya melihat folder yang Anda tandai untuk anak.\n\nBagikan berkas Anda?",
   "srv_lib_folders": "Folder yang dibagikan",
   "srv_lib_add": "Tambah folder…",
   "srv_lib_add_title": "Bagikan folder",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Kenyaringan rata untuk musik",
   "set_music_level_hint": "Lagu Anda diputar dengan kenyaringan sama, dari nilai ReplayGain di tagnya. Berkas tidak diubah.",
   "set_music_cover": "Tampilkan sampul dan lirik",
-  "set_music_cover_hint": "Musik dan radio menampilkan sampul, lagu, dan liriknya di tempat gambar. Jika mati, menu opsi pemutar menawarkan visualisasi."
+  "set_music_cover_hint": "Musik dan radio menampilkan sampul, lagu, dan liriknya di tempat gambar. Jika mati, menu opsi pemutar menawarkan visualisasi.",
+  "xt_lib_label": "Berkas saya"
 }

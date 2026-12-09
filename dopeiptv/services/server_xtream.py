@@ -29,7 +29,8 @@ server, ``get_live_categories``, ``get_live_streams`` (``category_id``),
 epg_texts.py - written once per copy on a thread of their own, nothing
 answered until then, ``Programmes``), the films and series - their lists,
 details, files and pictures - by services/server_xtream_vod.py (``/movie/``,
-``/series/``, ``/images/``); ``get.php`` the lineup as an M3U; ``xmltv.php`` the guide
+``/series/``, ``/images/``), and beside them the folders Your files shares
+(services/server_xtream_lib.py); ``get.php`` the lineup as an M3U; ``xmltv.php`` the guide
 under the lineup's numbers (``/xmltv.xml``'s); ``/live/<user>/<password>/
 <stream id>.ts`` the stream, through the restream (core/restream.py: one
 provider connection per channel, the app's own use first, never more than

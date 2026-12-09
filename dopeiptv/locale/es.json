@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "No se pudo guardar el archivo ahí.",
   "srv_lib_card": "Tus archivos",
   "srv_lib": "Compartir mis archivos",
-  "srv_lib_hint": "Los dispositivos emparejados reproducen los vídeos de las carpetas que elijas.",
-  "srv_lib_ask": "Los dispositivos emparejados con este servidor podrán reproducir cualquier vídeo de las carpetas que elijas, y nada más de este ordenador. Un dispositivo infantil solo ve las carpetas que marques para niños.\n\n¿Compartir tus archivos?",
+  "srv_lib_hint": "Los dispositivos emparejados y las apps de IPTV con uno de sus inicios de sesión reproducen los vídeos de las carpetas que elijas.",
+  "srv_lib_ask": "Los dispositivos emparejados con este servidor y las apps de IPTV con uno de sus inicios de sesión podrán reproducir todos los vídeos de las carpetas que elijas, y nada más de este ordenador. Un dispositivo o inicio de sesión infantil solo ve las carpetas que marques para niños.\n\n¿Compartir tus archivos?",
   "srv_lib_folders": "Carpetas compartidas",
   "srv_lib_add": "Añadir carpeta…",
   "srv_lib_add_title": "Compartir una carpeta",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Volumen uniforme para la música",
   "set_music_level_hint": "Tus canciones suenan al mismo volumen, según los valores ReplayGain de sus etiquetas. Los archivos no se modifican.",
   "set_music_cover": "Mostrar portada y letra",
-  "set_music_cover_hint": "La música y la radio muestran la portada, la canción y su letra donde iría la imagen. Desactivado, el menú de opciones del reproductor ofrece una visualización."
+  "set_music_cover_hint": "La música y la radio muestran la portada, la canción y su letra donde iría la imagen. Desactivado, el menú de opciones del reproductor ofrece una visualización.",
+  "xt_lib_label": "Mis archivos"
 }

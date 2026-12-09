@@ -169,11 +169,12 @@ class Titles:
         number) of *kind*, over every served source's whole list - the same
         numbers for every device; a list that cannot be read now numbered
         without."""
+        from . import server_xtream_lib as xl
         mode = sv.MODE[kind]
         lists: list[tuple[str, dict[str, dict]]] = []
         for pl in server.served():
             pid = str(pl.get("id") or "")
-            if not pid or not sv.offers(pl, kind):
+            if not pid or pid == xl.LIB or not sv.offers(pl, kind):
                 continue
             try:
                 rows, _names = server.vod.rows(pid, mode)
@@ -181,7 +182,11 @@ class Titles:
                 log.debug("server: an Xtream list not read (%s)", type(e).__name__)
                 continue
             lists.append((pid, rows))
-        made_of = tuple((pid, id(rows)) for pid, rows in lists)
+        made_of: tuple = tuple((pid, id(rows)) for pid, rows in lists)
+        shared = xl.number_rows(server, kind)
+        if shared is not None:
+            lists.append((xl.LIB, shared[1]))
+            made_of += ((xl.LIB, shared[0]),)
         with self._lock:
             have = self._made.get(kind)
             if have is not None and have[0] == made_of:
@@ -224,7 +229,7 @@ def _seen(server: Any, dev: Any, kind: str) -> list[tuple[str, str, sv.Shown]]:
     out = []
     for pl in server.served():
         pid = str(pl.get("id") or "")
-        if not pid or not sv.offers(pl, kind):
+        if not pid or pid == "~library" or not sv.offers(pl, kind):
             continue
         try:
             shown = cats.shown(dev, pid, kind)
@@ -281,7 +286,8 @@ def categories(server: Any, out: Any, login: Any, kind: str) -> list[dict[str, A
             rows.append({"category_id": str(n),
                          "category_name": f"{label} · {words}" if many and label else words,
                          "parent_id": 0})
-    return rows
+    from . import server_xtream_lib as xl
+    return rows + xl.categories(server, login, kind, cats)
 
 
 def streams(server: Any, out: Any, login: Any, kind: str, base: str,
@@ -320,7 +326,8 @@ def streams(server: Any, out: Any, login: Any, kind: str, base: str,
                              "last_modified": str(told["added"] or 0),
                              "backdrop_path": [], "youtube_trailer": "",
                              "episode_run_time": ""})
-    return rows
+    from . import server_xtream_lib as xl
+    return rows + xl.streams(server, login, kind, base, want, nums, cats, len(rows) + 1)
 
 
 def _title(server: Any, out: Any, login: Any, kind: str, n: int | None
@@ -349,7 +356,11 @@ def _title(server: Any, out: Any, login: Any, kind: str, n: int | None
 def film_info(server: Any, out: Any, login: Any, base: str, n: int | None) -> dict[str, Any]:
     """``get_vod_info``: the film with its details (its vod_info: the plot,
     genre, director, cast, length, backdrop) - its row alone when the source
-    does not answer; {} for a film the login may not see."""
+    does not answer; {} for a film the login may not see - a shared file's
+    as services/server_xtream_lib.py tells it."""
+    from . import server_xtream_lib as xl
+    if xl.owns(server, out, sv.FILM, n):
+        return xl.film_info(server, out, login, base, n)
     got = _title(server, out, login, sv.FILM, n)
     if got is None or n is None:
         return {}
@@ -391,8 +402,12 @@ def episode_number(titles: Titles, pid: str, series_id: str, series_n: int,
 def series_info(server: Any, out: Any, login: Any, base: str, n: int | None) -> dict[str, Any]:
     """``get_series_info``: the series with its seasons and episodes (its
     series_info); its row and no episodes when the source does not answer;
-    {} for a series the login may not see."""
+    {} for a series the login may not see - a shared folder's as
+    services/server_xtream_lib.py tells it."""
     from ..core import series_view
+    from . import server_xtream_lib as xl
+    if xl.owns(server, out, sv.SERIES, n):
+        return xl.series_info(server, out, login, base, n)
     got = _title(server, out, login, sv.SERIES, n)
     if got is None or n is None:
         return {}
@@ -530,10 +545,13 @@ def play(handler: Any, server: Any, out: Any, login: Any, path_kind: str, n: int
          method: str, who: str) -> None:
     """``/movie/…`` and ``/series/…``: the title through a file session of
     the login's device (``HEAD`` holds nothing and asks the provider
-    nothing)."""
+    nothing) - a shared file from its folder (services/server_xtream_lib.py)."""
     from . import server_sessions as ss
+    from . import server_xtream_lib as xl
     from . import vod_serve
     from .server_api import ApiError
+    if xl.play(handler, server, out, login, path_kind, n, method):
+        return
     api, dev = server.api, login.dev
     body = _named(server, out, login, path_kind, n)
     try:
@@ -576,10 +594,14 @@ def picture(handler: Any, server: Any, out: Any, login: Any, which: str, n: int,
             method: str) -> None:
     """``/images/…``: a film's poster (``f``) or backdrop (``fb``), a
     series' cover (``s``) or backdrop (``sb``), an episode's still (``e``),
-    as the login may see that title - from the server's own copy."""
+    as the login may see that title - from the server's own copy; a shared
+    file's from beside it (services/server_xtream_lib.py)."""
     from . import server_lineup
-    from .server_api import SAFE_HEADERS, ApiError, etag_of, tag_asked
+    from . import server_xtream_lib as xl
+    from .server_api import ApiError
     from .server_xtream import Refused
+    if xl.picture(handler, server, out, login, which, n, method):
+        return
     api = server.api
     if which in ("f", "fb", "s", "sb"):
         kind = sv.FILM if which in ("f", "fb") else sv.SERIES
@@ -605,6 +627,13 @@ def picture(handler: Any, server: Any, out: Any, login: Any, which: str, n: int,
         raise _refused(e) from None
     if data is None:
         raise Refused(404, "no such picture")
+    send_picture(handler, server, data, method)
+
+
+def send_picture(handler: Any, server: Any, data: bytes, method: str) -> None:
+    """A JPEG to a player, kept a day, with its strong ETag (``304`` and no
+    body when asked again with it)."""
+    from .server_api import SAFE_HEADERS, etag_of, tag_asked
     handler._idle_limit(30.0)
     tag = etag_of(data)
     same = tag_asked(handler.headers, tag)

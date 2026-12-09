@@ -1535,6 +1535,7 @@ was too much; such a login is still taken.)
 | `…&action=get_vod_info&vod_id=`, `get_series_info&series_id=` | a film's details (`info`, `movie_data`); a series' details, `seasons` and `episodes` by season, each episode's `id` its number |
 | `GET /movie/<user>/<password>/<id>.<ext>`, `/series/<user>/<password>/<id>.<ext>` | the film or the episode through a file session of the login's device (9.5): one counted connection, ranges passed on; one title per login - the next takes its connection; `503` on a full account |
 | `GET /images/<user>/<password>/<f\|fb\|s\|sb\|e>/<id>.jpg` | a film's poster or backdrop, a series' cover or backdrop, an episode's still - from the server's own copy, on a budget of its own |
+| the same, of the folders 19 shares | each shared folder its categories after the words *My files*: "My files · Films", "My files · Films · Other videos" among the films, "My files · Shows" among the series; a file played from its folder (no session, no connection of the account), its picture from beside it |
 
 ```json
 {"user_info": {"username": "tv7k2m9q", "password": "…", "auth": 1, "status": "Active",
@@ -1557,6 +1558,15 @@ was too much; such a login is still taken.)
   so an episode a player kept plays after a restart with nothing kept; one
   outside that shape is numbered in memory while it was listed. The
   server's recordings are a later step.
+- **Your files** (19) are listed beside them while sharing is on
+  (`services/server_xtream_lib.py`), to every Xtream login - a kids login
+  only the folders for kids, nothing once its kids profile is gone - under
+  numbers made from the same lists (a source id no source has, `~library`).
+  A title is named as 19.1 says, never with a path; a file is handed on
+  from its folder as 19.3 hands it to a device - whole or one range, only
+  inside its folder, never through a link -, stopping once the login is
+  revoked, the output turned off or the folder no longer shared for it. No
+  provider is asked, so it takes no connection of the account.
 - **What is left:** on plain http the login is readable on the home network,
   and a player keeps it in its own history and sometimes its cloud backup.
   It watches and nothing more, only from home, and is revoked alone.
@@ -2586,6 +2596,8 @@ them in.
   (from its TLS key, so ids stay from run to run; a backup has neither). A
   client never sends a path; a file is opened only inside its shared folder,
   by every spelling, never through a link.
+- An Xtream login (12) sees the same folders as a device of its kind: every
+  one, a kids login those for kids alone.
 - A device is told a title as its file name or the NFO beside it gives it,
   its year, a series' seasons and episodes, a file's size, format and
   whether it has a picture, and the shared folder's own last name - never a

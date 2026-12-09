@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Het bestand kon daar niet worden opgeslagen.",
   "srv_lib_card": "Je bestanden",
   "srv_lib": "Mijn bestanden delen",
-  "srv_lib_hint": "Gekoppelde apparaten spelen de video’s in de mappen die je kiest.",
-  "srv_lib_ask": "Apparaten die aan deze server gekoppeld zijn, kunnen dan elke video in de gekozen mappen afspelen – verder niets op deze computer. Een kinderapparaat ziet alleen de mappen die je voor kinderen markeert.\n\nJe bestanden delen?",
+  "srv_lib_hint": "Gekoppelde apparaten en IPTV-apps met een van zijn logins spelen de video’s in de mappen die je kiest.",
+  "srv_lib_ask": "Apparaten die aan deze server zijn gekoppeld en IPTV-apps met een van zijn logins kunnen dan elke video in de mappen die je kiest afspelen – verder niets op deze computer. Een kinderapparaat of kinderlogin ziet alleen de mappen die je voor kinderen markeert.\n\nJe bestanden delen?",
   "srv_lib_folders": "Gedeelde mappen",
   "srv_lib_add": "Map toevoegen…",
   "srv_lib_add_title": "Een map delen",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Gelijk volume voor muziek",
   "set_music_level_hint": "Je eigen nummers spelen even luid, op basis van de ReplayGain-waarden in hun tags. De bestanden veranderen niet.",
   "set_music_cover": "Hoes en songtekst tonen",
-  "set_music_cover_hint": "Muziek en radio tonen de hoes, het nummer en de songtekst waar het beeld zou zijn. Uit biedt het optiemenu van de speler een visualisatie."
+  "set_music_cover_hint": "Muziek en radio tonen de hoes, het nummer en de songtekst waar het beeld zou zijn. Uit biedt het optiemenu van de speler een visualisatie.",
+  "xt_lib_label": "Mijn bestanden"
 }

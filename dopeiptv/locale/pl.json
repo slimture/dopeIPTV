@@ -4118,8 +4118,8 @@
   "srv_wg_save_failed": "Nie udało się zapisać tam pliku.",
   "srv_lib_card": "Twoje pliki",
   "srv_lib": "Udostępnij moje pliki",
-  "srv_lib_hint": "Sparowane urządzenia odtwarzają wideo z wybranych folderów.",
-  "srv_lib_ask": "Urządzenia sparowane z tym serwerem będą mogły odtwarzać każde wideo z wybranych folderów – nic więcej z tego komputera. Urządzenie dziecka widzi tylko foldery oznaczone dla dzieci.\n\nUdostępnić Twoje pliki?",
+  "srv_lib_hint": "Sparowane urządzenia i aplikacje IPTV z jednym z jego logowań odtwarzają wideo z wybranych folderów.",
+  "srv_lib_ask": "Urządzenia sparowane z tym serwerem i aplikacje IPTV z jednym z jego logowań będą mogły odtwarzać każde wideo z wybranych folderów – nic więcej na tym komputerze. Urządzenie lub logowanie dziecka widzi tylko foldery oznaczone dla dzieci.\n\nUdostępnić twoje pliki?",
   "srv_lib_folders": "Udostępnione foldery",
   "srv_lib_add": "Dodaj folder…",
   "srv_lib_add_title": "Udostępnij folder",
@@ -4223,5 +4223,6 @@
   "set_music_level": "Równa głośność muzyki",
   "set_music_level_hint": "Twoje utwory grają z tą samą głośnością, według wartości ReplayGain w ich tagach. Pliki się nie zmieniają.",
   "set_music_cover": "Pokaż okładkę i tekst",
-  "set_music_cover_hint": "Muzyka i radio pokazują okładkę, utwór i jego tekst w miejscu obrazu. Po wyłączeniu menu opcji odtwarzacza oferuje wizualizację."
+  "set_music_cover_hint": "Muzyka i radio pokazują okładkę, utwór i jego tekst w miejscu obrazu. Po wyłączeniu menu opcji odtwarzacza oferuje wizualizację.",
+  "xt_lib_label": "Moje pliki"
 }
