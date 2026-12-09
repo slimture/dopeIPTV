@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 from ..core import search_all as sa
 from ..core.palette_match import words
 from ..i18n import tr
+from .media_cards import PlacePage
 from .qt_i18n import format_when
 from .series_cards import ImageSource
 from .theme import P, corner_radius
@@ -543,7 +544,8 @@ class SearchPage(QWidget):
         self.images = ImageSource(loader, self._repaint)
         lay = QVBoxLayout(self)
         # The list page's own margins, so the two pages line up.
-        lay.setContentsMargins(0, 14, 0, 10)
+        # The places' one inset (media_cards.PlacePage.MARGIN_X).
+        lay.setContentsMargins(PlacePage.MARGIN_X, 14, PlacePage.MARGIN_X, 10)
         lay.setSpacing(10)
         self.field = QLineEdit(objectName="Search")
         self.field.setClearButtonEnabled(True)

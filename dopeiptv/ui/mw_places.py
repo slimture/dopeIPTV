@@ -288,7 +288,7 @@ class _PlacesMixin:
         from .media_cards import PageHeader
         holder = QWidget(objectName="PlaceHeaderHolder")
         lay = QVBoxLayout(holder)
-        lay.setContentsMargins(14, 0, 14, 0)
+        lay.setContentsMargins(0, 0, 0, 0)      # the list body's inset is its own
         lay.setSpacing(0)
         header = PageHeader("")
         header.setObjectName("PlaceHeader")

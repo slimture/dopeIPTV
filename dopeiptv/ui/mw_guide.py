@@ -28,7 +28,7 @@ import time
 from functools import partial
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from ..core.log import log
@@ -37,6 +37,7 @@ from ..i18n import tr
 from ..providers.epg import prune_epg_caches
 from .mw_fav_folders import FAV_NEW
 from .epg_grid import EpgGrid, EpgGridDialog
+from .media_cards import PlacePage
 from .theme import P
 
 
@@ -61,8 +62,9 @@ class GuidePage(QWidget):
         super().__init__()
         self.setObjectName("GuidePage")
         lay = QVBoxLayout(self)
-        # The list page's own margins, so the two pages line up.
-        lay.setContentsMargins(0, 14, 0, 10)
+        # The list page's own margins and the places' one inset
+        # (media_cards.PlacePage.MARGIN_X), so the pages line up.
+        lay.setContentsMargins(PlacePage.MARGIN_X, 14, PlacePage.MARGIN_X, 10)
         lay.setSpacing(0)
         self._lay = lay
         self.note = QLabel("")
@@ -76,6 +78,27 @@ class GuidePage(QWidget):
     def restyle(self) -> None:
         self.note.setStyleSheet(f"color:{P['muted']}; font-size:13px;")
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_inset()
+
+    def eventFilter(self, obj, event) -> bool:
+        # The guide's bar laid out anew (its words given way, the theme's
+        # font): what it needs may have changed.
+        if obj is self.grid and event.type() in (QEvent.Type.LayoutRequest,
+                                                 QEvent.Type.Show):
+            self._fit_inset()
+        return False
+
+    def _fit_inset(self) -> None:
+        """The places' one inset, given up only on a pane too narrow for it
+        and the guide's bar: the day jumps and Now keep their own width."""
+        grid = self.grid
+        need = grid.ease_width() if grid is not None else 0
+        side = max(0, min(PlacePage.MARGIN_X, (self.width() - need) // 2))
+        if self._lay.contentsMargins().left() != side:
+            self._lay.setContentsMargins(side, 14, side, 10)
+
     def put(self, grid: EpgGrid) -> None:
         """Show *grid* here (it becomes visible with the page)."""
         if self.grid is not None and self.grid is not grid:
@@ -83,14 +106,18 @@ class GuidePage(QWidget):
         self.grid = grid
         if self._lay.indexOf(grid) < 0:
             self._lay.addWidget(grid, 1)
+        grid.removeEventFilter(self)
+        grid.installEventFilter(self)
         grid.set_in_window(False)
         grid.show()
         self.note.hide()
+        self._fit_inset()
 
     def take(self, grid: EpgGrid) -> None:
         """Let go of *grid* (popped out, or dropped)."""
         if self._lay.indexOf(grid) >= 0:
             self._lay.removeWidget(grid)
+        grid.removeEventFilter(self)
         if self.grid is grid:
             self.grid = None
 

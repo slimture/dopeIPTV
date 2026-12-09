@@ -728,9 +728,10 @@ class TvPlaceTop(QWidget):
     #: "Hide this row" from Recently watched's heading (its row's name).
     hide_requested = pyqtSignal(str)
 
-    # No inset of its own: the title and the cards line up with the rows
-    # under them (6 px set them apart from everything below).
-    MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, SPACING = 0, 6, 2, 16
+    # The places' one inset (media_cards.PlacePage.MARGIN_X); the rows under
+    # it have it too (the list body's margins, ui/mw_build.py), so the title,
+    # the cards and the rows line up (6 px set them apart from what is below).
+    MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, SPACING = 24, 6, 2, 16
     #: Compact (Just the list): closer to the list's top and to the rows.
     COMPACT_TOP, COMPACT_SPACING = 0, 10
 

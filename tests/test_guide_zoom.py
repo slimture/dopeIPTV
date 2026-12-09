@@ -571,6 +571,10 @@ def right_of(b):
 def left_of(b):
     return b.mapTo(grid, b.rect().topLeft()).x()
 assert not grid._zoom_box.isHidden()
+# The places' one inset round the guide (#38) - given up only where the
+# pane has no room for it and the bar.
+from dopeiptv.ui.media_cards import PlacePage
+assert grid.mapTo(w._guide_page, grid.rect().topLeft()).x() == PlacePage.MARGIN_X
 assert right_of(grid.day_fwd_btn) < left_of(grid.zoom_out_btn)
 assert right_of(grid.zoom_in_btn) < left_of(grid.refresh_btn)
 w.resize(1000, 700)
@@ -578,9 +582,11 @@ settle(grid)
 assert grid._zoom_box.isHidden()
 assert right_of(grid.day_fwd_btn) < left_of(grid.refresh_btn)
 assert grid.now_btn.width() >= grid.now_btn.sizeHint().width()
+assert grid.width() >= grid.ease_width()
 w.resize(1280, 800)
 settle(grid)
 assert not grid._zoom_box.isHidden()
+assert grid.mapTo(w._guide_page, grid.rect().topLeft()).x() == PlacePage.MARGIN_X
 assert abs(grid.left_time() - left) < 60, grid.left_time() - left
 # A new theme draws a new guide where the old one was.
 w._guide_restyle()

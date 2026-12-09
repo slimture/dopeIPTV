@@ -32,10 +32,15 @@ from .channel_list import (
     CategoryColorDelegate, ChannelDelegate, ChannelListModel, ChannelListView,
     FolderDropList,
 )
+from .media_cards import PlacePage
 from .mw_build_detail import _BuildDetailMixin
 from .nav_widgets import NavButton, PlacesFold, PlacesLayout, SideRule, SourceAvatar, SourceLabel
 from .theme import P
 from .widgets import HeartButton, WhileShown, _SidebarLogo
+
+#: Where every page of the middle pane starts its words (Movies', the list's,
+#: the Guide's, Search's): the places' one inset.
+PLACE_INSET = PlacePage.MARGIN_X
 
 
 class _BuildMixin(_BuildDetailMixin):
@@ -524,7 +529,9 @@ class _BuildMixin(_BuildDetailMixin):
         self._list_body = QWidget(objectName="ListBody")
         self._list_stack.addWidget(self._list_body)
         ml = QVBoxLayout(self._list_body)
-        ml.setContentsMargins(0, 0, 0, 0)
+        # The places' one inset (media_cards.PlacePage.MARGIN_X): the list's
+        # words start where Movies' and the Guide's do.
+        ml.setContentsMargins(PLACE_INSET, 0, PLACE_INSET, 0)
         ml.setSpacing(10)
         # The place's header over its list: its name, its count, Mine's tabs
         # (mw_places, media_cards.PageHeader) - the form every place shares.

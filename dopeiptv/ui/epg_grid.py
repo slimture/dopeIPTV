@@ -681,6 +681,22 @@ class EpgGrid(QWidget):
             self._apply_compact(w < max(self.COMPACT_W, need))
         self._fit_bar()
 
+    def ease_width(self) -> int:
+        """How narrow the guide can be with every control of its bar at its
+        own width, as the compact bar has them - the zoom buttons and Sport,
+        which give way, left out. A page round it gives up its margins on a
+        pane narrower than that rather than squeeze the bar."""
+        bar = self._bar
+        gap = bar.spacing()
+        bar.invalidate()
+        w = bar.sizeHint().width()
+        for part in (self._zoom_box, self.sport_btn):
+            if not part.isHidden():
+                w -= part.sizeHint().width() + gap
+        if not self._compact:
+            w -= sum(max(0, n - 30) for n in self._words_w.values())
+        return max(0, w)
+
     def _fit_bar(self) -> None:
         """The zoom buttons give way in a bar with no room for them (a very
         narrow pane, where an hour is all the board shows anyway) rather
