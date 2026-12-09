@@ -70,6 +70,23 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.0" date="2026-12-10">
+      <description>
+        <p>dopeIPTV becomes the server for your whole home: your other computers, TVs and phones watch through it, away from home too. And Music gets a place of its own.</p>
+        <ul>
+          <li>A server for the whole home: dopeIPTV on another computer, other IPTV apps with a login of their own, and Plex, Jellyfin and Emby watch through it</li>
+          <li>Devices on the same channel share one connection to your provider</li>
+          <li>Watch on your phone away from home, over the server's own WireGuard tunnel</li>
+          <li>Your folders shared with the devices paired with the server</li>
+          <li>Music: albums, artists, songs and a queue, gapless and at an even loudness</li>
+          <li>Now playing with the cover and lyrics for everything that is only sound</li>
+          <li>Podcasts under Radio</li>
+          <li>Playback speed, chapters, Skip intro, a saved picture and the last 30 seconds as a clip</li>
+          <li>The guide in colours by genre, a Sport view and Schedules Direct</li>
+          <li>Recording priorities, only new episodes, wake for a recording and Skip ad</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.3" date="2026-12-05">
       <description>
         <p>Favorites you arrange yourself, recordings that go on when you close the window, encrypted channels that rewind and record, and Local files' covers at once.</p>

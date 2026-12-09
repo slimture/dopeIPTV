@@ -5,6 +5,134 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [2.0.0]
+
+### Added
+
+- The home server, out of Nerd: Settings > Home server > This computer as
+  the server (`services/home_server.py`; the switch moved from Nerd >
+  Remote and automation, its finer settings stay there). The page offers
+  three ways in - dopeIPTV on another computer, other IPTV apps, Plex /
+  Jellyfin / Emby - with one line under each setting, the rest folded.
+- The server's API on port 3676, https only, for paired apps
+  (`docs/design/server-api.md`): the server's identity (an id, a P-256 key
+  and its certificate, pinned by the devices), pairing by a one-time code
+  or its QR code, a token per device (256 bits, kept as its hash, revoked
+  alone) with scopes - watch, record, control, admin; a kids device
+  belongs to a kids profile and takes its allowed list. Info, devices,
+  status, channels, the guide in half days (gzip, now and next), logos
+  with ETags, recordings, scheduled jobs and series rules, films and
+  series with their details and pictures, resume points per viewer
+  (`/viewers`, `/viewer`, `/continue`), the window's own channel
+  (`/host`, host/play, host/stop), the server's settings and the sync
+  join, Server-Sent Events (`/api/v1/events`) and `/metrics`.
+  `dopeiptvctl` drives it from the server's own computer; the server is
+  found by name (DNS-SD over mDNS, this computer's home networks alone)
+  and by a UDP 3676 broadcast answered only to home addresses.
+- Watching through the server: sessions on the channel the server
+  already streams, so devices on one channel share its one connection;
+  plain MPEG-TS over the pinned TLS with the device's token or the
+  session's own key; direct holds for what is no session; a session goes
+  on where it left off after a drop; private sessions kept in memory.
+- An Xtream-compatible output on 3675 for TiviMate, IPTV Smarters and
+  other players: a login per player (its name and a short password,
+  `dopeiptvctl xtream new`, or made on the page), live channels, and now
+  films and series - their lists, details, posters and playing.
+- The desktop app as the remote of a paired server: Settings > Home
+  server pairs (Find, address, code), records on the server, watches its
+  live channels through its sessions (`ui/mw_home_watch.py`), plays the
+  folders it shares (a row *On <server>* in Local files), and as admin
+  revokes devices and changes the server's settings
+  (`ui/mw_home_admin.py`, `core/server_admin.py`).
+- Your files on the server (`docs/design/server-api.md` 19): folders
+  shared with the paired devices, sorted as Local files sorts them, *Also
+  for kids* per folder, HLS made by the app's own ffmpeg for a device
+  that needs it; `dopeiptv --server --library DIR` for one run.
+- Reach from away (way A of `docs/design/remote-access.md`): the API alone
+  answers paired devices from the internet, only under a device's hidden
+  name in the TLS handshake; the router asked by PCP, NAT-PMP or UPnP to
+  forward the port (`--router`); dopeiptv.org's meeting point keeps each
+  device's addresses sealed for that device (`/meet/`); the desktop app
+  reaches its paired server from away the same way; `--remote` for one run.
+- WireGuard in the server (way B): `dopeiptv-wg` (wireguard-go with its
+  user-space network stack, built by release.yml and bundled beside
+  ffmpeg - not yet in the Flatpak), devices added as a QR code or a file
+  shown once, the tunnel reaching the API and port 3675 alone, the
+  router asked to let its UDP port in. Watch on your phone away from home
+  (`services/away_guide.py`, `ui/away_guide.py`): one question turns on
+  what is needed and says whether a phone outside reaches this computer.
+- The server starts with the computer (a systemd user unit on Linux, a
+  LaunchAgent on macOS, the Run key on Windows, the XDG Background portal
+  in the Flatpak), a throwaway demo server (`--server --demo`), the
+  server's page opened by a one-time link, `--pair`, `--restore`,
+  `--sync-review`, `--other-networks` and `--api-port` for a run without a
+  window, and a Docker image of the official .deb
+  (`ghcr.io/slimture/dopeiptv`, `docs/DOCKER.md`).
+- Music, a place of its own (`ui/mw_music.py`, `ui/music_place.py`,
+  `core/music.py`): albums, artists, songs and the queue from the Local
+  files folders' tags (`core/audiotags.py`: FLAC, MP3, MP4/M4A, Ogg Vorbis
+  and Opus), gapless (`media/gapless.py`), ReplayGain
+  (`music_replaygain`); Now playing in the picture's place for whatever is
+  only sound (`media/now_playing.py`, `ui/mw_now_playing.py`), with lyrics
+  from an .lrc file or the tags (`core/lyrics.py`, `music_cover`); the old
+  queue window replaced by Music's Queue.
+- Podcasts under Radio: Apple's directory and any RSS feed, read as
+  hostile XML, on the phone remote too; a radio station casts.
+- The player: playback speed, chapters, Skip intro / recap / credits from
+  Jellyfin's media segments, Plex's markers or a file's chapters, pictures
+  on the timeline (Jellyfin's trickplay, Plex's previews, a recording's
+  or a file's own frames), Save a picture (`S`), Save the last 30 seconds
+  (`C`), sound output, each channel's volume kept by itself,
+  deinterlacing (Off, Automatic, Always), and in Nerd the refresh rate
+  following the video, an A-B loop and frame steps; hardware decoding
+  falls back to the processor after three failed frames.
+- The guide: categories and episodes read from XMLTV
+  (`providers/epg_meta.py`, index version 6), colours by genre, a Sport
+  view, Schedules Direct with the person's own account, Match channels to
+  the guide for everyone.
+- Recordings: a priority per series rule and scheduled job, a rule's
+  retention (the latest N or N days), Only new episodes, wake the
+  computer for the next recording, comskip's advert breaks with Skip ad,
+  a recording cut off by a crash carried on at the next start.
+- Multiview: one big and three or five small, saved sets.
+- Local files: NFO files first for titles, plots and posters.
+- A film's or a series' trailer (TMDB's YouTube key, through yt-dlp) in
+  the detail form's More menu.
+- Nerd: films and series exported as `.strm` files for Jellyfin, Emby and
+  Kodi, served by the server on `/vod/` with a key of their own.
+- `docs/SYNC_PROTOCOL.md`: sync's protocol written down with test vectors.
+
+### Changed
+
+- Every page of the middle pane takes the places' one inset
+  (`media_cards.PlacePage.MARGIN_X`): the list page's body, TV's header,
+  the Guide page (which gives it up only on a pane too narrow for its
+  bar) and the Search page.
+- Home's favourite folders: sorted by name again, channels as TV's square
+  tiles, the column under the video following the pick (#75).
+- A provider's own refusal (HTTP 455, 458, 512 and the like) ends the
+  reconnect at once and is said as such.
+- An address opened by hand that does not load is tried through yt-dlp;
+  a web page through yt-dlp plays its picture and sound apart, best
+  quality first, in the player and multiview.
+
+### Security
+
+- The bridge reads every request on a kept connection, what an alias's
+  playlist names in full, a DASH manifest's absolute addresses, and a
+  pinned certificate on the connection the stream comes over - behind the
+  person's proxy too.
+- Plain http: a login said for every source; Jellyfin and Emby asked over
+  https first; Plex's plain http to a plex.direct name from the internet
+  refused.
+- Backups without logins keep no login in any address and put a login
+  back only into the same account; a playlist file's network share only
+  on a host at home; the cache's lists this user's alone.
+- A kids profile asked before any external player or web page; a second
+  start hands its command only to this user's own copy; webhooks follow
+  no redirect; the phone remote names nothing that plays privately.
+- Every review round of this release in `docs/SECURITY_REVIEWS.md`.
+
 ## [1.7.3]
 
 ### Added

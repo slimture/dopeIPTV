@@ -1,42 +1,56 @@
-## dopeIPTV 1.7.3
+## dopeIPTV 2.0.0
 
-**Favorites you arrange yourself, recordings that go on when you close the window, encrypted channels that rewind and record, a short code that adds another computer to sync - and Local files' covers at once.**
+**dopeIPTV becomes the server for your whole home: your other computers, TVs and phones watch through it - away from home too, over its own WireGuard tunnel. And Music gets a place of its own, with Now playing for everything that is only sound.**
 
 ### Added
 
-- **Favorites you arrange yourself:** each folder can have an icon - one of twenty, or an emoji - and a color, set with its name and lock in one Edit folder… window. The folders keep the order you give them, in every list. TV, Movies and Series show ★ Favorites at the top of the categories with its folders under it - the arrow folds them away - and "+ New folder…" at the end. A favorite in a folder with an icon shows that icon where the lists showed a star, on the phone remote and in TV mode too.
-- **Your favorites on a new source:** add a source, and dopeIPTV offers once to copy the favorite channels it also has from another of your sources, into the same folders. Nothing is asked of your provider for it.
-- **Add another computer to sync with a short code:** Settings → Sync → Add another computer shows ten characters to type on the new computer - in the first-run guide or under Join with a code… - instead of the long sync code. It works once, for ten minutes, and dopeiptv.org only ever holds your sync code locked with it, in memory.
-- **Close and keep recording:** File → Close and keep recording closes the window and records what is scheduled in the background, and stops by itself once you open dopeIPTV again. **Power off when the recordings are done** turns the computer off once they have ended, after a minute's notice with Cancel - for this time only. Neither is in the Flatpak (#52).
-- **A scheduled recording wins on a full account:** when what plays here holds the one connection the recording needs, you are asked - Record now or Keep watching - and with no answer in 30 seconds the recording takes over. TV mode and the phone remote ask too (#52).
-- **Sort categories:** Settings → Appearance → Lists → Sort categories by - your provider's order, A to Z or Z to A; also on the category column's right-click menu (#72).
-- **Show flags in the categories** can be turned off, on the same page.
-- **Encrypted (ClearKey) channels** play, rewind, record and cast to a Chromecast. Their keys - in the playlist or from a key server - are kept in memory only, and a key that does not fit is said plainly instead of a picture of blocks. A channel only Widevine, PlayReady, FairPlay or WisePlay can open shows a lock, or is hidden.
-- **Playlists made for Kodi, VLC, TiviMate or OTT Navigator** are read more fully: a channel's own headers, its number, its group, its guide shift, and every guide the playlist names.
-- **Windows** has its own ffmpeg, as the other builds do: recordings saved as MP4, encrypted channels that rewind, and a Chromecast's conversions, with nothing more to install.
+- **A server for the whole home:** Settings → Home server → This computer as the server. The other devices in the house watch your sources through this computer, and devices on the same channel share its one connection to your provider. The page offers three ways in - **dopeIPTV** on another computer, **other IPTV apps** such as TiviMate and IPTV Smarters, and **Plex, Jellyfin and Emby** - and says first what it costs. Off until you turn it on.
+- **Other IPTV apps log in as to an Xtream provider:** each player gets a login of its own - its name and a short password - with the live channels, the films and the series, their posters and details.
+- **dopeIPTV on another computer** pairs with the server by a code - Find looks for it on the network -, watches its live channels through it, records on it and plays the folders it shares. Paired as its admin, it also runs the server: its devices and its settings.
+- **Watch on your phone away from home:** Settings → Home server → Set up… turns on what is needed, checks whether your router lets a phone in, and shows a code to scan in the WireGuard app and the login to type in your IPTV app. The tunnel is the server's own, with nothing to install on the computer, and it lets the phone reach the server and nothing else. Not in the Flatpak yet.
+- **Your files on the server:** share the folders you choose with the devices paired with the server - films, series and other videos, sorted as Local files sorts them. A kids device sees only the folders you mark for it.
+- **Reach from away** (off until you turn it on): devices paired with the server reach it from the internet too. Nothing else of the server answers there, and only a paired device's hidden name opens it. When your address changes, the server leaves its new addresses at dopeiptv.org sealed for each device - the site cannot read them.
+- **The server can start with the computer**, run without a window (`dopeiptv --server`) or in Docker on a NAS or a Raspberry Pi, and `dopeiptv --server --demo` starts a throwaway server of the demo channels to try it with. Its API is open and written down for apps of your own - pairing, the channels and the guide, films and series, resume points, recordings - with an event stream for automation.
+- **Music:** a place of its own under Local files - the songs in your Local files folders as Albums, Artists, Songs and the Queue, from their own tags and covers. An album opens with Play and Shuffle, and the queue is dragged into order. Your songs play without a pause between them and at an even loudness from their ReplayGain tags.
+- **Now playing:** whatever is only sound - a song, a radio station, a podcast, a channel with no picture - shows its cover, title, artist and what comes next where the picture would be, and a song's lyrics from an .lrc file beside it or from its tags, the line being sung lit. Settings → Picture & sound → Show the cover and lyrics.
+- **Podcasts** under Radio: search Apple's podcast directory or add any RSS feed, subscribe, and play the episodes from where you stopped - on the phone remote too.
+- **A radio station casts** to a TV or an amplifier.
+- **Playback speed** for films, episodes, recordings and your own files: ⚙ → Speed, or `[`, `]` and `=`. Voices keep their pitch.
+- **Chapters** in ⚙ → Chapters and with `Alt`+`←` / `Alt`+`→`, marked on the seek bar.
+- **Skip intro**, a recap or the credits where Jellyfin, Plex or the file's own chapters mark them - one press, never by itself.
+- **Pictures over the timeline** for films and episodes from Jellyfin and Plex, for recordings and for your own videos.
+- **Save a picture** of what plays with `S`, and **the last 30 seconds** of a live channel as a clip among your recordings with `C`.
+- **Sound output** in ⚙ - headphones, HDMI, a USB headset -, and **each channel's own volume** kept by itself, so a loud channel stays lower.
+- **Deinterlacing** for channels sent interlaced: Settings → Picture & sound - Off, Automatic or Always.
+- **The guide in colours by genre** (Settings → Guide), and a **Sport** view: what sport is on now, later today and tomorrow.
+- **Schedules Direct** with your own account, beside a source's own guide, and **Match channels to the guide** for all of a source's channels at once - in the guide's menu, for everyone.
+- **Recordings:** a priority - Low, Normal or High - decides which recording wins when two cannot both record; a series rule can record only new episodes and keep only the latest; the computer can wake from sleep for the next recording; where comskip is installed it finds the adverts and the player offers Skip ad; and a recording cut off by a crash or a power cut goes on at the next start.
+- **Multiview:** one big and three or five small, and sets of channels saved by name.
+- **Local files** takes titles, plots and posters from the NFO files beside your videos first.
+- **A trailer** for a film or a series that TMDB knows one for, at the foot of its More menu.
+- Nerd: films and series as .strm files for Jellyfin, Emby and Kodi; the screen's refresh rate following the video in full screen; an A-B loop and one frame at a time.
 
 ### Changed
 
-- **The categories line up:** one column of drawn icons, the app's own rows in one order - All, Every source, Continue watching, Recently added, Following, ★ Favorites - and a thin line before your provider's.
-- **Popular right now** names its category ("Popular right now in Drama"), and Movies shows that category's own popular films.
-- Local files' folders are listed A to Z, your shares and discs among them (#71).
-- The player's channel and episode arrows are skip arrows, and the separate next-episode button is gone: ▶ already goes to the next episode (#66).
-- Flatpak: the freedesktop 26.08 runtime, whose FFmpeg opens encrypted channels with several keys.
-- The tip heart's right-click hides it for two months, and "I've left a tip" for six.
+- **The server's switch moved out of Nerd** to Settings → Home server, and its page says less: three ways in, one line under each setting.
+- **Every page** - TV, the Guide, Search and the rest - keeps the same room from the pane's edge.
+- **Music's Queue** replaces the old play queue window.
+- **Home's favourite folders** sort by name again, show channels as TV's square tiles, and the column under the video follows what you pick there (#75).
+- A login sent over plain http to the internet is said for every kind of source; Jellyfin and Emby ask first, and Plex never sends one that way.
+- A backup without logins keeps no login in any address, and puts a login back only into the same account.
+- A provider's own refusal - HTTP 455, 458, 512 and the like - ends the reconnect at once and is said as such.
+- Hardware decoding gives way to the processor after three frames it could not decode.
+- An address opened by hand that does not play is tried through yt-dlp.
 
 ### Fixed
 
-- **Local files** shows a big folder's covers at once - remembered between starts, the rest read a few at a time from the top (#67). The posters and thumbs that Sonarr, Radarr, Kodi, Plex and Jellyfin put beside your videos are used before anything is asked of TMDB, TV shows and films no longer get music album covers, episodes are named "30 Rock · S1 E1 · Pilot", and on Windows the pictures on a drive letter show (#67).
-- **Series:** a series' page no longer says "No episodes yet" for ten minutes after a busy provider answered with something else - it says what went wrong, with Try again.
-- **Record now** on a channel that is not on screen, while a recording holds the account's one connection, no longer says "Recording…": a card says the recording is waiting, with Record anyway (#73).
-- **Macs with Apple silicon** play DASH (.mpd) channels, and run on macOS 14 again.
-- An encrypted clip or film plays straight with its keys: it seeks and shows its length.
-- A recording of an HLS or DASH channel, and server mode's copy of one, fetch one picture quality - the best - instead of several.
-- Home's categories lead into Home's own page, and a category slow to load no longer replaces the one you picked after it.
-- **Windows:** the right-click menu and tooltips show over the picture in full screen (#68).
-- The channel card's buttons under the video are one height.
+- A web page played through yt-dlp gets its best picture with its sound, also in multiview.
+- Skip intro takes one press, and Enter skips only while the button is on the picture.
+- Multiview's entry brings a grid left behind the window forward, and a saved set over the connection limit asks once for the whole set.
+- The phone remote's colour keys in TV mode fit their words in every language.
+- The lists' logos are drawn sharp, at the screen's own pixels.
+- `dopeiptv --server` stops when its terminal closes and goes on after an error nothing caught; its tuner's discovery goes on after a network error.
 
 ### Thanks
 
-- @lmerega for Close and keep recording, Power off when the recordings are done, the scheduled recording that wins on a full account, and the card for a recording that waits (#69, #70, #73).
-- @donchi40 for the reports and the testing behind Local files' covers, the skip arrows, the menu over the picture in full screen on Windows and sorting categories (#66, #67, #68, #71, #72).
+- @ruddur for the report behind Home's favourite folders: their sort by name, the column under the video and the channels' logos (#75).
