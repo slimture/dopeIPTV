@@ -72,9 +72,47 @@
     </div>
     <div class="strip">
       <div class="wrap">
-        <span class="chip">Xtream Codes</span><span class="chip">M3U / M3U8</span>
+        <span class="chip">{{h:chip_server}}</span><span class="chip">Xtream Codes</span><span class="chip">M3U / M3U8</span>
         <span class="chip">XMLTV EPG</span><span class="chip">{{h:chip_timeshift}}</span>
         <span class="chip">{{t:feat_mv_h}}</span><span class="chip">Chromecast</span><span class="chip">DLNA</span><span class="chip">OpenSubtitles</span><span class="chip">Trakt</span><span class="chip">{{h:chip_languages}}</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Home server: the computer as the home's TV server, high on the page
+       (style.css #server). The picture is drawn here, no words in it. -->
+  <section id="server">
+    <div class="wrap srv-grid">
+      <div class="srv-text">
+        <p class="eyebrow srv-tag">{{h:srv_tag}}</p>
+        <h2>{{h:srv_h2}}</h2>
+        <p class="srv-lede">{{h:srv_p}}</p>
+        <ul class="srv-list">
+          <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.8" y="4.5" width="13.4" height="10" rx="2"/><path d="M7 18.5h5M9.5 14.5v4"/><rect x="17.6" y="8" width="4" height="11" rx="1.4"/></svg><div><h3>{{h:srv_a_h}}</h3><p>{{h:srv_a_p}}</p></div></li>
+          <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg><div><h3>{{h:srv_b_h}}</h3><p>{{h:srv_b_p}}</p></div></li>
+          <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 17.6h2"/></svg><div><h3>{{h:srv_c_h}}</h3><p>{{h:srv_c_p}}</p></div></li>
+          <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"/></svg><div><h3>{{h:srv_d_h}}</h3><p>{{h:srv_d_p}}</p></div></li>
+        </ul>
+        <p class="srv-more"><a href="/help/#server">{{h:srv_more}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+      </div>
+      <div class="srv-art" aria-hidden="true">
+        <svg viewBox="0 14 624 400" focusable="false">
+          <path class="house" d="M20 160 250 30l230 130v250H20z"/>
+          <g class="links"><path d="M250 251 105 213M250 251 395 210M250 251 105 357M250 251 395 351"/></g>
+          <path class="away" d="M250 268H560"/>
+          <g class="dev">
+            <path d="M105 246v10M85 256h40"/><rect x="50" y="180" width="110" height="66" rx="7"/>
+            <rect x="83" y="316" width="44" height="82" rx="9"/><path d="M99 388h12"/>
+            <rect x="345" y="178" width="100" height="64" rx="8"/>
+            <path d="M395 382v12M377 394h36"/><rect x="345" y="320" width="100" height="62" rx="6"/>
+            <rect x="560" y="228" width="44" height="82" rx="9"/><path d="M576 300h12"/>
+          </g>
+          <g class="hub">
+            <path d="M178 294h144l-8 10H186z"/><rect x="190" y="212" width="120" height="80" rx="9"/>
+            <rect class="tile" x="229" y="231" width="42" height="42" rx="10"/><path class="play" d="M244 243v18l14-9z"/>
+          </g>
+          <g class="lock"><circle cx="512" cy="268" r="17"/><rect x="504" y="267" width="16" height="11" rx="2.5"/><path d="M507.5 267v-3.5a4.5 4.5 0 0 1 9 0v3.5"/></g>
+        </svg>
       </div>
     </div>
   </section>
