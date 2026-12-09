@@ -61,6 +61,23 @@ Routes, scope ``watch`` (a kids device as above):
   server_transcode.py); ``GET`` / ``DELETE library/play/<play>`` renews or
   ends the device's own; ``library/play/<play>/<key>/<name>`` its file or
   its HLS, by the key in its path alone (``by_key``, before the token).
+
+**Where a file got to** (section 19.5). The profile a device watches as
+(services/server_continue.viewer) has a resume point for each file, the
+very one the app's Local files keeps for it - services/resume.ResumeStore's
+``local`` group under the file's path, in the store of the source the app
+uses now (``local_source``: Local files files its points there) -, so a
+film paused on the TV goes on from there in the app on this computer, and
+the other way round. A file's details, a series' episodes and a new play
+say where each got to (``resume``); ``PUT library/play/<play>/position``
+``{"position", "length"}`` keeps it as the app keeps one - after the first
+minute and short of 95 %, never while this computer views privately
+(ResumeStore's own check) - and renews the play; ``GET library/continue``
+lists the files under way that the device sees, newest first, and
+``DELETE library/continue/<id>`` takes one off, here and in the app. A
+device is told a file by its id alone, never the path the point is kept
+under. ``info`` names ``library_resume`` while the library is on and the
+host keeps resume points.
 """
 from __future__ import annotations
 
@@ -83,6 +100,10 @@ K_FOLDERS = "nerd_server_library_folders"
 #: never in a backup (core/backup.py).
 KEYS = (K_ON, K_FOLDERS)
 CAPABILITY = "library"
+#: ``info`` says resume points of files are kept (section 19.5).
+CAPABILITY_RESUME = "library_resume"
+#: The group the app files a file's resume point under (Local files').
+POINTS_GROUP = "local"
 FOLDERS_MAX = 32
 PATH_MAX = 1024
 FOLDERS_TEXT_MAX = 64 * 1024
@@ -301,9 +322,17 @@ class Snapshot:
     walking: bool = False
     version: str = ""
     folded: dict[str, str] = field(default_factory=dict)
+    #: Every file by its path as compared (``path_key``): a resume point's key.
+    by_path: dict[str, Item] = field(default_factory=dict)
 
     def folder(self, fid: str) -> Folder | None:
         return next((f for f in self.folders if f.fid == fid), None)
+
+
+def path_key(path: str) -> str:
+    """A file's path as two spellings of it compare: the key a resume point
+    kept by the app is looked up under."""
+    return os.path.normcase(os.path.normpath(path))
 
 
 def _year(text: str) -> str:
@@ -527,10 +556,12 @@ class Shelf:
                 snap.videos.extend(videos)
                 for it in films + videos:
                     snap.items[it.iid] = it
+                    snap.by_path.setdefault(path_key(it.path), it)
                 for s in shows:
                     snap.series[s.sid] = s
                     for e in s.episodes:
                         snap.items[e.iid] = e
+                        snap.by_path.setdefault(path_key(e.path), e)
             snap.folders.append(f)
         snap.version = version_of([f"{f.fid}:{f.walked}:{int(f.kids)}" for f in folders])
         self._snap = snap
@@ -693,6 +724,7 @@ def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
     if year and not out.get("year"):
         out["year"] = year
     out["plot"] = plot or None
+    out["resume"] = file_points(api, dev, [it]).get(it.iid)
     return out
 
 
@@ -707,8 +739,12 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
     out["year"] = year or None
     out["plot"] = plot or None
     seasons: dict[int, list[dict[str, Any]]] = {}
-    for e in s.episodes[:EPISODES_MAX]:
-        seasons.setdefault(e.season, []).append(item_view(e))
+    shown = s.episodes[:EPISODES_MAX]
+    where = file_points(api, dev, shown)
+    for e in shown:
+        view = item_view(e)
+        view["resume"] = where.get(e.iid)
+        seasons.setdefault(e.season, []).append(view)
     out["seasons_list"] = [{"season": n, "episodes": eps} for n, eps in sorted(seasons.items())]
     return out
 
@@ -794,6 +830,7 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
     out = st.view(play)
     tail = "file" if play.how == st.FILE else "index.m3u8"
     out["url"] = f"{PREFIX}library/play/{play.id}/{key}/{tail}"
+    out["resume"] = file_points(h.api, dev, [it]).get(it.iid)
     h._send(201, out)
 
 
@@ -883,6 +920,149 @@ class _HlsFile:
         return os.path.splitext(self.path)[1].lower()
 
 
+# -- where a file got to (section 19.5) -------------------------------------------------------
+
+def local_source(api: Any) -> str:
+    """The source whose resume points hold the files': the one the app uses
+    now - Local files keeps a file's point in its store ("" for none).
+    LookupError where the host keeps no resume points."""
+    host = getattr(getattr(api, "home", None), "host", None)
+    ask = getattr(host, "local_source", None)
+    if not callable(ask) or not callable(getattr(host, "resume_call", None)):
+        raise LookupError("this server keeps no resume points")
+    got = ask()
+    return got if isinstance(got, str) else ""
+
+
+def keeps_points(api: Any) -> bool:
+    """Whether ``info`` names CAPABILITY_RESUME: the library is on and the
+    host keeps resume points."""
+    host = getattr(getattr(api, "home", None), "host", None)
+    return (shelf_of(api) is not None and callable(getattr(host, "local_source", None))
+            and callable(getattr(host, "resume_call", None)))
+
+
+def _kept_points(store: Any) -> dict[str, tuple[float, float, int]]:
+    """Every file's point *store* keeps, by ``path_key``: (where, length, when)."""
+    out: dict[str, tuple[float, float, int]] = {}
+    for key, pos, dur, at in store.positions(POINTS_GROUP):
+        if isinstance(key, str) and key:
+            out[path_key(key)] = (pos, dur, at)
+    return out
+
+
+def file_points(api: Any, dev: Any, items: list[Item]) -> dict[str, dict | None]:
+    """Where the profile *dev* watches as got to in each of *items*, by id:
+    {} without a profile, or when the host could not tell (never in the way
+    of what asks)."""
+    from . import server_continue as sc
+    if not items:
+        return {}
+    p = sc.viewer(api, dev)
+    if p is None:
+        return {}
+    try:
+        kept = sc.call(api, p.id, local_source(api), _kept_points)
+    except Exception as e:  # noqa: BLE001 - the answer without them
+        log.debug("server: files' resume points not read (%s)", type(e).__name__)
+        return {}
+    if not isinstance(kept, dict):
+        return {}
+    out: dict[str, dict | None] = {}
+    for it in items:
+        got = kept.get(path_key(it.path))
+        out[it.iid] = sc.point(*got) if got is not None else None
+    return out
+
+
+def _unavailable(e: Exception) -> Exception:
+    if isinstance(e, LookupError):
+        return _api_error(501, "unavailable", "this server keeps no resume points")
+    log.info("server: a file's resume point not kept (%s)", type(e).__name__)
+    return _api_error(503, "unavailable", "the resume point was not kept",
+                      headers={"Retry-After": "5"})
+
+
+def report_position(h: Any, dev: Any, pid: str) -> None:
+    """``PUT library/play/<play>/position`` ``{"position", "length"}``:
+    where the device's own play is, kept for the profile it watches as
+    under its file; the play renewed. ``kept``: whether a point stands now
+    (none in the first minute and from 95 % on)."""
+    from . import server_continue as sc
+    from . import server_transcode as st
+    plays = st.plays_of(h.api)
+    play = plays.get(pid)
+    if play is None or play.device_id != dev.id:
+        raise _api_error(404, "not_found", "no such play")
+    pos, length = sc.position_of(h._read_body())
+    _shelf, it = _item(h.api, dev, play.iid)
+    p = sc._must_viewer(h.api, dev)
+    plays.touch(play)
+    path = it.path
+
+    def keep(store: Any) -> bool:
+        store.record(POINTS_GROUP, path, pos, length)
+        return path_key(path) in _kept_points(store)
+    try:
+        kept = bool(sc.call(h.api, p.id, local_source(h.api), keep))
+    except Exception as e:  # noqa: BLE001 - said as unavailable
+        raise _unavailable(e) from e
+    h._send(200, {"kept": kept})
+
+
+def continue_answer(api: Any, dev: Any) -> dict[str, Any]:
+    """``GET library/continue``: the files under way that *dev* sees, newest
+    first, at most server_continue.CONTINUE_MAX - each as listed, with its
+    ``resume`` and ``"library": true`` (an episode its series' name too)."""
+    from . import server_continue as sc
+    _shelf, snap, seen = _need(api, dev)
+    p = sc._must_viewer(api, dev)
+    try:
+        rows = sc.call(api, p.id, local_source(api),
+                       lambda store: list(store.positions(POINTS_GROUP)))
+    except LookupError:
+        rows = []
+    out: list[dict[str, Any]] = []
+    done: set[str] = set()
+    ordered = sorted((r for r in rows if isinstance(r, tuple) and len(r) == 4),
+                     key=lambda r: -(r[3] if isinstance(r[3], int) else 0))
+    for key, pos, dur, at in ordered:
+        if len(out) >= sc.CONTINUE_MAX:
+            break
+        it = snap.by_path.get(path_key(key)) if isinstance(key, str) else None
+        if it is None or it.fid not in seen or it.iid in done:
+            continue
+        where = sc.point(pos, dur, at)
+        if where is None or where["position"] >= where["length"]:
+            continue
+        done.add(it.iid)
+        entry = item_view(it)
+        entry.update(resume=where, library=True)
+        if it.kind == EPISODE:
+            show = snap.series.get(it.sid)
+            entry["series_name"] = show.title if show is not None else None
+        out.append(entry)
+    return {"items": out}
+
+
+def drop_point(api: Any, dev: Any, iid: str) -> None:
+    """``DELETE library/continue/<id>``: a file off the profile's Continue
+    watching, here and in the app."""
+    from . import server_continue as sc
+    _shelf, it = _item(api, dev, iid)
+    p = sc._must_viewer(api, dev)
+    path = it.path
+
+    def clear(store: Any) -> None:
+        for key, _pos, _dur, _at in list(store.positions(POINTS_GROUP)):
+            if isinstance(key, str) and path_key(key) == path_key(path):
+                store.clear(POINTS_GROUP, key)
+    try:
+        sc.call(api, p.id, local_source(api), clear)
+    except Exception as e:  # noqa: BLE001 - said as unavailable
+        raise _unavailable(e) from e
+
+
 # -- the routes ------------------------------------------------------------------------------
 
 def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
@@ -928,6 +1108,16 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         begin_play(h, dev, bits[1])
     elif len(bits) == 2 and bits[0] == "play":
         play_route(h, dev, method, bits[1])
+    elif len(bits) == 3 and bits[0] == "play" and bits[2] == "position":
+        h._only(method, "PUT")
+        report_position(h, dev, bits[1])
+    elif bits == ["continue"]:
+        h._only(method, "GET")
+        h._send(200, continue_answer(api, dev))
+    elif len(bits) == 2 and bits[0] == "continue":
+        h._only(method, "DELETE")
+        drop_point(api, dev, bits[1])
+        h._send(204, None)
     else:
         raise _api_error(404, "not_found", "no such thing")
     return True

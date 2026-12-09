@@ -1523,6 +1523,8 @@ class ApiServer:
         from . import server_library
         if server_library.shelf_of(self) is not None:
             out.append(server_library.CAPABILITY)
+        if server_library.keeps_points(self):
+            out.append(server_library.CAPABILITY_RESUME)
         return out
 
 

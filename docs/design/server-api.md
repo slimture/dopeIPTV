@@ -2604,7 +2604,8 @@ them in.
   path, nor anything else of this computer. Every word is plain text, a
   title at most 300 characters, a plot 4000.
 
-`GET /api/v1/info` names `library` among `capabilities` while it is on.
+`GET /api/v1/info` names `library` among `capabilities` while it is on, and
+`library_resume` while the server also keeps where each file got to (19.5).
 
 ### 19.2 Routes
 
@@ -2612,12 +2613,15 @@ them in.
 |---|---|---|
 | `GET /api/v1/library` | `watch` | `{"on", "walking", "folders": [{"id", "name", "films", "series", "videos"}]}` - `on: false` and no folders while nothing is shared |
 | `GET /api/v1/library/films?folder=&q=&sort=&limit=&cursor=`, `…/series?…`, `…/videos?…` | `watch` | a page (below): in the walk's order, by name (`sort=name`) or the newest file first (`sort=added`); `q` the words of a search, any case or accent, the best matches first |
-| `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]` |
-| `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) |
+| `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5) |
+| `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) and `resume` (19.5) |
 | `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type |
 | `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side; `404` for none |
 | `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
 | `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
+| `PUT /api/v1/library/play/<play>/position` `{"position", "length"}` | `watch` | `{"kept"}`: where the device's own play is, kept for the profile it watches as (19.5) |
+| `GET /api/v1/library/continue` | `watch` | `{"items": [item…]}`: the files under way, newest first (19.5) |
+| `DELETE /api/v1/library/continue/<id>` | `watch` | `204`: a file off Continue watching, here and in the app (19.5) |
 | `GET /api/v1/library/play/<play>/<key>/<name>` (`HEAD` too) | the key in its path | the play's `file`, or its `index.m3u8`, `init.mp4` and `segNNNNN.m4s` |
 | `POST /api/v1/library/rescan` | `admin` | the folders walked again now |
 
@@ -2656,8 +2660,10 @@ TV - asks for a play:
   AC-3, E-AC-3), else converted (`"work": "convert"`: H.264, and AAC
   stereo, or AC-3 / E-AC-3 for more than two channels, as the device
   plays). `415 cannot_play` when nothing the device plays will do.
-- `201` `{"play": "p_…", "how", "duration", "expires_idle": 120, "url"}`,
-  and for HLS `work`, `start`, `making`, `done`, `failed`. `url` is the
+- `201` `{"play": "p_…", "how", "duration", "expires_idle": 120, "url",
+  "resume"}` - `resume` where the profile the device watches as got to in
+  the file (19.5), so it can choose where to start -, and for HLS `work`,
+  `start`, `making`, `done`, `failed`. `url` is the
   file's or the playlist's address, with the play's key in its path: an
   HLS player resolves the segments against the playlist's address and drops
   a query, so the key cannot be one. The key is 128 bits from `secrets`, kept
@@ -2692,4 +2698,44 @@ folders; a file plays from the server through the app's own relay on
 loopback (pinned TLS, `Range`), as the server's recordings do, its resume
 point this profile's, nothing in History. Nothing is asked before the row is
 picked.
+
+### 19.5 Where a file got to
+
+*Built after 2.0.0 (`services/server_library.py`).* A film paused on the TV
+goes on from there in the app on the server's computer, and the other way
+round, for one's own files too. The profile a device watches as (9.6) has
+a resume point for each shared file - the very one the app's Local files
+keeps for it: the profile's resume points of the source the app uses now
+(`resume_positions_<source>`, the group `local`), under the file's path, so
+the server and the app read and write one point. A device is told a file by
+its id alone, never that path.
+
+- **`resume`** - `{"position", "length", "at"}` in seconds and Unix time,
+  or `null` (none, or no profile chosen) - in a file's details, each episode
+  of a series' details, and a new play's answer.
+- **`PUT /api/v1/library/play/<play>/position`** `{"position": 1830.5,
+  "length": 6420}` (numbers; the length at most a week, the position within
+  it) - every half minute or so while it plays, on a pause, and before it
+  ends the play; it renews the play too. The device's own play alone (`404`
+  for another's). `{"kept": true}`, or `false` where no point stands now:
+  in the first minute and from 95 % on - begun, or done - as the app keeps
+  one, and while the computer that hosts the server views privately.
+  `409 no_profile` while the device watches as nobody; `501 unavailable`
+  where the server keeps no resume points.
+- **`GET /api/v1/library/continue`** - the files under way that the device
+  sees, newest first, at most 50: each as a page lists it (`kind` `film`,
+  `episode` or `video`) with its `resume` and `"library": true`, an episode
+  with `series_name` too. A kids device only the folders for kids. What the
+  app played on the server's computer counts as much as what a device did.
+  `409 no_profile` while the device watches as nobody.
+- **`DELETE /api/v1/library/continue/<id>`** - a file off Continue
+  watching, here and in the app (`204`).
+
+A library file has no source, so it is not in `GET /api/v1/continue`
+(9.6), which lists one source's films and episodes; a client that shows
+one Continue watching asks both. Honest limits, beside 9.6's: a file shared
+under another spelling of its path than the one Local files lists it by
+has two points; and the point is kept with the source the app uses now, as
+Local files keeps its own - after the app switches to another source it
+shows the point again once it is back on that one.
 

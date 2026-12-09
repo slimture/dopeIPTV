@@ -232,6 +232,12 @@ class _WindowHost:
         copies of one profile's points writing over each other."""
         return self.bridge.call("resume", {"pid": source, "profile": profile, "fn": fn})
 
+    def local_source(self) -> str:
+        """(the API's threads) The source whose resume points hold the
+        files' (services/server_library.py): the store the window's Local
+        files keeps them in."""
+        return self.bridge.call("local_source", {})
+
 
 def server_wanted(settings: Any) -> bool:
     """Whether server mode is to run: Settings > Home server's switch
@@ -972,6 +978,8 @@ class _ServerMixin:
             return params["fn"](self._server_rec_ctx())
         if action == "resume":
             return params["fn"](self._server_resume_store(str(params.get("profile") or ""), pid))
+        if action == "local_source":
+            return self._server_local_source()
         if action == "page":
             from ..core import server_page
             from ..i18n import current_language, is_rtl
@@ -990,10 +998,20 @@ class _ServerMixin:
         from ..core import profiles
         from ..services.resume import ResumeStore
         own = getattr(self, "resume", None)
+        key = f"resume_positions_{source}" if source else "resume_positions"
         if (own is not None and profiles.active_id() == profile
-                and getattr(own, "_key", "") == f"resume_positions_{source}"):
+                and getattr(own, "_key", "") == key):
             return own
         return ResumeStore(profiles.pinned(self._resume_settings, profile), source)
+
+    def _server_local_source(self) -> str:
+        """The source whose resume points the window's Local files keeps -
+        its own store's ("" for the one of no source)."""
+        key = str(getattr(getattr(self, "resume", None), "_key", "") or "")
+        head = "resume_positions_"
+        if key.startswith(head):
+            return key[len(head):]
+        return "" if key == "resume_positions" else self._conn_source()
 
     def _server_rec_ctx(self) -> Any:
         """What the API's recordings, jobs and rules work on here: the

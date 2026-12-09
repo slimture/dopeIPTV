@@ -229,6 +229,14 @@ class HeadlessHost:
                 except Exception as e:  # noqa: BLE001 - written at the next
                     log.debug("server: the resume file not written yet: %s", e)
 
+    def local_source(self) -> str:
+        """The source whose resume points hold the files'
+        (services/server_library.py): the one the app uses now, whose store
+        its Local files keeps them in ("" for none)."""
+        from .core.stores import PlaylistStore
+        with self._lock:
+            return str(PlaylistStore(self.settings).active_id or "")
+
     def sync_waiting(self) -> int:
         """How many connection settings from sync wait for a person (its
         page says so, and how to look at them: ``dopeiptv --sync-review``)."""

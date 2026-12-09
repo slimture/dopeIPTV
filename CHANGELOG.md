@@ -5,6 +5,17 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Added
+
+- Your files on the home server keep where each file got to for the
+  profile a device watches as - the app's own Local files point, so a film
+  paused on the TV goes on from there on the computer and the other way
+  round (`docs/design/server-api.md` 19.5): `resume` in a file's details, a
+  series' episodes and a new play, `PUT library/play/<play>/position`,
+  `GET` / `DELETE library/continue`, `library_resume` in `info`.
+
 ## [2.0.0]
 
 ### Added
