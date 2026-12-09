@@ -1205,7 +1205,15 @@ While *Your files* is on (docs/design/server-api.md, section 19):
   converted by the app's own ffmpeg, which reads only that file (the file
   protocol alone); a flaw in one of ffmpeg's readers is reachable through a
   file you put in a shared folder. One conversion at a time, stopped when
-  the disk has less than 2 GB free.
+  the disk has less than 2 GB free. For a file with text subtitles inside
+  it, a second ffmpeg reads them the same way, beside the first, at most
+  16 MB a track.
+- **Subtitle files beside a video are read too.** A `.srt`, `.vtt`, `.ass`
+  or `.ssa` named as a shared video is, or in a `Subs` folder beside it - a
+  plain file, never through a link, at most 4 MB -, read by the app's own
+  parser (`services/server_subtitles.py`: bounded, linear patterns, fuzzed)
+  and handed to the device as plain WebVTT; a crafted file says what it says
+  in a subtitle and nothing more.
 - **A play's address is its key.** The HLS of one play is opened by a key
   of 128 bits in its address (an HLS player drops a query); whoever has the
   address while the play lasts - two minutes after its last read - can

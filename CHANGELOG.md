@@ -15,6 +15,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   round (`docs/design/server-api.md` 19.5): `resume` in a file's details, a
   series' episodes and a new play, `PUT library/play/<play>/position`,
   `GET` / `DELETE library/continue`, `library_resume` in `info`.
+- Your files carry their text subtitles to a device (`docs/design/
+  server-api.md` 19.6): the subtitle files beside a video (SRT, WebVTT,
+  ASS, by their names' language and kind, a release's `Subs` folder) -
+  each whole as WebVTT for a file played as it is -, and in HLS also the
+  text tracks inside the file, read by an ffmpeg of their own beside the
+  one making HLS: a master playlist names each track, one WebVTT segment
+  for each of the picture's. A play with the picture copied says where it
+  really begins (the key frame before the moment asked) as its `start`.
+  `library_subtitles` in `info`.
 
 ## [2.0.0]
 

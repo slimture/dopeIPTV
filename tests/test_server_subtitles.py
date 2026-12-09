@@ -1,0 +1,386 @@
+"""A library file's text subtitles on a device (services/server_subtitles.py;
+docs/design/server-api.md section 19.6): the files beside it - by their
+names' words, never through a link -, the tracks inside it for HLS, read as
+from outside and written as WebVTT, a master playlist naming each track's
+playlist, one segment for each of the picture's, cue time 0 where the play
+really begins."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
+
+from dopeiptv.services import server_subtitles as ss
+from dopeiptv.services import server_transcode as st
+from tests.test_server_api import Client, _pair
+from tests.test_server_library import _share, _walked
+from tests.test_server_transcode import APPLE, _raw
+from tests import test_server_api as base
+
+served = base.served
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
+
+SRT = """1
+00:00:01,000 --> 00:00:03,000
+Hello <i>there</i>
+
+2
+00:00:20,000 --> 00:00:22,500
+<font color="#ffff00">Second</font> line & more
+"""
+
+
+# -- reading -----------------------------------------------------------------------------------
+
+def test_srt_vtt_and_ass_cues_are_read_with_their_times_and_plain_words():
+    srt = ss.parse(SRT, "srt")
+    assert [(c.start, c.end) for c in srt] == [(1.0, 3.0), (20.0, 22.5)]
+    assert ss.whole(srt).splitlines()[3] == "Hello <i>there</i>"
+    assert "Second line &amp; more" in ss.whole(srt), "a font tag dropped, & written as an entity"
+    vtt = ss.parse("WEBVTT\n\nNOTE a note\n\n00:01.500 --> 00:02.000 line:0\n"
+                   "<v Bob>a &lt;b&gt; c</v> <00:01.700>d\n\n", "vtt")
+    assert vtt == (ss.Cue(1.5, 2.0, "a <b> c d"),)
+    assert "a &lt;b&gt; c d" in ss.whole(vtt), "WebVTT's entities read, then written again"
+    ass = ss.parse("[Script Info]\nTitle: x\n\n[V4+ Styles]\nFormat: Name, Fontname\n\n"
+                   "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, "
+                   "Effect, Text\nDialogue: 0,0:00:05.10,0:00:07.00,Default,,0,0,0,,{\\an8}"
+                   "{\\i1}Top{\\i0}, line\\Nnext\n"
+                   "Dialogue: 0,0:00:08.00,0:00:09.00,Default,,0,0,0,,{\\p1}m 0 0 l 100 0{\\p0}\n",
+                   "ass")
+    assert ass == (ss.Cue(5.1, 7.0, "\ue000Top\ue003, line\nnext"),), "a drawing is no words"
+    assert "<i>Top</i>, line\nnext" in ss.whole(ass)
+
+
+def test_what_a_cue_cannot_hold_is_left_out():
+    text = ss.parse("1\n00:00:05,000 --> 00:00:04,000\nbackwards\n\n"
+                    "2\n00:00:01,000 --> 00:00:02,000\n\x1b[31mred\u2028and \ue000 not ours\n\n"
+                    "3\n00:00:03,000 --> 00:00:04,000\n<b>bold <i>both</b> end\n\n"
+                    "4\n99:99:99,000 --> 99:99:99,500\nout of range\n", "srt")
+    assert [c.text for c in text] == ["[31mred\nand not ours", "\ue001bold \ue000both\ue003\ue004 end"]
+    assert "<b>bold <i>both</i></b> end" in ss.whole(text), "nested as WebVTT wants"
+    long = ss.parse("1\n00:00:01,000 --> 00:00:02,000\n" + "x" * 5000 + "\n", "srt")
+    assert len(long[0].text) == ss.TEXT_MAX - 3
+    many = "".join(f"{i}\n00:00:{i % 60:02d},000 --> 00:00:{i % 60:02d},500\nx\n\n"
+                   for i in range(ss.CUES_MAX + 50))
+    assert len(ss.parse(many, "srt")) == ss.CUES_MAX
+    assert ss.whole(ss.parse("1\n00:00:01,000 --> 00:00:02,000\na --> b\n", "srt")).count("-->") == 1
+
+
+def test_a_file_is_read_as_utf8_utf16_or_windows_1252():
+    assert ss.decode("Smörgås".encode("utf-8")) == "Smörgås"
+    assert ss.decode(b"\xef\xbb\xbfhej") == "hej"
+    assert ss.decode("Smörgås".encode("utf-16")) == "Smörgås"
+    assert ss.decode("Smörgås".encode("cp1252")) == "Smörgås"
+
+
+def test_a_file_beside_is_read_only_as_a_plain_file_and_never_too_big(tmp_path):
+    ok = tmp_path / "a.srt"
+    ok.write_text(SRT)
+    assert ss.read_file(str(ok)) == SRT.encode()
+    big = tmp_path / "big.srt"
+    big.write_bytes(b"x" * (ss.FILE_MAX + 1))
+    assert ss.read_file(str(big)) is None
+    if hasattr(os, "symlink"):
+        link = tmp_path / "link.srt"
+        os.symlink(ok, link)
+        assert ss.read_file(str(link)) is None
+
+
+# -- which files -------------------------------------------------------------------------------
+
+def test_a_subtitle_file_s_words_say_its_language_and_kind():
+    assert ss.words_of(["sv"]) == ss.Words("sv")
+    assert ss.words_of(["swe", "forced"]) == ss.Words("sv", forced=True)
+    assert ss.words_of(["English", "sdh"]) == ss.Words("en", sdh=True)
+    assert ss.words_of(["en", "hi"]) == ss.Words("en", sdh=True)
+    assert ss.words_of(["hi"]) == ss.Words("hi"), "alone it is Hindi"
+    assert ss.words_of(["pt-BR"]).lang == "pt-BR"
+    assert ss.words_of(["Director", "comments"]) == ss.Words(title="Director comments")
+    assert ss.lang_of("xx") == "" and ss.lang_of("dvd") == ""
+    assert ss.name_of("pt-BR") == "Portuguese (BR)" and ss.name_of("sv") == "Swedish"
+
+
+def test_the_files_beside_a_video_are_those_named_as_it_is(tmp_path):
+    film = tmp_path / "Heat (1995).mkv"
+    film.write_bytes(b"v")
+    for name in ("Heat (1995).srt", "Heat (1995).sv.srt", "Heat (1995).en.forced.ass",
+                 "heat (1995).EN.SDH.vtt", "Heat (1995)-trailer.srt", "Other.srt",
+                 "Heat (1995).sv.txt"):
+        (tmp_path / name).write_text(SRT)
+    (tmp_path / "Heat (1995).empty.srt").write_bytes(b"")
+    subs = tmp_path / "Subs"
+    subs.mkdir()
+    (subs / "2_English.srt").write_text(SRT)
+    (subs / "3_Swedish.srt").write_text(SRT)
+    found = ss.beside(str(film))
+    names = [os.path.basename(f.path) for f in found]
+    assert names == ["Heat (1995).en.forced.ass", "heat (1995).EN.SDH.vtt", "Heat (1995).srt",
+                     "Heat (1995).sv.srt", "2_English.srt", "3_Swedish.srt"], names
+    tracks = ss.tracks_for(str(film))
+    assert [(t.id, t.lang, t.name, t.forced, t.sdh) for t in tracks] == [
+        ("s0", "en", "English (forced)", True, False), ("s1", "en", "English (SDH)", False, True),
+        ("s2", "", "Subtitles", False, False), ("s3", "sv", "Swedish", False, False),
+        ("s4", "en", "English", False, False), ("s5", "sv", "Swedish 2", False, False)]
+    (tmp_path / "Second.mkv").write_bytes(b"v")
+    assert len(ss.beside(str(film))) == 4, "a Subs folder of two videos is no one's"
+
+
+def test_an_episode_s_own_subs_folder_and_never_a_link(tmp_path):
+    show = tmp_path / "Show"
+    show.mkdir()
+    ep = show / "Show.S01E02.mkv"
+    ep.write_bytes(b"v")
+    (show / "Show.S01E03.mkv").write_bytes(b"v")
+    own = show / "Subs" / "Show.S01E02"
+    own.mkdir(parents=True)
+    (own / "2_English.srt").write_text(SRT)
+    (show / "Subs" / "3_Swedish.srt").write_text(SRT)
+    assert [os.path.basename(f.path) for f in ss.beside(str(ep))] == ["2_English.srt"]
+    if hasattr(os, "symlink"):
+        outside = tmp_path / "secret.srt"
+        outside.write_text(SRT)
+        os.symlink(outside, show / "Show.S01E02.sv.srt")
+        assert [os.path.basename(f.path) for f in ss.beside(str(ep))] == ["2_English.srt"]
+
+
+def test_the_tracks_inside_a_file_are_its_text_ones_by_their_place():
+    text = """Input #0, matroska,webm, from 'file:/x/in.mkv':
+  Duration: 02:10:00.00, start: 0.000000, bitrate: 20000 kb/s
+  Chapters:
+    Chapter #0:0: start 0.000000, end 60.000000
+      Metadata:
+        title           : Opening
+  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 23.98 fps (default)
+  Stream #0:1(eng): Audio: dts (DTS-HD MA), 48000 Hz, 5.1(side), s32p (24 bit) (default)
+  Stream #0:2[0x1200](eng): Subtitle: hdmv_pgs_subtitle ([144][0][0][0] / 0x0090), 1920x1080
+  Stream #0:3(swe): Subtitle: subrip (default)
+      Metadata:
+        title           : Svenska "riktiga"
+  Stream #0:4(und): Subtitle: ass (forced) (hearing impaired)
+"""
+    inside = ss.inside_of(text)
+    assert inside == (ss.Inside(1, "subrip", "sv", 'Svenska "riktiga"', default=True),
+                      ss.Inside(2, "ass", "", "", forced=True, sdh=True))
+    assert st.parse_probe(text).subtitles == inside
+    master = ss.master(ss.tracks_for("/nowhere/x.mkv", inside), 9_000_000)
+    assert 'NAME="Svenska \'riktiga\'",LANGUAGE="sv"' in master, "no quote inside a name"
+
+
+# -- writing -----------------------------------------------------------------------------------
+
+def test_a_segment_holds_every_cue_showing_in_it_from_where_the_play_begins():
+    cues = ss.parse(SRT, "srt") + (ss.Cue(4.0, 30.0, "long"),)
+    cues = tuple(sorted(cues, key=lambda c: (c.start, c.end)))
+    seg = ss.segment(cues, 12.0, 6.0, 12.0)
+    lines = seg.splitlines()
+    assert lines[:2] == ["WEBVTT", ss.TIMESTAMP_MAP]
+    assert "00:00:00.000 --> 00:00:18.000\nlong" in seg, "began before the play: from 0"
+    assert "00:00:08.000 --> 00:00:10.500\nSecond line &amp; more" in seg
+    assert "Hello" not in seg
+    assert ss.segment(cues, 0.0, 100.0, 106.0) == "WEBVTT\n" + ss.TIMESTAMP_MAP + "\n\n"
+
+
+def test_a_track_s_playlist_follows_the_picture_s():
+    picture = ss.segments_of("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n"
+                             "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n"
+                             '#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6.000000,\nseg00000.m4s\n'
+                             "#EXTINF:4.500000,\nseg00001.m4s\n")
+    assert picture == ss.Segments(6, (6.0, 4.5), False)
+    assert picture.window(1) == (6.0, 10.5) and picture.window(2) is None
+    t = ss.tracks_for("/nowhere/x.mkv", (ss.Inside(0, "subrip", "sv"),))[0]
+    text = ss.track_playlist(t, picture)
+    assert "#EXT-X-TARGETDURATION:6" in text and "s0-00001.vtt" in text
+    assert "#EXT-X-ENDLIST" not in text
+    assert "#EXT-X-ENDLIST" in ss.track_playlist(t, ss.Segments(6, (6.0,), True))
+    master = ss.master([t], 4_000_000)
+    assert ('#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Swedish",LANGUAGE="sv",'
+            'DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="s0.m3u8"') in master
+    assert master.endswith('#EXT-X-STREAM-INF:BANDWIDTH=4000000,SUBTITLES="subs"\nindex.m3u8\n')
+
+
+def test_where_a_copied_picture_begins_is_read_from_ffmpeg():
+    words = "#tb 0: 1/1000\n#media_type 0: video\n0,      -1057,       -977,       40,     3329, 0xa9\n"
+    assert ss.parse_keyframe(words, 13.0) == 12.023
+    assert ss.parse_keyframe("", 13.0) == 13.0
+    assert ss.parse_keyframe("#tb 0: 1/1000\n0, 5, 5, 40, 1, 0x1\n", 13.0) == 13.0
+    assert ss.parse_keyframe("#tb 0: 1/1000\n0, -99999999, -99999999, 40, 1, 0x1\n", 13.0) == 13.0
+
+
+def test_ffmpeg_reads_the_file_alone_for_the_tracks_inside():
+    t = ss.tracks_for("/nowhere/x.mkv", (ss.Inside(3, "subrip", "sv"),))
+    argv = ss.extract_args("ffmpeg", "-i evil.mkv", "/c/p_1", 12.0, t, True)
+    assert argv[argv.index("-i") + 1] == "file:-i evil.mkv"
+    assert argv[argv.index("-protocol_whitelist") + 1] == "file"
+    assert argv[argv.index("-ss") + 1] == "12.000"
+    assert argv[argv.index("-progress") + 1] == "file:" + os.path.join("/c/p_1", ss.PROGRESS)
+    assert "0:s:3" in argv and argv[-1] == "file:" + os.path.join("/c/p_1", "e3.vtt")
+    k = ss.keyframe_args("ffmpeg", "x.mkv", 12.0)
+    assert k[k.index("-ss") + 1] == "12.000", "the very seek the HLS takes"
+    hls = st.hls_args("ffmpeg", "x.mkv", "/c", st.Plan(st.REMUX, "copy", "copy"), st.Media(), 12.0)
+    assert hls[hls.index("-ss") + 1] == "12.000"
+
+
+# -- through the server ------------------------------------------------------------------------
+
+def _clip_with_subs(path, seconds=40):
+    srt = path.parent / "in-track.srt"
+    srt.write_text(SRT)
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", f"testsrc=size=320x240:rate=25:duration={seconds}",
+                    "-f", "lavfi", "-i", f"sine=duration={seconds}", "-i", str(srt),
+                    "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-g", "50",
+                    "-c:a", "aac", "-c:s", "srt", "-metadata:s:s:0", "language=swe",
+                    str(path)], check=True, timeout=120)
+    srt.unlink()
+
+
+@pytest.fixture
+def subs_library(served, tmp_path):
+    _home, api, _host, settings = served
+    films = tmp_path / "films"
+    films.mkdir()
+    if shutil.which("ffmpeg"):
+        _clip_with_subs(films / "Clip.2020.mkv")
+    else:
+        (films / "Clip.2020.mkv").write_bytes(b"c" * 4000)
+    (films / "Clip.2020.en.srt").write_text(SRT)
+    (films / "Plain.2021.mp4").write_bytes(b"p" * 4000)
+    (films / "Plain.2021.sv.srt").write_text(SRT)
+    _share(settings, (films, False))
+    _walked(api, lambda snap: len(snap.films) == 2)
+    work = tmp_path / "cache"
+    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: shutil.which("ffmpeg"))
+    return api, films
+
+
+def _film(api, token, name):
+    _s, _h, films = Client(api, token).call("GET", "/api/v1/library/films?sort=name")
+    return next(f for f in films["items"] if f["name"] == name)
+
+
+def test_a_file_as_it_is_lists_the_files_beside_it_each_whole(subs_library):
+    api, _films = subs_library
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    status, _h, info = c.call("GET", "/api/v1/info")
+    assert status == 200 and "library_subtitles" in info["capabilities"]
+    plain = _film(api, token, "Plain")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{plain['id']}/play", {})
+    assert status == 201 and play["how"] == "file"
+    assert [{k: v for k, v in s.items() if k != "url"} for s in play["subtitles"]] == [
+        {"id": "s0", "lang": "sv", "name": "Swedish", "forced": False, "sdh": False,
+         "from": "beside"}]
+    url = play["subtitles"][0]["url"]
+    assert url == play["url"].replace("/file", "/s0.vtt"), "by the play's key, no path"
+    status, headers, data = _raw(api, "GET", url)
+    assert status == 200 and headers["Content-Type"] == ss.VTT_TYPE
+    assert data.decode().startswith("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello <i>there</i>")
+    status, _h, _b = _raw(api, "GET", url.replace("s0.vtt", "s1.vtt"))
+    assert status == 404
+    status, _h, _b = _raw(api, "GET", url.replace(url.split("/")[-2], "A" * 22))
+    assert status == 401, "the key opens the subtitles as it opens the file"
+    status, _h, _b = _raw(api, "GET", url.replace("s0.vtt", "master.m3u8"))
+    assert status == 404
+
+
+@needs_ffmpeg
+def test_hls_names_the_tracks_beside_and_inside_in_a_master_playlist(subs_library):
+    api, _films = subs_library
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    clip = _film(api, token, "Clip")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
+                              {"can": sorted(APPLE)})
+    assert status == 201 and play["how"] == "hls", play
+    assert [(s["id"], s["lang"], s["from"]) for s in play["subtitles"]] == [
+        ("s0", "en", "beside"), ("s1", "sv", "inside")]
+    assert all("url" not in s for s in play["subtitles"])
+    url = play["url"]
+    assert url.endswith("/master.m3u8")
+    status, headers, master = _raw(api, "GET", url)
+    assert status == 200 and headers["Content-Type"] == ss.PLAYLIST_TYPE
+    assert master.decode().count("#EXT-X-MEDIA:TYPE=SUBTITLES") == 2
+    assert master.decode().endswith("index.m3u8\n")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        _s, _h, now = c.call("GET", f"/api/v1/library/play/{play['play']}")
+        if now["done"] or now["failed"]:
+            break
+        time.sleep(0.2)
+    assert now["done"], now
+    _s, _h, index = _raw(api, "GET", url.replace("master.m3u8", "index.m3u8"))
+    status, _h, s1 = _raw(api, "GET", url.replace("master.m3u8", "s1.m3u8"))
+    assert status == 200
+    assert index.decode().count("#EXTINF") == s1.decode().count("#EXTINF") > 2
+    assert "#EXT-X-ENDLIST" in s1.decode()
+    picture = ss.segments_of(index.decode())
+    k = next(i for i in range(len(picture.lengths))
+             if picture.window(i)[0] <= 20.0 < picture.window(i)[1])
+    for track in ("s0", "s1"):
+        status, headers, seg = _raw(api, "GET", url.replace("master.m3u8", f"{track}-{k:05d}.vtt"))
+        assert status == 200 and headers["Content-Type"] == ss.VTT_TYPE
+        assert "Second line &amp; more" in seg.decode(), (track, seg)
+        assert abs(_first_start(seg.decode()) - 20.0) < 0.1, seg
+    status, _h, _b = _raw(api, "GET", url.replace("master.m3u8", "s1-09999.vtt"))
+    assert status == 404, "no segment the picture has not"
+    status, _h, _b = _raw(api, "GET", url.replace("master.m3u8", "subs-progress.txt"))
+    assert status == 404
+
+
+@needs_ffmpeg
+def test_from_a_moment_in_the_middle_cues_count_from_where_the_play_begins(subs_library):
+    api, _films = subs_library
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    clip = _film(api, token, "Clip")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
+                              {"can": sorted(APPLE), "start": 13})
+    assert status == 201 and play["work"] == "remux", play
+    assert play["start"] == pytest.approx(12.0, abs=0.05), "the key frame before 13 s"
+    url = play["url"]
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        _s, _h, now = c.call("GET", f"/api/v1/library/play/{play['play']}")
+        if now["done"] or now["failed"]:
+            break
+        time.sleep(0.2)
+    _s, _h, index = _raw(api, "GET", url.replace("master.m3u8", "index.m3u8"))
+    picture = ss.segments_of(index.decode())
+    k = next(i for i in range(len(picture.lengths))
+             if picture.window(i)[0] <= 8.0 < picture.window(i)[1])
+    for track in ("s0", "s1"):
+        _s, _h, seg = _raw(api, "GET", url.replace("master.m3u8", f"{track}-{k:05d}.vtt"))
+        assert abs(_first_start(seg.decode()) - 8.0) < 0.1, (track, seg)
+        assert "Second line" in seg.decode()
+
+
+def _first_start(vtt: str) -> float:
+    line = next(ln for ln in vtt.splitlines() if "-->" in ln)
+    h, m, s = line.split(" --> ")[0].split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script for ffmpeg")
+def test_the_master_playlist_says_starting_while_ffmpeg_starts(subs_library, tmp_path, monkeypatch):
+    from tests.test_server_transcode import MKV_MPEG2
+    api, _films = subs_library
+    slow = tmp_path / "slow-ffmpeg"
+    slow.write_text("#!/bin/sh\nexec sleep 30\n")
+    slow.chmod(0o755)
+    api.library_plays = st.Plays(api, base=str(tmp_path / "work"), ffmpeg=lambda: str(slow),
+                                 probe=lambda _f, _p: MKV_MPEG2, encoder=lambda: "libx264")
+    monkeypatch.setattr(st, "FIRST_WAIT_S", 0.3)
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    clip = _film(api, token, "Clip")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
+                              {"can": sorted(APPLE)})
+    assert status == 201 and play["url"].endswith("/master.m3u8"), play
+    assert [s["from"] for s in play["subtitles"]] == ["beside"], "the probe names none inside"
+    for name in ("master.m3u8", "s0.m3u8"):
+        status, headers, body = _raw(api, "GET", play["url"].replace("master.m3u8", name))
+        assert status == 503 and headers["Retry-After"] == str(st.STARTING_RETRY_S), (name, body)
+    c.call("DELETE", f"/api/v1/library/play/{play['play']}")

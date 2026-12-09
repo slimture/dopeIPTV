@@ -2604,8 +2604,9 @@ them in.
   path, nor anything else of this computer. Every word is plain text, a
   title at most 300 characters, a plot 4000.
 
-`GET /api/v1/info` names `library` among `capabilities` while it is on, and
-`library_resume` while the server also keeps where each file got to (19.5).
+`GET /api/v1/info` names `library` among `capabilities` while it is on,
+and `library_subtitles` with it (19.6); `library_resume` while the server
+also keeps where each file got to (19.5).
 
 ### 19.2 Routes
 
@@ -2622,7 +2623,7 @@ them in.
 | `PUT /api/v1/library/play/<play>/position` `{"position", "length"}` | `watch` | `{"kept"}`: where the device's own play is, kept for the profile it watches as (19.5) |
 | `GET /api/v1/library/continue` | `watch` | `{"items": [item…]}`: the files under way, newest first (19.5) |
 | `DELETE /api/v1/library/continue/<id>` | `watch` | `204`: a file off Continue watching, here and in the app (19.5) |
-| `GET /api/v1/library/play/<play>/<key>/<name>` (`HEAD` too) | the key in its path | the play's `file`, or its `index.m3u8`, `init.mp4` and `segNNNNN.m4s` |
+| `GET /api/v1/library/play/<play>/<key>/<name>` (`HEAD` too) | the key in its path | the play's `file`, or its `index.m3u8`, `init.mp4` and `segNNNNN.m4s`; its subtitles: `sN.vtt`, or `master.m3u8`, `sN.m3u8` and `sN-NNNNN.vtt` (19.6) |
 | `POST /api/v1/library/rescan` | `admin` | the folders walked again now |
 
 ```json
@@ -2661,9 +2662,10 @@ TV - asks for a play:
   stereo, or AC-3 / E-AC-3 for more than two channels, as the device
   plays). `415 cannot_play` when nothing the device plays will do.
 - `201` `{"play": "p_…", "how", "duration", "expires_idle": 120, "url",
-  "resume"}` - `resume` where the profile the device watches as got to in
-  the file (19.5), so it can choose where to start -, and for HLS `work`,
-  `start`, `making`, `done`, `failed`. `url` is the
+  "resume", "subtitles"}` - `resume` where the profile the device watches as
+  got to in the file (19.5), so it can choose where to start; `subtitles`
+  its text subtitles (19.6) -, and for HLS `work`, `start` (where it really
+  begins, 19.6), `making`, `done`, `failed`. `url` is the
   file's or the playlist's address, with the play's key in its path: an
   HLS player resolves the segments against the playlist's address and drops
   a query, so the key cannot be one. The key is 128 bits from `secrets`, kept
@@ -2686,8 +2688,8 @@ TV - asks for a play:
   and a running one stops, when the cache's disk has less than 2 GB free
   (`507`).
 - ffmpeg is the app's own, started with an argument list, reading the file
-  alone (`-protocol_whitelist file`, `file:` before the path). Subtitles are
-  not carried yet.
+  alone (`-protocol_whitelist file`, `file:` before the path). Its text
+  subtitles go beside it (19.6).
 
 ### 19.4 The desktop
 
@@ -2738,4 +2740,69 @@ under another spelling of its path than the one Local files lists it by
 has two points; and the point is kept with the source the app uses now, as
 Local files keeps its own - after the app switches to another source it
 shows the point again once it is back on that one.
+
+### 19.6 Subtitles
+
+*Built after 2.0.0 (`services/server_subtitles.py`).* A file's text
+subtitles go to a device with it: the subtitle files beside it, and - in
+HLS, where the picture and sound are made anew - the text tracks inside it.
+
+- **Beside it.** In the video's own folder, a file named as the video is,
+  then words, then `.srt`, `.vtt`, `.ass` or `.ssa`: `Film (2020).srt`,
+  `Film (2020).sv.srt`, `Film (2020).swe.forced.srt`, `Film (2020).en.sdh.srt`,
+  `Film (2020).English.srt` - the words read as its language (ISO 639-1 or
+  639-2, or an English name) and its kind (`forced`; `sdh`, `hi` and `cc`
+  for the deaf and hard of hearing); and in a folder holding that one video,
+  the subtitle files of a `Subs` or `Subtitles` folder in it (`2_English.srt`,
+  as releases pack them), for an episode those of `Subs/<the episode's own
+  name>/`. A plain file each, never through a link, at most 4 MB; read as
+  UTF-8 (UTF-16 with its byte order mark), else as Windows-1252.
+- **Inside it** (HLS alone): the tracks ffmpeg names `subrip`, `ass`, `ssa`,
+  `webvtt`, `mov_text` or `text`, with their language, title and whether
+  ffmpeg says forced, default or for the hearing impaired. Picture
+  subtitles (PGS, VobSub, DVB) are not carried: they would have to be burnt
+  into the picture.
+- At most 30 tracks a play: those beside it first, by name, then those
+  inside it. Each is `{"id": "s0", "lang": "sv", "name": "Swedish",
+  "forced": false, "sdh": false, "from": "beside"}` (`from` `inside` for a
+  track inside); `lang` the two-letter code where there is one, else the
+  three-letter one, else `null`; `name` the track's title, else the
+  language's name in English, else "Subtitles", each name once.
+- **`"how": "file"`**: the answer's `subtitles` are the files beside it,
+  each with `url` - `…/library/play/<play>/<key>/s0.vtt`, the whole file as
+  WebVTT. Tracks inside the file are the player's to read.
+- **`"how": "hls"`** with subtitles: `url` is `…/<key>/master.m3u8`, a
+  master playlist with one `EXT-X-MEDIA` per track (`TYPE=SUBTITLES`,
+  `GROUP-ID="subs"`, `NAME`, `LANGUAGE` where known, `DEFAULT=NO`,
+  `AUTOSELECT=YES`, `FORCED`, and for the hearing impaired Apple's
+  `CHARACTERISTICS`) and the play's own `index.m3u8` as its one variant
+  (`BANDWIDTH` from the file's size, or the conversion's rate); while ffmpeg
+  starts it answers `503 starting` as `index.m3u8` does (19.3). Without
+  subtitles `url` is `index.m3u8`, as before. A track's playlist
+  (`sN.m3u8`) has one WebVTT segment for each segment of the picture, of the
+  same length, as many as the picture has (EVENT, and ENDLIST with the
+  picture's). A segment (`sN-NNNNN.vtt`) holds every cue that shows during
+  it, with its whole time (RFC 8216, 3.5), and `X-TIMESTAMP-MAP=MPEGTS:0,
+  LOCAL:00:00:00.000`: a cue's time 0 is where the play begins, as the
+  picture's is. The answer's `subtitles` list the same tracks, without `url`.
+- **Where a play begins.** With the picture copied, ffmpeg begins at the key
+  frame at or before the moment asked, up to several seconds before it. That
+  frame is found first - the same seek, one packet read - and the answer's
+  `start` is it, so the subtitles, and the position a device reports
+  (19.5), are the file's own times. A converted picture begins where asked.
+- **A track inside** is read by an ffmpeg of its own, from where the play
+  begins, beside the one making HLS and never inside it - nothing of it can
+  stop the picture -, into the play's folder, at most 16 MB a track; it ends
+  with the play. A
+  segment waits up to 10 s for that ffmpeg to have read past it (its
+  progress), then goes with what it has.
+- **The words** are plain: the tags `<i>`, `<b>` and `<u>` kept, every
+  other dropped (ASS's `{\…}` too; its `\N` a line break); `&`, `<` and `>`
+  written as WebVTT's entities; no empty line inside a cue; at most 20 000
+  cues a track and 500 characters a cue. Read as from outside, fuzzed.
+
+Honest limits: picture subtitles are not shown; a file neither in UTF-8 nor
+in a Western European encoding reads wrongly; from a moment in the middle, a
+track inside does not show a cue that began before the play did; and that
+track's ffmpeg reads the file a second time, from where the play begins.
 

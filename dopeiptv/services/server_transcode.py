@@ -35,7 +35,13 @@ a segment not made yet is not waited for. At most ``CONVERT_MAX`` conversions an
 ``REMUX_MAX`` remuxes at once (a 503 with Retry-After beyond); one stopped
 when the disk there has less than ``DISK_FLOOR`` free. ``start`` begins it
 that many seconds in (a resume point, a seek past what is made); a device
-seeks within what is made. Subtitles are not carried yet.
+seeks within what is made.
+
+**Subtitles** (services/server_subtitles.py): the play's text subtitles -
+the files beside it, and in HLS the tracks inside it, read by an ffmpeg of
+their own beside the one making HLS (``_extract``) -, and where a copied
+picture really begins (``begins``: the key frame at or before ``start``,
+found with the same seek before the play starts, ``_keyframe``).
 """
 from __future__ import annotations
 
@@ -120,6 +126,7 @@ class Media:
     duration: float | None = None
     width: int = 0
     height: int = 0
+    subtitles: tuple[Any, ...] = ()
 
 
 def _channels(text: str) -> int:
@@ -161,7 +168,9 @@ def parse_probe(text: str) -> Media:
         containers.add("avi")
     d = _DURATION.search(text)
     duration = (int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3))) if d else None
-    return Media(frozenset(containers), video, audio, channels, duration, width, height)
+    from . import server_subtitles
+    return Media(frozenset(containers), video, audio, channels, duration, width, height,
+                 server_subtitles.inside_of(text))
 
 
 def can_of(value: Any) -> frozenset[str]:
@@ -283,6 +292,22 @@ def _encoder() -> str:
         return "libx264"
 
 
+def _keyframe_run(ffmpeg: str, path: str, start: float) -> float:
+    """Where a play of *path* seeking to *start* with its picture copied
+    begins (server_subtitles.keyframe_args); *start* when ffmpeg does not
+    say."""
+    from ..core.player_exec import NO_WINDOW
+    from . import server_subtitles
+    try:
+        out = subprocess.run(server_subtitles.keyframe_args(ffmpeg, path, start),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT_S,
+                             creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return start
+    return server_subtitles.parse_keyframe(out.stdout[:65536].decode("ascii", "replace"), start)
+
+
 def _probe_run(ffmpeg: str, path: str) -> str:
     """``ffmpeg -i`` on *path*, its stderr read no further than PROBE_MAX."""
     from ..core.player_exec import NO_WINDOW
@@ -329,6 +354,11 @@ class Play:
     failed: str = ""
     ended: bool = False
     log_path: str = field(default="", repr=False)
+    #: Where its timeline's 0 is in the file (services/server_subtitles.py).
+    begins: float = 0.0
+    subs: list[Any] = field(default_factory=list, repr=False)
+    subs_proc: Any = None
+    rate: int = 0
 
     @property
     def making(self) -> bool:
@@ -369,13 +399,15 @@ class Plays:
     def __init__(self, api: Any, base: str | None = None, clock: Callable[[], float] = time.monotonic,
                  ffmpeg: Callable[[], str | None] = _ffmpeg,
                  probe: Callable[[str, str], str] = _probe_run,
-                 encoder: Callable[[], str] = _encoder) -> None:
+                 encoder: Callable[[], str] = _encoder,
+                 keyframe: Callable[[str, str, float], float] = _keyframe_run) -> None:
         self.api = api
         self._base = base
         self._clock = clock
         self._ffmpeg = ffmpeg
         self._probe = probe
         self._encoder = encoder
+        self._keyframe = keyframe
         self._lock = threading.Lock()
         self._by_id: dict[str, Play] = {}
         self._probes: OrderedDict[tuple[str, int, int], Media] = OrderedDict()
@@ -446,12 +478,15 @@ class Plays:
         play = Play("p_" + secrets.token_hex(10), key_digest(key), dev.id, iid, path, p.how,
                     self._clock(), start=start if p.how != FILE else 0.0,
                     duration=media.duration)
+        play.begins = play.start
+        self._subtitles(play, p, media)
         with self._lock:
             old = [x for x in self._by_id.values() if x.device_id == dev.id]
         for x in old:
             self.end(x)
         if p.how != FILE:
             self._make(play, p, media)
+            self._extract(play, media)
         with self._lock:
             self._by_id[play.id] = play
         self._watch()
@@ -503,6 +538,60 @@ class Plays:
         log.info("server: the library makes HLS (%s, %s picture, %s sound)",
                  p.how, p.video or "no", p.audio or "no")
 
+    def _subtitles(self, play: Play, p: Plan, media: Media) -> None:
+        """*play*'s subtitle tracks - the tracks inside the file for HLS
+        alone -, where its copied picture really begins, and its rate.
+        Nothing of it ever stops the play."""
+        from . import server_subtitles
+        try:
+            play.subs = server_subtitles.tracks_for(
+                play.path, media.subtitles if p.how != FILE else ())
+        except Exception as e:  # noqa: BLE001 - a play without subtitles
+            log.warning("server: the library's subtitles were not looked for (%s)",
+                        type(e).__name__)
+            play.subs = []
+        if p.how == FILE:
+            return
+        if p.video == "copy" and play.start > 0:
+            ffmpeg = self._ffmpeg()
+            if ffmpeg:
+                play.begins = self._keyframe(ffmpeg, play.path, play.start)
+        try:
+            size = os.stat(play.path).st_size
+        except OSError:
+            size = 0
+        play.rate = server_subtitles.bandwidth(p.how, size, media.duration)
+
+    def _extract(self, play: Play, media: Media) -> None:
+        """The tracks inside *play*'s file read by an ffmpeg of their own
+        into its folder (server_subtitles.extract_args), beside the one
+        making HLS; none to start, the play goes on without them."""
+        from . import server_subtitles
+        inside = [t for t in play.subs if t.source == server_subtitles.INSIDE]
+        ffmpeg = self._ffmpeg()
+        if not inside or not ffmpeg or not play.folder:
+            return
+        argv = server_subtitles.extract_args(ffmpeg, play.path, play.folder, play.start, inside,
+                                             bool(media.video))
+        from ..core.player_exec import NO_WINDOW
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd: int | None = os.open(os.path.join(play.folder, "subs.log"), flags, 0o600)
+        except OSError:
+            fd = None
+        try:
+            play.subs_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.DEVNULL,
+                                              stderr=fd if fd is not None else subprocess.DEVNULL,
+                                              creationflags=NO_WINDOW)
+        except OSError:
+            play.subs_proc = None
+        finally:
+            if fd is not None:
+                os.close(fd)
+        if play.subs_proc is not None:
+            log.info("server: the library reads %d subtitle track(s) inside a file", len(inside))
+
     def by_key(self, pid: str, key: str) -> Play | None:
         """The play *pid* opened by its own *key*, its device still paired."""
         if not _ID.fullmatch(pid or "") or not _KEY.fullmatch(key or ""):
@@ -534,13 +623,13 @@ class Plays:
         with self._lock:
             play.ended = True
             self._by_id.pop(play.id, None)
-        proc = play.proc
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.kill()
-                proc.wait(5)
-            except (OSError, subprocess.SubprocessError):
-                pass
+        for proc in (play.proc, play.subs_proc):
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(5)
+                except (OSError, subprocess.SubprocessError):
+                    pass
         if play.folder:
             shutil.rmtree(play.folder, ignore_errors=True)
 
@@ -608,11 +697,14 @@ def plays_of(api: Any) -> Plays:
 
 
 def view(play: Play) -> dict[str, Any]:
-    """A play as its device is told it (never its key, never a path)."""
+    """A play as its device is told it (never its key, never a path):
+    ``start`` where its HLS really begins, ``subtitles`` its tracks."""
+    from . import server_subtitles
     out: dict[str, Any] = {"play": play.id, "how": "file" if play.how == FILE else "hls",
-                           "duration": play.duration, "expires_idle": int(IDLE_S)}
+                           "duration": play.duration, "expires_idle": int(IDLE_S),
+                           "subtitles": [server_subtitles.view(t) for t in play.subs]}
     if play.how != FILE:
-        out.update(work=play.how, start=play.start, making=play.making, done=play.done,
+        out.update(work=play.how, start=play.begins, making=play.making, done=play.done,
                    failed=play.failed or None)
     return out
 

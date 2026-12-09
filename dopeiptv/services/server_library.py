@@ -78,6 +78,16 @@ lists the files under way that the device sees, newest first, and
 device is told a file by its id alone, never the path the point is kept
 under. ``info`` names ``library_resume`` while the library is on and the
 host keeps resume points.
+
+**Subtitles** (section 19.6, services/server_subtitles.py). A play's text
+subtitles by its key too: for a file as it is, each file beside it whole as
+WebVTT (``sN.vtt``, its address in the play's answer); for HLS a master
+playlist (``master.m3u8`` - the answer's ``url`` when there are any) naming
+each track's playlist (``sN.m3u8``: one WebVTT segment, ``sN-NNNNN.vtt``,
+for each of the picture's), a track inside the file waited for up to
+server_subtitles.INSIDE_WAIT_S while its ffmpeg reads (``_inside_cues``).
+A file beside it opened only inside its shared folder, never through a
+link. ``info`` names ``library_subtitles`` while the library is on.
 """
 from __future__ import annotations
 
@@ -102,6 +112,8 @@ KEYS = (K_ON, K_FOLDERS)
 CAPABILITY = "library"
 #: ``info`` says resume points of files are kept (section 19.5).
 CAPABILITY_RESUME = "library_resume"
+#: ``info`` says a play carries its text subtitles (section 19.6).
+CAPABILITY_SUBTITLES = "library_subtitles"
 #: The group the app files a file's resume point under (Local files').
 POINTS_GROUP = "local"
 FOLDERS_MAX = 32
@@ -826,10 +838,16 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
         start = 0.0
     plays = st.plays_of(h.api)
     play, key = plays.begin(dev, it.iid, it.path, st.can_of(raw_can or []), float(start))
+    from . import server_subtitles as ss
     from .server_api import PREFIX
     out = st.view(play)
-    tail = "file" if play.how == st.FILE else "index.m3u8"
-    out["url"] = f"{PREFIX}library/play/{play.id}/{key}/{tail}"
+    here = f"{PREFIX}library/play/{play.id}/{key}/"
+    if play.how == st.FILE:
+        tail = "file"
+        out["subtitles"] = [ss.view(t, f"{here}{t.id}.vtt") for t in play.subs]
+    else:
+        tail = ss.MASTER if play.subs else "index.m3u8"
+    out["url"] = here + tail
     out["resume"] = file_points(h.api, dev, [it]).get(it.iid)
     h._send(201, out)
 
@@ -891,9 +909,12 @@ def by_key(h: Any, route: str, method: str) -> bool:
     plays.touch(play)
     head = method == "HEAD"
     if play.how == st.FILE:
-        if name != "file":
-            raise _api_error(404, "not_found", "no such thing")
-        serve(h, it, head)
+        if name == "file":
+            serve(h, it, head)
+        else:
+            _file_subtitles(h, play, name, head)
+        return True
+    if _hls_subtitles(h, play, name, head):
         return True
     if not st.NAMES.fullmatch(name):
         raise _api_error(404, "not_found", "no such thing")
@@ -908,6 +929,134 @@ def by_key(h: Any, route: str, method: str) -> bool:
     from . import server_rec
     server_rec.serve_file(h, _HlsFile(path), head,
                           ctype=st.TYPES.get(name, st.SEGMENT_TYPE))
+    return True
+
+
+def serve_text(h: Any, text: str, head: bool, ctype: str) -> None:
+    """Words the server made for a play (a playlist, WebVTT) to *h*, never
+    kept by the device: a playlist grows, a segment of a track still read
+    may be whole later."""
+    from .server_api import SAFE_HEADERS
+    data = text.encode("utf-8")
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Length", str(len(data)))
+    for k, v in {**SAFE_HEADERS, "Cache-Control": "no-store",
+                 "X-dopeIPTV-Server": h.api.home.mark}.items():
+        h.send_header(k, v)
+    if h.close_connection:
+        h.send_header("Connection", "close")
+    h.end_headers()
+    if not head:
+        h.wfile.write(data)
+
+
+def _beside_cues(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
+    """The cues of the file beside a play's file, read once: inside its
+    shared folder by every spelling, never through a link."""
+    from ..core.recording import _inside
+    from . import server_subtitles as ss
+    if t.cues is not None:
+        return t.cues
+    shelf = shelf_of(api)
+    owner = api.store.get(play.device_id)
+    _s, it = _item(api, owner, play.iid)
+    folder = shelf.snapshot().folder(it.fid) if shelf is not None else None
+    if folder is None or not _inside(folder.path, t.path):
+        raise _api_error(404, "not_found", "no such subtitles")
+    data = ss.read_file(t.path)
+    if data is None:
+        raise _api_error(404, "not_found", "no such subtitles")
+    t.cues = ss.parse(ss.decode(data), t.kind)
+    return t.cues
+
+
+def _inside_cues(play: Any, t: Any, until: float | None) -> tuple[Any, ...]:
+    """The cues of a track inside a play's file as its ffmpeg has read
+    them, in the file's own time - waited for up to INSIDE_WAIT_S while it
+    has not read past *until* (the play's time), then as they are."""
+    from . import server_subtitles as ss
+    path = os.path.join(play.folder, ss.inside_name(t))
+    deadline = time.monotonic() + ss.INSIDE_WAIT_S
+    while until is not None:
+        read, done = ss.progress_of(play.folder)
+        proc = play.subs_proc
+        ended = proc is None or proc.poll() is not None
+        if done or ended or play.ended:
+            break
+        if read is not None and play.start + read >= play.begins + until + ss.INSIDE_MARGIN_S:
+            break
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.2)
+    data = ss.read_file(path, ss.INSIDE_MAX)
+    if data is None:
+        return ()
+    if t.cues is not None and t.stamp == len(data):
+        return t.cues
+    cues = ss.parse(data.decode("utf-8", "replace"), "vtt")
+    shift = play.start
+    if shift:
+        cues = tuple(ss.Cue(c.start + shift, c.end + shift, c.text) for c in cues)
+    t.cues, t.stamp = cues, len(data)
+    return cues
+
+
+def _file_subtitles(h: Any, play: Any, name: str, head: bool) -> None:
+    """``sN.vtt`` of a play of a file as it is: the file beside it whole."""
+    from . import server_subtitles as ss
+    m = ss.FILE_NAME.fullmatch(name)
+    t = ss.track_by(play.subs, m.group(1)) if m else None
+    if t is None or t.source != ss.BESIDE:
+        raise _api_error(404, "not_found", "no such thing")
+    serve_text(h, ss.whole(_beside_cues(h.api, play, t)), head, ss.VTT_TYPE)
+
+
+def _picture_segments(play: Any) -> Any:
+    """The picture's playlist as the subtitles follow it, waited for as
+    the picture's is; a 503 while ffmpeg starts."""
+    from . import server_subtitles as ss
+    from . import server_transcode as st
+    path = st.wait_for(play, "index.m3u8")
+    if path is None:
+        if play.failed:
+            raise _api_error(502, play.failed, "the server could not convert the file")
+        if play.making:
+            raise _api_error(503, "starting", "the server is still starting this play",
+                             headers={"Retry-After": str(st.STARTING_RETRY_S)})
+        raise _api_error(404, "not_found", "not made yet")
+    data = ss.read_file(path, 16 * 1024 * 1024)
+    return ss.segments_of((data or b"").decode("utf-8", "replace"))
+
+
+def _hls_subtitles(h: Any, play: Any, name: str, head: bool) -> bool:
+    """A play's master playlist, a track's playlist or one of its
+    segments; False for any other name."""
+    from . import server_subtitles as ss
+    if name == ss.MASTER:
+        if not play.subs:
+            raise _api_error(404, "not_found", "no such thing")
+        _picture_segments(play)         # its 503 while ffmpeg starts, as index.m3u8's
+        serve_text(h, ss.master(play.subs, play.rate), head, ss.PLAYLIST_TYPE)
+        return True
+    m = ss.TRACK_NAME.fullmatch(name)
+    if m is not None:
+        t = ss.track_by(play.subs, m.group(1))
+        if t is None:
+            raise _api_error(404, "not_found", "no such thing")
+        serve_text(h, ss.track_playlist(t, _picture_segments(play)), head, ss.PLAYLIST_TYPE)
+        return True
+    m = ss.SEGMENT_NAME.fullmatch(name)
+    if m is None:
+        return False
+    t = ss.track_by(play.subs, m.group(1))
+    window = _picture_segments(play).window(int(m.group(2))) if t is not None else None
+    if t is None or window is None:
+        raise _api_error(404, "not_found", "no such thing")
+    t0, t1 = window
+    cues = (_beside_cues(h.api, play, t) if t.source == ss.BESIDE
+            else _inside_cues(play, t, t1))
+    serve_text(h, ss.segment(cues, play.begins, t0, t1), head, ss.VTT_TYPE)
     return True
 
 
