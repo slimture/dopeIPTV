@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "App Store या Google Play से WireGuard इंस्टॉल करें।",
   "guide_away_step_scan": "WireGuard खोलें, + पर टैप करें और QR कोड स्कैन करना चुनें। यह कोड स्कैन करें:",
   "guide_away_step_on": "टनल चालू करें।",
+  "guide_away_try_away": "Wi-Fi बंद करके मोबाइल डेटा पर आज़माएँ: आपके अपने Wi-Fi से कई राउटर इसे आगे नहीं जाने देते।",
   "guide_away_step_app": "अपने IPTV ऐप में इनके साथ एक Xtream Codes लॉगिन जोड़ें:",
   "guide_away_once": "कोड और पासवर्ड सिर्फ़ अभी दिखाए जा रहे हैं।",
   "guide_away_waiting": "फ़ोन के जुड़ने का इंतज़ार…",

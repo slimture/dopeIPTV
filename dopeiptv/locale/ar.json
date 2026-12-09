@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "ثبّت WireGuard من App Store أو Google Play.",
   "guide_away_step_scan": "افتح WireGuard، واضغط + واختر مسح رمز QR. امسح هذا الرمز:",
   "guide_away_step_on": "شغّل النفق.",
+  "guide_away_try_away": "جرّبه عبر بيانات الجوال مع إيقاف Wi-Fi: كثير من أجهزة التوجيه لا تمرّره من شبكة Wi-Fi الخاصة بك.",
   "guide_away_step_app": "في تطبيق IPTV، أضف تسجيل دخول Xtream Codes بهذه البيانات:",
   "guide_away_once": "يظهر الرمز وكلمة المرور الآن فقط.",
   "guide_away_waiting": "في انتظار اتصال الهاتف…",

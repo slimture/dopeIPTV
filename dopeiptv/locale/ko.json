@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "App Store나 Google Play에서 WireGuard를 설치합니다.",
   "guide_away_step_scan": "WireGuard를 열고 +를 눌러 QR 코드 스캔을 고릅니다. 이 코드를 스캔하세요:",
   "guide_away_step_on": "터널을 켭니다.",
+  "guide_away_try_away": "Wi-Fi를 끄고 모바일 데이터로 시험해 보세요. 집 Wi-Fi에서는 이를 통과시키지 않는 라우터가 많습니다.",
   "guide_away_step_app": "IPTV 앱에서 다음 정보로 Xtream Codes 로그인을 추가하세요:",
   "guide_away_once": "코드와 비밀번호는 지금만 표시됩니다.",
   "guide_away_waiting": "휴대폰 연결을 기다리는 중…",

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import QRect, QRectF, Qt
+from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QWidget
 
@@ -264,9 +264,13 @@ class NowPlayingCard(QWidget):
 
 
 class NowPlayingMixin:
-    """The player's side: the card over the picture, under every control."""
+    """The player's side: the card over the picture, under every control -
+    over the docked video, or over the pop-out's mirror while the picture is
+    there (full screen on macOS is the pop-out's: ``_np_follow``)."""
 
     _np_card: NowPlayingCard | None = None
+    #: The pop-out window while the picture is shown there, else None.
+    _np_host: QWidget | None = None
 
     def set_now_playing(self, np: NowPlaying | None) -> None:
         """What plays when it is sound alone (None: the picture again)."""
@@ -276,10 +280,22 @@ class NowPlayingMixin:
                 card.show_for(None)
             return
         if card is None:
-            card = self._np_card = NowPlayingCard(self)
+            card = self._np_card = NowPlayingCard(self._np_host or self)
         card.show_for(np)
         self._np_place()
         card.show()
+
+    def _np_follow(self, host: QWidget | None) -> None:
+        """(media/popout_mirror.py) The picture moved into the pop-out window
+        *host*, or back to the docked player (None): the card goes with it,
+        as the loading indicator and the bars do - left behind, it lay under
+        the docked placeholder and the pop-out showed black for sound."""
+        self._np_host = host
+        card = self._np_card
+        if card is None:
+            return
+        card.setParent(host or self)         # hidden by the move
+        self._np_place()
 
     def _np_picture_seen(self) -> None:
         """(media/audio_only.py) mpv found a picture in what plays: the card
@@ -295,15 +311,27 @@ class NowPlayingMixin:
         return card.showing if card is not None and not card.isHidden() else None
 
     def _np_place(self) -> None:
+        """Over the surface that shows the picture now - the docked video, or
+        the mirror in the pop-out window - and as large."""
         card = self._np_card
         if card is None or card.showing is None:
             return
-        card.setGeometry(self.video.geometry())
+        par = card.parentWidget()
+        surf = getattr(self, "_ov_surface", None) or self.video
+        if par is None or surf is None:
+            return
+        if surf is not par and not par.isAncestorOf(surf):
+            return          # mid-move into the pop-out: placed once there
+        tl = QPoint(0, 0) if surf is par else surf.mapTo(par, QPoint(0, 0))
+        card.setGeometry(QRect(tl, surf.size()))
         # Over the picture, under everything that floats over it: the
         # centre button, the loading indicator, the bars, full screen's.
-        kids = [w for w in self.children() if isinstance(w, QWidget)]
+        holder = surf
+        while holder.parentWidget() is not None and holder.parentWidget() is not par:
+            holder = holder.parentWidget()
+        kids = [w for w in par.children() if isinstance(w, QWidget)]
         try:
-            after = kids[kids.index(self.video) + 1:]
+            after = kids[kids.index(holder) + 1:]
         except ValueError:
             after = []
         above = next((w for w in after if w is not card), None)
@@ -311,6 +339,8 @@ class NowPlayingMixin:
             card.stackUnder(above)
         else:
             card.raise_()
+        if card.isHidden():
+            card.show()
 
     def _np_tick(self, seconds) -> None:
         card = self._np_card

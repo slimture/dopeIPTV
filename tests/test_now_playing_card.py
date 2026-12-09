@@ -80,3 +80,122 @@ def test_a_picture_after_all_takes_the_card_down():
     pl._np_picture_seen()                    # nothing up: nothing to do
     assert pl.now_playing() is None
     pl.close()
+
+
+# -- the pop-out: full screen on macOS is the pop-out's ------------------------------
+
+_POPOUT_CHILD = r"""
+import os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6 import sip
+from PyQt6.QtCore import QPoint, QRect, QSettings
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from dopeiptv.media.embedded import EmbeddedPlayer
+from dopeiptv.media.now_playing import NowPlaying
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
+p = EmbeddedPlayer(settings=settings)
+
+
+def wait(ms):
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.003)
+
+
+def over(card, surface):
+    # As large as the picture, right over it, under what floats over it.
+    par = card.parentWidget()
+    area = QRect(surface.mapTo(par, QPoint(0, 0)), surface.size())
+    assert card.geometry() == area, (card.geometry(), area)
+    assert not card.isHidden() and card.isVisible()
+    kids = [w for w in par.children() if isinstance(w, QWidget)]
+    holder = surface
+    while holder.parentWidget() is not par:
+        holder = holder.parentWidget()
+    assert kids.index(card) > kids.index(holder), "the card is over the picture"
+    for ov in (p._ld_overlay, p.seek_overlay, p.sleep_badge):
+        if ov is not None and ov.parentWidget() is par:
+            assert kids.index(card) < kids.index(ov), ("under what floats", ov)
+
+
+p.resize(640, 420)
+p.show()
+p.set_now_playing(NowPlaying("Aurora", ["Lumen", "Northern Lights"]))
+wait(30)
+card = p._np_card
+assert card.parentWidget() is p
+over(card, p.video)
+
+# The pop-out, in the order the window builds it (_popout_macos): mirror
+# made, the window shown and laid out after. Full screen on macOS is this.
+win = QWidget()
+QVBoxLayout(win).setContentsMargins(0, 0, 0, 0)
+mirror = p.start_mirror(win)
+win.layout().addWidget(mirror, 1)
+win.setGeometry(100, 100, 960, 540)
+win.show()
+mirror.show()
+wait(60)
+assert card.parentWidget() is win, "the card follows the picture into the pop-out"
+over(card, mirror)
+assert p.now_playing() is not None
+# The window resized (full screen on, the bar coming back): it follows.
+win.resize(1280, 720)
+wait(60)
+over(card, mirror)
+# Drawn there: the window's own picture is not the empty mirror's black.
+img = win.grab().toImage()
+c = img.pixelColor(img.width() // 2, img.height() // 2)
+assert (c.red(), c.green(), c.blue()) != (0, 0, 0), "the pop-out is not black"
+p.stop_mirror()
+wait(60)
+assert card.parentWidget() is p
+over(card, p.video)
+win.close()
+win.deleteLater()
+wait(30)
+assert not sip.isdeleted(card), "the card never goes with the pop-out window"
+
+# Sound that starts while the picture is in the pop-out shows there; gone
+# (a picture after all) it comes home all the same, not deleted with it.
+p.set_now_playing(None)
+win2 = QWidget()
+QVBoxLayout(win2).setContentsMargins(0, 0, 0, 0)
+m2 = p.start_mirror(win2)
+win2.layout().addWidget(m2, 1)
+win2.setGeometry(100, 100, 800, 450)
+win2.show()
+m2.show()
+wait(40)
+assert card.isHidden(), "no sound alone: no card"
+p.set_now_playing(NowPlaying("P3", ["Sweden"]))
+wait(40)
+assert card.parentWidget() is win2
+over(card, m2)
+p._np_picture_seen()
+assert p.now_playing() is None
+p.stop_mirror()
+win2.close()
+win2.deleteLater()
+wait(30)
+assert not sip.isdeleted(card) and card.parentWidget() is p and card.isHidden()
+print("NP_POPOUT_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_now_playing_follows_the_picture_into_the_pop_out_and_back():
+    """Full screen on macOS is the pop-out's: the card went no further than
+    the docked player, under its placeholder, and full screen was black for
+    music (reported on 2.0.0's test build)."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _POPOUT_CHILD], cwd=root, env=env,
+                         capture_output=True, text=True, timeout=180)
+    assert "NP_POPOUT_OK" in out.stdout, out.stdout + out.stderr[-3000:]

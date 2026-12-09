@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "Instalirajte WireGuard iz App Storea ili s Google Playa.",
   "guide_away_step_scan": "Otvorite WireGuard, dodirnite + i odaberite skeniranje QR koda. Skenirajte ovaj:",
   "guide_away_step_on": "Uključite tunel.",
+  "guide_away_try_away": "Isprobajte preko mobilnih podataka, s isključenim Wi-Fijem: iz vlastitog Wi-Fija mnogi usmjerivači to ne propuštaju.",
   "guide_away_step_app": "U svojoj IPTV aplikaciji dodajte Xtream Codes prijavu s ovim podacima:",
   "guide_away_once": "Kod i lozinka prikazuju se samo sada.",
   "guide_away_waiting": "Čeka se da se mobitel spoji…",

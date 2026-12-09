@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "Εγκαταστήστε το WireGuard από το App Store ή το Google Play.",
   "guide_away_step_scan": "Ανοίξτε το WireGuard, πατήστε + και επιλέξτε σάρωση κωδικού QR. Σαρώστε αυτόν:",
   "guide_away_step_on": "Ενεργοποιήστε τη σήραγγα.",
+  "guide_away_try_away": "Δοκιμάστε το με δεδομένα κινητής και το Wi-Fi κλειστό: από το δικό σας Wi-Fi πολλοί δρομολογητές δεν το αφήνουν να περάσει.",
   "guide_away_step_app": "Στην εφαρμογή IPTV, προσθέστε μια σύνδεση Xtream Codes με αυτά:",
   "guide_away_once": "Ο κωδικός QR και ο κωδικός πρόσβασης εμφανίζονται μόνο τώρα.",
   "guide_away_waiting": "Αναμονή για σύνδεση του κινητού…",

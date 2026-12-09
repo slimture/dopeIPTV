@@ -1774,6 +1774,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._place_ts_timeline()
         if self.local_buffer_bar.isVisible():
             self._place_local_buffer()
+        self._np_place()
 
     def _relayout_controls(self) -> None:
         """Responsive docked control bar: when the right column is dragged

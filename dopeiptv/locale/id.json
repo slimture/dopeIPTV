@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "Pasang WireGuard dari App Store atau Google Play.",
   "guide_away_step_scan": "Buka WireGuard, ketuk + lalu pilih memindai kode QR. Pindai kode ini:",
   "guide_away_step_on": "Nyalakan terowongannya.",
+  "guide_away_try_away": "Coba dengan data seluler dan Wi-Fi dimatikan: dari Wi-Fi Anda sendiri, banyak router tidak meneruskannya.",
   "guide_away_step_app": "Di aplikasi IPTV Anda, tambahkan login Xtream Codes dengan data berikut:",
   "guide_away_once": "Kode dan kata sandi hanya ditampilkan sekarang.",
   "guide_away_waiting": "Menunggu ponsel terhubung…",

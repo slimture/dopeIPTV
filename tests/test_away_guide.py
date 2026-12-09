@@ -196,6 +196,11 @@ def test_the_guide_from_one_question_to_the_phone_come_in(app):
     assert dlg.values["login_password"].text() == "K7MP-4RXT"
     assert KEY not in dlg.code.accessibleName(), "the key never read out"
     assert dlg.phone_line.words.text() == i18n.tr("guide_away_waiting")
+    # To be tried away from the home's Wi-Fi: from it the phone goes out to
+    # the home's address and many routers do not let it back in.
+    from PyQt6.QtWidgets import QLabel
+    tried = [lb for lb in dlg.findChildren(QLabel) if lb.text() == i18n.tr("guide_away_try_away")]
+    assert len(tried) == 1 and tried[0].isVisible(), "said on the phone's step"
     state["st"] = _st(router=PUBLIC, devices=[{"public": "P9", "handshake": int(time.time())}])
     dlg._tick()
     assert dlg.phone_line.words.text() == i18n.tr("guide_away_connected")

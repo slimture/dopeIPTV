@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "Cài WireGuard từ App Store hoặc Google Play.",
   "guide_away_step_scan": "Mở WireGuard, chạm + và chọn quét mã QR. Quét mã này:",
   "guide_away_step_on": "Bật đường hầm.",
+  "guide_away_try_away": "Hãy thử bằng dữ liệu di động và tắt Wi-Fi: từ Wi-Fi nhà bạn, nhiều bộ định tuyến không cho đi qua.",
   "guide_away_step_app": "Trong ứng dụng IPTV, thêm một đăng nhập Xtream Codes với các thông tin sau:",
   "guide_away_once": "Mã và mật khẩu chỉ hiện lúc này.",
   "guide_away_waiting": "Đang chờ điện thoại kết nối…",

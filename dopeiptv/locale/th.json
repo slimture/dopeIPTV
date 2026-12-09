@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "ติดตั้ง WireGuard จาก App Store หรือ Google Play",
   "guide_away_step_scan": "เปิด WireGuard แตะ + แล้วเลือกสแกนคิวอาร์โค้ด สแกนโค้ดนี้:",
   "guide_away_step_on": "เปิดอุโมงค์",
+  "guide_away_try_away": "ลองใช้ด้วยเน็ตมือถือโดยปิด Wi-Fi: เราเตอร์หลายรุ่นไม่ยอมให้ผ่านเมื่อใช้จาก Wi-Fi ของคุณเอง",
   "guide_away_step_app": "ในแอป IPTV ให้เพิ่มการเข้าสู่ระบบแบบ Xtream Codes ด้วยข้อมูลเหล่านี้:",
   "guide_away_once": "โค้ดและรหัสผ่านจะแสดงเฉพาะตอนนี้เท่านั้น",
   "guide_away_waiting": "กำลังรอโทรศัพท์เชื่อมต่อ…",

@@ -2196,6 +2196,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "guide_away_step_install": {"en": "Install WireGuard from the App Store or Google Play."},
     "guide_away_step_scan": {"en": "Open WireGuard, tap + and choose to scan a QR code. Scan this one:"},
     "guide_away_step_on": {"en": "Turn the tunnel on."},
+    "guide_away_try_away": {"en": "Try it on mobile data, with Wi-Fi off: from your own Wi-Fi many routers do not let it through."},
     "guide_away_step_app": {"en": "In your IPTV app, add an Xtream Codes login with these:"},
     "guide_away_once": {"en": "The code and the password are shown only now."},
     "guide_away_waiting": {"en": "Waiting for the phone to connect…"},

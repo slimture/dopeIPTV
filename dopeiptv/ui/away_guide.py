@@ -286,6 +286,11 @@ class AwayGuide(QDialog):
         left.addWidget(self.code, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addStretch(1)
         step(right, 3, "guide_away_step_on")
+        # From the home's own Wi-Fi the phone goes out to the home's address
+        # and must be let back in (NAT loopback), which many routers do not.
+        away = _label(tr("guide_away_try_away"), 12, P["muted"])
+        away.setContentsMargins(22, 0, 0, 0)
+        right.addWidget(away)
         step(right, 4, "guide_away_step_app")
         grid = QGridLayout()
         grid.setContentsMargins(22, 2, 0, 2)

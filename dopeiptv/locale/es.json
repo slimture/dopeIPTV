@@ -4171,6 +4171,7 @@
   "guide_away_step_install": "Instala WireGuard desde la App Store o Google Play.",
   "guide_away_step_scan": "Abre WireGuard, toca + y elige escanear un código QR. Escanea este:",
   "guide_away_step_on": "Activa el túnel.",
+  "guide_away_try_away": "Pruébalo con datos móviles y el Wi-Fi apagado: desde tu propio Wi-Fi, muchos routers no lo dejan pasar.",
   "guide_away_step_app": "En tu app de IPTV, añade un inicio de sesión Xtream Codes con estos datos:",
   "guide_away_once": "El código y la contraseña solo se muestran ahora.",
   "guide_away_waiting": "Esperando a que el móvil se conecte…",

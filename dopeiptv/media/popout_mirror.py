@@ -141,6 +141,9 @@ class PopoutMirrorMixin:
         self.speed_badge.hide()
         self.number_badge.setParent(parent)
         self.number_badge.hide()
+        # Now playing (sound alone) over the mirror too: full screen on macOS
+        # is the pop-out's, and was black for music without it.
+        self._np_follow(parent)
         self._show_dock_placeholder(True)
         # Re-place once the reflow has settled: the caller still has to move
         # the control bar out and re-lock the height after this returns, and a
@@ -344,6 +347,7 @@ class PopoutMirrorMixin:
         self.speed_badge.hide()
         self.number_badge.setParent(self)
         self.number_badge.hide()
+        self._np_follow(None)
         self._mirror = None
         self._show_dock_placeholder(False)
         # The control bar is back in the player by now (the caller re-adds it
