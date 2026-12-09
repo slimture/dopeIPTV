@@ -135,9 +135,16 @@ def build_home_server(ctx: SettingsContext) -> None:
     decision 6: a page of its own under SERVICES) - and this computer as
     the server, server mode's switch (ui/set_home_run.py; none for a kids
     profile). One commit for the page: the pairing's, then the switch's."""
-    ctx.win._build_home_server_page(ctx)
     from . import set_home_run
-    run = set_home_run.build(ctx)
+    hooks = set_home_run.Hooks(ctx.pages["home_server"])
+    ctx.shared["home_server"] = hooks
+    # In the page's order: the two ways in, the server paired with, this
+    # computer's server, the one line each for the other way.
+    set_home_run.choice_card(ctx, hooks)
+    ctx.win._build_home_server_page(ctx)
+    run = set_home_run.build(ctx, hooks)
+    set_home_run.other_cards(ctx, hooks)
+    hooks.refresh()
     if run is None:
         return
     paired = ctx.page_commits.get("home_server")

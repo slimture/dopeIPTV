@@ -53,10 +53,12 @@ def clean_host(text: str) -> str:
 
 
 def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
-         advanced: Callable[[], bool] | None = None
+         advanced: Callable[[], bool] | None = None,
+         more: Callable[[], bool] | None = None
          ) -> Callable[[Callable[[str, str], Any]], bool]:
-    """The rows on *c*, shown while *on* (server mode) is; their commit
-    (put) -> whether anything was written.
+    """The rows on *c*, shown while *on* (server mode) is - and *more()*,
+    where they are folded away under the card's More; their commit (put)
+    -> whether anything was written.
     With *advanced*, the name of one's own is put on the card only by the
     commit's ``advanced_rows()`` - where the page's Advanced begins - and
     shown only while *advanced()* holds."""
@@ -82,7 +84,7 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
     devices.setAccessibleName(tr("srv_wg_devices"))
 
     def base() -> bool:
-        return available and on.isChecked()
+        return available and on.isChecked() and (more is None or more())
 
     def typed_bad() -> bool:
         text = clean_host(host.text())

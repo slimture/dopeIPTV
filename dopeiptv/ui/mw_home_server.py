@@ -89,6 +89,12 @@ _ERRORS = {"address": "hs_err_address", "unreachable": "hs_err_unreachable",
 _K_PAIRED = "home_server"
 
 
+def code_where() -> str:
+    """Where a server shows its pairing code, as the person finds it."""
+    path = " \u203a ".join(tr(k) for k in ("settings_title", "hs_title", "srv_app", "srv_pair_new"))
+    return tr("hs_code_where", path=path)
+
+
 def _sl() -> Any:
     from ..core import server_link
     return server_link
@@ -605,37 +611,64 @@ class _HomeServerMixin:
     def _build_home_server_page(self, ctx: Any) -> None:
         """The Home server page (ui/set_services.build_home_server)."""
         sl = _sl()
+        from .home_tiles import BAD, OK, WAIT, StatusHead
         from .settings_ui import hbox
         page, d = ctx.pages["home_server"], ctx.dialog
-        state: dict[str, Any] = {"form": False, "busy": False}
+        state: dict[str, Any] = {"busy": False, "reached": None, "found": False}
+        hooks = (getattr(ctx, "shared", None) or {}).get("home_server")
 
-        # -- the server and pairing
-        c = page.card(tr("hs_card_server"))
-        intro = c.note(tr("hs_intro"))
+        # -- the form to pair with a server, in a window of its own (the
+        # page's "Use a server you already have" and Pair again open it)
         found = QComboBox()
         found.setVisible(False)
+        found.setAccessibleName(tr("hs_find_row"))
         find_btn = QPushButton(tr("hs_find"))
-        find_row = c.row(tr("hs_find_row"), hbox(found, find_btn, stretch=False),
-                         tr("hs_find_hint"), stretch_control=True, search="discover")
+        find_btn.setAccessibleName(tr("hs_find_row"))
         address = QLineEdit()
         address.setPlaceholderText("192.168.1.20 · nas.local")
-        addr_row = c.row(tr("hs_address"), address, tr("hs_address_hint"))
+        address.setAccessibleName(tr("hs_address"))
         code = QLineEdit()
         code.setPlaceholderText("K7PQM-2XDH9")
-        code_row = c.row(tr("hs_code"), code, tr("hs_code_hint"))
+        code.setAccessibleName(tr("hs_code"))
         name = QLineEdit(tr("hs_name_default"))
         name.setMaxLength(64)
-        name_row = c.row(tr("hs_name"), name)
+        name.setAccessibleName(tr("hs_name"))
         pair_btn = QPushButton(tr("hs_pair"), objectName="Primary")
         pair_says = QLabel()
         pair_says.setWordWrap(True)
         from PyQt6.QtCore import Qt
         pair_says.setTextFormat(Qt.TextFormat.PlainText)
-        pair_row = c.layout_row(hbox(pair_btn, pair_says), search=tr("hs_pair"))
+        form: dict[str, Any] = {"window": None}
+
+        def open_form() -> None:
+            window = form["window"]
+            if window is None or sip.isdeleted(window):
+                from .home_connect import form_dialog
+                window = form_dialog(d, tr("srv_start_use_title"), tr("srv_start_use_text"), [
+                    (tr("hs_find_row"), tr("hs_find_hint"), hbox(found, find_btn, stretch=False)),
+                    (tr("hs_address"), tr("hs_address_hint"), address),
+                    (tr("hs_code"), code_where(), code),
+                    (tr("hs_name"), "", name)], pair_btn, pair_says)
+                form["window"] = window
+            say("")
+            # A server on this network found as the window opens: the
+            # person asked to connect, so the search is theirs.
+            if not address.text().strip() and not state["found"]:
+                state["found"] = True
+                do_find()
+            code.setFocus()
+            window.exec()
+
+        # -- the server paired with: how it stands, Pair again and Forget,
+        # whether this computer records and watches through it
+        c = page.card()
+        head = StatusHead()
         again_btn = QPushButton(tr("hs_pair_again"))
         forget_btn = QPushButton(tr("hs_forget"))
-        server_row = c.row(tr("hs_title"), hbox(again_btn, forget_btn, stretch=False), " ",
-                           search="paired server")
+        head.add(again_btn)
+        head.add(forget_btn)
+        server_row = c.widget(head, search=" ".join((tr("hs_title"), tr("hs_pair_again"),
+                                                     tr("hs_forget"), "paired server")))
         record = c.toggle(tr("hs_record"), sl.record_here(self.settings), tr("hs_record_hint"))
         record_row = record.parentWidget()
         watch = c.toggle(tr("hs_watch"), sl.watch_here(self.settings), tr("hs_watch_hint"))
@@ -657,18 +690,13 @@ class _HomeServerMixin:
         from .mw_home_admin import AdminCards
         admin = AdminCards(self, page, d, paired_now, dc, lambda: ask_now())
 
-        def form_shown() -> bool:
-            return paired_now() is None or bool(state["form"])
-
-        for row in (find_row, addr_row, code_row, name_row, pair_row):
-            c.shown_if(row, form_shown)
-        c.shown_if(intro.parentWidget(), lambda: paired_now() is None)
-        c.shown_if(server_row, lambda: paired_now() is not None and not state["form"])
-        c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record")
-                   and not state["form"])
-        c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch")
-                   and not state["form"])
+        c.shown_if(server_row, lambda: paired_now() is not None)
+        c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record"))
+        c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch"))
         s.shown_if(status_row, lambda: paired_now() is not None)
+        if hooks is not None:
+            hooks.paired = lambda: paired_now() is not None
+            hooks.connect = open_form
 
         def alive() -> bool:
             return not sip.isdeleted(page) and not sip.isdeleted(status)
@@ -682,13 +710,18 @@ class _HomeServerMixin:
         def redraw() -> None:
             p = paired_now()
             if p is not None:
-                server_row.label.setText(p.name)
-                server_row.hint_label.setText(tr("hs_server_hint", address=p.address,
-                                                 pin=p.pin_text, scopes=scopes_words(p)))
+                reached = state["reached"]
+                head.set_state(OK if reached else WAIT if reached is None else BAD,
+                               tr("hs_head_paired", name=p.name),
+                               tr("hs_server_hint", address=p.address, pin=p.pin_text,
+                                  scopes=scopes_words(p)))
                 if not address.text().strip():
                     address.setText(p.address)
-            for card in (c, s, dc):
-                card.refresh()
+            if hooks is not None:
+                hooks.refresh()
+            else:
+                for card in (c, s, dc):
+                    card.refresh()
             admin.refresh()
 
         def say(text: str, error: bool = False) -> None:
@@ -772,8 +805,11 @@ class _HomeServerMixin:
                     say(error_words(got[1]), error=True)
                     return
                 self._hs_set(got[1])
-                state["form"] = False
+                state["reached"] = True
                 say(tr("hs_paired_ok", name=got[1].name))
+                window = form["window"]
+                if window is not None and not sip.isdeleted(window) and window.isVisible():
+                    window.accept()
                 self._hs_sources_soon(force=True)
                 admin.now = None
                 redraw()
@@ -790,10 +826,7 @@ class _HomeServerMixin:
         code.returnPressed.connect(do_pair)
 
         def do_again() -> None:
-            state["form"] = True
-            say("")
-            redraw()
-            code.setFocus()
+            open_form()
 
         def do_forget() -> None:
             p = paired_now()
@@ -805,7 +838,7 @@ class _HomeServerMixin:
                 return
             self._hs_set(None)
             timer.stop()                # nothing more to ask
-            state["form"] = False
+            state["reached"] = None
             admin.now = None
             redraw()
 
@@ -858,7 +891,13 @@ class _HomeServerMixin:
                     return
                 if got[0] != "ok":
                     status.setText(error_words(got[1]))
+                    if state["reached"] is not False:
+                        state["reached"] = False
+                        redraw()
                     return
+                if state["reached"] is not True:
+                    state["reached"] = True
+                    redraw()
                 st, devs, srcs, learnt = got[1]
                 self._hs_keep_away(learnt)
                 status.setText(status_words(st, paired_now() or p))

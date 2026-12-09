@@ -1,6 +1,6 @@
 """WireGuard on Settings > Home server (ui/set_wireguard.py, ui/wg_devices.py):
 only where dopeiptv-wg is part of the build and while server mode is on -
-Reach from away or not; asked before it is turned on; a name of one's own kept only
+Reach from away or not, folded under More at first; asked before it is turned on; a name of one's own kept only
 when it is one on the internet; a device's configuration shown once as a QR
 code - never its key in what a screen reader is told - saved only on the
 person's word, this user's alone, and forgotten as the window closes."""
@@ -49,12 +49,16 @@ def test_the_rows_only_where_it_is_built_and_while_server_mode_is_on(
     monkeypatch.setattr(wg, "program", lambda: None)
     page, commit, _l, shell = _card(_settings(tmp_path))
     shell.show()
+    commit.more.click()
     app.processEvents()
     assert not commit.wg.switch.isVisibleTo(page), "not part of this build: not offered"
     shell.close()
     monkeypatch.setattr(wg, "program", lambda: "/x/dopeiptv-wg")
     page, commit, _l, shell = _card(_settings(tmp_path, "b.ini"))
     shell.show()
+    app.processEvents()
+    assert not commit.wg.switch.isVisibleTo(page), "folded under More at first"
+    commit.more.click()
     app.processEvents()
     assert commit.wg.switch.isVisibleTo(page)
     assert not commit.wg.devices.isVisibleTo(page), "its devices once it is on"
@@ -74,6 +78,7 @@ def test_turned_on_only_after_a_yes_and_a_name_kept_only_when_it_is_one(
     settings = _settings(tmp_path)
     page, commit, _l, shell = _card(settings)
     shell.show()
+    commit.more.click()
     asked: list = []
     answer = [False]
     monkeypatch.setattr(message_box, "confirm",

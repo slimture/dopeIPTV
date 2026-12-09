@@ -32,7 +32,7 @@
 
 ### Changed
 
-- **The server's switch moved out of Nerd** to Settings → Home server, and its page says less: three ways in, one line under each setting.
+- **The server moved out of Nerd** to Settings → Home server, and its page is new: two ways in - make this computer the server, or use one you already have -, how the server stands at the top, and **Connect a device**: the dopeIPTV app with a code, other IPTV apps with a login, Plex, Jellyfin and Emby with what to type - each in a window of its own.
 - **Every page** - TV, the Guide, Search and the rest - keeps the same room from the pane's edge.
 - **Music's Queue** replaces the old play queue window.
 - **Home's favourite folders** sort by name again, show channels as TV's square tiles, and the column under the video follows what you pick there (#75).

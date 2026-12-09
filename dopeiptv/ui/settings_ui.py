@@ -34,8 +34,8 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QFrame,
     QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem,
-    QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget,
-    QStyle, QStyleOptionViewItem,
+    QPushButton, QScrollArea, QSizePolicy, QSlider, QSpacerItem, QSpinBox, QSplitter,
+    QStackedWidget, QStyle, QStyleOptionViewItem,
     QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -139,23 +139,45 @@ def all_found(terms: list[str], *where: str) -> bool:
     return all(any(t in w for w in where) for t in terms)
 
 
+#: The room under a section on its page.
+GAP = 4
+
+
 class SettingsCard(QFrame):
     """A section of a page: a surface a shade off the page, with a hairline
     between its rows. No frame - the colour groups it."""
 
-    def __init__(self, page: "SettingsPage") -> None:
+    def __init__(self, page: "SettingsPage", bare: bool = False) -> None:
         super().__init__()
-        self.setObjectName("SettingsCard")
+        # Bare: no surface of its own - what it holds has its own (tiles).
+        self.setObjectName("SettingsBare" if bare else "SettingsCard")
         self._page = page
+        self._bare = bare
         self._lay = QVBoxLayout(self)
-        self._lay.setContentsMargins(16, 0, 16, 0)
+        self._lay.setContentsMargins(0 if bare else 16, 0, 0 if bare else 16, 0)
         self._lay.setSpacing(0)
         self.rows: list[tuple[QWidget, str]] = []
         self._shown_if: dict[int, object] = {}
         self._needle, self._whole, self._context = "", False, ""
+        #: The room under it on its page, none while it is hidden: a page of
+        #: many sections hidden as things stand (Home server's) showed a gap
+        #: of their rooms piled up.
+        self.gap: QSpacerItem | None = None
+        #: Whether its heading shows with it - always, unless told (Home
+        #: server's own server, named only beside the server it is paired with).
+        self.title_if: Callable[[], bool] | None = None
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802 - Qt's name
+        super().setVisible(visible)
+        gap = self.gap
+        if gap is not None and gap.sizeHint().height() != (GAP if visible else 0):
+            gap.changeSize(0, GAP if visible else 0, QSizePolicy.Policy.Minimum,
+                           QSizePolicy.Policy.Fixed)
+            lay = self._page._col
+            lay.invalidate()
 
     def _add(self, w: QWidget, search: str) -> QWidget:
-        if self.rows:
+        if self.rows and not self._bare:
             line = QFrame()
             line.setObjectName("SettingsDivider")
             line.setFixedHeight(1)
@@ -239,7 +261,7 @@ class SettingsCard(QFrame):
         row, a status line."""
         holder = QWidget()
         v = QVBoxLayout(holder)
-        v.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        v.setContentsMargins(0, 0 if self._bare else ROW_PAD, 0, 0 if self._bare else ROW_PAD)
         v.addWidget(w)
         title = self.property("_title")
         if isinstance(title, QLabel):
@@ -328,7 +350,7 @@ class SettingsCard(QFrame):
         set_shown(self, shown)
         title = self.property("_title")
         if title is not None:
-            set_shown(title, shown)
+            set_shown(title, shown and (self.title_if is None or bool(self.title_if())))
         return shown
 
 
@@ -444,9 +466,11 @@ class SettingsPage(QScrollArea):
         if self.path is not None:
             self.path.setVisible(on and self.crumb is None)
 
-    def card(self, title: str = "") -> SettingsCard:
+    def card(self, title: str = "", bare: bool = False) -> SettingsCard:
+        """A section under *title*; *bare*, one without a surface of its
+        own, for what has its own (Home server's tiles)."""
         at = self._col.indexOf(self._tail)
-        c = SettingsCard(self)
+        c = SettingsCard(self, bare)
         if title:
             # In the page's own type, not small capitals.
             head = QLabel(title)
@@ -459,7 +483,8 @@ class SettingsPage(QScrollArea):
             at += 1
             c.setProperty("_title", head)
         self._col.insertWidget(at, c)
-        self._col.insertSpacing(at + 1, 4)
+        c.gap = QSpacerItem(0, GAP, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self._col.insertItem(at + 1, c.gap)
         self.cards.append(c)
         return c
 
@@ -1268,6 +1293,18 @@ QLabel#SettingsCardTitle {{
 QFrame#SettingsCard {{
     background: {card}; border: 1px solid {edge}; border-radius: 12px;
 }}
+QFrame#SettingsBare {{ background: transparent; border: none; }}
+QFrame#HomeTile {{
+    background: {card}; border: 1px solid {edge}; border-radius: 12px;
+}}
+QLabel#HomeTileTitle {{ color: {p['text']}; font-size: 14px; font-weight: 600; }}
+QLabel#HomeTileText {{ color: {p['muted']}; font-size: 12px; }}
+QLabel#HomeHeadTitle {{ color: {p['text']}; font-size: 15px; font-weight: 600; }}
+QLabel#HomeHeadLine {{ color: {p['muted']}; font-size: 12px; }}
+QLabel#HomeChip {{
+    background: {_mix(p['ok'], card, 0.18)}; color: {p['text2']};
+    border-radius: 9px; padding: 2px 8px; font-size: 12px;
+}}
 /* Named through the card: "QFrame#SettingsCard > QWidget" below is more
    specific than the divider alone and made every divider transparent. */
 QFrame#SettingsCard > QFrame#SettingsDivider {{ background: {line}; border: none; }}
@@ -1527,7 +1564,8 @@ def _draw_own_icon(kind: str, s: int, colour: str) -> QPixmap | None:
     if kind not in ("palette", "play", "subtitles", "picture", "lock",
                     "wrench", "image", "trakt", "nerd", "network", "box",
                     "knobs", "channels", "remote", "cast", "sync", "plug",
-                    "pulse", "keyboard", "person", "shield"):
+                    "pulse", "keyboard", "person", "shield", "screen", "link",
+                    "tv", "film"):
         return None
     scale = 3
     pm = QPixmap(s * scale, s * scale)
@@ -1721,6 +1759,27 @@ def _draw_own_icon(kind: str, s: int, colour: str) -> QPixmap | None:
         beat.lineTo(f * 0.7, f * 0.54)
         beat.lineTo(f * 0.92, f * 0.54)
         pr.drawPath(beat)
+    elif kind == "screen":                  # a computer's screen on its stand
+        pr.drawRoundedRect(QRectF(f * 0.1, f * 0.16, f * 0.8, f * 0.52), f * 0.07, f * 0.07)
+        pr.drawLine(QPointF(f * 0.5, f * 0.68), QPointF(f * 0.5, f * 0.84))
+        pr.drawLine(QPointF(f * 0.32, f * 0.84), QPointF(f * 0.68, f * 0.84))
+    elif kind == "link":                    # two links of a chain
+        pr.save()
+        pr.translate(f * 0.5, f * 0.5)
+        pr.rotate(-45.0)
+        for x in (-0.19, 0.19):
+            pr.drawRoundedRect(QRectF(f * (x - 0.2), f * -0.12, f * 0.4, f * 0.24),
+                               f * 0.12, f * 0.12)
+        pr.restore()
+    elif kind == "tv":                      # a television with its aerial
+        pr.drawRoundedRect(QRectF(f * 0.1, f * 0.3, f * 0.8, f * 0.54), f * 0.07, f * 0.07)
+        pr.drawLine(QPointF(f * 0.5, f * 0.3), QPointF(f * 0.34, f * 0.12))
+        pr.drawLine(QPointF(f * 0.5, f * 0.3), QPointF(f * 0.66, f * 0.12))
+    elif kind == "film":                    # a strip of film
+        pr.drawRoundedRect(QRectF(f * 0.18, f * 0.1, f * 0.64, f * 0.8), f * 0.06, f * 0.06)
+        pr.drawLine(QPointF(f * 0.34, f * 0.1), QPointF(f * 0.34, f * 0.9))
+        pr.drawLine(QPointF(f * 0.66, f * 0.1), QPointF(f * 0.66, f * 0.9))
+        pr.drawLine(QPointF(f * 0.34, f * 0.5), QPointF(f * 0.66, f * 0.5))
     elif kind == "trakt":
         pr.drawEllipse(QRectF(f * 0.1, f * 0.1, f * 0.8, f * 0.8))
         tick = QPainterPath()

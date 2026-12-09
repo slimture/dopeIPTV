@@ -65,32 +65,47 @@ assert w._hs_paired() is None and w._hs_rec_categories() == []
 assert not w._hs_takes("p1")
 
 # -- Settings > Home server: pairing by the code ---------------------------------------
+def pair_form(win):
+    # "Use a server you already have": the form in a window of its own.
+    win.show()
+    find = next(b for b in win.findChildren(QPushButton) if b.text() == tr("hs_find"))
+    settle(find.isEnabled, what="the search the form starts as it opens")
+    address, code_edit, name = win.findChildren(QLineEdit)[:3]
+    address.setText(f"127.0.0.1:{port}")
+    code_edit.setText(code)
+    next(b for b in win.findChildren(QPushButton) if b.text() == tr("hs_pair")).click()
+    assert code_edit.text() == "", "the code is not kept in the field"
+    settle(lambda: w._hs_paired() is not None, what="paired")
+    assert not win.isVisible(), "the window closes once paired"
+    return 1
+
 def pair_page(dlg):
     dlg.show()
     shell = dlg.findChild(SettingsShell)
     page = next(p for p in shell.pages if p.key == "home_server")
     shell.show_page("home_server")
     settle(lambda: page.isVisible(), what="the page")
-    address, code_edit, name = page.findChildren(QLineEdit)[:3]
-    assert address.isVisibleTo(page) and code_edit.isVisibleTo(page)
     buttons = {b.text(): b for b in page.findChildren(QPushButton)}
     assert not buttons[tr("hs_forget")].isVisibleTo(page), "no Forget before pairing"
-    address.setText(f"127.0.0.1:{port}")
-    code_edit.setText(code)
-    buttons[tr("hs_pair")].click()
-    assert code_edit.text() == "", "the code is not kept in the field"
-    settle(lambda: w._hs_paired() is not None, what="paired")
+    uses = [b for b in page.findChildren(QPushButton) if b.text() == tr("srv_start_use_btn")
+            and b.isVisibleTo(page)]
+    assert len(uses) == 1, "the choice: use a server you already have, once"
+    use = uses[0]
+    use.click()
     labels = [l for l in page.findChildren(QLabel) if l.textFormat() == Qt.TextFormat.PlainText]
     settle(lambda: any(tr("hs_status_tuners", used=0, total=2).split(":")[0] in l.text()
                        for l in labels), what="the status")
-    assert not code_edit.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
+    assert not use.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
     timer = page.findChild(QTimer, "hs_status_timer")
     assert timer.isActive(), "asked on after pairing while the page shows"
     dlg.hide()
     assert not timer.isActive(), "not while the page is not on screen"
     return 0
 
-QDialog.exec = pair_page
+def pairing(dlg):
+    return pair_page(dlg) if dlg.findChild(SettingsShell) is not None else pair_form(dlg)
+
+QDialog.exec = pairing
 w.open_settings(at_page="home_server")
 p = w._hs_paired()
 assert p is not None and p.may("admin") and p.host == "127.0.0.1"

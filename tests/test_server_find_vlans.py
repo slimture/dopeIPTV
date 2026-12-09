@@ -197,9 +197,16 @@ def _home_server_page(tmp_path, monkeypatch, nerd_on):
     shell = SettingsShell("Search", "none")
     page = shell.add_page(SettingsPage("home_server", "Home server", ""),
                           page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
-    w._build_home_server_page(SimpleNamespace(pages={"home_server": page}, dialog=QDialog(),
-                                              page_commits={}))
-    find = next(b for b in page.findChildren(QPushButton) if b.text() == i18n.tr("hs_find"))
+    from dopeiptv.ui import home_connect
+    from dopeiptv.ui.set_home_run import Hooks
+    monkeypatch.setattr(home_connect._Window, "exec", lambda _self: 0)
+    hooks = Hooks(page)
+    d = QDialog()
+    w._build_home_server_page(SimpleNamespace(pages={"home_server": page}, dialog=d,
+                                              page_commits={}, shared={"home_server": hooks}))
+    assert not asked, "nothing searched before the person asks to connect"
+    hooks.connect()             # "Use a server you already have": the form opens and finds
+    find = next(b for b in d.findChildren(QPushButton) if b.text() == i18n.tr("hs_find"))
     return w, shell, page, find, asked
 
 
@@ -207,8 +214,9 @@ def test_the_window_s_find_asks_no_other_network_while_nerd_is_off(tmp_path, mon
     from dopeiptv.core import nerd
     try:
         _w, _shell, _page, find, asked = _home_server_page(tmp_path, monkeypatch, False)
-        find.click()
         assert len(asked) == 1 and asked[0]["unicast"] == [], "the broadcast alone"
+        find.click()
+        assert len(asked) == 2 and asked[1]["unicast"] == [], "Find again: the same"
     finally:
         nerd.install(None)
 
@@ -218,7 +226,6 @@ def test_the_window_s_find_asks_nerd_s_other_networks_and_stops_with_the_page(tm
     from dopeiptv.core import nerd
     try:
         _w, _shell, page, find, asked = _home_server_page(tmp_path, monkeypatch, True)
-        find.click()
         (kw,) = asked
         assert kw["unicast"] == ["192.168.30.1", "192.168.30.2", "10.20.0.5"], kw["unicast"]
         stop = kw["cancel"]

@@ -11,9 +11,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - The home server, out of Nerd: Settings > Home server > This computer as
   the server (`services/home_server.py`; the switch moved from Nerd >
-  Remote and automation, its finer settings stay there). The page offers
-  three ways in - dopeIPTV on another computer, other IPTV apps, Plex /
-  Jellyfin / Emby - with one line under each setting, the rest folded.
+  Remote and automation, its finer settings stay there). The page starts
+  with two ways in - make this computer the server, or use a server you
+  already have -; once it serves, its head says how it stands (on, who
+  watches and the account's connections; starting; could not start) and
+  Connect a device offers three tiles, each a window of its own: the
+  dopeIPTV app (a pairing code with its QR, ended as the window closes),
+  other IPTV apps (a login shown once, the Xtream output turned on with
+  it) and Plex / Jellyfin / Emby (what to type, the token never on
+  screen). Away from home under it, the rest folded under More settings
+  (`ui/home_tiles.py`, `ui/home_connect.py`).
 - The server's API on port 3676, https only, for paired apps
   (`docs/design/server-api.md`): the server's identity (an id, a P-256 key
   and its certificate, pinned by the devices), pairing by a one-time code
@@ -117,6 +124,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - An address opened by hand that does not load is tried through yt-dlp;
   a web page through yt-dlp plays its picture and sound apart, best
   quality first, in the player and multiview.
+- A Settings page keeps no room for a section that is hidden as things
+  stand (`SettingsCard.gap`).
 
 ### Security
 

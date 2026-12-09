@@ -253,13 +253,28 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
   `discord_presence_detail`
 - radio-browser.info: `radio_report_clicks`
 
-**Home server** (`home_server`) - a dopeIPTV server at home, this app as its
-remote (ui/mw_home_server.py; docs/design/server-api.md, steps 2 and 3; its
-one way in before pairing - the maintainer's decision 6)
-- Server at home: before pairing - Find on my network (an action: the search
-  of core/server_find.py, only as pressed), Address, Pairing code, This
-  computer's name there, Pair (actions; the code is never kept); once paired
-  - the server, its key and what this computer may there, Pair again and
+**Home server** (`home_server`) - a dopeIPTV server at home: this computer
+as the server, this app as another one's remote, or both (2.0's page:
+ui/set_services.build_home_server builds its parts in turn and
+`set_home_run.Hooks` is what they tell each other; tiles from
+ui/home_tiles.py, the windows to connect from ui/home_connect.py;
+docs/design/server-api.md, steps 2 and 3)
+- The way in (`set_home_run.choice_card`; shown while this computer is
+  neither paired with a server nor one itself): two tiles - Make this
+  computer the server (Start the server: `nerd_server`, asked first as its
+  switch is; never for a kids profile) and Use a server you already have
+  (Connect…: the pairing form in a window of its own). Each offered again
+  in one line at the page's end once the other is set up
+  (`set_home_run.other_cards`: Use a server you already have under Server
+  at home while this computer serves; Make this computer a server too under
+  This computer as the server while it is paired - never for a kids profile)
+- Server at home (ui/mw_home_server.py): the pairing form, in its window
+  (Connect… and Pair again) - Find on my network (an action: the search of
+  core/server_find.py, run as the window first opens with no address, and
+  again as pressed), Address, Pairing code (where the server shows it
+  named), This computer's name there, Pair (actions; the code is never
+  kept; the window closes once paired); once paired - its head: the server,
+  how it answers, its key and what this computer may there, Pair again and
   Forget (actions; the pairing kept as `home_server` and `home_server_token` -
   the token a secret, in the settings file alone, never synced or in a
   backup), `home_server_record` (Record on the server: a served source's
@@ -299,8 +314,44 @@ one way in before pairing - the maintainer's decision 6)
 - Sources from sync: Send the sync code… (an action, only where the server can
   join and this computer syncs: asked first; the code is read from this
   computer's settings, never typed or shown)
-- Reach from away (ui/set_home_run.py, under the server's switch, shown while it
-  is on; never for a kids profile): `nerd_server_remote` (paired devices reach
+- This computer as the server - its head (ui/set_home_run.py; never for a
+  kids profile: not built, and Settings' commit refuses the key from one):
+  `nerd_server`, its switch at the head's end with how it stands - on (who
+  watches through it and the account's connections in one line), starting,
+  could not start (its port taken, an error) - and The server's page (an
+  action: the server's page on loopback, no secret in its address); shown
+  while it is on, its way on the way in above. Server mode: this computer
+  serves its channels to the home network - Plex, Jellyfin, Emby, VLC,
+  Kodi, other dopeIPTVs; the household's; under Nerd up to 1.7.3, where it
+  ran only while Nerd was on too - the first start since reads it once as
+  it ran, `nerd_server_moved`, no row: one left on while Nerd was off turned
+  off, so an upgrade starts nothing; kept with the switch in a backup, never
+  synced; asked before it is turned on, what it does and what it costs in
+  the question - one more connection to the provider for each channel a
+  device watches, one this computer plays itself shared; this computer works
+  as a server -, No the default. Turned on with no door stored, the tuner's
+  door is stored with it - nobody without the token. A link to the server's
+  details under Nerd > Remote and automation (shown while Nerd is on)
+- Connect a device (tiles, shown while server mode is on): the dopeIPTV app
+  (New code…: what the device may - watch, record, run the server -, A
+  child's device with its kids profile, Also from away where the server
+  offers it, Let it control this computer; the code with its QR and its
+  time left, ended as the window closes unless a device took it), Other
+  IPTV apps (Make a login…: the player's name, A child's device; turns
+  `nerd_server_xtream` on first where it is off; the login shown once with
+  Copy, and the playlist's link to copy - never kept), Plex · Jellyfin ·
+  Emby (How…: what to type in each, the token never on screen - Copy copies
+  the whole). Nothing of them stored here: the server keeps its devices
+- Away from home (shown while server mode is on): Watch on your phone away
+  from home (Set up…, wherever `dopeiptv-wg` is part of the build - the
+  guide of ui/away_guide.py: one question turns on `nerd_server`,
+  `nerd_server_wg` and `nerd_server_xtream`, never `nerd_server_remote`;
+  then how each stands, the phone's name, its WireGuard code and Xtream
+  login shown once; the switches on this page then show what it turned
+  on), WireGuard's state beside it in a word, and More settings (folded; a
+  search that names one of its rows shows it) - the rows below
+- Reach from away (ui/set_home_run.py, under More settings; never for a kids
+  profile): `nerd_server_remote` (paired devices reach
   the server's API from the internet, only under their hidden name -
   docs/design/remote-access.md; asked before it is turned on; this computer's
   alone: never synced, never in a backup; dopeiptv.org's meeting point
@@ -317,8 +368,8 @@ one way in before pairing - the maintainer's decision 6)
   backup, never from a kids profile). What the router opened is kept in
   `nerd_server_remote_router_kept`, no row. The find master
   `nerd_server_find` beside them, no row. WireGuard (ui/set_wireguard.py;
-  shown while server mode is on - Reach from away or not, since 8 December
-  2026 - and only where `dopeiptv-wg` is part of the build -
+  under More settings while server mode is on - Reach from away or not,
+  since 8 December 2026 - and only where `dopeiptv-wg` is part of the build -
   docs/design/remote-access.md, section 8): `nerd_server_wg`
   (asked before it is turned on), what it runs as (its UDP port and the
   address a device is told; what it is said in its question), Name of your
@@ -333,27 +384,6 @@ one way in before pairing - the maintainer's decision 6)
   port `nerd_server_wg_router_kept`, no row (3675 answers inside the
   tunnel always - `nerd_server_wg_plain` of before is read by nothing).
   Every one this computer's alone: never synced, never in a backup
-- This computer as the server (ui/set_home_run.py; never for a kids profile:
-  not built, and Settings' commit refuses the key from one): `nerd_server`
-  (server mode - this computer serves its channels to the home network:
-  Plex, Jellyfin, Emby, VLC, Kodi, other dopeIPTVs; the household's; under
-  Nerd up to 1.7.3, where it ran only while Nerd was on too - the first
-  start since reads it once as it ran, `nerd_server_moved`, no row: one left
-  on while Nerd was off turned off, so an upgrade starts nothing; kept with
-  the switch in a backup, never synced; asked before it is turned on, what it
-  does and what it costs in the question - one more connection to the
-  provider for each channel a device watches, one this computer plays itself
-  shared; this computer works as a server -, No the default), Open
-  in the browser (an action, while it is on: the server's page on loopback,
-  no secret in its address), Watch on your phone away from home (Set up…:
-  an action, wherever `dopeiptv-wg` is part of the build, server mode on or
-  off - the guide of ui/away_guide.py: one question turns on `nerd_server`,
-  `nerd_server_wg` and `nerd_server_xtream`, never `nerd_server_remote`;
-  then how each stands, the phone's name, its WireGuard code and Xtream
-  login shown once; the switches on this page then show what it turned on),
-  and a link to the server's details under
-  Nerd > Remote and automation (shown while Nerd is on). Turned on with no
-  door stored, the tuner's door is stored with it - nobody without the token
 - Your files (ui/set_library.py; shown while server mode's switch is on;
   never for a kids profile): `nerd_server_library` (Share my files - the
   devices paired with the server play the videos in the folders chosen,

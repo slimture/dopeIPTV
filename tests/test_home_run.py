@@ -164,7 +164,8 @@ def test_the_card_asks_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path, 
     shell.show()
     app.processEvents()
     words = " ".join(lbl.text() for lbl in page.findChildren(QLabel))
-    assert i18n.tr("srv_run_card") in words and i18n.tr("srv_run_cost") not in words
+    assert i18n.tr("nerd_ck_server_off") in words and i18n.tr("srv_connect_device") in words
+    assert i18n.tr("srv_run_cost") not in words
     cost = i18n.tr("srv_run_cost")
     for said in ("one more connection", "never more than your account allows", "a server",
                  "home network", "token"):
@@ -174,7 +175,7 @@ def test_the_card_asks_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path, 
                                            "srv_adult", "srv_xtream", "srv_metrics", "srv_open")],
                       "serve")]
     open_btn = next(b for b in page.findChildren(QPushButton)
-                    if b.text() == i18n.tr("nerd_server_open"))
+                    if b.text() == i18n.tr("srv_page_btn"))
     assert not open_btn.isVisibleTo(page), "its page only while the switch is on"
     asked: list = []
     answer = [False]
@@ -421,6 +422,10 @@ def test_the_router_is_asked_only_after_a_yes_and_its_state_is_said(app, tmp_pat
     app.processEvents()
     router = commit.router
     assert not router.isChecked() and not router.isVisibleTo(page), "under Advanced"
+    assert not commit.advanced.isVisibleTo(page), "under More settings"
+    assert commit.more.isVisibleTo(page) and not commit.more.isChecked()
+    commit.more.click()
+    app.processEvents()
     assert commit.advanced.isVisibleTo(page) and not commit.advanced.isChecked()
     commit.advanced.click()
     app.processEvents()
@@ -492,6 +497,9 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
     shell.show()
     app.processEvents()
     assert not asked, "nothing asked by itself"
+    assert not commit.check.isVisibleTo(page), "under More settings"
+    commit.more.click()
+    app.processEvents()
     assert commit.check.isVisibleTo(page)
     assert commit.check_row.label.text() == i18n.tr("srv_reach_unknown")
     assert commit.check_said.text() == i18n.tr("srv_check_hint")

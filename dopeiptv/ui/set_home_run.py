@@ -17,54 +17,196 @@ turned off, one on with Nerd on kept on (``settle_switch``).
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable
+from urllib.parse import urlsplit
 
 from PyQt6 import sip
-from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..core.workers import run_async
 from ..i18n import tr
+from .home_tiles import BAD, OFF, OK, WAIT, StatusHead, Tile, TileRow
 from .settings_ui import FoldButton, Stepper, ToggleSwitch
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
+
+class Hooks:
+    """What the Home server page's parts tell each other, built in turn
+    (ui/set_services.build_home_server): whether this computer is paired
+    with a server (*paired*, from ui/mw_home_server.py) and its form to
+    pair (*connect*); whether this computer's server is switched on
+    (*server_on*) and the way to switch it on, asked first (*serve*)."""
+
+    def __init__(self, page: Any) -> None:
+        self.page = page
+        self.paired: Callable[[], bool] = lambda: False
+        self.connect: Callable[[], None] | None = None
+        self.server_on: Callable[[], bool] = lambda: False
+        self.serve: Callable[[], None] | None = None
+
+    def refresh(self) -> None:
+        """Every section of the page shown as things stand now."""
+        for card in list(getattr(self.page, "cards", [])):
+            if not sip.isdeleted(card):
+                card.refresh()
+
 
 #: Nerd's settings for the server, as the link row names them.
 DETAILS = ("srv_tuners", "nerd_remote_port", "nerd_server_sources", "srv_adult", "srv_xtream",
            "srv_metrics", "srv_open")
 
 
-def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, bool], None] | None:
-    """The card on the Home server page, after the page's own; its commit
-    (put, changed, final), or None - nothing built - for a kids profile."""
+def build(ctx: SettingsContext, hooks: Hooks | None = None
+          ) -> Callable[[Callable[[str, str], Any], set, bool], None] | None:
+    """This computer's server on the Home server page, after the paired
+    server's cards; its commit (put, changed, final), or None - nothing
+    built - for a kids profile. *hooks* what the page's parts tell each
+    other (``Hooks``)."""
     from ..services import home_server as hs
     win, page = ctx.win, ctx.pages["home_server"]
     kids = getattr(win, "_profile_kids", None)
     if callable(kids) and kids():
         return None
     settings = win.settings
-    c = page.card(tr("srv_run_card"))
-    # Read without writing: a page only looked at changes nothing (the
-    # window's start settled the switch already - home_server.settle_switch).
+    hooks = hooks if hooks is not None else Hooks(page)
+
+    # -- how it stands, its page in a browser and its switch. Read without
+    # writing: a page only looked at changes nothing (the window's start
+    # settled the switch already - home_server.settle_switch).
+    head_card = page.card(tr("srv_run_card"))
+    # Named only beside the server this computer is paired with.
+    head_card.title_if = lambda: hooks.paired()
     on = ToggleSwitch(hs.switch_on(settings))
     on.setAccessibleName(tr("nerd_server"))
-    c.row(tr("nerd_server"), on, tr("nerd_server_hint"),
-          search="server HDHomeRun Plex Jellyfin Emby Channels DVR tuner restream VLC Kodi "
-                 "headless --server NAS Threadfin xTeVe connection cost")
-    open_btn = QPushButton(tr("nerd_server_open"))
-    open_btn.setAccessibleName(tr("nerd_server_open"))
-    open_row = c.row(tr("srv_addresses"), open_btn, tr("srv_run_open_hint"),
-                     search="address browser page Plex VLC Kodi tuner playlist")
-    c.shown_if(open_row, on.isChecked)
-    # The guide for a phone away (ui/away_guide.py): wherever WireGuard is
-    # part of the build, whether server mode is on or not - it turns it on.
+    head = StatusHead()
+    open_btn = QPushButton(tr("srv_page_btn"))
+    open_btn.setAccessibleName(tr("srv_page_btn"))
+    open_btn.setToolTip(tr("srv_run_open_hint"))
+    head.add(open_btn)
+    head.add(on)
+    head_row = head_card.widget(head, search=" ".join((
+        tr("nerd_server"), tr("nerd_server_hint"), tr("srv_run_card"), tr("srv_addresses"),
+        tr("srv_run_open_hint"), "server HDHomeRun Plex Jellyfin Emby Channels DVR tuner "
+        "restream VLC Kodi headless --server NAS Threadfin xTeVe connection cost address "
+        "browser page playlist")))
+    head_card.shown_if(head_row, on.isChecked)
+    hooks.server_on = on.isChecked
+    hooks.serve = lambda: on.setChecked(True)
+
+    def head_words() -> None:
+        if sip.isdeleted(head):
+            return
+        state, title, line = head_state(win, on.isChecked())
+        head.set_state(state, title, line)
+
+    # -- connect a device: the dopeIPTV app, another IPTV app, Plex & co.
+    tiles_card = page.card(tr("srv_connect_device"), bare=True)
+    app_tile = Tile("play", tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_new"), primary=True)
+    iptv_tile = Tile("tv", tr("srv_iptv"), tr("srv_tile_iptv"), tr("srv_xtream_make"),
+                     primary=True)
+    media_tile = Tile("film", "Plex · Jellyfin · Emby", tr("srv_tile_media"), tr("srv_tile_how"))
+    tiles = TileRow([app_tile, iptv_tile, media_tile])
+    tiles_row = tiles_card.widget(tiles, search=" ".join((
+        tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_title"), tr("srv_iptv"),
+        tr("srv_iptv_sub"), tr("srv_tile_iptv"), tr("srv_xtream"), tr("srv_tile_media"),
+        "pair code QR phone tablet TV computer TiviMate Smarters VLC Kodi Xtream login "
+        "password playlist m3u Plex Jellyfin Emby HDHomeRun tuner XMLTV guide")))
+    tiles_card.shown_if(tiles_row, on.isChecked)
+
+    def api_of() -> Any:
+        srv = getattr(win, "_home", None)
+        return getattr(srv, "api", None) if srv is not None and srv.running else None
+
+    def base_of() -> str:
+        srv = getattr(win, "_home", None)
+        if srv is None or not srv.running:
+            return ""
+        return str(srv.for_others(srv.base()))
+
+    def addresses() -> dict[str, str]:
+        srv = getattr(win, "_home", None)
+        base = base_of()
+        if srv is None or not base:
+            return {}
+        out = dict(srv.addresses(base))
+        out["plex"] = urlsplit(base).netloc
+        return out
+
+    def xtream_on() -> bool:
+        return hs.read_flag(settings.value(hs.K_XTREAM, False))
+
+    def turn_on_xtream() -> None:
+        settings.setValue(hs.K_XTREAM, "true")
+        try:
+            settings.sync()             # the server's own settings read it
+        except Exception:  # noqa: BLE001
+            pass
+        apply = getattr(win, "_server_apply", None)
+        if callable(apply):
+            apply()
+        follow = ctx.page_follows.get("nerd")
+        if callable(follow):
+            follow({hs.K_XTREAM})
+
+    def open_pair() -> None:
+        from .home_connect import PairDialog
+        dialog = PairDialog(ctx.dialog, api_of, win.pool)
+        dialog.exec()
+        dialog.deleteLater()
+        refresh_all()
+
+    def open_login() -> None:
+        from .home_connect import LoginDialog
+        dialog = LoginDialog(ctx.dialog, api_of, win.pool, xtream_on, turn_on_xtream, base_of,
+                             lambda: addresses().get("playlist", ""))
+        dialog.exec()
+        dialog.deleteLater()
+
+    def open_media() -> None:
+        got = addresses()
+        if not got:
+            flash(media_tile.button, tr("srv_starting_wait"))
+            return
+        from .home_connect import MediaDialog
+        dialog = MediaDialog(ctx.dialog, got)
+        dialog.exec()
+        dialog.deleteLater()
+    app_tile.button.clicked.connect(lambda _c=False: open_pair())
+    iptv_tile.button.clicked.connect(lambda _c=False: open_login())
+    media_tile.button.clicked.connect(lambda _c=False: open_media())
+
+    # -- away from home: the guide for a phone (ui/away_guide.py), wherever
+    # WireGuard is part of the build; Reach from away and WireGuard's own
+    # rows folded under More, and their details under Advanced in there.
+    c = page.card(tr("srv_away_card"))
     from ..core import wireguard as wg_core
     guide_btn = QPushButton(tr("guide_away_start"))
     guide_btn.setAccessibleName(tr("guide_away_title"))
+    wg_chip = QLabel("")
+    wg_chip.setObjectName("HomeChip")
+    wg_chip.setTextFormat(Qt.TextFormat.PlainText)
+    wg_chip.setVisible(False)
     guide_row = c.row(tr("guide_away_title"), guide_btn, tr("guide_away_hint"),
                       search="phone mobile away travel outside holiday WireGuard TiviMate IPTV "
-                             "Smarters app guide QR step by step")
-    c.shown_if(guide_row, lambda: wg_core.program() is not None)
+                             "Smarters app guide QR step by step", badge=wg_chip)
+    c.shown_if(guide_row, lambda: on.isChecked() and wg_core.program() is not None)
+    more = FoldButton(tr("srv_away_more"))
+    more_holder = QWidget()
+    mh = QHBoxLayout(more_holder)
+    mh.setContentsMargins(0, 0, 0, 0)
+    mh.addWidget(more)
+    mh.addStretch(1)
+    more_row = c.widget(more_holder, search=" ".join((tr("srv_away_more"), tr("srv_away"),
+                                                       tr("srv_wg"), tr("srv_check"))))
+    c.shown_if(more_row, on.isChecked)
+    more.toggled.connect(lambda _v: c.refresh())
+
+    def more_open() -> bool:
+        return more.isChecked() or c.searching()
+
+    def refresh_all() -> None:
+        hooks.refresh()
 
     def server_toggled(want: bool) -> None:
         # Asked first, what it costs in the question (one connection per
@@ -76,7 +218,8 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
                 on.blockSignals(True)
                 on.setChecked(False)
                 on.blockSignals(False)
-        c.refresh()
+        head_words()
+        refresh_all()
     on.toggled.connect(server_toggled)
 
     def open_guide() -> None:
@@ -112,8 +255,25 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         follow = ctx.page_follows.get("nerd")
         if wrote and callable(follow):
             follow(wrote)
-        c.refresh()
+        head_words()
+        refresh_all()
     guide_btn.clicked.connect(lambda _c=False: open_guide())
+
+    def chip_words() -> None:
+        if sip.isdeleted(wg_chip):
+            return
+        text = ""
+        if on.isChecked() and wg_commit.switch.isChecked():
+            api = getattr(getattr(win, "_home", None), "api", None)
+            try:
+                st = api.wg_state() if api is not None else None
+            except Exception:  # noqa: BLE001 - said as nothing
+                st = None
+            if st and st.get("running"):
+                text = wg_chip_text(len(st.get("devices") or []))
+        if wg_chip.text() != text:
+            wg_chip.setText(text)
+            wg_chip.setVisible(bool(text))
 
     # -- devices away (docs/design/remote-access.md, way A): asked before it
     # is turned on, this computer's alone (never synced, never in a backup).
@@ -143,7 +303,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         return on.isChecked() and away.isChecked()
 
     fold = FoldButton(tr("srv_advanced"))
-    wg_commit = set_wireguard.rows(ctx, c, on, advanced=lambda: advanced())
+    wg_commit = set_wireguard.rows(ctx, c, on, advanced=lambda: advanced(), more=more_open)
 
     def wg_on() -> bool:
         return on.isChecked() and wg_commit.switch.isChecked() and wg_core.program() is not None
@@ -155,7 +315,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     fold_row = c.widget(holder, search=tr("srv_advanced") + " " + ADVANCED)
 
     def advanced() -> bool:
-        return (away_on() or wg_on()) and (fold.isChecked() or c.searching())
+        return (away_on() or wg_on()) and more_open() and (fold.isChecked() or c.searching())
 
     def away_advanced() -> bool:
         return away_on() and advanced()
@@ -176,9 +336,9 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
                        search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
     state = c.note("")
     wg_commit.advanced_rows()
-    c.shown_if(away_row, on.isChecked)
-    c.shown_if(check_row, away_on)
-    c.shown_if(fold_row, lambda: away_on() or wg_on())
+    c.shown_if(away_row, lambda: on.isChecked() and more_open())
+    c.shown_if(check_row, lambda: away_on() and more_open())
+    c.shown_if(fold_row, lambda: (away_on() or wg_on()) and more_open())
     c.shown_if(where.parentWidget(), away_advanced)
     c.shown_if(port_row, away_advanced)
     c.shown_if(router_row, away_advanced)
@@ -211,8 +371,12 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     look.setInterval(1000)
     look.timeout.connect(router_words)
     look.timeout.connect(lambda: where_words(fresh=False))
+    look.timeout.connect(head_words)
+    look.timeout.connect(chip_words)
     look.start()
     router_words()
+    head_words()
+    chip_words()
     v6_seen: list[list[str]] = [[]]
 
     def where_words(fresh: bool = True) -> None:
@@ -262,21 +426,17 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     away.toggled.connect(away_toggled)
     where_words()
 
-    def flash(words: str) -> None:
-        label = open_btn.text()
-        open_btn.setText(words)
-        QTimer.singleShot(1500, lambda: open_btn.setText(label)
-                          if not sip.isdeleted(open_btn) else None)
-
     def open_page() -> None:
         # The server's page on loopback, no secret in its address: the
         # browser then asked about in the window (ui/mw_server.py).
         opener = getattr(win, "_server_open_page", None)
         if not callable(opener) or not opener():
-            flash(tr("nerd_ck_server_off"))
+            flash(open_btn, tr("nerd_ck_server_off"))
     open_btn.clicked.connect(lambda _c=False: open_page())
+    # Nerd's details for the server under its head, as every page's link
+    # to Nerd: while Nerd is on (its port is chosen before it starts).
     names = [tr(k) for k in DETAILS]
-    ctx.nerd_link(c, "set_link_server", names, "serve")
+    ctx.nerd_link(head_card, "set_link_server", names, "serve")
     # Your files, shared with the paired devices (ui/set_library.py).
     from . import set_library
     lib_commit = set_library.card(ctx, page, on)
@@ -355,12 +515,113 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.where = where  # type: ignore[attr-defined]
     commit.check_row = check_row  # type: ignore[attr-defined]
     commit.advanced = fold  # type: ignore[attr-defined]
+    commit.more = more  # type: ignore[attr-defined]
     commit.port = forward  # type: ignore[attr-defined]
     commit.wg = wg_commit  # type: ignore[attr-defined]
     commit.library = lib_commit  # type: ignore[attr-defined]
     commit.guide = guide_btn  # type: ignore[attr-defined]
     commit.guide_row = guide_row  # type: ignore[attr-defined]
     return commit
+
+
+def choice_card(ctx: SettingsContext, hooks: Hooks) -> None:
+    """The page's first section while this computer is neither paired with
+    a server nor one itself: the two ways in, side by side - make this
+    computer the server (asked first, what it costs: ``hooks.serve``) or
+    use a server one has (the pairing form: ``hooks.connect``). A kids
+    profile sees only the second."""
+    page = ctx.pages["home_server"]
+    kids = getattr(ctx.win, "_profile_kids", None)
+    c = page.card(bare=True)
+    serve = Tile("screen", tr("srv_start_serve_title"), tr("srv_start_serve_text"),
+                 tr("srv_start_serve_btn"), primary=True)
+    use = Tile("link", tr("srv_start_use_title"), tr("srv_start_use_text"),
+               tr("srv_start_use_btn"))
+    row = TileRow([serve, use])
+    if callable(kids) and kids():
+        row.show_tile(serve, False)
+    holder = c.widget(row, search=" ".join((
+        tr("srv_start_serve_title"), tr("srv_start_use_title"), tr("nerd_server"),
+        tr("nerd_server_hint"), tr("hs_find_row"), tr("hs_address"), tr("hs_code"), tr("hs_pair"),
+        "server pair pairing code NAS Docker --server HDHomeRun Plex share connect")))
+    c.shown_if(holder, lambda: not hooks.paired() and not hooks.server_on())
+    serve.button.clicked.connect(lambda _c=False: hooks.serve() if hooks.serve else None)
+    use.button.clicked.connect(lambda _c=False: hooks.connect() if hooks.connect else None)
+
+
+def other_cards(ctx: SettingsContext, hooks: Hooks) -> None:
+    """The page's last sections, one line each: with this computer the
+    server, the way to pair with another one too; paired with a server,
+    the way to make this computer one too (never for a kids profile)."""
+    page = ctx.pages["home_server"]
+    a = page.card(tr("hs_card_server"))
+    use_btn = QPushButton(tr("srv_start_use_btn"))
+    use_btn.setAccessibleName(tr("srv_start_use_title"))
+    use_row = a.row(tr("srv_start_use_title"), use_btn, tr("srv_start_use_text"),
+                    search="server pair pairing code NAS Docker connect")
+    a.shown_if(use_row, lambda: hooks.server_on() and not hooks.paired())
+    use_btn.clicked.connect(lambda _c=False: hooks.connect() if hooks.connect else None)
+    kids = getattr(ctx.win, "_profile_kids", None)
+    if callable(kids) and kids():
+        return
+    b = page.card(tr("srv_run_card"))
+    serve_btn = QPushButton(tr("srv_start_serve_btn"))
+    serve_btn.setAccessibleName(tr("srv_also_serve"))
+    serve_row = b.row(tr("srv_also_serve"), serve_btn, tr("srv_also_serve_hint"),
+                      search="server share channels HDHomeRun Plex " + tr("nerd_server"))
+    b.shown_if(serve_row, lambda: hooks.paired() and not hooks.server_on())
+    serve_btn.clicked.connect(lambda _c=False: hooks.serve() if hooks.serve else None)
+
+
+def head_state(win: Any, on: bool) -> tuple[str, str, str]:
+    """How this computer's server stands, for its head: the dot's state,
+    a few words and the line under them - who watches and the connections
+    while it runs, why it could not start, or nothing while it starts."""
+    if not on:
+        return OFF, tr("nerd_ck_server_off"), ""
+    state_of = getattr(win, "_server_state", None)
+    try:
+        st = state_of() if callable(state_of) else {}
+    except Exception:  # noqa: BLE001 - said as starting
+        st = {}
+    if st.get("running"):
+        return OK, tr("srv_head_on"), running_line(win, st.get("status") or {})
+    if st.get("taken"):
+        return BAD, tr("srv_head_failed"), tr("nerd_ck_server_taken", port=st["taken"])
+    if st.get("error"):
+        return BAD, tr("srv_head_failed"), tr("nerd_ck_server_down", port=st.get("port", ""))
+    return WAIT, tr("srv_head_starting"), ""
+
+
+def running_line(win: Any, status: dict[str, Any]) -> str:
+    """Who watches through the server now, and the account's connections
+    in the one sentence the app says them in."""
+    seen = {str(v.get("device") or v.get("client") or "")
+            for ch in status.get("channels") or [] for v in ch.get("viewers") or []}
+    n = len(seen)
+    parts = [tr("srv_head_watch_none") if n == 0 else
+             tr("srv_head_watch_one") if n == 1 else tr("srv_head_watch", n=n)]
+    count, source = getattr(win, "_conn_count_text", None), getattr(win, "_conn_source", None)
+    if callable(count) and callable(source):
+        try:
+            parts.append(count(source()))
+        except Exception:  # noqa: BLE001 - the line without it
+            pass
+    return " \u00b7 ".join(p for p in parts if p)
+
+
+def wg_chip_text(n: int) -> str:
+    """WireGuard on, and how many devices it has."""
+    if n <= 0:
+        return tr("srv_wg_chip_none")
+    return tr("srv_wg_chip_one") if n == 1 else tr("srv_wg_chip", n=n)
+
+
+def flash(button: QPushButton, words: str) -> None:
+    """*words* on *button* a moment, its own back after."""
+    label = button.text()
+    button.setText(words)
+    QTimer.singleShot(1500, lambda: button.setText(label) if not sip.isdeleted(button) else None)
 
 
 def guide_state(win: Any) -> tuple[bool, bool, dict[str, Any] | None, bool]:
