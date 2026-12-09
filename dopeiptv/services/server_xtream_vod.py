@@ -263,9 +263,11 @@ def _duration(minutes: int) -> tuple[int, str]:
 
 
 def categories(server: Any, out: Any, login: Any, kind: str) -> list[dict[str, Any]]:
-    """``get_vod_categories`` / ``get_series_categories``: the categories
-    with a title the login may see, a source's name before each when more
-    than one source has them."""
+    """``get_vod_categories`` / ``get_series_categories``: the shared
+    folders' own first (services/server_xtream_lib.py) - a player that
+    keeps the order shows the person's files at the top, not under hundreds
+    of a provider's -, then the categories with a title the login may see,
+    a source's name before each when more than one source has them."""
     _nums, _by_n, cats = titles_of(out).of(server, kind)
     seen = _seen(server, login.dev, kind)
     many = sum(1 for _p, _n, sh in seen if sh.rows) > 1
@@ -287,7 +289,7 @@ def categories(server: Any, out: Any, login: Any, kind: str) -> list[dict[str, A
                          "category_name": f"{label} · {words}" if many and label else words,
                          "parent_id": 0})
     from . import server_xtream_lib as xl
-    return rows + xl.categories(server, login, kind, cats)
+    return xl.categories(server, login, kind, cats) + rows
 
 
 def streams(server: Any, out: Any, login: Any, kind: str, base: str,

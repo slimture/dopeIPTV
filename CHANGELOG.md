@@ -45,7 +45,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   other players: a login per player (its name and a short password,
   `dopeiptvctl xtream new`, or made on the page), live channels, and now
   films and series - their lists, details, posters and playing - and the
-  folders Your files shares, each folder its categories under My files,
+  folders Your files shares, each folder its categories under My files
+  at the top of the list,
   played from the folder itself (`services/server_xtream_lib.py`).
 - The desktop app as the remote of a paired server: Settings > Home
   server pairs (Find, address, code), records on the server, watches its

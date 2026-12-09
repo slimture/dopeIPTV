@@ -7,7 +7,7 @@ paired device sees, a kids login only those marked for kids. No Qt.
 **What a player is told.** Each shared folder its categories, its name
 after the words "My files" (``LABEL``): its films, its other videos
 (``VIDEOS``) as a category of their own, and its series under Series - in
-the walk's order. A title as the library names it (its file name, or its
+the walk's order, before the sources' categories. A title as the library names it (its file name, or its
 NFO for a film's details), its year, its picture, its seasons and
 episodes - never a path, nor anything else of this computer.
 
@@ -121,7 +121,8 @@ def _name(value: Any) -> str:
 
 def categories(server: Any, login: Any, kind: str, cats: dict[str, int]) -> list[dict[str, Any]]:
     """The shared folders' categories of *kind* that hold a title the login
-    may see: "My files · <folder>", and its other videos' of their own."""
+    may see: "My files · <folder>", and its other videos' of their own -
+    listed before the sources' (server_xtream_vod.categories)."""
     got = _seen(server, login)
     if got is None:
         return []

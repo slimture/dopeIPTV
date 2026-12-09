@@ -2,7 +2,7 @@
 docs/design/server-api.md 12.2 and 19): the folders shared with Share my
 files listed to an Xtream login beside the sources' films and series - a
 folder's films, its other videos and its series, each folder's categories
-named after it - a kids login only the folders for kids, and nothing once
+named after it and listed before the sources' - a kids login only the folders for kids, and nothing once
 its kids profile is gone; a file played straight from its folder, whole
 or a byte range, never through a link nor outside its folder, no
 connection of the account taken; its picture from beside it; nothing of
@@ -59,11 +59,12 @@ def test_each_shared_folder_is_its_own_categories(xt, tmp_path):
     login = _login(api)
     vod = _api(home, login, action="get_vod_categories")
     assert [c["category_name"] for c in vod] == [
-        "Drama", "Uncategorized", "My files · media", "My files · media · Other videos"], \
-        "the sources' first, then each folder's films and its other videos"
+        "My files · media", "My files · media · Other videos", "Drama", "Uncategorized"], \
+        "each folder's films and its other videos first, then the sources'"
     series = _api(home, login, action="get_series_categories")
-    assert [c["category_name"] for c in _mine(series)] == ["My files · media",
-                                                           "My files · kids"]
+    names = [c["category_name"] for c in series]
+    assert names[:2] == ["My files · media", "My files · kids"] and len(names) > 2, \
+        "the folders' series first, then the sources'"
     films = _api(home, login, action="get_vod_streams",
                  category_id=_cat_of(vod, "My files · media"))
     assert [f["name"] for f in films] == ["Heat"], "never the link out of the folder"

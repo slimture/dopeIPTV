@@ -1535,7 +1535,7 @@ was too much; such a login is still taken.)
 | `…&action=get_vod_info&vod_id=`, `get_series_info&series_id=` | a film's details (`info`, `movie_data`); a series' details, `seasons` and `episodes` by season, each episode's `id` its number |
 | `GET /movie/<user>/<password>/<id>.<ext>`, `/series/<user>/<password>/<id>.<ext>` | the film or the episode through a file session of the login's device (9.5): one counted connection, ranges passed on; one title per login - the next takes its connection; `503` on a full account |
 | `GET /images/<user>/<password>/<f\|fb\|s\|sb\|e>/<id>.jpg` | a film's poster or backdrop, a series' cover or backdrop, an episode's still - from the server's own copy, on a budget of its own |
-| the same, of the folders 19 shares | each shared folder its categories after the words *My files*: "My files · Films", "My files · Films · Other videos" among the films, "My files · Shows" among the series; a file played from its folder (no session, no connection of the account), its picture from beside it |
+| the same, of the folders 19 shares | each shared folder its categories after the words *My files*, listed before the sources' categories: "My files · Films", "My files · Films · Other videos" among the films, "My files · Shows" among the series; a file played from its folder (no session, no connection of the account), its picture from beside it |
 
 ```json
 {"user_info": {"username": "tv7k2m9q", "password": "…", "auth": 1, "status": "Active",
