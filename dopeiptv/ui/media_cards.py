@@ -936,7 +936,7 @@ def card_parts(card: QRect, m: GridMetrics, title_h: int, line_h: int) -> dict[s
 
 LIST_PAD_X, LIST_PAD_Y = 14, 10
 #: A list row's small picture: a poster's 2:3 or a still's 16:9, 54 tall.
-LIST_PIC = {"poster": QSize(36, 54), "wide": QSize(96, 54)}
+LIST_PIC = {"poster": QSize(36, 54), "wide": QSize(96, 54), "square": QSize(54, 54)}
 LIST_ROW_H = 54 + 2 * LIST_PAD_Y
 
 
@@ -1785,12 +1785,13 @@ class CardView(_PaintedView):
     def set_layout(self, layout: str, list_picture: str | None = None) -> None:
         """"poster", "wide" or "square" (a grid - square a channel's tile)
         or "list"; a list's small pictures are posters or stills
-        (*list_picture*, else the grid's kind)."""
+        (*list_picture*, else the grid's kind; "square" asked for alone -
+        an album's cover)."""
         if layout not in ("poster", "wide", "square", "list"):
             layout = "poster"
         if layout in ("poster", "wide"):
             self.list_picture = layout
-        if list_picture in ("poster", "wide"):
+        if list_picture in ("poster", "wide", "square"):
             self.list_picture = list_picture
         self.layout_kind = layout
         grid = layout != "list"

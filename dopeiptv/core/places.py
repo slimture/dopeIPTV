@@ -1,12 +1,12 @@
 """The app's places - what the sidebar is: Mine, TV, Movies, Series, Guide,
-Search, then Local files, Radio, Recordings, Downloaded - with no Qt: their names, the
+Search, then Local files, Music, Radio, Recordings, Downloaded - with no Qt: their names, the
 sidebar entry and list mode of each, where the app opens (where the person
 was last, or always Mine), and Home's settings retired into these.
 
 A place is one of two kinds: a list place (Mine, TV, Movies, Series, Local
 files, Radio, Recordings: the middle pane's list, or a page a place builds
-over it - Downloaded's is a page of its own over whatever list was there,
-ui/mw_downloads.py) or a page place (the Guide, Search: a page over the list place
+over it - Downloaded's and Music's are pages of their own over whatever list
+was there, ui/mw_downloads.py and ui/mw_music.py) or a page place (the Guide, Search: a page over the list place
 the person came from, which Back and Esc return to).
 
 ``last_place`` is the profile's own (where each person left off);
@@ -18,7 +18,7 @@ the places show"): the sidebar's entries a person never uses taken out
 from its shortcut, the palette and the menus), the entries folded into a
 compact row of icons (``FOLDED_KEY``), the rows over a place's list
 (``ROWS``: Favourites, Recently watched, Continue, Popular right now, what records now,
-My stations - hidden from their heading or in Settings; Popular right now
+My stations on Radio and on Music - hidden from their heading or in Settings; Popular right now
 keeps its own keys on Posters & info, ``POPULAR_KEYS``), and "Just the
 list" (``JUST_LIST_KEY``), which hides the rows over TV, Movies, Series and
 Local files without touching the rows' own keys.
@@ -29,7 +29,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 #: Every place, in the sidebar's order: the upper group, then the lower.
-PLACES = ("mitt", "tv", "films", "series", "guide", "search", "local", "radio", "rec", "dl")
+PLACES = ("mitt", "tv", "films", "series", "guide", "search", "local", "music", "radio",
+          "rec", "dl")
 UPPER = PLACES[:6]
 LOWER = PLACES[6:]
 #: Pages over the list place under them.
@@ -39,8 +40,8 @@ LIST_PLACES = tuple(p for p in PLACES if p not in PAGE_PLACES)
 #: The sidebar entry (nav key) of each place. TV, Movies and Series keep the
 #: list modes' names, as the entries always had.
 NAV_OF = {"mitt": "mitt", "tv": "live", "films": "vod", "series": "series",
-          "guide": "guide", "search": "search", "local": "local", "radio": "radio",
-          "rec": "rec", "dl": "dl"}
+          "guide": "guide", "search": "search", "local": "local", "music": "music",
+          "radio": "radio", "rec": "rec", "dl": "dl"}
 PLACE_OF_NAV = {nav: place for place, nav in NAV_OF.items()}
 #: The list mode a list place shows; Mine's are its tabs (MITT_MODES).
 MODE_OF = {"tv": "live", "films": "vod", "series": "series", "local": "local",
@@ -54,13 +55,15 @@ MITT_TABS = ("fav", "watchlist", "history")
 #: once it showed its page (ui/mw_places.py calls them when they exist).
 SHOW_HOOKS = {"mitt": "_mitt_show", "tv": "_place_tv_show",
               "films": "_place_films_show", "series": "_place_series_show",
-              "local": "_place_local_show", "radio": "_place_radio_show",
+              "local": "_place_local_show", "music": "_place_music_show",
+              "radio": "_place_radio_show",
               "rec": "_place_rec_show", "dl": "_place_dl_show"}
 #: ...and the ones asked to show their place's content again (a profile,
 #: a source, followed series or sync changed what they show).
 REFRESH_HOOKS = {"mitt": "_mitt_refresh", "tv": "_place_tv_refresh",
                  "films": "_place_films_refresh", "series": "_place_series_refresh",
-                 "local": "_place_local_refresh", "radio": "_place_radio_refresh",
+                 "local": "_place_local_refresh", "music": "_place_music_refresh",
+                 "radio": "_place_radio_refresh",
                  "rec": "_place_rec_refresh", "dl": "_place_dl_refresh"}
 
 START_KEY = "start_place"
@@ -77,7 +80,7 @@ RETIRED_KEY = "home_retired"
 
 #: The sidebar's entries a person may take out of it, in the sidebar's
 #: order; Mine, TV, Movies and Series always stay.
-HIDEABLE = ("guide", "search", "local", "radio", "rec", "dl")
+HIDEABLE = ("guide", "search", "local", "music", "radio", "rec", "dl")
 #: The places hidden from the sidebar ("guide,radio"), the entries folded
 #: into a compact row, and "Just the list" - each profile's own.
 HIDDEN_KEY = "places_hidden"
@@ -116,6 +119,8 @@ ROWS: dict[str, Row] = {r.name: r for r in (
     Row("series_popular", "series", POPULAR_KEYS["series"], "card_popular", own=False),
     Row("series_continue", "series", "place_row_series_continue", "card_continue"),
     Row("local_continue", "local", "place_row_local_continue", "card_continue"),
+    Row("music_stations", "music", "place_row_music_stations", "radio_cat_favorites",
+        plain=False),
     Row("radio_favs", "radio", "place_row_radio_favs", "radio_cat_favorites", plain=False),
     Row("rec_now", "rec", "place_row_rec_now", "rec_place_now", plain=False),
 )}

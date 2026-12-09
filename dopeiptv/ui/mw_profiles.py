@@ -296,12 +296,14 @@ class _ProfilesMixin:
         return keep is None or keep.category_ok(mode, cid, name, own)
 
     def _kids_never_places(self) -> set[str]:
-        """The places a kids profile never has: Local files and Recordings
-        (KIDS_NEVER) - and Radio while it sees only what a grown-up
-        allows (a station is of no category one could choose)."""
+        """The places a kids profile never has: Local files, Music (one's
+        own files too) and Recordings (KIDS_NEVER) - and Radio while it sees
+        only what a grown-up allows (a station is of no category one could
+        choose)."""
         if not self._profile_kids():
             return set()
-        return {"local", "rec", "radio"} if self._kids_only_allowed() else {"local", "rec"}
+        never = {"local", "music", "rec"}
+        return never | {"radio"} if self._kids_only_allowed() else never
 
     def _live_rows_job(self, client: Any):
         """For a worker: *client*'s channels - and a kids profile's

@@ -244,8 +244,8 @@ class _BuildMixin(_BuildDetailMixin):
         # own emoji font differently.
         self._rail_glyphs = {
             "mitt": "star", "search": "search", "live": "tv", "guide": "guide", "vod": "movie",
-            "series": "series", "rec": "rec", "local": "folder_o", "radio": "radio",
-            "dl": "download",
+            "series": "series", "rec": "rec", "local": "folder_o", "music": "music",
+            "radio": "radio", "dl": "download",
         }
         self._nav_texts: dict[str, str] = {}
         self.nav_btns: dict[str, NavButton] = {}
@@ -297,8 +297,9 @@ class _BuildMixin(_BuildDetailMixin):
         upper = (("mitt", tr("nav_mine")), ("live", tr("nav_tv")),
                  ("vod", tr("nav_movies")), ("series", tr("nav_series")),
                  ("guide", tr("nav_guide")), ("search", tr("nav_search")))
-        lower = (("local", tr("nav_local")), ("radio", tr("nav_radio")),
-                 ("rec", tr("nav_recordings")), ("dl", tr("nav_downloads")))
+        lower = (("local", tr("nav_local")), ("music", tr("nav_music")),
+                 ("radio", tr("nav_radio")), ("rec", tr("nav_recordings")),
+                 ("dl", tr("nav_downloads")))
         for key, text in upper:
             _make_nav(key, text, self._places_lay, primary=True)
         # Between the two groups, on the rail too: a hairline and its gap.

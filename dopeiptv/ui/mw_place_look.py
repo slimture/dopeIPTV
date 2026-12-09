@@ -293,7 +293,8 @@ class _PlaceLookMixin:
         steps = (("tv", self._place_look_tv_rows), ("films", self._place_look_films_rows),
                  ("series", self._place_look_series_rows),
                  ("local", self._place_look_local_rows),
-                 ("rec", self._place_look_rec_rows), ("radio", self._place_look_radio_rows))
+                 ("rec", self._place_look_rec_rows), ("radio", self._place_look_radio_rows),
+                 ("music", getattr(self, "_place_look_music_rows", lambda: None)))
         for place, fn in steps:
             try:
                 fn()

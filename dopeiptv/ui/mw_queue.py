@@ -5,7 +5,7 @@ filled in (``_add_dropped_playlist``) - nothing while "Who's watching?"
 waits for a PIN (``_drop_waits``), and for a kids profile a source only
 with a grown-up's PIN, as in Settings. The play queue of local music
 (``queue_add``, ``queue_clear``, ``_queue_step``, ``_play_queued``,
-``_place_in_queue``, its window ``open_queue``), in charge only while a
+``_place_in_queue``; its view is Music's Queue, ui/mw_music.py), in charge only while a
 local file plays (``_local_is_playing``) and rolling on at a file's end
 for music or an episode alone (``_local_autoadvance_ok``,
 ``_queue_autoplay``). Sound with no picture (``_on_audio_only``), the
@@ -34,6 +34,14 @@ def _drop_waits(window) -> bool:
     dropped on the window plays, or adds a source, before it is given."""
     locked = getattr(window, "_profile_locked", None)
     return bool(callable(locked) and locked())
+
+
+def _none(*_a) -> None:
+    return None
+
+
+def _no(*_a) -> bool:
+    return False
 
 
 class _QueueMixin:
@@ -142,6 +150,9 @@ class _QueueMixin:
                                   and bool(q) and i + 1 < len(q))
         except Exception:
             pass
+        # What comes next, said on Now playing and handed to mpv for the
+        # next song without a pause (mw_now_playing, media/gapless.py).
+        getattr(self, "_np_queue_changed", _none)()
 
     def _queue_step(self, direction: int) -> bool:
         """Play the next/previous queued track. False when music is not
@@ -157,7 +168,9 @@ class _QueueMixin:
                      "(key=%r last=%r)", for_log(getattr(self, "_playing_key", None)),
                      (getattr(self, "_last_playback", None) or {}).get("kind"))
             return False
-        if not q or i < 0:
+        if not q or (i < 0 and direction <= 0):
+            # Forward from -1 is the queue's first song: the one that played
+            # was taken out of the queue (Music's queue, mw_music).
             log.info("queue: nothing to step to (%d tracks, index %d)",
                      len(q), i)
             return False
@@ -275,40 +288,6 @@ class _QueueMixin:
             return False
         return self._queue_step(1)
 
-    def open_queue(self) -> None:
-        """The queue, with what is playing marked; double-click to jump."""
-        from PyQt6.QtWidgets import (
-            QDialog, QDialogButtonBox, QListWidget, QListWidgetItem,
-            QVBoxLayout,
-        )
-        dlg = QDialog(self)
-        dlg.setWindowTitle(tr("queue_title"))
-        dlg.resize(460, 420)
-        v = QVBoxLayout(dlg)
-        lst = QListWidget()
-        lst.setAccessibleName(tr("queue_title"))
-        q = getattr(self, "_track_queue", []) or []
-        cur = getattr(self, "_track_index", -1)
-        for n, it in enumerate(q):
-            row = QListWidgetItem(
-                ("▶  " if n == cur else "     ") + (it.get("name") or ""))
-            row.setData(Qt.ItemDataRole.UserRole, n)
-            lst.addItem(row)
-        v.addWidget(lst, 1)
-
-        def jump(item):
-            self._play_queued(item.data(Qt.ItemDataRole.UserRole))
-            dlg.accept()
-
-        lst.itemDoubleClicked.connect(jump)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        clear = bb.addButton(tr("queue_clear"),
-                             QDialogButtonBox.ButtonRole.ActionRole)
-        clear.clicked.connect(lambda: (self.queue_clear(), dlg.accept()))
-        bb.rejected.connect(dlg.reject)
-        v.addWidget(bb)
-        dlg.exec()
-
     # -- music: visualiser + equaliser -----------------------------------------
 
     def _eq_settings(self) -> tuple[list[float], bool]:
@@ -350,10 +329,19 @@ class _QueueMixin:
                     pl.set_visualiser(False)
                 except Exception as e:
                     log.debug("visualiser teardown failed: %s", e)
+            # Now playing and even loudness taken down where a song or a
+            # station put them up - neither touches anything else.
+            getattr(self, "_np_follow", _none)(url, False)
+            getattr(self, "_np_level", _none)(url, False)
             return
+        # Now playing - the cover and the words - instead of a visualiser
+        # unless one is chosen (mw_now_playing); even loudness for a song.
+        getattr(self, "_np_follow", _none)(url, audio)
+        getattr(self, "_np_level", _none)(url, audio)
         try:
             style = self.settings.value("vis_style", "bars")
-            want = self.settings.value("vis_on", "true") == "true"
+            want = (self.settings.value("vis_on", "true") == "true"
+                    and not getattr(self, "_np_cover_on", _no)())
             pl.set_visualiser(want, style)
             self._vis_active = want
             gains, on = self._eq_settings()
@@ -363,9 +351,12 @@ class _QueueMixin:
 
     def _vis_choose(self, on: bool, style: str) -> None:
         """Remember the visualiser choice and apply it to what is playing:
-        music, a radio station, or a stream mpv found to be sound alone."""
+        music, a radio station, or a stream mpv found to be sound alone -
+        in Now playing's place (a visualiser, or Off, is chosen instead of
+        the cover and words)."""
         self.settings.setValue("vis_on", "true" if on else "false")
         self.settings.setValue("vis_style", style)
+        getattr(self, "_np_cover_off", _none)()
         pl = getattr(self, "player", None)
         lp = getattr(self, "_last_playback", None) or {}
         url = lp.get("url", "")
@@ -399,12 +390,14 @@ class _QueueMixin:
         pl = getattr(self, "player", None)
         if pl is None:
             return
+        # Now playing for it, or gone when it has a picture after all.
+        getattr(self, "_np_stream_without_picture", _none)(audio_only)
         try:
             if audio_only:
                 if getattr(self, "_vis_active", False):
                     return          # music or radio: up before it loaded
-                if self.settings.value("vis_on", "true") != "true":
-                    return          # turned off: nothing written
+                if self.settings.value("vis_on", "true") != "true" or getattr(self, "_np_cover_on", _no)():
+                    return          # turned off, or Now playing: nothing written
                 pl.set_visualiser(True, self.settings.value("vis_style", "bars"),
                                   playing=True)
                 self._vis_active = True

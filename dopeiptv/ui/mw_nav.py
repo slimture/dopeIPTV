@@ -484,6 +484,15 @@ class _NavMixin:
             pr.drawEllipse(QPointF(s * 0.36, s * 0.60), s * 0.12, s * 0.12)
             pr.drawLine(QPointF(s * 0.60, s * 0.52), QPointF(s * 0.76, s * 0.52))
             pr.drawLine(QPointF(s * 0.60, s * 0.68), QPointF(s * 0.76, s * 0.68))
+        elif kind == "music":
+            # Music: two notes under one beam - apart from Radio's set and
+            # Local files' folder.
+            stroke()
+            pr.drawEllipse(QPointF(s * 0.30, s * 0.74), s * 0.12, s * 0.09)
+            pr.drawEllipse(QPointF(s * 0.70, s * 0.66), s * 0.12, s * 0.09)
+            pr.drawLine(QPointF(s * 0.42, s * 0.72), QPointF(s * 0.42, s * 0.22))
+            pr.drawLine(QPointF(s * 0.82, s * 0.64), QPointF(s * 0.82, s * 0.14))
+            pr.drawLine(QPointF(s * 0.42, s * 0.22), QPointF(s * 0.82, s * 0.14))
         elif kind == "download":
             # Downloaded: an arrow down into a tray - apart from Recordings'
             # ring and Local files' folder.

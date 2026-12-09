@@ -1,0 +1,242 @@
+"""Music in a real window (offscreen), over songs of our own on the disk: the
+place walks the folders added to Local files alone and shows them as
+albums, artists and songs; an album opens with its discs apart and plays
+from its first song through the window's one playback path; a song's menu
+puts it next in the queue or at its end; the queue's section moves and
+takes out songs while the one playing goes on; what plays is shown as Now
+playing in the picture's place, with even loudness only for one's own
+songs - and Settings turns both off."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_CHILD = r"""
+import json, os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+tmp = tempfile.mkdtemp()
+os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "cache")
+from PyQt6.QtCore import QSettings
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
+from PyQt6.QtWidgets import QApplication
+app = QApplication.instance() or QApplication([])
+
+from dopeiptv.core import places
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import main_window as mw
+from dopeiptv.ui import mw_now_playing
+
+
+def flac(path, fields, seconds=185):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    def block(kind, data, last=False):
+        return bytes([kind | (0x80 if last else 0)]) + len(data).to_bytes(3, "big") + data
+    info = bytearray(34)
+    info[10:18] = ((44100 << 44) | (1 << 41) | (15 << 36) | (44100 * seconds)).to_bytes(8, "big")
+    vendor = b"ref"
+    body = len(vendor).to_bytes(4, "little") + vendor + len(fields).to_bytes(4, "little")
+    for f in fields:
+        f = f.encode()
+        body += len(f).to_bytes(4, "little") + f
+    with open(path, "wb") as fh:
+        fh.write(b"fLaC" + block(0, bytes(info)) + block(4, body, last=True))
+
+
+lib = os.path.join(tmp, "Musik")
+for n, title in enumerate(["Första", "Andra", "Tredje"], 1):
+    flac(os.path.join(lib, "Kent", "Isola", f"{n:02d} {title}.flac"),
+         ["ARTIST=Kent", "ALBUM=Isola", f"TITLE={title}", f"TRACKNUMBER={n}", "DATE=1997"])
+for disc, n, title in ((1, 1, "Ett"), (2, 1, "Två")):
+    flac(os.path.join(lib, "Kent", "Box", f"{disc}-{n:02d} {title}.flac"),
+         ["ARTIST=Kent", "ALBUM=Box", f"TITLE={title}", f"TRACKNUMBER={n}",
+          f"DISCNUMBER={disc}", "DATE=2009"])
+flac(os.path.join(lib, "Robyn", "Body Talk", "01 Dancing.flac"),
+     ["ARTIST=Robyn", "ALBUM=Body Talk", "TITLE=Dancing", "TRACKNUMBER=1", "DATE=2010"])
+# A folder not added to Local files is never walked.
+flac(os.path.join(tmp, "Annat", "Hemlig", "01 Nej.flac"),
+     ["ARTIST=Nej", "ALBUM=Hemlig", "TITLE=Nej", "TRACKNUMBER=1"])
+
+s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
+s.setValue("local_dirs", json.dumps([lib]))
+store = PlaylistStore(s)
+w = mw.MainWindow(DemoClient(), s, store)
+if w.player is None:
+    print("SKIP: no embedded player here")
+    sys.exit(0)
+w.show()
+out = {}
+
+
+def pump(n=10):
+    for _ in range(n):
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def until(cond, secs=20.0):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if cond():
+            return True
+        pump(3)
+    return bool(cond())
+
+
+pump(20)
+plays, levels = [], []
+
+
+def play(url, title, *a, **k):
+    plays.append([url, title])
+    w.player.current_url = url
+    return True
+
+
+w.player.play = play
+w.player.set_replaygain = lambda mode: levels.append(mode)
+w.wake.acquire = lambda *a, **k: None
+
+out["nav"] = "music" in places.PLACES and "music" in places.HIDEABLE
+w._show_place("music")
+page = w._mu_page
+until(lambda: w._mu_lib is not None and len(w._mu_tracks) == 6)
+pump(10)
+out["tracks"] = sorted(os.path.basename(t.path) for t in w._mu_tracks)
+out["place"] = w._place
+cards = page.view.items()
+out["albums"] = [c.title for c in cards]
+out["count"] = page.header.count_label.text() if hasattr(page.header, "count_label") else ""
+
+w._mu_section_picked("artists")
+out["artists"] = [c.title for c in page.view.items()]
+w._mu_section_picked("songs")
+out["songs"] = [c.title for c in page.view.items()]
+w._mu_section_picked("albums")
+
+box = next(c for c in page.view.items() if c.title == "Box")
+w._mu_activate(box)
+out["box"] = [[c.title, bool(getattr(c, "heading", False))] for c in page.view.items()]
+out["head"] = [page.head.isVisible(), page.head.title.text() if hasattr(page.head, "title") else ""]
+w._mu_back()
+
+isola = next(c for c in page.view.items() if c.title == "Isola")
+w._mu_activate(isola)
+page.head.play.emit()
+pump(10)
+out["played"] = [os.path.basename(p[0]) for p in plays]
+out["queue"] = [it["name"] for it in w._track_queue]
+out["index"] = w._track_index
+np = w.player.now_playing()
+out["now_playing"] = [np is not None, getattr(np, "title", ""), list(getattr(np, "lines", [])),
+                      getattr(np, "coming", "")]
+out["level"] = levels[-1] if levels else None
+out["from_pane_place"] = w._place
+
+dancing = next(t for t in w._mu_tracks if t.title == "Dancing")
+w._mu_enqueue([dancing], True)
+out["play_next"] = [it["name"] for it in w._track_queue]
+ett = next(t for t in w._mu_tracks if t.title == "Ett")
+w._mu_enqueue([ett], False)
+out["add_end"] = [it["name"] for it in w._track_queue]
+
+w._mu_section_picked("queue")
+pump(5)
+qcards = page.queue.items()
+out["queue_cards"] = [c.title for c in qcards]
+w._mu_queue_move(qcards[3], 1)
+out["moved"] = [it["name"] for it in w._track_queue]
+out["moved_index"] = w._track_index
+playing = next(c for c in page.queue.items() if c.data == w._track_index)
+w._mu_queue_remove(playing)
+out["removed"] = [it["name"] for it in w._track_queue]
+out["removed_index"] = w._track_index
+out["still_playing"] = w.player.current_url == plays[-1][0]
+w._queue_step(1)
+pump(5)
+out["after_removed"] = os.path.basename(plays[-1][0])
+w._mu_queue_clear()
+out["cleared"] = [len(w._track_queue), page.queue.isVisible() is False or not page.queue.items()]
+
+# Settings: even loudness and the cover off.
+s.setValue(mw_now_playing.LEVEL_KEY, "false")
+w._np_level(w._last_playback.get("url"), False)
+out["level_off"] = levels[-1]
+w._np_cover_choose(False)
+out["cover_off"] = [s.value(mw_now_playing.COVER_KEY), w.player.now_playing() is None]
+# A radio station is never levelled.
+s.setValue(mw_now_playing.LEVEL_KEY, "true")
+w._last_playback = {"url": "http://radio.example/stream", "kind": "radio"}
+w._np_level("http://radio.example/stream", True)
+out["radio_level"] = levels[-1]
+
+w._show_place("tv")
+pump(5)
+print("RESULT " + json.dumps(out))
+"""
+
+
+@pytest.fixture(scope="module")
+def seen():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    r = subprocess.run([sys.executable, "-c", _CHILD], env=env, capture_output=True,
+                       text=True, timeout=240, cwd=ROOT)
+    if "SKIP:" in r.stdout:
+        pytest.skip("no embedded player here")
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), None)
+    assert line, r.stdout[-3000:] + r.stderr[-6000:]
+    return json.loads(line[len("RESULT "):])
+
+
+def test_the_place_walks_the_added_folders_alone(seen):
+    assert seen["nav"] and seen["place"] == "music"
+    assert seen["tracks"] == ["01 Dancing.flac", "01 Första.flac", "02 Andra.flac",
+                              "03 Tredje.flac", "1-01 Ett.flac", "2-01 Två.flac"]
+
+
+def test_albums_artists_and_songs(seen):
+    assert sorted(seen["albums"]) == ["Body Talk", "Box", "Isola"]
+    assert sorted(seen["artists"]) == ["Kent", "Robyn"]
+    assert sorted(seen["songs"]) == ["Andra", "Dancing", "Ett", "Första", "Tredje", "Två"]
+
+
+def test_an_album_opens_with_its_discs_apart(seen):
+    assert seen["box"] == [["Disc 1", True], ["Ett", False],
+                           ["Disc 2", True], ["Två", False]], seen["box"]
+    assert seen["head"][0] is True
+
+
+def test_play_starts_the_album_from_its_first_song_as_the_queue(seen):
+    assert seen["played"][0] == "01 Första.flac"
+    assert seen["queue"] == ["Första", "Andra", "Tredje"] and seen["index"] == 0
+    shown, title, lines, coming = seen["now_playing"]
+    assert shown and title == "Första" and lines == ["Kent", "Isola · 1997"] and coming == "Andra"
+    assert seen["level"] == "album"
+    assert seen["from_pane_place"] == "music"          # the place stays where it was
+
+
+def test_play_next_and_add_to_queue(seen):
+    assert seen["play_next"] == ["Första", "Dancing", "Andra", "Tredje"]
+    assert seen["add_end"] == ["Första", "Dancing", "Andra", "Tredje", "Ett"]
+    assert seen["queue_cards"] == seen["add_end"]
+
+
+def test_the_queue_moves_and_takes_out_and_the_song_playing_goes_on(seen):
+    assert seen["moved"] == ["Första", "Tredje", "Dancing", "Andra", "Ett"]
+    assert seen["moved_index"] == 0
+    assert seen["removed"] == ["Tredje", "Dancing", "Andra", "Ett"]
+    assert seen["removed_index"] == -1 and seen["still_playing"]
+    assert seen["after_removed"] == "03 Tredje.flac"   # the queue went on after it
+    assert seen["cleared"][0] == 0
+
+
+def test_settings_turn_the_loudness_and_the_cover_off_and_radio_is_never_levelled(seen):
+    assert seen["level_off"] == "no"
+    assert seen["cover_off"] == ["false", True]
+    assert seen["radio_level"] == "no"

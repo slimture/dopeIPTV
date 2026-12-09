@@ -43,6 +43,11 @@ has two profiles or more.
   it was on Playback), `channel_volume_on` (the volume per channel: each
   channel's offsets are `channel_volume`, no row; core/channel_volume.py), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
+- Music: `music_replaygain` (Even loudness for music - one's own songs at
+  their ReplayGain level from their tags, on by default; never a station or
+  a film), `music_cover` (the cover, the song and its lyrics where the
+  picture would be, for music and radio; off, the player's options menu
+  offers a visualiser - choosing one there turns this off; ui/mw_now_playing.py)
 - (no row) `audio_device`: the sound output picked in the player's menu
   (core/sound_output.py; this computer's, never synced or backed up)
 - Decoding (before Video): `hwdec_mode` - Off (the processor), On - safe,
@@ -208,6 +213,9 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 **Local files** (`local`)
 - Folders: `local_dirs`
 - Music: `music_art_online`
+- (no row) the Music place reads its songs from these folders alone;
+  `music_section` (Albums, Artists, Songs or Queue) and `music_view` (Grid /
+  List) are its own switches, the household's (ui/mw_music.py)
 
 **Posters & info** (`metadata`)
 - (untitled): `metadata_source` (`tmdb` built-in key, `custom` own key,
@@ -413,11 +421,12 @@ one way in before pairing - the maintainer's decision 6)
   Movies and Series, off by default: ★ Favorites in the categories has
   them -, `place_row_tv_recent`,
   `place_row_films_continue`, `place_row_series_continue`,
-  `place_row_local_continue`, `place_row_radio_favs`, `place_row_rec_now` -
+  `place_row_local_continue`, `place_row_music_stations` (My stations over
+  Music), `place_row_radio_favs`, `place_row_rec_now` -
   also hidden from a row's heading, "Hide this row"); link → Posters & info
   (Popular right now, one setting, one place); the sidebar's entries as
-  chips (`places_hidden`: Guide, Search, Local files, Radio, Recordings,
-  Downloaded); `places_folded` (also the chevron under the places)
+  chips (`places_hidden`: Guide, Search, Local files, Music, Radio,
+  Recordings, Downloaded); `places_folded` (also the chevron under the places)
 
 **Keyboard shortcuts** (`shortcuts`)
 - Keyboard shortcuts: `keyboard_shortcuts` (every rebindable action's key)

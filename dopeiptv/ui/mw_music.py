@@ -1,0 +1,840 @@
+"""The Music place in the window (``_MusicMixin``; ui/music_place.py draws
+it, core/music.py sorts the songs): its own page in the middle pane, as
+Downloaded's - mw_places' hooks ``_place_music_show`` and
+``_place_music_refresh``.
+
+What it shows: one's own music in Local files' folders - those the person
+added, never a share the system mounted that nobody added (a NAS walked
+whole over the network by itself) - as albums, artists and songs from the
+files' own tags, and the queue. The index from the last run is shown at
+once (core/music.load, on the pool); the folders are walked again on the
+pool once a session and when it is shown again later than ``RESCAN_S``
+after the last walk, a file's header read only when it is new or changed
+(core/music.Scan), and written back once it changed. Nothing is fetched:
+an album's cover is a picture in its folder, else the one in its files
+(mw_local_library's ``_embedded_cover``, on the pool, once per folder).
+
+Everything plays through the window's own queue (mw_queue): an album from
+the song picked, an artist's albums one after another, Shuffle a shuffled
+copy, every song from the one picked; Play next and Add to queue on every
+card's menu. The queue section is the queue itself - its order dragged or
+nudged, a song taken out, Clear queue - and what the old queue window was
+(``open_queue`` opens it). My stations over it as on Radio. A kids profile
+never has it (mw_profiles' ``_kids_never_places``).
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import time
+from functools import partial
+
+from PyQt6 import sip
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QPixmap
+from PyQt6.QtWidgets import QMenu
+
+from ..core import music, places
+from ..core.log import log
+from ..core.workers import default_image_cache_dir, run_async
+from ..i18n import tr
+from .list_place import PlaceCard, line_of
+from .music_place import SECTIONS, MusicPlace
+
+#: The section shown, and the albums' and artists' Grid / List.
+SECTION_KEY = "music_section"
+VIEW_KEY = "music_view"
+#: The folders walked again when the place is shown this long after the last walk.
+RESCAN_S = 10 * 60
+#: How long one slice of a walk runs on the pool.
+SLICE_S = 0.4
+
+
+def length_text(seconds: float | None) -> str:
+    """A song's length as "3:07", an hour and more as "1:02:07"; "" unknown."""
+    if not seconds or seconds <= 0:
+        return ""
+    s = int(round(seconds))
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def total_text(seconds: float) -> str:
+    """An album's or a queue's length in minutes ("48 min"), hours past one."""
+    minutes = max(0, int(round(seconds / 60)))
+    if minutes >= 60:
+        return tr("music_hours", h=minutes // 60, m=minutes % 60)
+    return tr("music_minutes", n=minutes)
+
+
+def count(key: str, n: int) -> str:
+    """*key*'s words for *n*: its own `_one` for a single one."""
+    return tr(f"{key}_one" if n == 1 else key, n=n)
+
+
+def track_row(t: music.Track, cover: str = "") -> dict:
+    """A song as the window's queue and Now playing take it."""
+    return {"_path": t.path, "name": t.title, "_kind": "local", "_title": t.title,
+            "_artist": t.artist or t.albumartist, "_album": t.album,
+            "stream_icon": cover, "_music": True}
+
+
+class _MusicMixin:
+    _mu_page: MusicPlace | None = None
+    _mu_lib: music.Library | None = None
+
+    # -- the page ---------------------------------------------------------------------------------
+
+    def _mu_init(self) -> None:
+        self._mu_tracks: list[music.Track] = []
+        self._mu_covers: dict[str, str] = {}
+        self._mu_inner: dict[str, str] = {}       # an album folder's embedded cover ("" none)
+        self._mu_asked: set[str] = set()
+        self._mu_open: tuple[str, str] | None = None
+        self._mu_scan: music.Scan | None = None
+        self._mu_walked = 0.0
+        self._mu_loaded = False
+        self._mu_gen = 0
+
+    def _mu_ready(self) -> None:
+        if not hasattr(self, "_mu_tracks"):
+            self._mu_init()
+
+    def _mu_showing(self) -> bool:
+        page, stack = self._mu_page, getattr(self, "_mid_stack", None)
+        return (page is not None and stack is not None and not sip.isdeleted(page)
+                and stack.currentWidget() is page)
+
+    def _ensure_mu_page(self) -> MusicPlace:
+        page = self._mu_page
+        if page is not None and not sip.isdeleted(page):
+            return page
+        loader = getattr(self, "poster_art", None) or getattr(self, "logos", None)
+        page = MusicPlace(loader)
+        self._mu_page = page
+        v = page.view
+        v.dress_fn = self._mu_dress
+        v.activated.connect(self._mu_activate)
+        v.menu.connect(self._mu_menu)
+        page.stations.strip.click_plays = None
+        page.stations.activated.connect(self._mu_station_play)
+        page.stations.menu.connect(self._mu_station_menu)
+        page.back_requested.connect(self._mu_back)
+        page.note_action.connect(self._mu_add_folder)
+        page.filter.textChanged.connect(lambda _t: self._mu_render())
+        page.header.view_changed.connect(self._mu_section_picked)
+        page.layout_changed.connect(self._mu_layout_picked)
+        page.head.play.connect(lambda: self._mu_play_open(False))
+        page.head.shuffle.connect(lambda: self._mu_play_open(True))
+        page.queue_activated.connect(self._mu_queue_play)
+        page.queue.menu.connect(self._mu_queue_menu)
+        page.queue_moved.connect(self._mu_queue_move)
+        page.queue_nudged.connect(self._mu_queue_nudge)
+        page.queue_removed.connect(self._mu_queue_remove)
+        page.queue_clear.connect(self._mu_queue_clear)
+        adopt = getattr(self, "_place_look_adopt", None)
+        if callable(adopt):
+            adopt(page)
+        page.stations.set_hide_key("music_stations")
+        page.stations.hide_requested.connect(self._place_row_hide)
+        self._mid_stack.addWidget(page)
+        cats = getattr(self, "cat_list", None)
+        if cats is not None:
+            cats.itemClicked.connect(self._mu_category_clicked)
+        return page
+
+    def _place_music_show(self) -> bool:
+        """Music in the middle pane (core/places: the place's own page):
+        mw_places' hook for its entry and for Back from a page over it. False
+        in TV mode, which holds the window."""
+        if getattr(self, "_tv_on", False):
+            return False
+        self._mu_ready()
+        if getattr(self, "_player_fs", False):
+            self._exit_player_fullscreen()
+        if getattr(self, "_focus_mode", False):
+            self._set_focus_mode(False)
+        self._pages_give_way()
+        page = self._ensure_mu_page()
+        self._mid_stack.setCurrentWidget(page)
+        self._place_entered("music")
+        self._mu_render()
+        self._mu_look()
+        (page.queue if self._mu_section() == "queue" else page.view).setFocus(
+            Qt.FocusReason.OtherFocusReason)
+        return True
+
+    def _place_music_refresh(self) -> None:
+        """A profile or a sync changed what it may show."""
+        if self._mu_page is not None and not sip.isdeleted(self._mu_page):
+            self._mu_render()
+
+    def _place_look_music_rows(self) -> None:
+        if self._mu_showing():
+            self._mu_render_stations()
+
+    def _close_music_page(self) -> None:
+        if self._mu_showing():
+            self._mid_stack.setCurrentIndex(0)
+
+    def _mu_category_clicked(self, _item=None) -> None:
+        """A category picked in the sidebar: its list, in the page's place."""
+        if self._mu_showing():
+            self._close_music_page()
+            self._place_entered(places.place_of_mode(self.mode))
+
+    def _mu_section(self) -> str:
+        v = str(self.settings.value(SECTION_KEY, "albums") or "albums")
+        return v if v in SECTIONS else "albums"
+
+    def _mu_layout(self) -> str:
+        v = str(self.settings.value(VIEW_KEY, "square") or "square")
+        return v if v in ("square", "list") else "square"
+
+    def _mu_section_picked(self, key: str) -> None:
+        if key in SECTIONS:
+            self.settings.setValue(SECTION_KEY, key)
+            self._mu_open = None
+            self._mu_render()
+            page = self._mu_page
+            if page is not None and page.area is not None:
+                page.area.verticalScrollBar().setValue(0)
+
+    def _mu_layout_picked(self, layout: str) -> None:
+        if layout in ("square", "list"):
+            self.settings.setValue(VIEW_KEY, layout)
+            self._mu_render()
+
+    def _mu_back(self) -> None:
+        if self._mu_open is not None:
+            self._mu_open = None
+            self._mu_render()
+
+    def open_queue(self) -> None:
+        """The queue: Music's own section (the queue window it replaces)."""
+        self._mu_ready()
+        self.settings.setValue(SECTION_KEY, "queue")
+        self._mu_open = None
+        self._show_place("music")
+
+    # -- the index --------------------------------------------------------------------------------
+
+    def _mu_index_path(self) -> str:
+        return str(default_image_cache_dir("meta") / "music_index.json")
+
+    def _mu_roots(self) -> list[str]:
+        """The folders the person added to Local files: what is walked."""
+        dirs = getattr(self, "_local_dirs", None)
+        return [d for d in (dirs() if callable(dirs) else []) if os.path.isdir(d)]
+
+    def _mu_look(self) -> None:
+        """The index from before at once, the first time; then the folders
+        walked again when it is time."""
+        if not self._mu_loaded:
+            self._mu_loaded = True
+            path, gen = self._mu_index_path(), self._mu_gen
+
+            def done(got) -> None:
+                tracks, covers = got
+                if gen == self._mu_gen and not self._mu_tracks:
+                    self._mu_take(tracks, covers)
+                self._mu_walk()
+
+            run_async(self.pool, lambda: music.load(path), done,
+                      lambda _e: self._mu_walk())
+            return
+        if time.monotonic() - self._mu_walked > RESCAN_S:
+            self._mu_walk()
+
+    def _mu_walk(self) -> None:
+        """Local files' folders walked for music on the pool, a slice at a
+        time; one walk at a time."""
+        if self._mu_scan is not None and not self._mu_scan.done:
+            return
+        roots = self._mu_roots()
+        self._mu_walked = time.monotonic()
+        if not roots:
+            if self._mu_tracks:
+                self._mu_take([], {})
+                self._mu_save()
+            self._mu_render()
+            return
+        scan = self._mu_scan = music.Scan(roots, known=self._mu_tracks)
+        self._mu_render()
+
+        def work():
+            while not scan.step(SLICE_S):
+                pass
+            return scan
+
+        def done(s) -> None:
+            if s is not self._mu_scan or s.cancelled:
+                return
+            if s.cut:
+                log.info("music: the walk stopped at its limit (%d tracks, %d folders)",
+                         len(s.tracks), s.dirs)
+            log.info("music: %d tracks in %d folders (%d read)", len(s.tracks), s.dirs, s.read)
+            changed = ({(t.path, t.size, t.mtime) for t in s.tracks}
+                       != {(t.path, t.size, t.mtime) for t in self._mu_tracks}
+                       or s.covers != self._mu_covers)
+            if changed:
+                self._mu_take(s.tracks, s.covers)
+                self._mu_save()
+            self._mu_render()
+
+        def failed(e) -> None:
+            log.warning("music: the folders were not walked: %s", e)
+            self._mu_render()
+
+        run_async(self.pool, work, done, failed)
+
+    def _mu_take(self, tracks, covers) -> None:
+        self._mu_tracks = list(tracks)
+        self._mu_covers = dict(covers)
+        self._mu_lib = music.Library(self._mu_tracks, self._mu_covers)
+        self._mu_gen += 1
+        if self._mu_open is not None:
+            kind, key = self._mu_open
+            gone = (key not in self._mu_lib.by_key if kind == "album"
+                    else key not in self._mu_lib.artist_by_key)
+            if gone:
+                self._mu_open = None
+        self._mu_render()
+
+    def _mu_save(self) -> None:
+        path, tracks, covers = self._mu_index_path(), list(self._mu_tracks), dict(self._mu_covers)
+        run_async(self.pool, lambda: music.save(path, tracks, covers), lambda _r: None,
+                  lambda e: log.debug("music: the index was not kept: %s", e))
+
+    def _mu_shutdown(self) -> None:
+        scan = getattr(self, "_mu_scan", None)
+        if scan is not None:
+            scan.cancel()
+
+    # -- what it shows ----------------------------------------------------------------------------
+
+    def _mu_cover(self, album: music.Album) -> str:
+        return album.cover or self._mu_inner.get(album.folder, "")
+
+    def _mu_artist_name(self, name: str) -> str:
+        if name == music.VARIOUS:
+            return tr("music_various")
+        return name or tr("music_unknown_artist")
+
+    def _mu_cards(self) -> tuple[list[PlaceCard], str, str]:
+        """The cards, the header's title and its count."""
+        lib = self._mu_lib
+        page = self._mu_page
+        words = page.filter.text().strip() if page is not None else ""
+        if lib is None:
+            return [], tr("nav_music"), ""
+        if self._mu_open is not None:
+            kind, key = self._mu_open
+            if kind == "album" and key in lib.by_key:
+                return self._mu_album_cards(lib.by_key[key], words)
+            if kind == "artist" and key in lib.artist_by_key:
+                person = lib.artist_by_key[key]
+                albums = [a for a in person.albums
+                          if not words or a in lib.matching(words)[1]]
+                return ([self._mu_album_card(a, with_artist=person.name == music.VARIOUS)
+                         for a in albums], self._mu_artist_name(person.name),
+                        count("music_count_albums", len(person.albums)))
+        artists, albums, songs = lib.matching(words)
+        section = self._mu_section()
+        if section == "artists":
+            return ([self._mu_artist_card(p) for p in artists], tr("nav_music"),
+                    count("music_count_artists", len(artists)))
+        if section == "songs":
+            return ([self._mu_song_card(t, True) for t in songs], tr("nav_music"),
+                    count("music_count_songs", len(songs)))
+        return ([self._mu_album_card(a) for a in albums], tr("nav_music"),
+                count("music_count_albums", len(albums)))
+
+    def _mu_album_card(self, a: music.Album, with_artist: bool = True) -> PlaceCard:
+        line = line_of([self._mu_artist_name(a.artist) if with_artist else "", a.year])
+        return PlaceCard(key="album:" + a.key, title=a.title, line=line,
+                         image=self._mu_cover(a), data=("album", a))
+
+    def _mu_artist_card(self, p: music.Artist) -> PlaceCard:
+        cover = next((self._mu_cover(a) for a in reversed(p.albums) if self._mu_cover(a)), "")
+        return PlaceCard(key="artist:" + p.key, title=self._mu_artist_name(p.name),
+                         line=count("music_count_albums", len(p.albums)), image=cover,
+                         data=("artist", p))
+
+    def _mu_song_card(self, t: music.Track, whole: bool) -> PlaceCard:
+        lib = self._mu_lib
+        album = lib.album_of.get(t.path) if lib is not None else None
+        cover = self._mu_cover(album) if album is not None else ""
+        if whole:
+            line = line_of([t.artist or t.albumartist, t.album, length_text(t.length)])
+        else:
+            other = t.artist and album is not None and t.artist != album.artist
+            line = line_of([t.artist if other else "", length_text(t.length)])
+        if not whole:
+            # On its album's page: its number in a calm square, not the
+            # album's cover again on every row.
+            return PlaceCard(key="track:" + t.path, title=t.title, line=line,
+                             initials=str(t.track) if t.track else "·", data=("song", t))
+        return PlaceCard(key="song:" + t.path, title=t.title, line=line, image=cover,
+                         data=("song", t))
+
+    def _mu_album_cards(self, a: music.Album, words: str) -> tuple[list[PlaceCard], str, str]:
+        cards: list[PlaceCard] = []
+        terms = words.lower()
+        discs = a.discs > 1
+        disc = None
+        for t in a.tracks:
+            if terms and terms not in t.title.lower() and terms not in t.artist.lower():
+                continue
+            if discs and (t.disc or 1) != disc:
+                disc = t.disc or 1
+                cards.append(PlaceCard(key=f"disc:{disc}", title=tr("music_disc", n=disc),
+                                       heading=True))
+            cards.append(self._mu_song_card(t, False))
+        return cards, a.title, count("music_count_songs", len(a.tracks))
+
+    def _mu_render(self) -> None:
+        page = self._mu_page
+        if page is None or sip.isdeleted(page):
+            return
+        try:
+            section = self._mu_section()
+            queue = section == "queue" and self._mu_open is None
+            page.set_sections(section)
+            page.show_queue(queue)
+            if queue:
+                self._mu_render_queue()
+            else:
+                self._mu_render_cards()
+            self._mu_render_stations()
+            self._mu_mark_playing()
+        except Exception:
+            log.exception("music: the place was not drawn")
+
+    def _mu_render_cards(self) -> None:
+        page = self._mu_page
+        assert page is not None
+        cards, title, count = self._mu_cards()
+        opened = self._mu_open
+        album = opened is not None and opened[0] == "album"
+        layout = "list" if album or (opened is None and self._mu_section() == "songs") \
+            else self._mu_layout()
+        page.set_layout(layout, "square")
+        page.view.set_items(cards)
+        page.header.set_title(title)
+        page.header.set_count(count)
+        back = {"albums": "music_back_albums", "artists": "music_back_artists",
+                "songs": "music_back_songs"}.get(self._mu_section(), "music_back_albums")
+        page.set_back(tr(back) if opened is not None else None)
+        page.set_switch_off(opened is not None)
+        page.show_layout_switch(not album and not (opened is None
+                                                   and self._mu_section() == "songs"),
+                                self._mu_layout())
+        self._mu_render_head()
+        if cards:
+            page.set_note("")
+        elif not self._mu_roots():
+            page.set_note(tr("music_no_folder"), action=True)
+        elif self._mu_scan is not None and not self._mu_scan.done and not self._mu_tracks:
+            page.set_note(tr("music_walking"))
+        elif self._mu_tracks and page.filter.text().strip():
+            page.set_note(tr("music_no_match"))
+        else:
+            page.set_note(tr("music_none"))
+
+    def _mu_render_head(self) -> None:
+        page = self._mu_page
+        assert page is not None
+        lib, opened = self._mu_lib, self._mu_open
+        if lib is None or opened is None:
+            page.head.hide()
+            return
+        kind, key = opened
+        if kind == "album" and key in lib.by_key:
+            a = lib.by_key[key]
+            meta = line_of([self._mu_artist_name(a.artist), a.year,
+                            count("music_count_songs", len(a.tracks)), total_text(a.length)])
+            page.head.show_for(tr("music_album"), a.title, meta)
+            self._mu_head_cover(self._mu_cover(a), a)
+        elif kind == "artist" and key in lib.artist_by_key:
+            p = lib.artist_by_key[key]
+            meta = line_of([count("music_count_albums", len(p.albums)),
+                            count("music_count_songs", p.tracks)])
+            page.head.show_for(tr("music_artist"), self._mu_artist_name(p.name), meta,
+                               tr("music_play_all"))
+            cover = next((self._mu_cover(a) for a in reversed(p.albums) if self._mu_cover(a)), "")
+            self._mu_head_cover(cover, p.albums[-1] if p.albums else None)
+        else:
+            page.head.hide()
+            return
+        page.head.show()
+
+    def _mu_head_cover(self, cover: str, album: music.Album | None) -> None:
+        page = self._mu_page
+        if page is None:
+            return
+        if not cover:
+            if album is not None:
+                self._mu_ask_inner(album)
+            return
+        loader = getattr(self, "poster_art", None) or getattr(self, "logos", None)
+        if loader is None:
+            return
+        opened = self._mu_open
+
+        def got(pm: QPixmap | None) -> None:
+            if (pm is not None and not pm.isNull() and self._mu_open == opened
+                    and self._mu_page is not None and not sip.isdeleted(self._mu_page)):
+                self._mu_page.head.set_cover(pm)
+        try:
+            hit = loader.cache.get(cover) if hasattr(loader, "cache") else None
+            if hit is not None and not hit.isNull():
+                got(hit)
+            else:
+                loader.get(cover, got)
+        except Exception as e:
+            log.debug("music: no cover: %s", e)
+
+    def _mu_dress(self, card) -> None:
+        """A card as it paints: an album's cover from its files when its
+        folder has none, asked once."""
+        data = getattr(card, "data", None)
+        if not isinstance(data, tuple) or card.image or card.key.startswith("track:"):
+            return
+        album = self._mu_album_for(data)
+        if album is not None:
+            self._mu_ask_inner(album)
+
+    def _mu_album_for(self, data) -> music.Album | None:
+        kind, thing = data
+        if kind == "album":
+            return thing
+        if kind == "artist":
+            return thing.albums[-1] if thing.albums else None
+        lib = self._mu_lib
+        return lib.album_of.get(thing.path) if lib is not None else None
+
+    def _mu_ask_inner(self, album: music.Album) -> None:
+        folder = album.folder
+        if folder in self._mu_inner or folder in self._mu_asked or not album.tracks:
+            return
+        self._mu_asked.add(folder)
+        embedded = getattr(self, "_embedded_cover", None)
+        if not callable(embedded):
+            return
+        first = album.tracks[0].path
+
+        def done(path) -> None:
+            self._mu_inner[folder] = path if isinstance(path, str) else ""
+            if path:
+                self._mu_inner_came(folder, path)
+
+        run_async(self.pool, lambda: embedded(first) or "", done,
+                  lambda _e: self._mu_inner.__setitem__(folder, ""))
+
+    def _mu_inner_came(self, folder: str, path: str) -> None:
+        """An album's cover found in its files: on its cards and its head,
+        nothing laid out again."""
+        page = self._mu_page
+        if page is None or sip.isdeleted(page):
+            return
+        for c in page.view.items():
+            d = getattr(c, "data", None)
+            if isinstance(d, tuple) and not c.image and not c.key.startswith("track:"):
+                album = self._mu_album_for(d)
+                if album is not None and album.folder == folder:
+                    c.image = path
+        page.view.viewport().update()
+        opened = self._mu_open
+        if opened is not None and page.head.isVisible():
+            album = None
+            lib = self._mu_lib
+            if lib is not None and opened[0] == "album":
+                album = lib.by_key.get(opened[1])
+            elif lib is not None and opened[0] == "artist" and opened[1] in lib.artist_by_key:
+                albums = lib.artist_by_key[opened[1]].albums
+                album = albums[-1] if albums else None
+            if album is not None and album.folder == folder:
+                self._mu_head_cover(path, None)
+
+    def _mu_render_queue(self) -> None:
+        page = self._mu_page
+        assert page is not None
+        q = list(getattr(self, "_track_queue", []) or [])
+        cards = []
+        total = 0.0
+        lib = self._mu_lib
+        for n, it in enumerate(q):
+            path = str(it.get("_path") or "")
+            t = None
+            if lib is not None:
+                album = lib.album_of.get(path)
+                t = next((x for x in album.tracks if x.path == path), None) if album else None
+            if t is not None and t.length:
+                total += t.length
+            artist = str(it.get("_artist") or (t.artist if t else "") or "")
+            length = length_text(t.length if t else None)
+            cards.append(PlaceCard(key=f"q{n}", title=str(it.get("_title") or it.get("name")
+                                                           or os.path.basename(path)),
+                                   line=line_of([artist, length]),
+                                   image=str(it.get("stream_icon") or ""), data=n))
+        page.queue.set_items(cards)
+        page.header.set_title(tr("music_queue"))
+        page.header.set_count(count("music_count_songs", len(q)))
+        page.set_back(None)
+        page.set_switch_off(False)
+        page.show_layout_switch(False)
+        page.queue_bar.words.setText(line_of([count("music_count_songs", len(q)),
+                                              total_text(total) if total else ""]))
+        page.queue_bar.clear_btn.setEnabled(bool(q))
+        page.set_note("" if q else tr("music_queue_empty"))
+
+    def _mu_render_stations(self) -> None:
+        page = self._mu_page
+        if page is None or sip.isdeleted(page):
+            return
+        cards: list[PlaceCard] = []
+        top = self._mu_open is None and not page.filter.text().strip()
+        shown = getattr(self, "_place_row_shown", None)
+        offline = getattr(self, "_offline", lambda: False)()
+        rows = getattr(self, "_radio_fav_rows", None)
+        if top and not offline and callable(rows) and (not callable(shown)
+                                                       or shown("music_stations")):
+            shut = getattr(self, "_fav_shut", lambda: ())
+            try:
+                favs = rows(exclude_groups=shut())
+            except Exception:
+                favs = []
+            from .radio_place import station_line
+            for it in favs:
+                key = str(it.get("_key") or "")
+                cards.append(PlaceCard(key=key, title=str(it.get("name") or ""),
+                                       line=line_of([station_line(str(it.get("_sub") or ""))]),
+                                       image=str(it.get("stream_icon") or ""), data=it,
+                                       fit=True))
+        page.stations.set_cards(cards)
+        page.stations.setVisible(bool(cards))
+        lp = getattr(self, "_last_playback", None) or {}
+        page.stations.set_playing(lp.get("item", {}).get("_key") if lp.get("kind") == "radio"
+                                  and isinstance(lp.get("item"), dict) else None)
+
+    def _place_music_playing(self) -> None:
+        """(the playback path) What plays marked, and the queue said again."""
+        if self._mu_showing():
+            if self._mu_section() == "queue" and self._mu_open is None:
+                self._mu_render_queue()
+            self._mu_render_stations()
+            self._mu_mark_playing()
+
+    def _mu_mark_playing(self) -> None:
+        page = self._mu_page
+        if page is None or sip.isdeleted(page):
+            return
+        lp = getattr(self, "_last_playback", None) or {}
+        playing = getattr(getattr(self, "player", None), "current_url", None)
+        url = lp.get("url") if playing and lp.get("kind") == "local" else None
+        key = None
+        if url:
+            for c in page.view.items():
+                d = getattr(c, "data", None)
+                if isinstance(d, tuple) and d[0] == "song" and d[1].path == url:
+                    key = c.key
+                    break
+                if isinstance(d, tuple) and d[0] == "album" and any(
+                        t.path == url for t in d[1].tracks):
+                    key = c.key
+                    break
+        page.view.set_playing(key)
+        i = getattr(self, "_track_index", -1)
+        page.queue.set_playing(f"q{i}" if url and i >= 0 else None)
+
+    # -- playing ----------------------------------------------------------------------------------
+
+    def _mu_rows(self, tracks) -> list[dict]:
+        lib = self._mu_lib
+        out = []
+        for t in tracks:
+            album = lib.album_of.get(t.path) if lib is not None else None
+            out.append(track_row(t, self._mu_cover(album) if album is not None else ""))
+        return out
+
+    def _mu_play(self, tracks, start: int = 0) -> None:
+        """*tracks* as the queue, from *start*: one's own music through the
+        window's queue (mw_queue) - the first that is still there."""
+        rows = self._mu_rows(tracks)
+        if not rows:
+            return
+        self._track_queue = rows
+        self._track_index = -1
+        self._queue_explicit = True
+        with self._from_pane():
+            for i in range(max(0, start), len(rows)):
+                if self._play_queued(i):
+                    break
+        self._mu_render()
+
+    def _mu_open_tracks(self) -> list[music.Track]:
+        lib, opened = self._mu_lib, self._mu_open
+        if lib is None or opened is None:
+            return []
+        kind, key = opened
+        if kind == "album" and key in lib.by_key:
+            return list(lib.by_key[key].tracks)
+        if kind == "artist" and key in lib.artist_by_key:
+            return [t for a in lib.artist_by_key[key].albums for t in a.tracks]
+        return []
+
+    def _mu_play_open(self, shuffle: bool) -> None:
+        tracks = self._mu_open_tracks()
+        if shuffle:
+            random.shuffle(tracks)
+        self._mu_play(tracks)
+
+    def _mu_activate(self, card) -> None:
+        """A double click or Enter: an album or an artist opens, a song plays
+        - an album's from it on, every song from it on."""
+        data = getattr(card, "data", None)
+        if not isinstance(data, tuple):
+            return
+        kind, thing = data
+        if kind in ("album", "artist"):
+            self._mu_open = (kind, thing.key)
+            self._mu_render()
+            page = self._mu_page
+            if page is not None and page.area is not None:
+                page.area.verticalScrollBar().setValue(0)
+            return
+        songs = [c.data[1] for c in self._mu_page.view.items()
+                 if isinstance(c.data, tuple) and c.data[0] == "song"] \
+            if self._mu_page is not None else [thing]
+        start = next((i for i, t in enumerate(songs) if t.path == thing.path), 0)
+        self._mu_play(songs, start)
+
+    def _mu_tracks_of(self, data) -> list[music.Track]:
+        kind, thing = data
+        if kind == "album":
+            return list(thing.tracks)
+        if kind == "artist":
+            return [t for a in thing.albums for t in a.tracks]
+        return [thing]
+
+    def _mu_menu(self, card, pos: QPoint) -> None:
+        data = getattr(card, "data", None)
+        if not isinstance(data, tuple):
+            return
+        tracks = self._mu_tracks_of(data)
+        m = QMenu(self)
+        if data[0] in ("album", "artist"):
+            m.addAction(tr("btn_play"), lambda: self._mu_play(tracks))
+            m.addAction(tr("music_shuffle"), lambda: self._mu_play(random.sample(tracks,
+                                                                                  len(tracks))))
+        else:
+            m.addAction(tr("btn_play"), lambda: self._mu_activate(card))
+        m.addSeparator()
+        m.addAction(tr("queue_play_next"), lambda: self._mu_enqueue(tracks, True))
+        m.addAction(tr("queue_add"), lambda: self._mu_enqueue(tracks, False))
+        m.exec(pos)
+
+    def _mu_enqueue(self, tracks, play_next: bool) -> None:
+        self.queue_add(self._mu_rows(tracks), play_next=play_next)
+        if self._mu_section() == "queue":
+            self._mu_render()
+
+    def _mu_station_play(self, card) -> None:
+        it = getattr(card, "data", None)
+        if isinstance(it, dict):
+            with self._from_pane():
+                self._radio_play(it)
+
+    def _mu_station_menu(self, card, pos: QPoint) -> None:
+        it = getattr(card, "data", None)
+        if isinstance(it, dict):
+            with self._from_pane():
+                self._radio_context_menu(None, it, at=pos)
+
+    def _mu_add_folder(self) -> None:
+        """The calm word's Add folder…: Local files' own, then walked."""
+        add = getattr(self, "_local_add_folder", None)
+        if callable(add):
+            add()
+            self._mu_walk()
+
+    # -- the queue --------------------------------------------------------------------------------
+
+    def _mu_queue_index(self, card) -> int:
+        n = getattr(card, "data", None)
+        q = getattr(self, "_track_queue", []) or []
+        return n if isinstance(n, int) and 0 <= n < len(q) else -1
+
+    def _mu_queue_play(self, card) -> None:
+        n = self._mu_queue_index(card)
+        if n >= 0:
+            with self._from_pane():
+                self._play_queued(n)
+            self._mu_render()
+
+    def _mu_queue_menu(self, card, pos: QPoint) -> None:
+        n = self._mu_queue_index(card)
+        if n < 0:
+            return
+        m = QMenu(self)
+        m.addAction(tr("btn_play"), partial(self._mu_queue_play, card))
+        m.addAction(tr("music_queue_remove"), partial(self._mu_queue_remove, card))
+        m.exec(pos)
+
+    def _mu_queue_set(self, q: list, index: int) -> None:
+        self._track_queue = q
+        self._track_index = index
+        self._queue_explicit = bool(q)
+        self._sync_queue_buttons()
+        self._mu_render()
+
+    def _mu_queue_move(self, card, at: int) -> None:
+        """A song dragged to place *at* (between the songs, 0..len)."""
+        src = self._mu_queue_index(card)
+        q = list(getattr(self, "_track_queue", []) or [])
+        if src < 0 or not 0 <= at <= len(q):
+            return
+        i = getattr(self, "_track_index", -1)
+        item = q.pop(src)
+        to = at - 1 if at > src else at
+        q.insert(to, item)
+        if i == src:
+            i = to
+        elif src < i <= to:
+            i -= 1
+        elif to <= i < src:
+            i += 1
+        self._mu_queue_set(q, i)
+
+    def _mu_queue_nudge(self, card, step: int) -> None:
+        src = self._mu_queue_index(card)
+        q = getattr(self, "_track_queue", []) or []
+        to = src + step
+        if src < 0 or not 0 <= to < len(q):
+            return
+        self._mu_queue_move(card, to + 1 if step > 0 else to)
+        page = self._mu_page
+        if page is not None:
+            items = page.queue.items()
+            if 0 <= to < len(items):
+                page.queue.setCurrentIndex(page.queue.model_.index(to, 0))
+
+    def _mu_queue_remove(self, card) -> None:
+        """A song out of the queue; the one that plays goes on playing, and
+        the queue goes on after it."""
+        src = self._mu_queue_index(card)
+        q = list(getattr(self, "_track_queue", []) or [])
+        if src < 0:
+            return
+        i = getattr(self, "_track_index", -1)
+        q.pop(src)
+        if src <= i:
+            i -= 1
+        self._mu_queue_set(q, i)
+
+    def _mu_queue_clear(self) -> None:
+        self.queue_clear()
+        self._mu_render()

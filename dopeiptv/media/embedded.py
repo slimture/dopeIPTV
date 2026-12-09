@@ -33,6 +33,8 @@ from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
 from .dvr_player import DvrPlayerMixin, LiveHookRefused
+from .gapless import GaplessMixin
+from .now_playing import NowPlayingMixin
 from .key_watch import KeyWatchMixin
 from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
@@ -521,7 +523,7 @@ def _weak(m):
 
 
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
-                     AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
+                     AudioOnlyMixin, GaplessMixin, NowPlayingMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
                      AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
@@ -546,6 +548,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # The stream play() opened turned out to be sound with no picture
     # (True), or to have one after all (False): once per change.
     audio_only_changed = pyqtSignal(bool)
+    # A song of one's own music mpv moved on to by itself, its path
+    # (media/gapless.py): the window starts it as the next song.
+    gapless_moved = pyqtSignal(str)
     stream_info_changed = pyqtSignal(str, object)
     double_clicked = pyqtSignal()
     playback_error = pyqtSignal(str)
@@ -701,6 +706,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ttx_streams_ready.connect(self._ttx_streams_got)
         # Sound with no picture (media/audio_only.py).
         self._ao_init()
+        # The next song handed to mpv before this one ends (media/gapless.py).
+        self._gl_init()
         # Where the playing stream's audio delay is kept, if it is: its
         # channel's settings or (anything else) a key of its own.
         self._delay_chan: str | None = None
@@ -1609,6 +1616,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 return      # a user-initiated stop is not an end of file
             if self._eof_seen:
                 return
+            if self._gl_eof_ignored():
+                return      # mpv goes on to the next song by itself (gapless)
             if self._dvr is not None and self._dvr_on_eof():
                 return      # the app's own buffer goes on from the store
             self._eof_seen = True
@@ -1726,6 +1735,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._relayout_controls()
         if self._blackout.isVisible():
             self._blackout.setGeometry(self.video.geometry())
+        self._np_place()
         if self._dock_ph is not None and not self._dock_ph.isHidden():
             self._dock_ph.setGeometry(self.rect())   # see _show_dock_placeholder
             self._dock_ph.raise_()
@@ -2134,6 +2144,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                                "buffer_key": buffer_key, "web": web,
                                                "own_buffer": own_buffer,
                                                "outside": outside})
+        # The song of one's own music mpv moved on to by itself (the queue's
+        # next, media/gapless.py) plays already: nothing is loaded again.
+        # Anything else lets a next song go - the load below replaces it.
+        if self._gl_take(url):
+            return True
         # Its steps, in the order mpv must hear them (tests/test_play_ops.py
         # holds every word): this stream's state, where it is read from, a
         # fresh start, the core, its base options, normal speed, the app's
@@ -2892,15 +2907,23 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             lambda: self.open_equaliser and self.open_equaliser())
         vis = menu.addMenu(tr("vis_title"))
         cur_style = self._vis_style_get()
+        # Now playing - the cover, the song and its words - in the picture's
+        # place (the window's choice, media/now_playing.py), or a visualiser.
+        cover_on = self._cover_on_get()
+        if callable(self.cover_choose):
+            cover = vis.addAction(tr("np_cover_words"))
+            cover.setCheckable(True)
+            cover.setChecked(cover_on)
+            cover.triggered.connect(lambda: self.cover_choose(True))
         off = vis.addAction(tr("vis_off"))
         off.setCheckable(True)
-        off.setChecked(not self._vis_on_get())
+        off.setChecked(not cover_on and not self._vis_on_get())
         off.triggered.connect(lambda: self._vis_pick(None))
         vis.addSeparator()
         for style in self.VIS_STYLES:
             a = vis.addAction(tr(f"vis_style_{style}"))
             a.setCheckable(True)
-            a.setChecked(self._vis_on_get() and cur_style == style)
+            a.setChecked(not cover_on and self._vis_on_get() and cur_style == style)
             a.triggered.connect(lambda _c=False, st=style: self._vis_pick(st))
 
 
@@ -3145,6 +3168,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             return
         self._sync_pause_label(paused)
+        # One's own music: the next song handed to mpv, or on to it; the
+        # words sung now, where Now playing shows them (media/now_playing.py).
+        self._gl_poll(m)
+        self._np_tick(pos)
         if getattr(self, "_sub_rule", None) is not None:
             self._apply_sub_rule(m)
         if self._ttx_pending:
@@ -3440,6 +3467,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def stop(self) -> None:
+        self._gl_forget()
+        self.set_now_playing(None)
         self.ab_loop_stop()
         self._chapters_fresh()
         self._skip_fresh()

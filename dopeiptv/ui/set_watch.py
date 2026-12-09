@@ -31,6 +31,7 @@ from ..media.dvr_player import DVR_SPACE_GB, dvr_base
 from ..media.embedded import SUB_COLORS, SUB_SCALES
 from ..media.players import embedded_playback_reason
 from . import file_pick
+from . import mw_now_playing as np_keys
 from .settings_ui import (
     DurationSpin, GridSpin, SizeSpin, Stepper, ValueSlider, after_shown,
     fit_to_rows, hbox, page_icon, size_text,
@@ -273,6 +274,13 @@ def build_audio(ctx: SettingsContext) -> None:
         str(win.settings.value("hwdec_mode", "") or "no"))
     # Decoding before Video: what decides whether 4K plays smoothly at all
     # comes before the picture's finer points.
+    # One's own music and the radio (ui/mw_now_playing.py): an even loudness
+    # from the songs' own tags, and the cover and words where the picture is.
+    c = audio.card(tr("nav_music"))
+    level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true"),
+                         tr("set_music_level_hint"))
+    cover_box = c.toggle(tr("set_music_cover"), is_on(np_keys.COVER_KEY, "true"),
+                         tr("set_music_cover_hint"))
     c = audio.card(tr("set_card_decoding"))
     # What decodes now, under the choice (mw_hwdec_hint): read once a
     # second while the page shows, so a choice is seen to take.
@@ -328,6 +336,13 @@ def build_audio(ctx: SettingsContext) -> None:
             win.player.set_night_mode(night_box.isChecked())
         if chvol_box.isChecked() != channel_volume.enabled(win.settings):
             put(channel_volume.SWITCH, flag(chvol_box))     # on and never set: no setting
+        put(np_keys.LEVEL_KEY, flag(level_box))
+        put(np_keys.COVER_KEY, flag(cover_box))
+        if np_keys.LEVEL_KEY in changed and win.player:
+            lp = getattr(win, "_last_playback", None) or {}
+            win._np_level(lp.get("url"), False)
+        if np_keys.COVER_KEY in changed and win.player:
+            win._np_cover_choose(cover_box.isChecked())
         put("sub_mode", sub_box.currentData())
         put("sub_lang", slang_box.currentData())
         put("sub_lang2", slang2_box.currentData())

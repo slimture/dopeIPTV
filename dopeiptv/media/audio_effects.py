@@ -7,7 +7,9 @@ a music stream has no picture - the window reads and keeps the choice
 first on the audio chain. Night mode (core/night_mode.py): its filter put
 on and taken off the core playing, a core that refused it not asked again
 until it is switched, and a stream's sound that did not start through it
-brought back without it. Each touches mpv only when what it wants changed.
+brought back without it. Even loudness for one's own music (ReplayGain from
+its tags, ``set_replaygain``). Each touches mpv only when what it wants
+changed.
 
 Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
@@ -89,6 +91,8 @@ class AudioEffectsMixin:
     open_equaliser = None
     vis_state = None          # () -> (on, style)
     vis_choose = None         # (on, style) -> None
+    cover_state = None        # () -> Now playing's cover and words chosen
+    cover_choose = None       # (True) -> None: they, not a visualiser
 
     def _vis_on_get(self) -> bool:
         try:
@@ -101,6 +105,12 @@ class AudioEffectsMixin:
             return (self.vis_state and self.vis_state()[1]) or "bars"
         except Exception:
             return "bars"
+
+    def _cover_on_get(self) -> bool:
+        try:
+            return bool(self.cover_state and self.cover_state())
+        except Exception:
+            return False
 
     def _vis_pick(self, style: str | None) -> None:
         if self.vis_choose:
@@ -145,6 +155,31 @@ class AudioEffectsMixin:
             self._vis_now = want
         except Exception as e:
             log.debug("visualiser %s failed: %s", "on" if on else "off", e)
+
+    #: Even loudness from a song's own tags: mpv's ``replaygain``.
+    REPLAYGAIN_MODES = ("no", "track", "album")
+
+    def set_replaygain(self, mode: str) -> None:
+        """Even loudness from the tags of one's own music: mpv's
+        ``replaygain`` - "album", "track", or "no", its default. Written
+        only when it changes on the core playing, so a stream that is not
+        one's own song reaches mpv untouched unless a song before it set
+        it (then it is put back to "no"); mpv's own guard against clipping
+        stays as it is."""
+        if mode not in self.REPLAYGAIN_MODES:
+            return
+        m = self.video.mpv
+        if m is None:
+            return
+        now = getattr(self, "_rg_now", None)
+        current = now[1] if isinstance(now, tuple) and now[0] == id(m) else "no"
+        if current == mode:
+            return
+        try:
+            m["replaygain"] = mode
+            self._rg_now = (id(m), mode)
+        except Exception as e:
+            log.debug("replaygain %s failed: %s", mode, e)
 
     EQ_LABEL = "dopeiptv-eq"
 

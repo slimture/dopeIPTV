@@ -121,7 +121,8 @@ OWN_KEYS = frozenset({
     # folded, the rows over the lists, Just the list.
     "places_hidden", "places_folded", "just_the_list",
     "place_row_tv_recent", "place_row_films_continue", "place_row_series_continue",
-    "place_row_local_continue", "place_row_radio_favs", "place_row_rec_now",
+    "place_row_local_continue", "place_row_music_stations", "place_row_radio_favs",
+    "place_row_rec_now",
     "place_row_tv_favs", "place_row_films_favs", "place_row_series_favs",
 })
 #: Families: the name itself or the name + "_<source id>" (and the

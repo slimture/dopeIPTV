@@ -98,6 +98,12 @@ class AudioOnlyMixin:
             # No sound and no picture: between files (the rewind buffer
             # opened again, the next stream on its way), nothing to say.
             return
+        if not now:
+            # A picture after all: Now playing, put up by what plays (a
+            # station, a podcast's episode), gives the picture its place.
+            seen = getattr(self, "_np_picture_seen", None)
+            if callable(seen):
+                seen()
         if now == self._ao_now:
             return
         self._ao_now = now

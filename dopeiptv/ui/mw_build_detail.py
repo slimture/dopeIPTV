@@ -214,6 +214,14 @@ class _BuildDetailMixin:
                 self.settings.value("vis_on", "true") == "true",
                 self.settings.value("vis_style", "bars"))
             self.player.vis_choose = self._vis_choose
+            # Now playing - the cover, the song and its words - in the
+            # picture's place for sound alone, unless a visualiser is chosen
+            # (mw_now_playing); one's own songs one after another without a
+            # pause (media/gapless.py).
+            self.player.cover_state = self._np_cover_on
+            self.player.cover_choose = self._np_cover_choose
+            self.player.next_song = self._np_next_song
+            self.player.gapless_moved.connect(self._np_gapless_moved)
             # A stream that turns out to be sound alone (an iHeart channel
             # in an M3U) gets the visualiser too, once mpv lists its tracks.
             self.player.audio_only_changed.connect(self._on_audio_only)

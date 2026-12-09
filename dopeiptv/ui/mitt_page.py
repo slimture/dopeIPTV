@@ -118,13 +118,15 @@ def tile_parts(tile: QRect, rtl: bool, heart: bool = True) -> dict[str, QRect]:
     return {k: (mc._mirror(v, tile, rtl) if v.isValid() else v) for k, v in parts.items()}
 
 
-def queue_parts(rect: QRect, rtl: bool) -> dict[str, QRect]:
-    """A queue row's parts: its place, the poster, the text, then Move up,
-    Move down and Remove at the end - mirrored right to left."""
+def queue_parts(rect: QRect, rtl: bool, square: bool = False) -> dict[str, QRect]:
+    """A queue row's parts: its place, the poster (*square*: an album's
+    cover), the text, then Move up, Move down and Remove at the end -
+    mirrored right to left."""
     x = rect.x() + 12
     pos = QRect(x, rect.y(), 24, rect.height())
     x = pos.right() + 1 + 8
-    pic = QRect(x, rect.y() + (rect.height() - 48) // 2, 32, 48)
+    w, h = (44, 44) if square else (32, 48)
+    pic = QRect(x, rect.y() + (rect.height() - h) // 2, w, h)
     end = rect.right() - 10
     cy = rect.y() + (rect.height() - BTN) // 2
     remove = QRect(end - BTN + 1, cy, BTN, BTN)
@@ -576,7 +578,7 @@ class QueueDelegate(_RowDelegate):
                             hover, selected)
         if focus:
             mc.paint_ring(p, QRectF(rect).adjusted(1, 1, -1, -1), corner_radius(10), 1.6)
-        parts = queue_parts(rect, rtl)
+        parts = queue_parts(rect, rtl, v.square)
         small = mc.px_font(mc.SMALL_PX)
         _text(p, parts["pos"], str(index.row() + 1), small, mc.colour("muted"), rtl,
               Qt.AlignmentFlag.AlignCenter)
@@ -616,6 +618,8 @@ class QueueView(_RowList):
 
     ROW_H = QUEUE_H
     OBJECT_NAME = "MittQueueView"
+    #: Square pictures - Music's queue of songs - rather than posters.
+    square = False
     nudged = pyqtSignal(object, int)
     moved_to = pyqtSignal(object, int)
     removed = pyqtSignal(object)
@@ -634,7 +638,7 @@ class QueueView(_RowList):
         if not idx.isValid():
             return None
         rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        parts = queue_parts(self.visualRect(idx), rtl)
+        parts = queue_parts(self.visualRect(idx), rtl, self.square)
         n = self.model_.rowCount()
         for name in ("up", "down", "remove"):
             if (name == "up" and idx.row() == 0) or (name == "down" and idx.row() == n - 1):

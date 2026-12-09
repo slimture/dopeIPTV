@@ -390,7 +390,8 @@ SETTINGS_ALLOW = frozenset({
     # What the places show (core/places.py), each profile its own.
     "places_hidden", "places_folded", "just_the_list",
     "place_row_tv_recent", "place_row_films_continue", "place_row_series_continue",
-    "place_row_local_continue", "place_row_radio_favs", "place_row_rec_now",
+    "place_row_local_continue", "place_row_music_stations", "place_row_radio_favs",
+    "place_row_rec_now",
     "place_row_tv_favs", "place_row_films_favs", "place_row_series_favs",
     # The favourites' folders in the person's order (core/fav_look.py): their
     # names alone. A setting, not a favourites entry - an older app that does
@@ -411,6 +412,8 @@ SETTINGS_ALLOW = frozenset({
     "mv_new_unmuted", "mv_conflict_mode", "mv_autohide_secs", "mv_seek_step_min",
     "mv_cells", "mv_sets",
     "metadata_source", "detail_cast", "music_art_online", "check_updates", "radio_report_clicks",
+    # One's own music (ui/mw_now_playing.py): its even loudness, the cover and words.
+    "music_replaygain", "music_cover",
     # Under this system's name, between computers of one system (entry_of).
     shortcut_keys.SETTING,
 })

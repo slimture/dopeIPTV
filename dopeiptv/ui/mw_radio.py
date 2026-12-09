@@ -378,6 +378,7 @@ class _RadioMixin:
         self.player.set_overlay_info(f"{station} — {now}" if now else station)
         # ...and on the Radio place's cards (mw_place_radio).
         getattr(self, "_place_radio_icy", lambda: None)()
+        getattr(self, "_np_icy", lambda _t: None)(now)
         cur = self.listw.currentIndex()
         shown = self.list_model.item_at(cur.row()) if cur.isValid() else None
         if not shown or shown.get("_key") == lp.get("key"):

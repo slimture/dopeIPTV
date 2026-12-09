@@ -108,7 +108,7 @@ class _Delegate(CardDelegate):
         if getattr(v, "fit_always", False):
             return True
         kind = v.list_picture if v.layout_kind == "list" else v.layout_kind
-        box = (16.0, 9.0) if kind == "wide" else (2.0, 3.0)
+        box = {"wide": (16.0, 9.0), "square": (1.0, 1.0)}.get(kind, (2.0, 3.0))
         return fits_inside(pm.width(), pm.height(), *box)
 
 
@@ -479,7 +479,7 @@ class ListPlace(PlacePage):
         h = self.header
         ws = [max(self.filter.minimumWidth(), self.FILTER_MIN),
               *(t.width() for t in self.tools if self._tool_wanted(t)),
-              h.switch.sizeHint().width() if h.switch.keys() else 0,
+              h.switch.sizeHint().width() if self._switch_wanted() else 0,
               self.layout_switch.sizeHint().width() if self._layout_shown else 0]
         if not self.back.isHidden():
             ws.append(self.back.sizeHint().width())
@@ -495,8 +495,23 @@ class ListPlace(PlacePage):
         h = self.header
         return (2 * self.MARGIN_X + 8
                 + sum(t.width() + 8 for t in self.tools if self._tool_wanted(t))
-                + (h.switch.sizeHint().width() if h.switch.keys() else 0)
+                + (h.switch.sizeHint().width() if self._switch_wanted() else 0)
                 + self.layout_switch.sizeHint().width())
+
+    def _switch_wanted(self) -> bool:
+        """The header's switch has its choices and is not set off (the
+        header's ``set_off``: a page that has no use for it now)."""
+        sw = self.header.switch
+        return bool(sw.keys()) and not getattr(sw, "_off", False)
+
+    def set_switch_off(self, off: bool) -> None:
+        """The header's switch set off or back, wherever it stands - in the
+        header, or in a narrow pane's row of its own; nothing laid out again
+        while it stays as it is (a filter typed into keeps its place)."""
+        if bool(getattr(self.header.switch, "_off", False)) == bool(off):
+            return
+        self.header.set_off(self.header.switch, off)
+        self._fit_controls(force=True)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
@@ -546,7 +561,7 @@ class ListPlace(PlacePage):
             t.setVisible(self._tool_wanted(t))
         # The narrowest pane: Grid / List left out (the choice stays).
         ls.setVisible(self._layout_shown and not self._tight)
-        sw.setVisible(bool(sw.keys()))
+        sw.setVisible(self._switch_wanted())
         if had:
             f.setFocus()
 

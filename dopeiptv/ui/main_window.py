@@ -142,6 +142,8 @@ from .mw_tv import _TvMixin
 from .mw_teletext import _TeletextMixin
 from .mw_lists import _UNSET, _ListsMixin
 from .mw_queue import _QueueMixin
+from .mw_now_playing import _NowPlayingMixin
+from .mw_music import _MusicMixin
 from .mw_build import _BuildMixin
 from ..core.workers import (
     LogoLoader, default_image_cache_dir, run_async)
@@ -189,7 +191,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _ListsMixin,
                  _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _PodcastsMixin,
                  _WebStreamsMixin,
-                 _QueueMixin,
+                 _QueueMixin, _NowPlayingMixin, _MusicMixin,
                  _PlaceRecMixin, _PlaceRadioMixin, _DownloadsMixin, _OfflineMixin,
                  _PopoutMixin, _MultiviewMixin, _PlacesMixin, _PlaceLookMixin, _PopularMixin,
                  _GuideMixin,
@@ -2593,6 +2595,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         radio = getattr(self, "_place_radio_playing", None)
         if radio is not None:
             radio()                    # ...and the Radio place's
+        tunes = getattr(self, "_place_music_playing", None)
+        if tunes is not None:
+            tunes()                    # ...and Music's
 
     def _autoplay_next_episode(self) -> bool:
         return self.settings.value("autoplay_next_episode", "true") == "true"
@@ -3069,6 +3074,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         radio = getattr(self, "_place_radio_playing", None)
         if radio is not None:
             radio()
+        tunes = getattr(self, "_place_music_playing", None)
+        if tunes is not None:
+            tunes()
         # The middle pane goes to what plays, when it came from elsewhere.
         follow = getattr(self, "_pane_follow_soon", None)
         if follow is not None:
@@ -4281,6 +4289,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self.rec.shutdown()
         self._dl_shutdown()             # the download carries on at the next start
+        getattr(self, "_mu_shutdown", lambda: None)()   # Music's walk let go
         self._strm_close()              # so does an export of .strm files
         clock.mark("recordings")
         if self.player:

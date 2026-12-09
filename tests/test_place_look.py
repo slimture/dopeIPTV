@@ -44,7 +44,7 @@ def app():
 # -- the sidebar's entries ---------------------------------------------------------
 
 def test_only_the_lower_places_and_pages_can_be_taken_out():
-    assert places.HIDEABLE == ("guide", "search", "local", "radio", "rec", "dl")
+    assert places.HIDEABLE == ("guide", "search", "local", "music", "radio", "rec", "dl")
     assert not {"mitt", "tv", "films", "series"} & set(places.HIDEABLE)
     s = S()
     assert places.hidden(s) == frozenset() and places.shown(s) == places.PLACES
@@ -52,9 +52,10 @@ def test_only_the_lower_places_and_pages_can_be_taken_out():
     assert not places.set_hidden(s, "radio", True)          # already out
     assert not places.set_hidden(s, "tv", True) and not places.set_hidden(s, "mitt", True)
     assert s[places.HIDDEN_KEY] == "guide,radio"             # the sidebar's order
-    assert places.shown(s) == ("mitt", "tv", "films", "series", "search", "local", "rec", "dl")
+    assert places.shown(s) == ("mitt", "tv", "films", "series", "search", "local", "music", "rec",
+                              "dl")
     assert places.lower_shown(s)
-    for p in ("local", "rec", "dl"):
+    for p in ("local", "music", "rec", "dl"):
         places.set_hidden(s, p, True)
     assert not places.lower_shown(s)                          # the hairline goes
     assert places.set_hidden(s, "radio", False) and places.lower_shown(s)
@@ -95,7 +96,7 @@ def test_folded_is_off_until_switched_on():
 def test_the_rows_their_keys_and_popular_right_now_in_its_own():
     names = set(places.ROWS)
     assert {"tv_recent", "films_continue", "series_continue", "local_continue",
-            "films_popular", "series_popular", "rec_now", "radio_favs",
+            "films_popular", "series_popular", "rec_now", "radio_favs", "music_stations",
             "tv_favs", "films_favs", "series_favs"} == names
     assert places.ROWS["films_popular"].key == places.POPULAR_KEYS["vod"]
     assert places.ROWS["series_popular"].key == places.POPULAR_KEYS["series"]
