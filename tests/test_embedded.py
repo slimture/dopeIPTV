@@ -795,6 +795,21 @@ def test_the_next_episode_card_only_shows_near_the_end_of_an_episode():
     ended._update_nextup(pos=1800, dur=1800)
     assert ended.nextup_btn.shown is False
 
+    # Music - sound with no picture - with a next song queued: no card, and
+    # one up as the stream turns out to be music goes at the next look.
+    song = _P(has_next=True)
+    song.audio_only = lambda: True
+    song._update_nextup(pos=200, dur=210)
+    assert song.nextup_btn.shown is False
+    clip = _P(has_next=True)
+    music = [False]
+    clip.audio_only = lambda: music[0]
+    clip._update_nextup(pos=200, dur=210)
+    assert clip.nextup_btn.shown is True
+    music[0] = True
+    clip._update_nextup(pos=201, dur=210)
+    assert clip.nextup_btn.shown is False
+
 
 def test_the_next_episode_lead_is_the_users_setting():
     """Where the credits start is a property of the show, not of its

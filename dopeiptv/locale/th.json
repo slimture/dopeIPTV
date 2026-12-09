@@ -130,6 +130,7 @@
   "tooltip_previous_channel": "ช่องก่อนหน้า",
   "tooltip_next_channel": "ช่องถัดไป",
   "tooltip_next_episode": "ตอนถัดไป",
+  "tooltip_next_song": "เพลงถัดไป",
   "tooltip_previous_episode": "ตอนก่อนหน้า",
   "tooltip_fullscreen": "เต็มหน้าจอ",
   "tooltip_exit_fullscreen": "ออกจากโหมดเต็มหน้าจอ",

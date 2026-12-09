@@ -2825,7 +2825,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._zap_kind == "episode" and self._prev_available:
             act("prev", tr("tooltip_previous_episode"), lambda: self.zap.emit(-1))
         if self._next_available:
-            act("next", tr("tooltip_next_episode"), self.next_episode.emit)
+            # Music's next is a song (its queue), never an episode.
+            act("next", tr("tooltip_next_song" if self.audio_only() else "tooltip_next_episode"),
+                self.next_episode.emit)
         muted = bool(getattr(self, "_muted", False))
         act("mute" if not muted else "volume", tr("mv_unmute") if muted else tr("mv_mute"),
             self.toggle_mute)

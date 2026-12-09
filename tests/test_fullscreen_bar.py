@@ -136,6 +136,15 @@ assert tr("tooltip_previous_episode") not in texts(menu)
 p.set_zap_kind("channel")
 assert p.prev_btn.isEnabled() and p.next_btn.isEnabled()
 assert p.next_btn.accessibleName() == tr("tooltip_next_channel")
+# Music with a next song queued: its next is a song, never an episode.
+p.set_next_available(True)
+p._ao_now, p.current_url = True, "/music/song.flac"
+menu = QMenu()
+p._fs_actions(menu)
+got = texts(menu)
+assert tr("tooltip_next_song") in got and tr("tooltip_next_episode") not in got
+p._ao_now, p.current_url = False, None
+p.set_next_available(False)
 # Leaving full screen from the menu is the button's own way.
 left = []
 p.exit_fullscreen.connect(lambda: left.append(1))

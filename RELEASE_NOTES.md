@@ -45,6 +45,7 @@
 ### Fixed
 
 - A web page played through yt-dlp gets its best picture with its sound, also in multiview.
+- Music no longer shows "Next episode" near the end of a song.
 - Skip intro takes one press, and Enter skips only while the button is on the picture.
 - Multiview's entry brings a grid left behind the window forward, and a saved set over the connection limit asks once for the whole set.
 - The phone remote's colour keys in TV mode fit their words in every language.

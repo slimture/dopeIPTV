@@ -130,6 +130,7 @@
   "tooltip_previous_channel": "Предыдущий канал",
   "tooltip_next_channel": "Следующий канал",
   "tooltip_next_episode": "Следующий эпизод",
+  "tooltip_next_song": "Следующий трек",
   "tooltip_previous_episode": "Предыдущая серия",
   "tooltip_fullscreen": "Полный экран",
   "tooltip_exit_fullscreen": "Выйти из полноэкранного режима",

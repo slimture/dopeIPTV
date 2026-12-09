@@ -124,6 +124,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - An address opened by hand that does not load is tried through yt-dlp;
   a web page through yt-dlp plays its picture and sound apart, best
   quality first, in the player and multiview.
+- Music never shows the "Next episode" card near a song's end, and full
+  screen's menu calls its next a song (`player_overlays._update_nextup`).
 - A Settings page keeps no room for a section that is hidden as things
   stand (`SettingsCard.gap`).
 

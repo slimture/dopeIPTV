@@ -282,12 +282,15 @@ class PlayerOverlaysMixin:
 
         Only where there IS a next episode and the length is known, so a
         live channel (no duration) and the last episode of a series never
-        show it. Seeking back out of the window takes it away again."""
+        show it. Never over music - sound with no picture: its queue goes on
+        by itself, and ▶ is the next song. Seeking back out of the window
+        takes it away again."""
         b = getattr(self, "nextup_btn", None)
         if b is None:
             return
         left = (dur - pos) if (dur and dur > 0 and pos >= 0) else -1
-        if not (self._next_available
+        sound = getattr(self, "audio_only", None)
+        if not (self._next_available and not (callable(sound) and sound())
                 and 0 < left <= self._nextup_window(dur)):
             self._hide_nextup()
             return
