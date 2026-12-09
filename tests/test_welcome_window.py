@@ -278,11 +278,15 @@ elif SCENARIO == "m3u_sv":
     assert store.active()["server"] == f"{srv.base}/lists/tv.m3u8?token=abc"
 
 elif SCENARIO == "demo":
+    # The window's own start first, as before any person's click: its first
+    # list is asked 100 ms after it opens (main_window's start timer), and a
+    # demo picked sooner had its list read again and emptied for a moment
+    # just as the check below looked.
+    settle(lambda: w._load_gen > 0, what="the window's first list asked")
     QTest.mouseClick(ov._w_demo, Qt.MouseButton.LeftButton)
     settle(lambda: not ov.isVisible(), what="the guide gone")
     # Its list in first, as the other scenarios have it before the foot:
-    # the place it opens on takes the keys once that is in - later on a
-    # loaded machine than the Tab tried below.
+    # the place it opens on takes the keys once that is in.
     settle(lambda: w.list_model.rowCount() == 6, what="every channel on All")
     foot_after("the demo")
     assert isinstance(w.client, DemoClient) and w.windowTitle().startswith(tr("demo_title"))
