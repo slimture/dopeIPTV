@@ -326,7 +326,7 @@ def left_of(widget):
 # hidden here (the header has it).
 from dopeiptv.ui.media_cards import PlacePage
 assert left_of(top.header.title) == left_of(top.recent.strip) == left_of(w.listw) \
-    == PlacePage.MARGIN_X
+    == left_of(w.count_lbl) == PlacePage.MARGIN_X
 assert w.search.isHidden() or left_of(w.search) == left_of(top.header.title)
 
 # 15. Another place: the header goes, the strip's controls and the places'

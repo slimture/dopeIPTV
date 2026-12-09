@@ -750,6 +750,8 @@ class _BuildMixin(_BuildDetailMixin):
         self.count_lbl.setTextFormat(Qt.TextFormat.PlainText)   # a channel's, a device's name
         self.count_lbl.setStyleSheet(f"color:{P['muted3']}; font-size:11px;")
         status_row = QHBoxLayout()
+        # Its words where every page's start (the places' one inset).
+        status_row.setContentsMargins(PLACE_INSET, 0, PLACE_INSET, 0)
         status_row.addWidget(self.count_lbl, 1)
         # Subtle "Update available" link in the status row - shown only when a
         # newer release is out, clicking opens About. Lives here (not as an
