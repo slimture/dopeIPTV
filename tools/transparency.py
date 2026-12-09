@@ -234,13 +234,20 @@ CODE: dict[str, list[dict]] = {
          "names": ["label", "rate_of", "text", "serve"],
          "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
                    "names": ["_Handler._metrics"]}]},
-        # The Xtream-compatible output: a login per player kept as a hash,
-        # looked up as one, and its gate.
+        # The Xtream-compatible output: a login per player - its name and a
+        # short password (from 2.0) - kept as a hash, looked up as one,
+        # guesses at a name counted from every address, and its gate.
         {"id": "xtream", "repo": "app", "path": "dopeiptv/core/server_devices.py",
-         "names": ["LOGIN_ALPHABET", "XTREAM_USER_LEN", "XTREAM_PASS_LEN", "new_login",
+         "names": ["LOGIN_ALPHABET", "SHORT_PASS_LEN", "new_password", "user_of",
                    "login_form", "login_hash", "DeviceStore.by_login"],
          "with": [{"repo": "app", "path": "dopeiptv/services/server_xtream.py",
-                   "names": ["_login", "_serve"]}]},
+                   "names": ["Guesses", "_login", "serve"]}]},
+        # WireGuard in the server (from 2.0): a device's configuration routes
+        # the server alone, and the door takes only dopeiptv-wg's line.
+        {"id": "wireguard", "repo": "app", "path": "dopeiptv/core/wireguard.py",
+         "names": ["config_text", "pick_port"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/wg_keeper.py",
+                   "names": ["door_class", "WgKeeper.add_device"]}]},
         # Found by name on the home network (after 1.7.3): mDNS answered for
         # its own names alone, only to this computer's own home networks,
         # the id and the port and nothing of the computer's.
@@ -434,10 +441,16 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_they_name_no_title_channel_device_or_address")]
     + [("tests/test_server_xtream.py", n) for n in (
         "test_the_output_is_off_until_turned_on",
-        "test_a_login_is_about_139_bits_kept_as_its_hash_alone",
+        "test_a_login_is_the_player_s_name_and_a_short_password_kept_as_its_hash",
+        "test_guesses_at_a_user_name_lock_it_for_every_address_but_its_players",
         "test_player_api_says_the_account_and_wrong_logins_answer_alike",
         "test_the_lineup_is_server_mode_s_and_names_no_provider",
         "test_a_kids_login_gets_the_kids_rules")]
+    + [("tests/test_wireguard.py", n) for n in (
+        "test_a_devices_configuration_routes_the_server_alone",
+        "test_the_doors_line_names_a_device_of_the_tunnel_with_the_runs_secret",
+        "test_a_connection_through_the_door_is_the_device_never_this_computer",
+        "test_the_program_takes_no_arguments_and_ends_with_its_input")]
     # Found by name, the pairing QR, the demo server and the start with the
     # computer (after 1.7.3).
     + [("tests/test_server_mdns.py", n) for n in (
@@ -541,6 +554,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "purl.org": ("name", "xml"),
     "www.w3.org": ("name", "xml"),
     "homeassistant.local": ("name", "example"),
+    "myhome.duckdns.org": ("name", "example"),
     "ts.net": ("name", "suffix"),
     "bouquets.tv": ("name", "file"),
 }
