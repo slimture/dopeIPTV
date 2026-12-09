@@ -58,10 +58,12 @@ SEARCH_S = 0.1
 PALETTE_INDEX_S = 0.5
 PALETTE_QUERY_S = 0.06
 #: The window's list of 50 000 rows: seconds. Measured: shown 0.062,
-#: filtered 0.014, sorted A-Z 0.063 and Z-A 0.066.
+#: filtered 0.014, sorted A-Z 0.063 and Z-A 0.066. CI's runners, four parts
+#: at once, sorted it in 0.20 (December 2026): the sort's budget is about
+#: twice CI's, as the others are.
 LIST_SHOW_S = 0.2
 LIST_FILTER_S = 0.05
-LIST_SORT_S = 0.2
+LIST_SORT_S = 0.4
 
 
 def _xmltv(channels: int, days: int) -> bytes:

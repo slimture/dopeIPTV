@@ -47,6 +47,8 @@ SHOTS = {
     "watch-night": ("audio", "night_mode"),
     "watch-web": ("playback", "ytdlp_card"),
     "more-castback": ("casting", "set_cast_keep_buffer"),
+    # The page as it starts, before a server runs: its two ways in.
+    "more-server": ("home_server", ""),
 }
 #: The same, taken with Nerd on: its pages are there only then.
 NERD_SHOTS = {
