@@ -647,13 +647,23 @@ os._exit(0)
 """
 
 
-def _run_window(port: int, extra: str, tail: str) -> str:
+def _free_port() -> int:
+    """A port nobody holds now - never a fixed one, which another test's
+    connection in the ephemeral range may hold while the suite runs in
+    parts at once."""
+    import socket
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _run_window(extra: str, tail: str) -> str:
     """The window over a settings file of its own with *extra* set, then
     *tail*; its RESULT line."""
     import os
     import subprocess
     import sys
-    script = _HEAD.replace("@PORT@", str(port)).replace("@EXTRA@", extra) + tail
+    script = _HEAD.replace("@PORT@", str(_free_port())).replace("@EXTRA@", extra) + tail
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     out = subprocess.run([sys.executable, "-c", script], cwd=root, env=env,
@@ -668,7 +678,7 @@ def test_server_mode_turned_on_in_the_window_keeps_the_tuner_closed():
     card with Nerd's door as it shows - nobody: the server starts with the
     door closed, Nerd's card says so, and no card says the tuner is open as
     before 1.6.9."""
-    line = _run_window(40513, "()", 'MODE = "first"\n' + _FIRST_ON)
+    line = _run_window("()", 'MODE = "first"\n' + _FIRST_ON)
     built, after, stored, cfg, up = line.split()[1:]
     assert (built, after, stored, cfg, up) == ("off", "off", "off", "off", "False"), line
 
@@ -677,7 +687,7 @@ def test_a_door_the_server_stores_as_it_starts_is_shown_on_the_open_card():
     """A file from before 1.6.9 whose switch comes on behind an open
     Settings window: the server stores the open door as it starts, and the
     card shows that door - never Nobody over a tuner open to every device."""
-    line = _run_window(40514, "()", 'MODE = "behind"\n' + _FIRST_ON)
+    line = _run_window("()", 'MODE = "behind"\n' + _FIRST_ON)
     built, after, stored, cfg = line.split()[1:5]
     assert (built, stored, cfg) == ("off", "home", "home"), line
     assert after == "home", "the card shows the door the server stored: " + line
@@ -685,7 +695,11 @@ def test_a_door_the_server_stores_as_it_starts_is_shown_on_the_open_card():
 
 _STALE = r"""
 w._server_apply()
-spin(2.5)                                         # the open tuner's card, a moment after
+# The open tuner's card, 1.5 s after the server started: waited for, not
+# timed - four parts of the suite at once took longer than 2.5 s.
+end = time.time() + 20
+while time.time() < end and not card_up():
+    spin(0.1)
 seen["up"] = card_up()
 
 def visit(dlg):
@@ -715,7 +729,7 @@ def test_the_open_tuner_s_card_goes_with_a_door_chosen_in_settings_and_never_wid
     """A file from before 1.6.9: the card about the open tuner is up; the
     person chooses Nobody in Settings - the card goes; its Close it, answered
     late, leaves the door closed (never the devices that used it before)."""
-    line = _run_window(40515, '((hs.K_ON, "true"),)', _STALE)
+    line = _run_window('((hs.K_ON, "true"),)', _STALE)
     up, after, stored, cfg, hosts = line.split()[1:]
     assert up == "True", "the card is up to begin with: " + line
     assert after == "False", "gone once Nobody is chosen in Settings: " + line
