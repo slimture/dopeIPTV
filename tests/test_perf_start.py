@@ -53,11 +53,13 @@ TOTAL_S = 1.8
 #: refresh rate, deinterlacing and the .strm export came, 376 once watching
 #: through the home server, the favourite folders' marks and NFO files came
 #: (ui/mw_home_watch, ui/fav_icons, ui/mw_local_nfo with core/nfo and
-#: core/cache_file), so a little room over that; the whole count above is
-#: what keeps a library chain out - 615, as Python 3.14 and 3.15 import more
-#: of their own than 3.12 and 3.13 (605 and 609 in all with those 376).
-MODULES = 615
-OWN_MODULES = 385
+#: core/cache_file), 385 once Music and Now playing came (core/music,
+#: core/lyrics, media/gapless, media/now_playing, ui/music_place, ui/mw_music,
+#: ui/mw_now_playing), so a little room over that; the whole count above is
+#: what keeps a library chain out - 630, as Python 3.14 and 3.15 import more
+#: of their own than 3.12 and 3.13 (618 and 622 in all with those 385).
+MODULES = 630
+OWN_MODULES = 395
 
 _CHILD = r"""
 import os, sys, time
