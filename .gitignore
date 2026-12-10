@@ -5,3 +5,8 @@ __pycache__/
 # The sync's copies of CSS and JS under their content hash (sync-releases.sh):
 # made on the server, never committed.
 public/assets/
+# IndexNow's key and state (donate/indexnow.py), made by the sync where it
+# runs, and the key's file it serves: never committed.
+/.indexnow-key
+/.indexnow.json
+public/????????????????????????????????.txt

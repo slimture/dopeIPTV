@@ -238,6 +238,20 @@ semantic headings, `<html lang>` per language, and fast static delivery
 cookie or browser and says so with `Vary`; crawlers get English there and
 find every translation at its own `?lang=` URL.
 
+**IndexNow**: each sync tells search engines which pages it just rewrote
+(`donate/indexnow.py`, called at the end of `sync-releases.sh`) - their
+canonical addresses alone, only those the sitemap lists, each at most once a
+day, in one POST to `api.indexnow.org`, which hands them on to Bing (the index
+ChatGPT's search, Copilot and DuckDuckGo read), Yandex, Naver, Seznam and Yep.
+Google does not take IndexNow; it reads the sitemap. The site's key is made on
+the server's first run (`.indexnow-key` beside the site, never in git) and
+served at `https://dopeiptv.org/<key>.txt` from `public/<key>.txt`, which
+nginx must serve (IndexNow reads it first; a 403 in the sync's log says it
+could not). A failure never fails the sync: the pages wait and go later.
+`INDEXNOW=off` in `/usr/local/etc/iptv-site.conf` turns it off; once by hand,
+`python3 -I donate/indexnow.py --base /usr/local/www/iptv --all` tells every
+page (`--dry-run` only lists them).
+
 Keep real broadcasters out of the page - text, mock-ups and screenshots. A
 channel brand next to "IPTV" is what pirate services advertise with and what
 rights holders' automated takedown requests look for; the demo channels

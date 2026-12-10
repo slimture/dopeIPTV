@@ -690,6 +690,7 @@ done
 render sitemap en /dev/null "$OUT/i18n/sitemap.xml"
 
 changed=0
+: > "$TMP/changed"
 for f in $(cd "$OUT" && find . -type f | sort); do
     f=${f#./}
     dest=$PUB/$f
@@ -700,8 +701,18 @@ for f in $(cd "$OUT" && find . -type f | sort); do
     cp "$OUT/$f" "${dest%/*}/.${dest##*/}.$$"
     mv -f "${dest%/*}/.${dest##*/}.$$" "$dest"
     changed=$((changed + 1))
+    printf '%s\n' "$f" >> "$TMP/changed"
 done
 say "pages: $changed of $(cd "$OUT" && find . -type f | wc -l | tr -d ' ') updated"
+
+# The pages that changed, told to search engines (IndexNow: Bing and the
+# others it hands them to; donate/indexnow.py). Their addresses alone, each
+# at most once a day; it never fails the sync. INDEXNOW=off in the site's
+# conf, or IPTV_INDEXNOW=off, turns it off.
+indexnow=$(conf INDEXNOW)
+if [ "${IPTV_INDEXNOW:-${indexnow:-on}}" != off ] && [ -f "$BASE/donate/indexnow.py" ]; then
+    "$PY" -I "$BASE/donate/indexnow.py" --base "$BASE" --changed "$TMP/changed" || true
+fi
 
 # Copies no page has linked for two weeks go; the ones the pages link now
 # stay, however old.
