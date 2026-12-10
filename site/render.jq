@@ -550,7 +550,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       "  <section id=\"support\" class=\"pt0\">\n"
       + "    <div class=\"wrap\">\n"
       + "      <div class=\"supband supband-calm\">\n"
-      + "        <img class=\"supband-icon\" src=\"/heart-icon.png?v=1\" width=\"64\" height=\"64\" alt=\"\" loading=\"lazy\">\n"
+      + "        <img class=\"supband-icon\" src=\"/heart-icon.png?v=1\" width=\"64\" height=\"64\" alt=\"dopeIPTV\" aria-hidden=\"true\" loading=\"lazy\">\n"
       + "        <h2>\(t("support_h2") | h)</h2>\n"
       + "        <p>\(t("support_p_short") | h)</p>\n"
       + "        <a class=\"btn primary supband-btn\" href=\"/support/\"><svg class=\"supband-heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_btn") | h)</a>\n"
@@ -616,6 +616,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # one fading into the next (app.js). Only the first is fetched with the
   # page; the script fetches the others once it starts the slideshow.
   # Without them the drawn mock-up after it stays.
+  # Every picture has words (search engines count an empty alt as none);
+  # a screen reader hears the first alone - the others are aria-hidden.
   def heroshow($version):
     [range(1; 6) as $n | "hero-\($n)" as $name | pic_lang($name) as $l
      | select($l != null) | [$l, $name]] as $pics
@@ -630,13 +632,15 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
               else
                 "        <img class=\"hs\" data-src=\"\(pic_src($l; $name; $version) | h)\""
                 + (if $set != "" then " data-srcset=\"\($set | h)\" sizes=\"(max-width: 1100px) 94vw, 1040px\"" else "" end)
-                + " width=\"2560\" height=\"1600\" alt=\"\" decoding=\"async\">\n"
+                + " width=\"2560\" height=\"1600\" alt=\"\(t("hero_alt") | h)\" aria-hidden=\"true\" decoding=\"async\">\n"
               end)
           | add)
         + "      </div>\n" end;
   # A feature's picture in the explorer, over its drawn scene; the spot it
   # zooms to and rings (data-x, -y: its centre, -w, -h: its size, all as
   # parts of the picture) - app.js turns them into the picture's style.
+  # Its words are the feature's title, already HTML ("&amp;"); the stage
+  # it sits in is aria-hidden, so only search engines read them.
   def fx($k; $version):
     "feat-\($k)" as $name
     | pic_lang($name) as $l
@@ -649,7 +653,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
              else "" end)
           + "><img src=\"\(pic_src($l; $name; $version) | h)\""
           + (if $set != "" then " srcset=\"\($set | h)\" sizes=\"(max-width: 860px) 94vw, 860px\"" else "" end)
-          + " width=\"1600\" height=\"1000\" alt=\"\" loading=\"lazy\" decoding=\"async\">"
+          + " width=\"1600\" height=\"1000\" alt=\"\(t("feat_\($k)_h"))\" loading=\"lazy\" decoding=\"async\">"
           + (if $sp != null then "<i class=\"fx-spot\"></i>" else "" end)
           + "</div>"
       end;
