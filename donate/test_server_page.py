@@ -193,3 +193,19 @@ def test_the_front_page_footer_sitemap_and_sync_know_it(release):
     with open(os.path.join(ROOT, "public", "llms.txt"), encoding="utf-8") as fh:
         llms = fh.read()
     assert "(https://dopeiptv.org/server/)" in llms
+
+
+def test_audit_us_names_no_other_player_either():
+    """Audit us's words (site/transparency/<lang>.html) say "an external
+    player" and "other IPTV apps"; Kodi only for its login when cast to
+    and the .strm files it reads as Jellyfin and Emby do."""
+    folder = os.path.join(SITE, "transparency")
+    pages = [f for f in os.listdir(folder) if f.endswith(".html")]
+    assert pages
+    for name in pages:
+        with open(os.path.join(folder, name), encoding="utf-8") as fh:
+            text = fh.read()
+        assert not _names(text, [n for n in OTHERS if n != "Kodi"]), name
+        for line in text.splitlines():
+            if _names(line, ("Kodi",)):
+                assert ".strm" in line or "OpenSubtitles" in line, (name, line[:120])
