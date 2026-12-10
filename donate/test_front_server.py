@@ -125,3 +125,21 @@ def test_every_word_is_on_the_page_as_plain_text(release, lang):
     for k in KEYS[1:]:
         assert _plain(w[k]) in sec, (lang, k)
     assert w["hero_lede"] in page
+
+
+def test_search_engines_hear_of_the_server():
+    """The description search engines and AI search read first names the
+    home server in every language, and the structured data lists it."""
+    import glob
+    import os
+    for path in glob.glob(os.path.join(ROOT, "site", "lang", "*.json")):
+        with open(path, encoding="utf-8") as f:
+            desc = json.load(f)["meta_desc"]
+        assert "Stalker" in desc and "macOS" in desc and len(desc) <= 185, path
+        assert "<" not in desc and "&amp;" not in desc, path
+    with open(os.path.join(ROOT, "site", "lang", "en.json"), encoding="utf-8") as f:
+        assert "TV server" in json.load(f)["meta_desc"]
+    with open(os.path.join(ROOT, "site", "render.jq"), encoding="utf-8") as f:
+        jq = f.read()
+    for words in ("HDHomeRun tuner for Plex", "TiviMate", "WireGuard", "Raspberry Pi"):
+        assert words in jq, words
