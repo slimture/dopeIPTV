@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="{{v:lang}}" dir="{{v:dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{h:sp_meta_title}}</title>
+<meta name="description" content="{{h:sp_desc}}">
+<link rel="canonical" href="{{v:canonical}}">
+{{b:hreflang}}<meta name="theme-color" content="#151517">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dopeIPTV">
+<meta property="og:locale" content="{{v:locale}}">
+<meta property="og:title" content="{{h:sp_meta_title}}">
+<meta property="og:description" content="{{h:sp_desc}}">
+<meta property="og:url" content="{{v:canonical}}">
+<meta property="og:image" content="https://dopeiptv.org/og-image.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{h:sp_meta_title}}">
+<meta name="twitter:description" content="{{h:sp_desc}}">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="{{v:css}}">
+<script type="application/ld+json">
+{{b:jsonld}}</script>
+</head>
+<body>
+{{b:nav}}
+<main id="top">
+  <!-- The home server's own page (render.jq page_server; its words sp_* in
+       site/lang/). It names no other IPTV player: "other IPTV apps". -->
+  <section class="srv srvp-hero">
+    <div class="wrap srv-grid">
+      <div class="srv-text">
+        <p class="eyebrow srv-tag">{{h:sp_tag}}</p>
+        <h1>{{h:sp_h1}}</h1>
+        <p class="srv-lede">{{h:sp_lede}}</p>
+        <div class="cta-row srvp-cta"><a class="btn primary" href="/#download">{{h:sp_cta_dl}}</a><a class="btn ghost" href="/help/#server">{{h:sp_cta_help}}</a></div>
+      </div>
+      <div class="srv-art" aria-hidden="true">
+        <svg viewBox="0 14 624 400" focusable="false">
+          <path class="house" d="M20 160 250 30l230 130v250H20z"/>
+          <g class="links"><path d="M250 251 105 213M250 251 395 210M250 251 105 357M250 251 395 351"/></g>
+          <path class="away" d="M250 268H560"/>
+          <g class="dev">
+            <path d="M105 246v10M85 256h40"/><rect x="50" y="180" width="110" height="66" rx="7"/>
+            <rect x="83" y="316" width="44" height="82" rx="9"/><path d="M99 388h12"/>
+            <rect x="345" y="178" width="100" height="64" rx="8"/>
+            <path d="M395 382v12M377 394h36"/><rect x="345" y="320" width="100" height="62" rx="6"/>
+            <rect x="560" y="228" width="44" height="82" rx="9"/><path d="M576 300h12"/>
+          </g>
+          <g class="hub">
+            <path d="M178 294h144l-8 10H186z"/><rect x="190" y="212" width="120" height="80" rx="9"/>
+            <rect class="tile" x="229" y="231" width="42" height="42" rx="10"/><path class="play" d="M244 243v18l14-9z"/>
+          </g>
+          <g class="lock"><circle cx="512" cy="268" r="17"/><rect x="504" y="267" width="16" height="11" rx="2.5"/><path d="M507.5 267v-3.5a4.5 4.5 0 0 1 9 0v3.5"/></g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="srvp-sec">
+    <div class="wrap">
+      <div class="sec-head"><h2>{{h:sp_screens_h}}</h2></div>
+      <div class="feats">
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.8" y="4.5" width="13.4" height="10" rx="2"/><path d="M7 18.5h5M9.5 14.5v4"/><rect x="17.6" y="8" width="4" height="11" rx="1.4"/></svg><div><h3>{{h:apple_h}}</h3><p>{{h:sp_app_p}}</p></div></div>
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg><div><h3>{{h:sp_apps_h}}</h3><p>{{h:sp_apps_p}}</p></div></div>
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><div><h3><bdi dir="ltr">Plex · Jellyfin · Emby</bdi></h3><p>{{h:sp_media_p}}</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="srvp-sec">
+    <div class="wrap">
+      <div class="sec-head"><h2>{{h:sp_why_h}}</h2></div>
+      <div class="feats">
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2.2"/><path d="M7.2 12H11l3.5-5.5H19M11 12h8M11 12l3.5 5.5H19"/></svg><div><h3>{{h:sp_one_h}}</h3><p>{{h:sp_one_p}}</p></div></div>
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle class="fill" cx="4.6" cy="6.5" r="1.4"/><circle class="fill" cx="4.6" cy="12" r="1.4"/><circle class="fill" cx="4.6" cy="17.5" r="1.4"/></svg><div><h3>{{h:sp_all_h}}</h3><p>{{h:sp_all_p}}</p></div></div>
+        <div class="feat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg><div><h3>{{h:sp_safe_h}}</h3><p>{{h:sp_safe_p}}</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="srvp-sec">
+    <div class="wrap">
+      <div class="sec-head"><h2>{{h:sp_steps_h}}</h2></div>
+      <ol class="srvp-steps">
+        <li><h3>{{h:sp_s1_h}}</h3><p>{{h:sp_s1_p}}</p></li>
+        <li><h3>{{h:sp_s2_h}}</h3><p>{{h:sp_s2_p}}</p></li>
+        <li><h3>{{h:sp_s3_h}}</h3><p>{{h:sp_s3_p}}</p></li>
+      </ol>
+      <div class="srvp-two">
+        <div><h3>{{h:sp_away_h}}</h3><p>{{h:sp_away_p}}</p></div>
+        <div><h3>{{h:sp_nas_h}}</h3><p>{{b:nas}}</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="srvp-sec srv">
+    <div class="wrap srvp-faq">
+      <div class="sec-head"><h2>{{h:sp_faq_h}}</h2></div>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q1}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a1}}</p></div>
+        </details>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q2}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a2}}</p></div>
+        </details>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q3}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a3}}</p></div>
+        </details>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q4}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a4}}</p></div>
+        </details>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q5}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a5}}</p></div>
+        </details>
+        <details class="help-item">
+          <summary><h3>{{h:sp_q6}}</h3></summary>
+          <div class="help-a"><p>{{h:sp_a6}}</p></div>
+        </details>
+      <p class="srv-more srvp-more"><a href="/help/#server">{{h:sp_more}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+    </div>
+  </section>
+</main>
+
+{{v:footer}}<script src="{{v:navjs}}" defer></script>
+<script src="{{v:eventsjs}}" defer></script>
+</body>
+</html>

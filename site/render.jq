@@ -277,6 +277,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif $current == "features" then "/features/"
        elif $current == "transparency" then "/transparency/"
        elif $current == "apple" then "/apple/"
+       elif $current == "server" then "/server/"
        elif $current == "apple-support" then "/apple/support/"
        elif $current == "apple-source" then "/apple/source/"
        elif ($L.paths[$current] // null) != null then $L.paths[$current]
@@ -375,7 +376,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "      <nav class=\"foot-cols\">\n"
     + foot_group(t("foot_h_app");
         [["/#features", t("nav_features")], ["/#download", t("nav_download")], ["/help/", t("nav_help")],
-         ["/apple/", t("apple_short")],
+         ["/server/", t("chip_server")], ["/apple/", t("apple_short")],
          ["https://github.com/slimture/dopeIPTV/releases", t("footer_releases")],
          ["https://github.com/slimture/dopeIPTV", "GitHub"]])
     + foot_group(t("foot_h_contact");
@@ -683,7 +684,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         "Your own local video and music files",
         "Home TV server: phones, computers and the iPhone, iPad and Apple TV app watch through it",
         "An HDHomeRun tuner for Plex, Jellyfin and Emby",
-        "An Xtream Codes login for TiviMate and IPTV Smarters",
+        "An Xtream Codes login for other IPTV apps",
         "Watching away from home, with WireGuard built in",
         "Runs without a window on a NAS or a Raspberry Pi"],
       "license": "\($REPO)/blob/main/LICENSE", "isAccessibleForFree": true,
@@ -828,6 +829,31 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                    + "</li>\n"] | add // "")
              + "            </ul>\n"
              + "          </section>\n"] | add // "")});
+
+# -- /server/: the home server --------------------------------------------------
+# What dopeIPTV is as the home's TV server, for whoever searches for one: the
+# screens it reaches, why a server, three steps, away and without a screen,
+# the common questions (also as FAQPage structured data). Its words are sp_*
+# in site/lang/. It names no other IPTV player - "other IPTV apps" - only the
+# media servers it is a tuner for.
+
+  def page_server:
+    "/server/" as $path
+    | url($path; $lang) as $u
+    | $tpl
+    | expand(common + {canonical: ($u | h)};
+        {hreflang: hreflang($path), nav: nav("server"),
+         nas: (t("sp_nas_p") | h | gsub("%CMD%"; "<code dir=\"ltr\">dopeiptv --server</code>")),
+         jsonld: ({"@context": "https://schema.org",
+                   "@graph": [
+                     {"@type": "WebPage", "@id": "\($u)#page", "url": $u, "name": t("sp_meta_title"),
+                      "description": t("sp_desc"), "inLanguage": $lang,
+                      "isPartOf": {"@id": "\($SITE)/#website"}, "about": {"@id": "\($SITE)/#app"}},
+                     {"@type": "FAQPage", "@id": "\($u)#faq", "inLanguage": $lang,
+                      "mainEntity": [range(1; 7) as $i
+                        | {"@type": "Question", "name": t("sp_q\($i)"),
+                           "acceptedAnswer": {"@type": "Answer", "text": t("sp_a\($i)")}}]}]}
+                  | php_json)});
 
 # -- apple/index.php: dopeIPTV for iPhone, iPad and Apple TV ----------------
 # The Apple app's own page, apart from the computer app's: what it is, its
@@ -1231,7 +1257,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
   def page_sitemap:
     [["/", (if ($R.published_at | truthy) then (try ($R.published_at | tostring | fromdateiso8601) catch null) else null end)],
-     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/apple/", $help_mtime],
+     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/server/", $help_mtime], ["/apple/", $help_mtime],
      ["/apple/support/", $help_mtime]] as $pages
     | "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       + "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"
@@ -1273,6 +1299,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   if $page == "index" then page_index
   elif $page == "help" then page_help
   elif $page == "features" then page_features
+  elif $page == "server" then page_server
   elif $page == "404" then page_404
   elif $page == "sitemap" then page_sitemap
   elif $page == "transparency" then page_transparency

@@ -2,7 +2,7 @@
 style.css #server, the srv_* words): right under the first picture's
 band, before the features; "Home server" first among the band's words;
 a drawing with no words in it, so it is the same in every language; its
-way on to the help's own group on the home server. Every language says
+way on to the home server's own page (/server/). Every language says
 it, the Apple app by the name its own page gives it, and the short words
 that break badly at their hyphen (TV-, QR-) never break there."""
 import json
@@ -96,11 +96,14 @@ def test_the_section_is_right_under_the_first_picture(release):
     assert first == _plain(en["chip_server"])
 
 
-def test_its_link_goes_to_the_help_group_on_the_home_server(release):
+def test_its_link_goes_to_the_home_server_page(release):
     page = _front(release, "en")
-    sec = re.search(r'<section id="server">(.*?)</section>', page, re.S).group(1)
+    sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
     links = re.findall(r'<a href="([^"]+)"', sec)
-    assert links == ["/help/#server"]
+    assert links == ["/server/"]
+    # Its page leads on to the help's own group on the home server.
+    with open(_f("templates", "server.html"), encoding="utf-8") as fh:
+        assert 'href="/help/#server"' in fh.read()
     with open(_f("help.json"), encoding="utf-8") as fh:
         groups = [g["k"] for g in json.load(fh)["groups"]]
     assert "server" in groups
@@ -112,7 +115,7 @@ def test_the_drawing_has_no_words_and_is_hidden_from_screen_readers(release):
     assert 'aria-hidden="true"' in art.group(1)
     assert "<text" not in art.group(2) and "<image" not in art.group(2)
     # Its icons are decoration too: the words beside them say it all.
-    sec = re.search(r'<section id="server">(.*?)</section>', page, re.S).group(1)
+    sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
     for svg in re.findall(r"<svg[^>]*>", sec):
         assert 'aria-hidden="true"' in svg or "focusable" in svg
 
@@ -120,7 +123,7 @@ def test_the_drawing_has_no_words_and_is_hidden_from_screen_readers(release):
 @pytest.mark.parametrize("lang", ["sv", "ar", "ja"])
 def test_every_word_is_on_the_page_as_plain_text(release, lang):
     page = _front(release, lang)
-    sec = re.search(r'<section id="server">(.*?)</section>', page, re.S).group(1)
+    sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
     w = _words(lang)
     for k in KEYS[1:]:
         assert _plain(w[k]) in sec, (lang, k)
@@ -141,5 +144,5 @@ def test_search_engines_hear_of_the_server():
         assert "TV server" in json.load(f)["meta_desc"]
     with open(os.path.join(ROOT, "site", "render.jq"), encoding="utf-8") as f:
         jq = f.read()
-    for words in ("HDHomeRun tuner for Plex", "TiviMate", "WireGuard", "Raspberry Pi"):
+    for words in ("HDHomeRun tuner for Plex", "other IPTV apps", "WireGuard", "Raspberry Pi"):
         assert words in jq, words

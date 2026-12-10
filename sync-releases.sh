@@ -650,6 +650,8 @@ for c in $codes; do
     render index "$c" "$SITE/templates/index.html" "$OUT/i18n/$c/index.html"
     render help "$c" "$SITE/templates/help.html" "$OUT/i18n/$c/help/index.html"
     render features "$c" "$SITE/templates/features.html" "$OUT/i18n/$c/features/index.html"
+    # The home server's own page, for whoever searches for one.
+    render server "$c" "$SITE/templates/server.html" "$OUT/i18n/$c/server/index.html"
     # dopeIPTV for iPhone, iPad and Apple TV, apart from the computer app.
     render apple "$c" "$SITE/templates/apple.html" "$OUT/i18n/$c/apple/index.html"
     # Its support, the Support URL App Store Connect is given.
