@@ -276,6 +276,14 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .srvp-cta { margin-top: 28px; justify-content: flex-start; }
 .srvp-sec .sec-head { max-width: none; margin-inline: 0; text-align: start; }
 .srvp-sec .feats { max-width: none; }
+/* The tiles side by side share their rows, so every title and every text
+   starts on one line whichever title wraps (the tile is three rows: its
+   icon, title and words); on a phone they stack and keep the icon beside. */
+@media (min-width: 721px) {
+  .srvp-sec .feats { row-gap: 0; margin-bottom: -40px; }
+  .srvp-sec .feat { display: grid; grid-row: span 3; grid-template-rows: subgrid; padding-bottom: 40px; }
+  .srvp-sec .feat > div { display: contents; }
+}
 .srvp-steps { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px; counter-reset: srvp; }
 .srvp-steps li { background: var(--surface); border-radius: 14px; padding: 22px; counter-increment: srvp; }

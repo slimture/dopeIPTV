@@ -176,6 +176,10 @@ def test_its_class_names_are_its_own():
         css = fh.read()
     for c in ("srvp-hero", "srvp-sec", "srvp-steps", "srvp-two", "srvp-faq", "srvp-more"):
         assert c in classes and f".{c}" in css, c
+    # Tiles side by side share their rows: a title that wraps never puts
+    # one tile's words lower than its neighbours'.
+    assert re.search(r"\.srvp-sec \.feat \{[^}]*grid-template-rows: subgrid", css)
+    assert ".srvp-sec .feat > div { display: contents; }" in css
 
 
 def test_the_front_page_footer_sitemap_and_sync_know_it(release):
