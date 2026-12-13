@@ -1761,7 +1761,7 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    line of text at a time. It steps on by itself every few seconds (a thin
    bar fills under the current tab) until the visitor picks one. Each scene
    is a picture of the app in the reader's language (render.jq fx), which
-   zooms slowly to where the feature shows while a soft ring marks it; the
+   holds a fixed crop while a soft ring marks the feature. The
    scene drawn with CSS under it is what shows without the picture. */
 .fxp { --fade: .55s; display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 44px;
   align-items: start; max-width: 1180px; margin: 8px auto 0; }
@@ -1796,12 +1796,10 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
   transform-origin: var(--fx, 50%) var(--fy, 50%); }
 .sc > .fx-pic ~ * { display: none; }
 .fx-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* Hold the actual scale through the fade, even when a tab interrupts the
-   zoom. Reset only once invisible. Give the incoming text time to settle. */
+/* Use one fixed crop per feature. Cross-fade only the parent scenes, so
+   even small text stays on the same pixels for the entire transition. */
 @media (prefers-reduced-motion: no-preference) {
-  .sc > .fx-pic { transition: transform 0s linear calc(var(--fade) + .1s); }
-  .fxp.in-view .sc.on > .fx-pic { transform: scale(var(--fz, 1.05)); will-change: transform;
-    transition: transform calc(var(--dur) - var(--fade)) cubic-bezier(.35, .1, .55, 1) var(--fade); }
+  .sc > .fx-pic { transform: scale(var(--fz, 1.05)); }
 }
 .fx-spot { position: absolute; left: var(--fx, 50%); top: var(--fy, 50%); width: calc(var(--fw, 0%) + 18px);
   height: calc(var(--fh, 0%) + 14px); min-width: 48px; min-height: 34px; border-radius: 14px; pointer-events: none;
