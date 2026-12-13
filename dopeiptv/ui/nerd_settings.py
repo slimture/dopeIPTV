@@ -37,7 +37,7 @@ from . import file_pick
 from .nerd_check_line import CheckLine
 from .widgets import mono_font
 from .settings_ui import (
-    Chip, ChipGroups, SettingsPage, Stepper, ToggleSwitch, after_shown,
+    Chip, ChipGroups, FlowLayout, SettingsPage, Stepper, ToggleSwitch, after_shown,
 )
 
 UA_CHOICES = [("", "nerd_ua_default"), ("vlc", "VLC"), ("kodi", "Kodi"), ("tivimate", "TiviMate"),
@@ -1021,8 +1021,12 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     copy_epg = QPushButton(tr("nerd_share_copy_epg"))
     new_share = QPushButton(tr("nerd_share_new_address"))
     new_share.setToolTip(tr("nerd_share_new_address_tip"))
-    c.row(tr("nerd_share_addresses"), _fitted(copy_m3u, copy_epg, new_share),
-          tr("nerd_share_addresses_hint") + " " + tr("nerd_share_token_own"),
+    addresses = QWidget()
+    actions = FlowLayout(addresses)
+    for button in (copy_m3u, copy_epg, new_share):
+        actions.addWidget(button)
+    c.row(tr("nerd_share_addresses"), below=addresses,
+          hint=tr("nerd_share_addresses_hint") + " " + tr("nerd_share_token_own"),
           search="address URL copy playlist guide")
 
     c = at("serve").card(tr("nerd_card_access"))

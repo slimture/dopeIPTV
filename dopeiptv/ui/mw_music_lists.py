@@ -8,13 +8,16 @@ from __future__ import annotations
 import json
 from functools import partial
 
-from PyQt6.QtWidgets import QMenu
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QListWidgetItem, QMenu
 
 from ..core import music, music_lists
 from ..core.music_lists import LISTS, song_id
 from ..i18n import tr
+from ..media.control_icons import _control_icon
 from . import message_box
 from .list_place import PlaceCard
+from .theme import P
 
 ORDERS = {
     "albums": ("artist", "az", "za", "new", "old"),
@@ -91,26 +94,101 @@ class MusicLists:
             self._mu_render()
 
     def _mu_reload_lists(self) -> None:
-        if self._mu_showing() and self._mu_section() == "lists":
-            if self.settings.value(LISTS, "{}") != getattr(self, "_mu_seen_lists", ""):
-                if self._mu_open and self._mu_open[1] not in self._mu_lists():
-                    self._mu_section_picked("lists")
-                else:
-                    self._mu_render()
+        showing = self._mu_showing() and not self._profile_kids()
+        now = self.player.now_playing() if self.player is not None else None
+        if not showing and not (now and now.music):
+            self._mu_list_timer.stop()
+            return
+        changed = self.settings.value(music_lists.STARS, "[]") != getattr(self, "_mu_seen_stars", "")
+        if changed:
+            stars = frozenset(self._mu_stars())
+            if now and now.music:
+                self._np_update(favorites=stars)
+        if showing and (changed or self.settings.value(LISTS, "{}") != getattr(self, "_mu_seen_lists", "")):
+            if self._mu_section() != "lists":
+                self._mu_side_refresh()
+            elif self._mu_open and self._mu_open[1] and self._mu_open[1] not in self._mu_lists():
+                self._mu_section_picked("lists")
+            else:
+                self._mu_render()
+
+    def _mu_side_refresh(self) -> None:
+        """Only rebuild when the names, sort direction, language or colours change."""
+        side = getattr(self, "_mu_side_lists", None)
+        if side is None:
+            return
+        self._show_sidebar_lists()
+        if self._profile_kids():
+            side.clear()
+            self._mu_side_signature = None
+            return
+        names = sorted(self._mu_lists(), key=music.sort_key,
+                       reverse=self.settings.value("music_sort_lists") == "za")
+        title, add, stars = tr("menu_playlists"), tr("pl_dropped_title"), tr("nav_favorites")
+        signature = (names, title, add, stars, P["text2"], P["accent"])
+        if getattr(self, "_mu_side_signature", None) != signature:
+            self._mu_side_signature = signature
+            self._mu_side_title.setText(title.upper())
+            side.setAccessibleName(title)
+            self._mu_side_add.setAccessibleName(add)
+            self._mu_side_add.setToolTip(add)
+            self._mu_side_add.setIcon(_control_icon("playlist_add", P["text2"]))
+            note = self._nav_icon("music", 16)
+            star = _control_icon("starred", P["accent"])
+            side.clear()
+            for name in ["", *names]:
+                row = QListWidgetItem(note if name else star, name or stars, side)
+                row.setData(Qt.ItemDataRole.UserRole, name)
+        active = self._mu_open
+        current = -1
+        if active and active[0] == "list":
+            if not active[1]:
+                current = 0
+            elif active[1] in names:
+                current = 1 + names.index(active[1])
+        if side.currentRow() != current:
+            side.setCurrentRow(current)
+
+    def _mu_stars(self) -> list[str]:
+        if self._profile_kids():
+            return []
+        with music_lists.LOCK:
+            self._mu_seen_stars = self.settings.value(music_lists.STARS, "[]")
+            return music_lists.stars(self._mu_seen_stars)
+
+    def _mu_toggle_star(self, path: str) -> None:
+        if not path or self._profile_kids():
+            return
+        ref = song_id(path)
+        with music_lists.LOCK:
+            want = ref not in self._mu_stars()
+            saved = music_lists.set_star(self.settings, music_lists.STARS, ref, want)
+        if not saved:
+            self._show_toast(tr("music_stars_full", n=music_lists.STARS_MAX))
+        self._mu_reload_lists()
 
     def _mu_list_tracks(self, name: str) -> list[music.Track]:
-        return [self._mu_index[k] for k in self._mu_lists().get(name, []) if k in self._mu_index]
+        keys = self._mu_lists().get(name, []) if name else self._mu_stars()
+        return [self._mu_index[k] for k in keys if k in self._mu_index]
 
     def _mu_list_cards(self, words: str) -> list[PlaceCard]:
         lists = self._mu_lists()
         cards = []
-        for name in sorted(lists, key=music.sort_key, reverse=self._mu_order() == "za"):
-            if words.casefold() not in name.casefold():
+        names = sorted(lists, key=music.sort_key, reverse=self._mu_order() == "za")
+        # Empty names are invalid for custom playlists. Reserve that key for
+        # Favorites so neither a translation nor a user's list can collide.
+        stars = self._mu_stars()
+        if stars:
+            lists[""] = stars
+            names.insert(0, "")
+        for name in names:
+            title = name or "★ " + tr("nav_favorites")
+            if words.casefold() not in title.casefold():
                 continue
             songs = [self._mu_index[k] for k in lists[name] if k in self._mu_index]
             n = len(songs)
             cover = self._mu_cover(self._mu_lib.album_of[songs[0].path]) if songs else ""
-            cards.append(PlaceCard(key="list:" + name, title=name, image=cover,
+            cards.append(PlaceCard(key="list:" + name, title=title, image=cover,
                                    line=tr("music_count_songs_one" if n == 1
                                            else "music_count_songs", n=n),
                                    data=("list", name)))

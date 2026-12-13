@@ -315,6 +315,47 @@ def make_assets(work: str) -> None:
                     os.path.join(folder, f"play-film{fid}.jpg"))
 
 
+def make_album(work: str) -> None:
+    """A small tagged album for the actual scanner and gapless player."""
+    from math import sin
+
+    from PyQt6.QtCore import QRectF, Qt
+    from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter
+
+    folder = os.path.join(work, "music", "Solna", "Northern Lights")
+    os.makedirs(folder, exist_ok=True)
+    art = QImage(600, 600, QImage.Format.Format_RGB32)
+    p = QPainter(art)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    sky = QLinearGradient(0, 0, 180, 560)
+    for at, color in [(0, "#221942"), (0.65, "#b86053"), (1, "#fab472")]:
+        sky.setColorAt(at, QColor(color))
+    p.fillRect(art.rect(), sky)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#ffd7a1"))
+    p.drawEllipse(165, 128, 270, 270)
+    for n in range(65):
+        ink = QColor.fromRgbF(0.11 + 0.15*n/65, 0.07 + 0.12*n/65, 0.22 + 0.19*n/65)
+        for x in range(600):
+            h = 300 + sin(x/65 + n/6)*22 + sin(x/147 + n/22)*35 + n*6
+            p.fillRect(QRectF(x, h, 1, 6), ink)
+    p.end()
+    art.save(os.path.join(folder, "cover.jpg"))
+    titles = ("Starlight", "Night Walk", "Blue Hour", "Island", "Passing Trains",
+              "Tide", "Falling", "September", "Rivers", "Tall Trees", "City Lights", "Home")
+    for number, title in enumerate(titles, 1):
+        stem = os.path.join(folder, f"{number:02d} {title}")
+        if not os.path.exists(stem + ".flac"):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+                            "-t", str(185 + (number * 23) % 80), "-metadata", "artist=Solna",
+                            "-metadata", "album=Northern Lights", "-metadata", "date=2026",
+                            "-metadata", f"title={title}", "-metadata", f"track={number}",
+                            stem + ".flac"], check=True)
+        if number == 1:
+            with open(stem + ".lrc", "w", encoding="utf-8") as fh:
+                fh.write("[00:00.00]Starlight\n[00:20.00]On the water\n[01:00.00]Out to sea\n")
+
+
 def make_videos(work: str) -> None:
     """What plays, as videos for mpv: one three-hour video under each
     player picture's name (the player draws the picture of that name), and
@@ -417,6 +458,9 @@ def one_scene(lang: str, out: str, work: str, scene: str) -> int:
 
 def _one_scene(lang: str, out: str, work: str, scene: str, tmp: str) -> int:
     _isolate(tmp)
+    # The demo frames are painted by _MpvGLWidget. A native child window
+    # drawn on the video thread would leave a hole in QWidget.grab().
+    os.environ["DOPEIPTV_VIDEO_THREAD"] = "0"
     os.environ["QT_SCALE_FACTOR"] = str(SCALE)
     from PyQt6.QtCore import QSettings, Qt
     from PyQt6.QtWidgets import QApplication
@@ -449,6 +493,8 @@ def _one_scene(lang: str, out: str, work: str, scene: str, tmp: str) -> int:
     for key, value in (("language", lang), ("home_enabled", "false"),
                        ("check_updates", "false"), ("mv_info_seen", "true"),
                        ("donate_ask", "false"),
+                       # The demo clips are short local MP4 files, never a TV feed.
+                       ("live_rewind_minutes", 0),
                        ("docked_video_height", 300), ("start_place", "last"),
                        ("theme", spec["theme"]), ("accent", spec.get("accent", "theme")),
                        ("recordings_dir", os.path.join(tmp, "Recordings"))):
@@ -483,6 +529,10 @@ def _build_window(st: Stage) -> None:
     from dopeiptv.providers import epg as epgmod
     from dopeiptv.providers.client import OfflineClient
 
+    if st.scene == "feat-music":
+        # Decode and advance normally on screenshot hosts without speakers.
+        video_surface._UNUSED_SCRIPTS = tuple(dict(o, ao="null") for o in video_surface._UNUSED_SCRIPTS)
+
     art = st.art
     port = _serve(st.work)
     st.web = web = f"http://127.0.0.1:{port}"
@@ -509,6 +559,10 @@ def _build_window(st: Stage) -> None:
             path = str(self.mpv.path) if self.mpv is not None else ""
         except Exception:
             path = ""
+        # A channel may now be read through the player's local DVR URL.
+        # Resolve the fixture through the actual selected channel.
+        if path.endswith("/live.ts") and getattr(st, "w", None):
+            path = st.w.player.current_url or path
         img = picture_of(path) if path else None
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("black"))
@@ -667,7 +721,8 @@ def _build_window(st: Stage) -> None:
     store.set_active("playlist")
 
     _prepare_files(st)
-    settings.setValue("local_dirs", json.dumps([st.own_dir]))
+    library = os.path.join(st.work, "music") if st.scene == "feat-music" else st.own_dir
+    settings.setValue("local_dirs", json.dumps([library]))
     SCENES[st.scene].get("before", lambda _st: None)(st)
 
     from dopeiptv.ui.main_window import MainWindow
@@ -1042,7 +1097,7 @@ def big_player(st: Stage) -> None:
     """Focus mode: the list folded away, the player given its room, its
     height dragged to the picture's."""
     w = st.w
-    w.focus_btn.click()
+    w._set_focus_mode(True)
     spin(st, 0.6)
     fit_player(st)
     spin(st, 0.4)
@@ -1297,6 +1352,33 @@ def feat_c5(st: Stage):
     rows = [view.visualRect(view.model().index(i, 0)) for i in (1, 2)]
     spot = rect_in_window(st, view.viewport(), rows[0].united(rows[1]))
     return feature(st, img, span(st, page, w._det), spot)
+
+
+def feat_music(st: Stage):
+    """Show an album playing, its playlists, star, transport and upcoming songs."""
+    from dopeiptv.core.music_lists import song_id
+
+    w = st.w
+    w._show_place("music")
+    if not wait(st, lambda: w._mu_lib is not None and len(w._mu_tracks) == 12, 20):
+        raise RuntimeError("The demo album has not been indexed")
+    w._mu_section_picked("albums")
+    songs = [song_id(t.path) for t in w._mu_tracks]
+    w._mu_store({"Night Drive": songs[:6], "Sunday": songs[4:]})
+    page = w._mu_page
+    w._mu_activate(next(c for c in page.view.items() if c.title == "Northern Lights"))
+    page.head.play.emit()
+    if not wait(st, lambda: w.player.playback_duration() > 0, 12):
+        raise RuntimeError("No sound from the demo album")
+    w.player._do_seek(74)
+    panel = w.player._np_card.controls
+    panel.star.click()
+    no_focus(st)
+    spin(st, 1.5)
+    if not panel.pause.isVisible() or not panel.tracks.isVisible():
+        raise RuntimeError("The music panel is hidden")
+    return feature(st, grab(st), (0, 0, *SIZE),
+                   rect_in_window(st, panel.pause).adjusted(-10, -10, 10, 10))
 
 
 def feat_lf(st: Stage):
@@ -1632,7 +1714,8 @@ SCENES: dict[str, dict] = {
     "feat-c1": {"kind": "feat", "theme": "midnight", "accent": "blue", "run": feat_c1},
     "feat-mv": {"kind": "feat", "theme": "graphite", "accent": "teal", "run": feat_mv},
     "feat-c2": {"kind": "feat", "theme": "tokyonight", "run": feat_c2,
-                "settings": {"live_rewind_minutes": 30}},
+                "settings": {"live_rewind_minutes": 30, "nerd_enabled": "true",
+                             "nerd_rewind_player": "true"}},
     "feat-c3": {"kind": "feat", "theme": "light", "accent": "blue", "run": feat_c3},
     "feat-c6": {"kind": "feat", "theme": "oled", "accent": "green", "run": feat_c6,
                 "settings": {"show_stream_info": "true"}},
@@ -1643,6 +1726,7 @@ SCENES: dict[str, dict] = {
     "feat-lf": {"kind": "feat", "theme": "latte", "run": feat_lf,
                 "settings": {"local_view": "series"}},
     "feat-cast": {"kind": "feat", "theme": "everforest", "run": feat_cast},
+    "feat-music": {"kind": "feat", "theme": "graphite", "accent": "blue", "run": feat_music},
     "feat-subs": {"kind": "feat", "theme": "rosepine", "run": feat_subs},
     "feat-keys": {"kind": "feat", "theme": "graphite", "accent": "purple", "run": feat_keys},
     "feat-mine": {"kind": "feat", "theme": "sky", "run": feat_mine},
@@ -1651,7 +1735,7 @@ SCENES: dict[str, dict] = {
 
 #: The feature keys of the front page, in its order.
 FEATURES = ("c1", "mv", "c2", "c3", "c4", "c5", "c6", "lf", "cast", "subs", "keys",
-            "mine", "tv", "room")
+            "mine", "tv", "room", "music")
 
 
 # -- the parent: every language, a process per picture ----------------------------------------
@@ -1803,6 +1887,8 @@ def main(argv: list[str]) -> int:
             subprocess.run([sys.executable, os.path.abspath(__file__), "--assets", work],
                            check=True)
         make_videos(work)
+        if "feat-music" in scenes:
+            make_album(work)
         from dopeiptv import i18n
         langs = wanted or ["en", *sorted(c for c in i18n.LANGUAGES if c != "en")]
         failed: dict[str, list[str]] = {}

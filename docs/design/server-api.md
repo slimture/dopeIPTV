@@ -1233,7 +1233,9 @@ source and profile. Never persist the temporary buffer id or its URL.
 Desktop checks activity once a second after an explicit join. A new
 authorised `m_` id starts the new film or episode at the host's position.
 On the same id, `media.seek` is an optional non-negative integer. Remember
-its initial value on join. On an increase, seek once to the new `position`
+its initial value on join. The server publishes the new value when the
+player has restarted at the destination of a deliberate seek. On an
+increase, seek once to the new `position`
 on this relay, even if polling missed intermediate seeks. A normal clock
 update, a missing counter or an older answer never triggers a seek. Once
 the viewer pauses or seeks independently, ignore host seeks for this title
@@ -3073,3 +3075,26 @@ desktop list with unshared or missing songs, even its name.
   subject to the 64 KiB body limit. Invalid input returns 422, unavailable
   ids 404. On 409 for a duplicate name or stale revision, refresh before
   asking the person how to continue. Never silently overwrite another edit.
+
+### 20.5 Starred songs
+
+Check for `music_favorites` in the authenticated info capabilities. The
+routes below are relative to `/api/v1/music` and use the same permissions,
+selected server profile and pinned connection as playlists, at home and
+away. A missing profile gives 409 `no_profile`. Child devices and disabled
+sharing have no access. Older servers without this capability still play
+music.
+
+- `GET /favorites` returns 200 with `{"tracks":["t_…","t_…"]}`, newest
+  first. Resolve the opaque ids against the shared catalogue. Hidden and
+  temporarily unavailable files are omitted, never cleared by this read.
+- `PUT /favorites/<track-id>` stars one shared song. No body is required.
+  The response is 200 with `{"id":"t_…","favorite":true}`.
+- `DELETE /favorites/<track-id>` removes one star and returns the same
+  shape with `favorite:false`. Both writes are idempotent. An unknown
+  track gives 404. Adding beyond 20,000 stars gives 413 `too_large`.
+
+Refresh on viewer change, foreground and when opening Favorites. Apply
+individual writes, never replace the whole list from a stale client.
+The server desktop reads these changes while music or playlists are open.
+Favorites do not sync playheads or consume IPTV connections.

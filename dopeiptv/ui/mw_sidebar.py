@@ -28,6 +28,13 @@ class _SidebarMixin:
 
     RAIL_W = 60
 
+    def _show_sidebar_lists(self) -> None:
+        if hasattr(self, "_music_panel"):
+            expanded = not getattr(self, "_chrome_rail", False)
+            music = getattr(self, "_place", "") == "music"
+            self._category_panel.setVisible(expanded and not music)
+            self._music_panel.setVisible(expanded and music and not self._profile_kids())
+
     def _apply_sidebar_chrome(self, collapsed: bool) -> None:
         """Visual-only rail state: nav glyphs vs labels, and which of the
         expanded-only bits (logo, category area) show. Safe to call mid-drag -
@@ -36,6 +43,7 @@ class _SidebarMixin:
             return
         # The source's name over the categories reads it (mw_source_label).
         self._chrome_rail = collapsed
+        self._show_sidebar_lists()
         # Rail: icon only (centred); expanded: icon + label, or folded the
         # icons in a compact block. The icon itself is always set (see
         # _apply_nav_icons).

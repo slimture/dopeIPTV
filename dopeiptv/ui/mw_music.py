@@ -35,7 +35,7 @@ from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QMenu
 
-from ..core import music, places
+from ..core import music
 from ..core.log import log
 from ..core.workers import default_image_cache_dir, run_async
 from ..i18n import tr
@@ -79,7 +79,7 @@ def track_row(t: music.Track, cover: str = "") -> dict:
     """A song as the window's queue and Now playing take it."""
     return {"_path": t.path, "name": t.title, "_kind": "local", "_title": t.title,
             "_artist": t.artist or t.albumartist, "_album": t.album,
-            "stream_icon": cover, "_music": True}
+            "stream_icon": cover, "_music": True, "_seconds": t.length, "_song_id": song_id(t.path)}
 
 
 class _MusicMixin(MusicLists):
@@ -149,9 +149,6 @@ class _MusicMixin(MusicLists):
         page.stations.set_hide_key("music_stations")
         page.stations.hide_requested.connect(self._place_row_hide)
         self._mid_stack.addWidget(page)
-        cats = getattr(self, "cat_list", None)
-        if cats is not None:
-            cats.itemClicked.connect(self._mu_category_clicked)
         return page
 
     def _place_music_show(self) -> bool:
@@ -186,14 +183,20 @@ class _MusicMixin(MusicLists):
 
     def _close_music_page(self) -> None:
         if self._mu_showing():
-            self._mu_list_timer.stop()
             self._mid_stack.setCurrentIndex(0)
 
-    def _mu_category_clicked(self, _item=None) -> None:
-        """A category picked in the sidebar: its list, in the page's place."""
-        if self._mu_showing():
-            self._close_music_page()
-            self._place_entered(places.place_of_mode(self.mode))
+    def _mu_side_pick(self, item) -> None:
+        """A direct shortcut always goes back to the playlist collection."""
+        if not self._mu_showing() or self._profile_kids():
+            return
+        name = item.data(Qt.ItemDataRole.UserRole)
+        if self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
+            return
+        self.settings.setValue(SECTION_KEY, "lists")
+        self._mu_parents.clear()
+        self._mu_open = None
+        self._mu_page.filter.clear()
+        self._mu_enter("list", name)
 
     def _mu_section(self) -> str:
         v = str(self.settings.value(SECTION_KEY, "albums") or "albums")
@@ -300,6 +303,14 @@ class _MusicMixin(MusicLists):
         path = lp.get("url")
         if (not path or self._profile_kids() or lp.get("kind") != "local"
                 or not (lp.get("item") or {}).get("_music") or self.player.current_url != path):
+            return
+        if action == "star":
+            if offset < 0:
+                self._mu_toggle_star(path)
+            else:
+                i = self._track_index + 1 + offset
+                if 0 <= i < len(self._track_queue):
+                    self._mu_toggle_star(self._track_queue[i].get("_path", ""))
             return
         if action == "play":
             index = getattr(self, "_track_index", -1) + 1 + offset
@@ -414,7 +425,7 @@ class _MusicMixin(MusicLists):
         self._mu_gen += 1
         if self._mu_open is not None:
             kind, key = self._mu_open
-            gone = (key not in self._mu_lists() if kind == "list" else
+            gone = (bool(key) and key not in self._mu_lists() if kind == "list" else
                     key not in self._mu_lib.by_key if kind == "album"
                     else key not in self._mu_lib.artist_by_key)
             if gone:
@@ -458,7 +469,7 @@ class _MusicMixin(MusicLists):
                 tracks = self._mu_list_tracks(key)
                 return ([self._mu_song_card(t, True) for t in tracks
                          if words.casefold() in " ".join((t.title, t.artist, t.album)).casefold()],
-                        key, count("music_count_songs", len(tracks)))
+                        key or tr("nav_favorites"), count("music_count_songs", len(tracks)))
             if kind == "album" and key in lib.by_key:
                 return self._mu_album_cards(lib.by_key[key], words)
             if kind == "artist" and key in lib.artist_by_key:
@@ -528,10 +539,9 @@ class _MusicMixin(MusicLists):
             return
         try:
             section = self._mu_section()
-            if section == "lists" and self._mu_showing():
+            if self._mu_showing():
                 self._mu_list_timer.start()
-            else:
-                self._mu_list_timer.stop()
+                self._mu_side_refresh()
             queue = section == "queue" and self._mu_open is None
             page.set_sections(section)
             self._mu_tools(page)
@@ -592,7 +602,7 @@ class _MusicMixin(MusicLists):
         kind, key = opened
         if kind == "list":
             tracks = self._mu_list_tracks(key)
-            page.head.show_for(tr("menu_playlists"), key,
+            page.head.show_for(tr("menu_playlists"), key or tr("nav_favorites"),
                                line_of([count("music_count_songs", len(tracks)),
                                         total_text(sum(t.length or 0 for t in tracks))]))
             if tracks:
@@ -896,12 +906,18 @@ class _MusicMixin(MusicLists):
         m.addAction(tr("queue_play_next"), lambda: self._mu_enqueue(tracks, True))
         m.addAction(tr("queue_add"), lambda: self._mu_enqueue(tracks, False))
         m.addSeparator()
-        if data[0] == "list":
+        if data[0] == "list" and data[1]:
             m.addAction(tr("ctx_rename"), partial(self._mu_name_list, old=data[1]))
             m.addAction(tr("btn_remove"), partial(self._mu_delete_list, data[1]))
         else:
+            if data[0] == "song":
+                path = data[1].path
+                chosen = song_id(path) in self._mu_stars()
+                m.addAction(tr("ctx_remove_from_favorites" if chosen else "ctx_add_to_favorites"),
+                            partial(self._mu_toggle_star, path))
             self._mu_list_choices(m.addMenu(tr("music_to_list")), tracks)
-            if self._mu_open and self._mu_open[0] == "list" and data[0] == "song":
+            if (self._mu_open and self._mu_open[0] == "list" and self._mu_open[1]
+                    and data[0] == "song"):
                 edit = partial(self._mu_edit_list, self._mu_open[1], data[1].path)
                 m.addAction(tr("mitt_move_up_menu"), partial(edit, -1))
                 m.addAction(tr("mitt_move_down_menu"), partial(edit, 1))

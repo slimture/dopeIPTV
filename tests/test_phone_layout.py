@@ -264,9 +264,16 @@ class _Host:
             return {"ok": True}
 
 
+_APP = None
+
+
 def _serve(lang):
+    from PyQt6.QtWidgets import QApplication
+
     from dopeiptv import i18n
     from dopeiptv.ui import mw_phone
+    global _APP
+    _APP = QApplication.instance() or QApplication([])
     i18n.set_language(lang)
     try:
         words = mw_phone.page_words()
@@ -275,6 +282,7 @@ def _serve(lang):
     dark, light = mw_phone.page_palettes(False)
     page = phone_page.render(dark, light, words, lang, lang in ("ar", "fa", "he", "ur"))
     srv = PhoneServer(0, TOKEN, _Host(), lambda: page, host="127.0.0.1",
+                      asset=mw_phone._home_screen_assets().get,
                       limiter=RateLimiter(rate=500.0, burst=500.0))
     srv.start()
     return srv

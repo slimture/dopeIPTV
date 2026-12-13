@@ -236,6 +236,23 @@ def listing(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, kind: str, q: dict[str
             "next": make_cursor(version, end) if end < len(rows) else None}
 
 
+def favorites(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, method: str, iid: str) -> Row:
+    from .server_continue import _must_viewer
+    api = shelf.api
+    viewer = _must_viewer(api, dev)
+    key = profiles.stored_key(music_lists.STARS, viewer.id)
+    song = music_lists.song_id(_item(snap, iid).path) if iid else ""
+    with api.store.lock, music_lists.LOCK:
+        settings = profiles.raw(api.store.settings)
+        if method == "GET":
+            ids = music_lists.stars(settings.value(key, "[]"))
+            tracks = snap.music.by_local
+            return {"tracks": [tracks[k] for k in ids if k in tracks]}
+        if not music_lists.set_star(settings, key, song, method == "PUT"):
+            raise ApiError(413, "too_large", "too many favorites")
+        return {"id": iid, "favorite": method == "PUT"}
+
+
 def _play(h: Any, dev: Any, it: sl.Item, index: Index) -> None:
     from ..core.num import number
     from . import server_transcode as st
@@ -262,6 +279,12 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
     if rest == "status":
         h._only(method, "GET")
         h._send(200, shelf.music_status(snap))
+    elif rest == "favorites" or (len(bits) == 2 and bits[0] == "favorites" and bits[1]):
+        if len(bits) == 1:
+            h._only(method, "GET")
+        else:
+            h._only(method, "PUT", "DELETE")
+        h._send(200, favorites(shelf, snap, dev, method, bits[1] if len(bits) == 2 else ""))
     elif rest in SORTS and method == "GET":
         h._send(200, listing(shelf, snap, dev, rest, q))
     elif bits[0] == "playlists" and len(bits) in (1, 2) and bits[-1]:

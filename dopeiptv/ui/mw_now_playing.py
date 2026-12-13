@@ -23,6 +23,7 @@ from ..core import audiotags, lyrics
 from ..core.log import log
 from ..core.workers import run_async
 from ..media.now_playing import NowPlaying
+from ..media.song_queue import SongRow
 
 #: The household's choice: the cover and words (True) or a visualiser.
 COVER_KEY = "music_cover"
@@ -160,9 +161,14 @@ class _NowPlayingMixin:
         if art is None and icon:
             self._np_fetch(icon, self._np_gen)
         coming = self._np_upcoming()
+        music = bool(kind == "local" and item.get("_music"))
+        if music and hasattr(self, "_mu_list_timer"):
+            self._mu_list_timer.start()
         return NowPlaying(str(item.get("_title") or title), [artist, album], art=art,
                           coming=coming[0] if coming else "", following=coming[1:],
-                          music=bool(kind == "local" and item.get("_music")))
+                          music=music, song_key=item.get("_song_id", ""),
+                          songs=self._np_song_rows() if music else (),
+                          favorites=frozenset(self._mu_stars()) if music else frozenset())
 
     def _np_cached(self, icon) -> QPixmap | None:
         if not isinstance(icon, str) or not icon:
@@ -197,6 +203,13 @@ class _NowPlayingMixin:
         if not -1 <= i < len(q):
             return ()
         return tuple(str(it.get("_title") or it.get("name") or "♪") for it in q[i + 1:])
+
+    def _np_song_rows(self) -> tuple[SongRow, ...]:
+        queue = getattr(self, "_track_queue", []) or []
+        index = getattr(self, "_track_index", -1)
+        return tuple(SongRow(it.get("_artist", ""), it.get("_seconds"), it.get("_song_id", ""),
+                             self._np_cached(it.get("stream_icon")))
+                     for it in queue[index + 1:])
 
     def _np_read_song(self, path: str, gen: int) -> None:
         """The song's own tags, cover and words, read on the pool."""
@@ -256,7 +269,8 @@ class _NowPlayingMixin:
         now = pl.now_playing()
         if now is not None and self._local_is_playing():
             coming = self._np_upcoming()
-            self._np_update(coming=coming[0] if coming else "", following=coming[1:])
+            self._np_update(coming=coming[0] if coming else "", following=coming[1:],
+                            songs=self._np_song_rows() if now.music else ())
 
     def _np_icy(self, text: str) -> None:
         """(the ICY poll) What the station says is on changed."""

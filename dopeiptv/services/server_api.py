@@ -1200,7 +1200,7 @@ class ApiServer:
             if "library" in caps and not dev.kids:
                 from . import server_music
                 if server_music.enabled(self):
-                    caps.append("music")
+                    caps.extend(("music", "music_favorites"))
             if not dev.may("record"):
                 # A watch-only device hears no word of recording (the
                 # events carry the recordings' too).

@@ -157,6 +157,35 @@ def test_music_catalogue_and_private_folders(songs):
     assert c.call("GET", ROOT + "status")[0] == 404
 
 
+def test_stars_share_only_visible_songs_with_the_chosen_profile(songs):
+    api, c, settings, folder = songs
+    path = ROOT + "favorites"
+    assert "music_favorites" in c.call("GET", "/api/v1/info")[2]["capabilities"]
+    assert c.call("GET", path, token="")[0] == 401
+    assert c.call("GET", path)[0] == 409
+    kids = Client(api, _pair(api, kids=True)[0])
+    assert "music_favorites" not in kids.call("GET", "/api/v1/info")[2]["capabilities"]
+    assert kids.call("GET", path)[0] == 404
+    assert c.call("PUT", "/api/v1/viewer", {"profile": "me"})[0] == 200
+    key = profiles.stored_key(music_lists.STARS, "me")
+    assert not sync.syncable(key)
+    local = music_lists.song_id(str(folder / "01 One.flac"))
+    settings.setValue(key, json.dumps([local, "f" * 32]))
+    ids = {r["title"]: r["id"] for r in c.call("GET", ROOT + "tracks")[2]["items"]}
+    assert c.call("GET", path)[2] == {"tracks": [ids["One"]]}
+    second = path + "/" + ids["Two"]
+    assert kids.call("PUT", second)[0] == 404
+    assert c.call("PUT", path + "/unknown")[0] == 404
+    for _ in range(2):
+        assert c.call("PUT", second)[2] == {"id": ids["Two"], "favorite": True}
+    assert c.call("GET", path)[2]["tracks"] == [ids["Two"], ids["One"]]
+    for _ in range(2):
+        assert c.call("DELETE", second)[2] == {"id": ids["Two"], "favorite": False}
+    assert json.loads(settings.value(key)) == [local, "f" * 32]
+    settings.setValue(sl.K_MUSIC, "false")
+    assert c.call("GET", path)[0] == 404
+
+
 def test_music_lists_belong_to_the_chosen_server_viewer(songs):
     api, c, settings, folder = songs
     path = ROOT + "playlists"

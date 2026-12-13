@@ -225,6 +225,8 @@ class _PlacesMixin:
         if not name:
             return
         self._place = name
+        if hasattr(self, "_music_panel"):
+            self._show_sidebar_lists()
         if getattr(self, "_player_resize", None) is not None:
             self._np_layout()
         if getattr(self, "_hs_card", None) is not None:

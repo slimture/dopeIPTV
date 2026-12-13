@@ -90,6 +90,13 @@ if MIRROR:
     assert h._popout_mirror.parent() is h._popout_win
     assert player.bar.parent() is not player, "control bar moves to the pop-out"
     assert buttons(h) == [], "no placeholder button in the pane (player stays)"
+    h._reveal_popout_center()
+    assert h._popout_center.isHidden()
+    player._sync_pause_label(True)
+    h._reveal_popout_center()
+    assert not h._popout_center.isHidden()
+    player._sync_pause_label(False)
+    assert h._popout_center.isHidden()  # resume without moving the pointer
 else:
     # Windows: the player itself, its bar with it; a placeholder holds its
     # place in the pane and brings it home when clicked.

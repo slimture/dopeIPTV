@@ -131,6 +131,90 @@ assert sought == [-15], sought
 p.current_url = None                    # nothing plays
 assert p.wheel_can_seek() is False and wheel(120) is False
 
+# Music's upcoming list lives on top of the player. Deliver through the
+# application filter, including at the ends where Qt bubbles wheel events.
+from dopeiptv.media.now_playing import NowPlaying
+from PyQt6.QtTest import QTest
+p._docked_video_height = 900
+p._lock_video_box()
+p.resize(580, 930)
+p.current_url = "/music/song.flac"
+seekable[0] = True
+sought.clear()
+p.set_now_playing(NowPlaying("Song", ["Artist", "Album"], coming="Next",
+                             following=tuple(str(n) for n in range(50)), music=True))
+app.processEvents()
+controls = p._np_card.controls
+viewport = controls.tracks.viewport()
+bar = controls.tracks.verticalScrollBar()
+assert viewport.isVisible() and bar.maximum() > 0 and p.wheel_can_seek()
+
+def scroll(target, dy, pixels=0):
+    pos = target.rect().center()
+    glob = target.mapToGlobal(pos)
+    ev = QWheelEvent(QPointF(pos), QPointF(glob), QPoint(0, pixels), QPoint(0, dy),
+                     Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                     Qt.ScrollPhase.ScrollUpdate if pixels else Qt.ScrollPhase.NoScrollPhase, False)
+    app.sendEvent(target, ev)
+    flush()
+    assert not sought, sought
+
+scroll(viewport, 120)
+assert bar.value() == 0
+scroll(viewport, -120)
+assert bar.value() > 0
+before = bar.value()
+scroll(viewport, 0, -17)
+assert bar.value() == before + 17
+for _ in range(3):
+    scroll(viewport, -40, -12)
+assert bar.value() == before + 17 + 36
+bar.setValue(bar.maximum())
+scroll(viewport, -120)
+scroll(bar, -120)
+scroll(controls.queue, 120)
+assert bar.value() == bar.maximum()
+assert wheel(120, at=QPoint(surf.width() // 2, 60))
+flush()
+assert sought == [15], sought
+actions = []
+p.music_requested.connect(lambda *args: actions.append(args))
+assert controls.add.isVisible() and not controls.add.icon().isNull()
+assert controls.add.geometry().top() >= controls.artist.geometry().bottom()
+QTest.mouseClick(controls.add, Qt.MouseButton.LeftButton)
+assert actions == [("add", -1)]
+from dopeiptv.core.lyrics import Lyrics
+p.set_now_playing(NowPlaying("Song", ["Artist", "Album"], coming="Next", music=True,
+                             words=Lyrics([(0, "One"), (42, "Two")], timed=True)))
+p._seekable = True
+p._np_tick(82, 225)
+p._pointer_over_picture()
+assert p.seek_overlay.isHidden() and p.center_btn.isHidden()
+assert controls.pause.isVisible() and p.pause_btn.isHidden()
+assert abs(controls.pause.geometry().center().x() - surf.width() // 2) <= 1
+assert controls.seek.value() == 82 and controls.seek.maximum() == 225
+assert controls.seek.y() < controls.pause.y() < controls.tracks.y()
+controls.lyrics.click()
+assert controls.verses.isVisible() and controls.tracks.isHidden()
+assert controls.verses.currentIndex().row() == 1
+controls.upcoming.click()
+assert controls.tracks.isVisible() and controls.verses.isHidden()
+QTest.mouseClick(controls.star, Qt.MouseButton.LeftButton)
+assert actions[-1] == ("star", -1)
+jumps = []
+p.zap.connect(jumps.append)
+controls.prev.click()
+controls.next.click()
+assert jumps == [-1, 1]
+
+p.resize(580, 226)
+app.processEvents()
+assert not controls.tracks.isVisible() and controls.add.isVisible()
+assert not controls.add.geometry().intersects(controls.queue.geometry())
+assert not controls.artist.geometry().intersects(controls.add.geometry())
+
+p.set_now_playing(None)
+assert controls.isHidden() and not p.pause_btn.isHidden()
 print("WHEEL_SEEK_OK", flush=True)
 os._exit(0)
 """

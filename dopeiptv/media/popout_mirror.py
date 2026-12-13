@@ -127,7 +127,7 @@ class PopoutMirrorMixin:
         # mirror. They're plain widgets, so moving them is safe.
         self._ov_surface = m
         m.installEventFilter(self)      # its resizes re-place the bars
-        for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay,
+        for ov in (self.ts_timeline, self._stats_overlay,
                    self.nextup_btn, self.skip_btn, self.local_buffer_bar,
                    self.stream_info_badge, self._ld_overlay):
             if ov is not None:
@@ -335,7 +335,7 @@ class PopoutMirrorMixin:
             drop()                # the picture's own thread: back to docked
         # Overlays back onto the docked player.
         self._ov_surface = self.video
-        for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay,
+        for ov in (self.ts_timeline, self._stats_overlay,
                    self.nextup_btn, self.skip_btn, self.local_buffer_bar,
                    self.stream_info_badge, self._ld_overlay):
             if ov is not None:
@@ -435,9 +435,6 @@ class PopoutMirrorMixin:
         self._lock_video_box()
         if self.ts_timeline.isVisible():
             self._place_ts_timeline()
-        if (self.seek_overlay is not None
-                and self.seek_overlay.isVisible()):
-            self._place_seek_overlay()
         if self.local_buffer_bar.isVisible():
             self._place_local_buffer()
         # macOS keeps the GL context across the reparent, so the widget's
@@ -482,7 +479,7 @@ class PopoutMirrorMixin:
 
     def _hide_popout_bar(self) -> None:
         if self._in_popout() and self._popout_autohide and not self._fs_ui:
-            if self.bar.underMouse() or self.local_buffer_seek.dragging:
+            if self.bar.underMouse() or self.local_buffer_seek.dragging or self.seek.dragging:
                 self._popout_bar_timer.start()
                 return
             self.bar.hide()

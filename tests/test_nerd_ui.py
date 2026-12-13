@@ -40,6 +40,37 @@ def _shown(shell, key):
     return not shell._items[key].isHidden()
 
 
+def test_playlist_actions_wrap_below_full_width_explanation(app, settings):
+    from PyQt6.QtWidgets import QPushButton
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import nerd_settings
+
+    shell, page = _shell()
+    nerd_settings.build(page, settings, QDialog())
+    button = next(b for b in page.findChildren(QPushButton)
+                  if b.text() == tr("nerd_share_copy_m3u"))
+    actions = button.parentWidget()
+    row = actions.parentWidget()
+    buttons = actions.findChildren(QPushButton)
+    assert len(buttons) == 3 and row.below is actions
+    row.setParent(None)
+    try:
+        row.show()
+        for width in (640, 310, 750):
+            row.resize(width, row.heightForWidth(width))
+            app.processEvents()
+            assert row.hint_label.width() == row.width()
+            assert row.hint_label.geometry().bottom() < actions.y()
+            assert all(actions.rect().contains(b.geometry()) for b in buttons)
+            assert all(b.width() >= b.sizeHint().width() for b in buttons)
+            assert all(not a.geometry().intersects(b.geometry())
+                       for i, a in enumerate(buttons) for b in buttons[i + 1:])
+    finally:
+        row.close()
+        shell.close()
+
+
 def test_nerd_is_a_category_whose_switch_shows_the_rest(app, settings):
     from dopeiptv.ui import nerd_settings
     shell, page = _shell()

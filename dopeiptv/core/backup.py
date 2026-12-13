@@ -206,6 +206,7 @@ _LEFT_OUT = frozenset({
     "music_art_v1",
     # Music lists refer to this computer's own library.
     "music_lists",
+    "music_stars",
     "cast_devices", "cast_last_device", "subtitle_files", "nerd_health_data",
     "channel_stream_info",
     # Recordings of this computer still to be saved as MP4 (its own paths).

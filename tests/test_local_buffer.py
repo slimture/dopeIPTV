@@ -258,8 +258,23 @@ def test_host_seek_only_moves_a_viewer_still_following_the_read_only_relay():
     p._joined_movie = p._own_movie_position = p._user_paused = m.pause = False
     p.seek = p.fs_seek = SimpleNamespace(dragging=False)
     p._sync_pause_label = lambda paused: None
+    p.movie_seek = 0
+
+    def event(name):
+        EmbeddedPlayer._movie_seek_event(p, name, None)
+
     EmbeddedPlayer._do_seek(p, 40)
+    event("playback-restart")  # old frame, the new seek hasn't begun
+    assert p.movie_seek == 0
+    event("seek")
     EmbeddedPlayer._relative_seek(p, 20)
+    event("playback-restart")  # a later command overtook this jump
+    assert p.movie_seek == 0
+    event("seek")
+    event("playback-restart")
+    assert p.movie_seek == 2
+    event("seek")              # automatic cache recovery, no user action
+    event("playback-restart")
     assert p.movie_seek == 2
     m.commands.clear()
     EmbeddedPlayer.follow_movie_seek(p, 45)

@@ -21,7 +21,7 @@ from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QAction, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QLineEdit, QListWidget, QMenu, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -334,6 +334,44 @@ class _BuildMixin(_BuildDetailMixin):
         self._place_look_init()
 
     def _build_category_column(self, sl: QVBoxLayout) -> None:
+        # Music has its own lists. Keep the provider's selection, search
+        # and scroll position intact underneath, even during a refresh.
+        self._category_panel = QWidget()
+        sl.addWidget(self._category_panel, 1)
+        column = QVBoxLayout(self._category_panel)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(sl.spacing())
+        self._build_categories(column)
+
+        self._music_panel = QWidget()
+        sl.addWidget(self._music_panel, 1)
+        self._music_panel.hide()
+        panel = QVBoxLayout(self._music_panel)
+        panel.setContentsMargins(0, 8, 0, 0)
+        panel.setSpacing(sl.spacing())
+        header = QHBoxLayout()
+        self._mu_side_title = QLabel(objectName="SectionLabel")
+        self._mu_side_title.setMinimumWidth(0)
+        header.addWidget(self._mu_side_title, 1)
+        self._mu_side_add = QToolButton(objectName="SectionToggle")
+        self._mu_side_add.setAccessibleName(tr("pl_dropped_title"))
+        self._mu_side_add.setAutoRaise(True)
+        self._mu_side_add.setFixedSize(30, 26)
+        self._mu_side_add.clicked.connect(lambda: self._mu_name_list())
+        header.addWidget(self._mu_side_add)
+        panel.addLayout(header)
+        lists = self._mu_side_lists = QListWidget(objectName="MusicPlaylists")
+        lists.setAccessibleName(tr("menu_playlists"))
+        lists.setMinimumSize(0, 80)
+        lists.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        lists.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lists.setIconSize(QSize(16, 16))
+        lists.itemClicked.connect(self._mu_side_pick)
+        lists.itemActivated.connect(self._mu_side_pick)
+        a11y.show_current(lists)
+        panel.addWidget(lists, 1)
+
+    def _build_categories(self, sl: QVBoxLayout) -> None:
         # The source the lists show, over its categories: its name, its kind
         # in a chip with two sources or more, the source menu on a click
         # (mw_source_label). Hidden on the rail, where the avatar says it.

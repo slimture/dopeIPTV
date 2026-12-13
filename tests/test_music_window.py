@@ -111,6 +111,14 @@ until(lambda: w._mu_lib is not None and len(w._mu_tracks) == 6)
 pump(10)
 out["tracks"] = sorted(os.path.basename(t.path) for t in w._mu_tracks)
 out["place"] = w._place
+side = w._mu_side_lists
+w._apply_sidebar_chrome(False)  # small offscreen displays start on the icon rail
+assert w._category_panel.isHidden() and w._music_panel.isVisible()
+assert side.count() == 1 and side.item(0).data(Qt.ItemDataRole.UserRole) == ""
+w._apply_sidebar_chrome(True)
+assert w._music_panel.isHidden() and w._category_panel.isHidden()
+w._apply_sidebar_chrome(False)
+assert w._music_panel.isVisible() and w._category_panel.isHidden()
 cards = page.view.items()
 out["albums"] = [c.title for c in cards]
 out["count"] = page.header.count_label.text() if hasattr(page.header, "count_label") else ""
@@ -207,6 +215,20 @@ w._mu_enqueue([ett], False)
 out["add_end"] = [it["name"] for it in w._track_queue]
 controls = w.player._np_card.controls
 assert controls.names.stringList() == ["Dancing", "Andra", "Tredje", "Ett"]
+from dopeiptv.core import music_lists
+QTest.mouseClick(controls.star, Qt.MouseButton.LeftButton)
+assert w.player.now_playing().song_key in w.player.now_playing().favorites
+assert w._mu_list_cards("")[0].key == "list:"
+side.itemActivated.emit(side.item(0))
+assert w._mu_open == ("list", "") and side.currentRow() == 0
+w._mu_back()
+controls.tracks.star.emit(0)
+assert w._mu_list_tracks("")[0].title == "Dancing"
+assert len(w.player.now_playing().favorites) == 2
+w.settings.setValue(music_lists.STARS, "[]")
+w._mu_reload_lists()
+assert not w.player.now_playing().favorites
+assert [it["name"] for it in w._track_queue] == out["add_end"]
 QTest.mouseClick(controls.artist, Qt.MouseButton.LeftButton)
 assert w._mu_open[0] == "artist" and page.head.title.text() == "Kent"
 w._mu_section_picked("songs")
@@ -216,6 +238,28 @@ QTest.mouseClick(controls.queue, Qt.MouseButton.LeftButton)
 assert w._mu_section() == "queue"
 with patch("dopeiptv.ui.message_box.get_text", return_value=("Trip & Home", True)):
     page.queue_bar.save_btn.click()
+assert side.count() == 2 and side.item(1).text() == "Trip & Home"
+# A phone adds a list while the queue is open. Clicking it goes directly
+# to the list, without loading a provider category or changing the queue.
+before_side = len(plays)
+on_phone = json.loads(s.value("music_lists"))
+on_phone["Train"] = on_phone["Trip & Home"][:2]
+s.setValue("music_lists", json.dumps(on_phone))
+w._mu_reload_lists()
+assert side.count() == 3 and side.item(1).text() == "Train"
+assert w._mu_section() == "queue"
+QTest.mouseClick(side.viewport(), Qt.MouseButton.LeftButton,
+                 pos=side.visualItemRect(side.item(1)).center())
+assert w._mu_open == ("list", "Train") and len(w._mu_open_tracks()) == 2
+assert w._place == "music" and len(plays) == before_side
+assert [it["name"] for it in w._track_queue] == out["add_end"]
+del on_phone["Train"]
+s.setValue("music_lists", json.dumps(on_phone))
+w._mu_reload_lists()
+assert side.count() == 2 and w._mu_open is None
+with patch.object(w, "_profile_kids", return_value=True):
+    w._mu_render()
+    assert w._music_panel.isHidden() and side.count() == 0
 w._mu_section_picked("lists")
 assert page.view.items()[0].title == "Trip & Home"
 w._mu_activate(page.view.items()[0])
@@ -253,6 +297,7 @@ out["removed"] = [it["name"] for it in w._track_queue]
 out["removed_index"] = w._track_index
 out["still_playing"] = w.player.current_url == plays[-1][0]
 w._show_place("tv")
+assert w._music_panel.isHidden() and not w._category_panel.isHidden()
 w._show_detail({"name": "News", "stream_id": 3232}, as_mode="live", ask=False)
 pump(4)
 detail = w._detail_name

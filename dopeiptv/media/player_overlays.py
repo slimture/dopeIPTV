@@ -48,7 +48,9 @@ class PlayerOverlaysMixin:
         mouse reports - and every one of those repaints costs a slice of a
         video blit, which is why dragging the pointer across a maximized
         video felt sluggish. Placement is handled by the resize path."""
-        if getattr(self, "current_url", None) is None:
+        card = getattr(self, "_np_card", None)
+        if (getattr(self, "current_url", None) is None
+                or (card is not None and card.showing and card.showing.music)):
             self.center_btn.hide()
             return
         paused = bool(getattr(self, "_paused", False))
@@ -78,8 +80,8 @@ class PlayerOverlaysMixin:
         the app-wide filter, embedded._MacInputFilter). Everything a move
         brings up comes up together, in every mode: the full screen's
         controls, the docked scrubber, the rewind row, a catch-up channel's
-        timeline, the pop-out's bar, the centre button and the sleep
-        timer's pill."""
+        timeline, the pop-out's bar and the sleep timer's pill. Keep the
+        picture clear while playing. A click can still reveal the disc."""
         if self._fs_ui:
             if self.fs_controls.isVisible():
                 self._overlay_timer.start()     # up already: only its fade
@@ -90,44 +92,29 @@ class PlayerOverlaysMixin:
         self._reveal_local_buffer()
         if self._seek_mode == "timeline":
             self._show_ts_timeline()
-        if self._popout_mode:
+        if self._in_popout():
             self._reveal_popout_bar()           # nothing unless it auto-hides
-        self._reveal_center()
+        if getattr(self, "_paused", False):
+            self._reveal_center()
         self._reveal_sleep_badge()              # nothing without a timer
         self._reveal_skip()                     # nothing outside a marked stretch
 
-    # -- docked hover scrubber -------------------------------------------------
+    # -- timeline in the docked bar -------------------------------------------
 
     def _show_seek_overlay(self) -> None:
-        # No VOD seek overlay for plain live (can't seek) or timeshift-edge
-        # (the live timeline is the control) - avoids a second, useless bar.
-        if self._seek_mode in ("live", "timeline"):
+        if (self._fs_ui or getattr(self, "_song_transport", False)
+                or self._seek_mode in ("live", "timeline") or not self._seekable
+                or not self.seek_overlay.isHidden()):
             return
-        # Already up - the pointer is simply still moving. Only re-arm the
-        # fade: re-placing (a layout pass) and re-raising it on every pointer
-        # event repainted the video underneath hundreds of times a second.
-        if not self.seek_overlay.isVisible():
-            for w in (self.back_btn, self.fwd_btn, self.seek, self.time_lbl):
-                w.show()
-            self._place_seek_overlay()
-            self.seek_overlay.show()
-            self.seek_overlay.raise_()
-        self._seek_overlay_timer.start()
+        self.seek.show()
+        self.time_lbl.show()
+        self.seek_overlay.show()
+        self._lock_video_box()
 
     def _hide_seek_overlay(self, force: bool = False) -> None:
-        if not force and self.seek.dragging:
-            self._seek_overlay_timer.start()
-            return
-        self.seek_overlay.hide()
-
-    def _place_seek_overlay(self) -> None:
-        margin = 10
-        vg = self._ov_surface.geometry()
-        self.seek_overlay.setFixedWidth(max(180, vg.width() - 2 * margin))
-        self.seek_overlay.adjustSize()
-        self.seek_overlay.move(
-            vg.x() + margin,
-            vg.y() + vg.height() - self.seek_overlay.height() - margin)
+        if not self.seek_overlay.isHidden() and (force or not self.seek.dragging):
+            self.seek_overlay.hide()
+            self._lock_video_box()
 
     # -- overlay ---------------------------------------------------------------
 
@@ -162,6 +149,7 @@ class PlayerOverlaysMixin:
         """Pick which seek UI this stream uses (see _seek_mode). Hides the VOD
         seek overlay for live/timeline so only one bar is ever shown."""
         self._seek_mode = mode
+        self._relayout_controls()
         # A programme from the archive has its own LIVE on its bars.
         for b in (getattr(self, "prog_live_btn", None), getattr(self, "fs_live_btn", None)):
             if b is not None:
@@ -412,18 +400,7 @@ class PlayerOverlaysMixin:
 
     def _place_overlay(self) -> None:
         margin = 24
-        # Size the control bar to the stream's seek MODE, not the seek widget's
-        # momentary visibility: a program-mode scrub re-loads the archive, which
-        # briefly hides the scrubber (play() calls _hide_seek_ui), and keying off
-        # that made the bar collapse to compact and re-stretch on every seek.
-        # A seek bar belongs to vod/program -> full width; live/timeline -> hug.
-        if (self._seek_mode in ("vod", "program")
-                or (self._local_buffer_enabled and self._seek_mode == "live"
-                    and self._local_fs_window is not None)):
-            controls_w = self.width() - 2 * margin
-        else:
-            controls_w = self.fs_controls.sizeHint().width()
-        self.fs_controls.setFixedWidth(max(80, controls_w))
+        self.fs_controls.setFixedWidth(max(80, self.width() - 2 * margin))
         self.fs_controls.adjustSize()
         self.fs_controls.move(
             self.width() - self.fs_controls.width() - margin,

@@ -494,8 +494,12 @@ def test_the_buffer_on_the_page_in_a_browser():
     if found is None:
         pytest.skip("node with Playwright's Chromium is not installed")
     node, env = found
+    from PyQt6.QtWidgets import QApplication
+
     from dopeiptv import i18n
     from dopeiptv.ui import mw_phone
+    _APP.append(QApplication.instance() or QApplication([]))
+    assets = mw_phone._home_screen_assets()
     servers, hosts = {}, {}
     try:
         for lang in ("en", "ar"):
@@ -508,6 +512,7 @@ def test_the_buffer_on_the_page_in_a_browser():
             page = phone_page.render(dark, light, words, lang, lang == "ar")
             hosts[lang] = _Host()
             servers[lang] = PhoneServer(0, TOKEN, hosts[lang], lambda p=page: p, host="127.0.0.1",
+                                        asset=assets.get,
                                         limiter=RateLimiter(rate=500.0, burst=500.0))
             servers[lang].start()
         runs = [{"url": f"http://127.0.0.1:{servers[lang].port}/r/#{TOKEN}", "w": w, "h": h, "lang": lang}

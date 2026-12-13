@@ -32,6 +32,7 @@ from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
+from . import transport
 from .dvr_player import DvrPlayerMixin, LiveHookRefused
 from .gapless import GaplessMixin
 from .now_playing import NowPlayingMixin
@@ -218,6 +219,14 @@ class _MacInputFilter(QObject):
                 return False
             at = event.globalPosition().toPoint()
             if not QRect(surf.mapToGlobal(QPoint(0, 0)), surf.size()).contains(at):
+                return False
+            # The song controls sit over the picture. Leave the wheel to
+            # them, including events Qt propagates at either end of the queue.
+            card = p._np_card
+            controls = card.controls if card is not None else None
+            if controls is not None and controls.isVisible() and (
+                    obj is controls or controls.isAncestorOf(obj)
+                    or controls.mask().contains(controls.mapFromGlobal(at))):
                 return False
             if not p.wheel_can_seek():
                 return False
@@ -801,10 +810,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._build_dvr_row()
         controls = QWidget(self.bar)
         bar_layout.addWidget(controls)
-        bl = QHBoxLayout(controls)
-        bl.setContentsMargins(4, 2, 4, 2)
-        bl.setSpacing(8)
-        bl.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.prev_btn = QPushButton("◀", objectName="MiniBtn")
         self.prev_btn.setToolTip(tr("tooltip_previous_channel") + " (Ctrl+Left)")
         self.prev_btn.clicked.connect(lambda: self.zap.emit(-1))
@@ -870,32 +875,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.cast_btn.clicked.connect(self.cast_requested)
         self.fs_btn = QPushButton("⛶", objectName="MiniBtn")
         self.fs_btn.setToolTip(tr("tooltip_fullscreen"))
-        # Group by function: prev/next are the "channel zap" pair (same
-        # gesture, opposite direction); play-pause/stop are the "playback
-        # state" pair. A small gap between the groups keeps them visually
-        # distinct so you don't hit Play when reaching for Next.
-        bl.addWidget(self.prev_btn)
-        bl.addWidget(self.next_btn)
-        bl.addSpacing(10)
-        bl.addWidget(self.pause_btn)
-        bl.addWidget(self.stop_btn)
-        bl.addStretch(1)
-        bl.addWidget(self.ts_btn)
-        bl.addWidget(self.rec_btn)
-        bl.addWidget(self.opts_btn)
-        bl.addWidget(self.cast_btn)
-        bl.addWidget(self.pop_btn)
-        bl.addWidget(self.fs_btn)
-        bl.addSpacing(6)
-        bl.addWidget(self.mute_btn)
-        bl.addSpacing(2)
-        bl.addWidget(self.vol)
+        transport.row(self, controls)
         lay.addWidget(self.bar)
         self.bar.setMouseTracking(True)
         self.bar.installEventFilter(self)
 
-        # Floating scrubber shown over the bottom of the docked video on
-        # hover, so the seek bar doesn't permanently occupy the control row.
+        # The timeline belongs to the bar. It travels with it to the mirror.
         self._seekable = False
         # What seek UI this stream uses:
         #  'vod'      - normal seek bar (movies/series/recordings)
@@ -905,16 +890,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._seek_mode = "vod"
         self._program_window = 0.0        # 'program' mode: clamp bar to N secs
         self._program_base = 0.0          # secs of the programme before this segment
-        self.seek_overlay = QWidget(self)
-        self.seek_overlay.setStyleSheet(
-            "background: rgba(16,16,20,215); border-radius: 8px;")
+        self.seek_overlay = QWidget(self.bar)
         so = QHBoxLayout(self.seek_overlay)
-        so.setContentsMargins(8, 5, 8, 5)
+        so.setContentsMargins(10, 4, 10, 0)
         so.setSpacing(8)
-        so.addWidget(self.back_btn)
         so.addWidget(self.time_lbl)
         so.addWidget(self.seek, 1)
-        so.addWidget(self.fwd_btn)
+        self.end_lbl = QLabel("", objectName="DetailMeta")
+        so.addWidget(self.end_lbl)
+        bar_layout.insertWidget(0, self.seek_overlay)
         # A programme played from the archive: back to the channel as it
         # airs, in plain sight (_sync_program_live) - it was only in the
         # timeshift menu.
@@ -926,19 +910,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.seek_overlay.setMouseTracking(True)
         self.seek_overlay.installEventFilter(self)
         self.seek.installEventFilter(self)
-        # Tab in the order the controls are seen - the scrubber over the
-        # picture, then the bar from its start - not the order they were
-        # made in (Pause went on to the scrubber, Stop came after Options).
-        chain = (self.back_btn, self.seek, self.fwd_btn, self.prev_btn, self.next_btn,
-                 self.pause_btn, self.stop_btn, self.ts_btn, self.rec_btn,
-                 self.opts_btn, self.cast_btn, self.pop_btn, self.fs_btn, self.mute_btn,
-                 self.vol)
+        chain = (self.seek, self.prog_live_btn, self.ts_btn, self.rec_btn, self.mute_btn,
+                 self.vol, self.prev_btn, self.back_btn, self.pause_btn, self.fwd_btn,
+                 self.next_btn, self.stop_btn, self.cast_btn, self.opts_btn, self.fs_btn)
         for first, second in zip(chain, chain[1:], strict=False):
             QWidget.setTabOrder(first, second)
-        self._seek_overlay_timer = QTimer(self)
-        self._seek_overlay_timer.setSingleShot(True)
-        self._seek_overlay_timer.setInterval(2500)
-        self._seek_overlay_timer.timeout.connect(self._hide_seek_overlay)
         # The timeshift live timeline auto-hides like the scrubber: it reappears
         # on mouse-move over the video (and on a keyboard step) and fades after
         # a few idle seconds, so it doesn't sit over the picture forever.
@@ -996,7 +972,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             " border: none; border-radius: 6px; }"
             "#FsControls QPushButton:hover {"
             " background: rgba(255,255,255,0.16); }")
-        fc = QHBoxLayout(self.fs_controls)
+        fc = QVBoxLayout(self.fs_controls)
         fc.setContentsMargins(8, 6, 8, 6)
         fc.setSpacing(8)
         self.fs_prev_btn = QPushButton("◀", objectName="MiniBtn")
@@ -1052,28 +1028,23 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_exit_btn = QPushButton("✕", objectName="MiniBtn")
         self.fs_exit_btn.setToolTip(tr("tooltip_exit_fullscreen"))
         self.fs_exit_btn.clicked.connect(self.exit_fullscreen.emit)
-        # One bar: Pause and Stop, the timeline, its time and the one button
-        # that opens the rest (_fs_actions at the top of its menu: the
-        # channel before and after, the next episode, the sound, recording,
-        # going back, leaving full screen). The other buttons stay made -
-        # their state is kept as ever - in a box never shown: a row of small
-        # marks beside the timeline was missed, and on some systems never
-        # drawn. Pause and Stop stay on the bar: they were missed most.
-        self._fs_off = QWidget(self.fs_controls)
-        self._fs_off.hide()
-        for b in (self.fs_prev_btn, self.fs_next_btn,
-                  self.fs_back_btn, self.fs_fwd_btn, self.fs_mute_btn, self.fs_vol,
-                  self.fs_ts_btn, self.fs_rec_btn, self.fs_exit_btn):
-            b.setParent(self._fs_off)
+        # Keep the original stop action, also used by the options menu.
+        self.fs_stop_btn.setParent(self.fs_controls)
+        self.fs_stop_btn.hide()
         self.fs_live_btn = live_button()
         self.fs_live_btn.clicked.connect(lambda: self.timeshift_seek.emit(0))
         self.fs_live_btn.hide()
-        fc.addWidget(self.fs_pause_btn)
-        fc.addWidget(self.fs_stop_btn)
-        fc.addWidget(self.fs_seek, 1)
-        fc.addWidget(self.fs_time_lbl)
-        fc.addWidget(self.fs_live_btn)
-        fc.addWidget(self.fs_opts_btn)
+        seek_line = QHBoxLayout()
+        self.fs_end_lbl = QLabel("", objectName="DetailMeta")
+        for label in (self.fs_time_lbl, self.fs_end_lbl):
+            label.setStyleSheet("color:#e8e8ed; background:transparent;")
+        self.fs_end_lbl.hide()
+        seek_line.addWidget(self.fs_time_lbl)
+        seek_line.addWidget(self.fs_seek, 1)
+        seek_line.addWidget(self.fs_end_lbl)
+        seek_line.addWidget(self.fs_live_btn)
+        fc.addLayout(seek_line)
+        transport.row(self, self.fs_controls, full=True)
         self.fs_controls.hide()
         for wdg in (self.fs_controls, self.fs_prev_btn, self.fs_next_btn,
                     self.fs_pause_btn, self.fs_stop_btn, self.fs_live_btn,
@@ -1106,21 +1077,24 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         for s in (self.vol, self.fs_vol):
             s.setFixedHeight(m)
 
-        # Map each symbol button to a drawn-icon name. -10/+30 (seek amounts)
-        # and the pop-out glyph stay as text labels; the pause/mute icons are
+        # Map each symbol button to a drawn icon. The pause/mute icons are
         # swapped live in _sync_pause_label / toggle_mute.
         self._icon_names = {
             self.prev_btn: "prev", self.next_btn: "next",
+            self.back_btn: "back10", self.fwd_btn: "forward30",
+            self.fs_back_btn: "back10", self.fs_fwd_btn: "forward30",
             self.pause_btn: "pause", self.ts_btn: "rewind",
-            self.rec_btn: "record", self.opts_btn: "options",
+            self.rec_btn: "record", self.opts_btn: "more",
             self.stop_btn: "stop", self.fs_btn: "fullscreen",
             self.mute_btn: "volume",
             self.pop_btn: "popout", self.cast_btn: "cast",
             self.fs_prev_btn: "prev", self.fs_next_btn: "next",
             self.fs_pause_btn: "pause", self.fs_stop_btn: "stop", self.fs_ts_btn: "rewind",
-            self.fs_rec_btn: "record", self.fs_opts_btn: "options",
+            self.fs_rec_btn: "record", self.fs_opts_btn: "more",
             self.fs_exit_btn: "exit", self.fs_mute_btn: "volume",
         }
+        for btn in (self.pause_btn, self.fs_pause_btn):
+            btn.setFixedSize(40, 40)
         self._icon_color = P.get("text2", "#ECECF1")
         self.refresh_icons()
 
@@ -1209,6 +1183,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._init_loading()
         # Night mode: did a stream's sound start through its filter?
         self._ld_event.connect(self._night_on_event)
+        self._ld_event.connect(self._movie_seek_event)
         # A ClearKey key that does not fit, told by the decoders.
         self._kw_init()
 
@@ -1290,6 +1265,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._mac_input_filter = _MacInputFilter(self)
 
         self.retranslate_ui()
+        self._relayout_controls()
 
     def retranslate_ui(self) -> None:
         """(Re)apply every control tooltip from the active language. Called
@@ -1408,13 +1384,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._reveal_local_buffer()
                 if self._popout_autohide:
                     self._popout_bar_timer.start()
-            return super().eventFilter(obj, event)
-        if self.seek_overlay is not None and obj in (self.seek_overlay,
-                                                     self.seek):
-            # Keep the hover scrubber alive while the pointer is on it.
-            if event.type() in (event.Type.Enter, event.Type.MouseMove,
-                                 event.Type.MouseButtonPress):
-                self._seek_overlay_timer.start()
             return super().eventFilter(obj, event)
         if obj is self.video:
             pass            # its moves: _pointer_over_picture
@@ -1673,7 +1642,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._video_swapped = True
         self._ov_surface = self.video
         self._lock_video_box()
-        for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay, self.nextup_btn,
+        for ov in (self.ts_timeline, self._stats_overlay, self.nextup_btn,
                    self.skip_btn, self.local_buffer_bar, self.stream_info_badge, self._ld_overlay,
                    self.live_badge, self.speed_badge, self.sleep_badge, self.number_badge,
                    self._blackout):
@@ -1780,8 +1749,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # visible - it stayed where the picture had been.
         if self._ld_overlay is not None and not self._ld_overlay.isHidden():
             self._place_loading()
-        if self.seek_overlay is not None and self.seek_overlay.isVisible():
-            self._place_seek_overlay()
         if self.ts_timeline.isVisible():
             self._place_ts_timeline()
         if self.local_buffer_bar.isVisible():
@@ -1789,26 +1756,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._np_place()
 
     def _relayout_controls(self) -> None:
-        """Responsive docked control bar: when the right column is dragged
-        narrow, drop the lowest-priority always-on controls - the volume
-        slider first, then the pop-out button - so the transport buttons keep their size and
-        nothing spills outside the column. The mute button stays (volume is
-        still reachable by scrolling the video or Up/Down). Leaves the
-        state-driven buttons (timeshift / record / next-episode) alone."""
-        # Use the player's own width (reliable during resizeEvent; the bar's
-        # child width can still lag the layout pass). The detail pane's minimum
-        # width (340) is sized so everything fits, so these only ever fire if
-        # the player is used somewhere narrower than that - a safety net, not
-        # the normal path. When the bar lives in the POP-OUT window (mirror
-        # mode) size against that window instead - keying off the narrow
-        # docked pane hid the volume slider inside a wide pop-out.
-        if self.bar.parent() is self:
-            w = self.width()
-        else:
-            host = self.bar.parentWidget()
-            w = host.width() if host is not None else self.width()
-        self.vol.setVisible(w >= 330)
-        self.pop_btn.setVisible(w >= 315)
+        host = self.bar.parentWidget()
+        width = host.width() if host is not None else self.width()
+        transport.arrange(self, width)
 
     # -- playback defaults -----------------------------------------------------
 
@@ -2564,6 +2514,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._joined_movie = not source and local_movie
         self._own_movie_position = False
         self.movie_seek = 0
+        self._movie_seek_requested = self._movie_seek_seen = 0
         local_opts = {} if web else buffer_options(opened)
         if self._joined_movie and url.endswith(".mkv"):
             # The file's final cues may be outside the host's read window.
@@ -2713,10 +2664,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # -- seeking ---------------------------------------------------------------
 
     def _seek_widgets(self):
-        # Only the fullscreen scrubber set; the docked scrubber lives in the
-        # hover overlay, whose whole container is shown/hidden instead.
-        return (self.fs_seek, self.fs_time_lbl, self.fs_back_btn,
-                self.fs_fwd_btn)
+        return self.fs_seek, self.fs_time_lbl, self.fs_end_lbl
 
     def _hide_seek_ui(self) -> None:
         for wdg in self._seek_widgets():
@@ -2744,7 +2692,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                     self._own_movie_position = True
                 return
             m.command("seek", seconds, "absolute")
-            self.movie_seek = getattr(self, "movie_seek", 0) + 1
+            self._movie_seek_requested = getattr(self, "_movie_seek_requested", 0) + 1
         except Exception:
             pass
 
@@ -2772,9 +2720,23 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._do_seek(int(self.playback_position() + seconds))
                 return
             m.command("seek", seconds)
-            self.movie_seek = getattr(self, "movie_seek", 0) + 1
+            self._movie_seek_requested = getattr(self, "_movie_seek_requested", 0) + 1
         except Exception:
             pass
+
+    def _movie_seek_event(self, name: str, _value: object) -> None:
+        """Publish a deliberate jump only once mpv has started at its target.
+
+        Immediately after the command both the old position and seeking=false
+        can still be observed. A follower would consume the new counter too
+        soon. Reuse mpv's ordered events, delivered on the window thread.
+        """
+        if name == "seek":
+            self._movie_seek_seen = getattr(self, "_movie_seek_requested", 0)
+        elif name == "playback-restart":
+            seen = getattr(self, "_movie_seek_seen", 0)
+            if seen and seen == self._movie_seek_requested:
+                self.movie_seek = seen
 
     def follow_movie_seek(self, seconds: float) -> None:
         """Only the joined, read-only relay. A viewer who has taken control
@@ -2820,16 +2782,19 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if paused == getattr(self, "_paused", None):
             return
         self._paused = paused
+        card = self._np_card
+        if card and card.controls and card.showing and card.showing.music:
+            card.controls.paused(paused)
         name = "play" if paused else "pause"
-        icon = _control_icon(name, self._icon_color, self.ICON_PX)
-        self.pause_btn.setIcon(icon)
-        self.fs_pause_btn.setIcon(icon)
+        transport.pause_icon(self, name, P)
         self._name_pause()
         # Paused, the loading indicator gives way to the play button; going
         # on, it comes back while the stream is still on its way.
         self._ld_refresh()
-        # The big centre button stays up while paused and fades once playing.
-        self._reveal_center()
+        if paused:
+            self._reveal_center()
+        else:
+            self.center_btn.hide()
         # Drawn into the picture now: in full screen the window's own paint
         # never comes on some desktops (GNOME), and the bar kept its Pause.
         changed = getattr(self.video, "overlays_changed", None)
@@ -2847,8 +2812,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         menu = QMenu(anchor.window())
         if anchor is self.fs_opts_btn:
             # Full screen's one bar: what left it, first.
+            menu.addAction(tr("tooltip_stop_playback"), self.fs_stop_btn.click)
             self._fs_actions(menu)
-            menu.addSeparator()
+        else:
+            transport.actions(self, menu)
+        menu.addSeparator()
         self.populate_options_menu(menu)
         # On macOS a menu shown over the layer-backed GL video bleeds through
         # (the video keeps repainting behind the non-native popup); force it to
@@ -3230,7 +3198,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # One's own music: the next song handed to mpv, or on to it; the
         # words sung now, where Now playing shows them (media/now_playing.py).
         self._gl_poll(m)
-        self._np_tick(pos)
+        self._np_tick(pos, dur)
         if getattr(self, "_sub_rule", None) is not None:
             self._apply_sub_rule(m)
         if self._ttx_pending:
@@ -3309,6 +3277,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self.fs_seek.setValue(int(min(
                     self._dvr_span, max(0, (pos or 0) - local_window.start))))
             self.fs_time_lbl.setText(self.local_buffer_time.text())
+            self.fs_end_lbl.clear()
             for widget in self._seek_widgets():
                 widget.show()
             self._sync_fs_controls_width(True)
@@ -3332,19 +3301,17 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._seek_mode == "program" and self._program_window > 1:
             dur = self._program_window
             pos = max(0.0, min(self._program_base + (pos or 0.0), dur))
-        text = f"{_format_time(pos)} / {_format_time(dur)}"
-        # Keep both scrubbers' values current; the docked one lives in the
-        # hover overlay (shown on mouse-over), the other in the fullscreen
-        # overlay. Only the fullscreen widgets are force-shown here.
-        for slider, label in ((self.seek, self.time_lbl),
-                              (self.fs_seek, self.fs_time_lbl)):
-            label.setText(text)
+        for slider, label, end in ((self.seek, self.time_lbl, self.end_lbl),
+                                   (self.fs_seek, self.fs_time_lbl, self.fs_end_lbl)):
+            label.setText(_format_time(pos))
+            end.setText(_format_time(dur))
             if not slider.dragging:
                 slider.setMaximum(int(dur))
                 slider.setValue(int(pos or 0))
-        for w in (self.fs_seek, self.fs_time_lbl,
-                  self.fs_back_btn, self.fs_fwd_btn):
-            w.setVisible(True)
+        for w in self._seek_widgets():
+            w.show()
+        if not self._fs_ui and not getattr(self, "_song_transport", False):
+            self._show_seek_overlay()
         self._sync_fs_controls_width(True)
 
     def _sync_fs_controls_width(self, seek_shown: bool) -> None:
@@ -3405,26 +3372,26 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         colour. Called at construction and again when the theme changes so
         the icons stay legible in light and dark themes."""
         self._icon_color = P.get("text2", "#ECECF1")
-        size = QSize(self.ICON_PX, self.ICON_PX)
+        transport.style(self, P)
         for btn, name in self._icon_names.items():
+            px = 25 if name in ("prev", "next", "back10", "forward30") else 20
+            size = QSize(px, px)
             colour = ("#FF5C5C" if name == "record"
                       else "#F2B01E" if name == "rewind"   # amber timeshift
-                      else self._icon_color)
+                      else "#F5F5FA" if self.fs_controls.isAncestorOf(btn) else self._icon_color)
             btn.setText("")
-            btn.setIcon(_control_icon(name, colour, self.ICON_PX))
+            btn.setIcon(_control_icon(name, colour, px))
             btn.setIconSize(size)
         # Reassert the pause/mute icons to match current state.
-        self._sync_pause_label(bool(getattr(self, "_paused", False)))
+        transport.pause_icon(self, "play" if getattr(self, "_paused", False) else "pause", P)
         self._apply_mute_icon()
         if self._ld_overlay is not None:
             self._ld_overlay.update()  # it reads the palette as it draws
 
     def _apply_mute_icon(self) -> None:
-        icon = _control_icon(
-            "mute" if getattr(self, "_muted", False) else "volume",
-            self._icon_color, self.ICON_PX)
-        self.mute_btn.setIcon(icon)
-        self.fs_mute_btn.setIcon(icon)
+        name = "mute" if getattr(self, "_muted", False) else "volume"
+        self.mute_btn.setIcon(_control_icon(name, self._icon_color, 20))
+        self.fs_mute_btn.setIcon(_control_icon(name, "#F5F5FA", 20))
         words = tr("mv_unmute") if getattr(self, "_muted", False) else tr("mv_mute")
         self.mute_btn.setAccessibleName(words)
         self.fs_mute_btn.setAccessibleName(words)

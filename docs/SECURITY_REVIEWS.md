@@ -1913,7 +1913,22 @@ replay and repeated requests for a live session.
 
 The optional seek counter belongs only to the current authorised provider
 buffer and is bounded on both sides. A client checks playback, pairing and
-profile again when the reply arrives. The seek runs only on the joined
+profile again when the reply arrives. The existing player events confirm
+the new playhead before the counter changes. The seek runs only on the joined
 loopback relay, whose misses cannot open the provider. Local viewer actions
 opt out for that title. Tested anonymous, child, private and expired-buffer
 reads, concurrent viewers, stale replies and a viewer keeping their place.
+
+## December 2026 - music favorites and playback controls
+
+The paired music API checks sharing, adult access and the selected server
+profile before reading its favorites. It maps only visible songs to opaque
+ids. Writes resolve one shared track and preserve unshared entries. The
+bounded list uses the playlist lock and is excluded from settings sync.
+Tests cover authentication, child and hidden tracks, no selected viewer,
+idempotent changes and a phone update while a local queue is playing.
+The music sidebar reads the active profile’s lists as plain text and clears
+them for child profiles. Picking a list leaves playback and the queue alone.
+The playback controls and wrapping settings buttons invoke existing local
+actions. Screenshot generation uses demo clips and a generated album.
+No new external service, provider request or telemetry was added.

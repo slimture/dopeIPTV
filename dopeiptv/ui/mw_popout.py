@@ -325,10 +325,9 @@ class _PopoutMixin:
         self._mirror_click_timer.setSingleShot(True)
         self._mirror_click_timer.setInterval(QApplication.doubleClickInterval())
         self._mirror_click_timer.timeout.connect(self._popout_toggle_pause)
-        # Visible control: a centre play/pause disc revealed on pointer
-        # movement (matches the docked player); the right-click menu carries
-        # the rest. A child of the pop-out window - the mirror surface is never
-        # reparented, so an overlay here is safe.
+        # Show a Play disc only while paused. Keep the mirror surface in
+        # place and make the button a child of the window, like the bar.
+        from ..media.control_icons import _control_icon
         btn = QPushButton(win)
         btn.setObjectName("CenterPlay")
         btn.setFixedSize(72, 72)
@@ -340,11 +339,11 @@ class _PopoutMixin:
         btn.clicked.connect(self._popout_toggle_pause)
         btn.hide()
         self._popout_center = btn
-        self._popout_center_paused = None   # fresh button: no glyph on it yet
-        self._popout_center_timer = QTimer(self)
-        self._popout_center_timer.setSingleShot(True)
-        self._popout_center_timer.setInterval(2500)
-        self._popout_center_timer.timeout.connect(self._maybe_hide_popout_center)
+        btn.setIcon(_control_icon("play", "#FFFFFF", 30))
+        btn.setIconSize(QSize(30, 30))
+        # A keyboard or remote resume can happen without a mouse move.
+        # Qt disconnects this slot when the window deletes its button.
+        self.player.paused_changed.connect(btn.hide)
         # Frameless windows have no grips, so the video's own edges are the
         # resize handles (see _popout_resize_edges).
         self._popout_resize = None
@@ -360,57 +359,29 @@ class _PopoutMixin:
         win.show()
         win.raise_()
         mirror.show()
-        self._reveal_popout_center()   # a first hint that it's interactive
+        self._reveal_popout_center()
         self._popout_cursor_timer.start()
 
     def _popout_toggle_pause(self) -> None:
         self.player.toggle_pause()
         self._reveal_popout_center()
 
-    def _popout_center_icon(self, paused: bool):
-        """The two centre glyphs, drawn once. They were redrawn from scratch on
-        every pointer event - a fresh antialiased pixmap per mouse report."""
-        icons = getattr(self, "_popout_center_icons", None)
-        if icons is None:
-            from ..media.embedded import _control_icon
-            icons = self._popout_center_icons = {
-                True: _control_icon("play", "#FFFFFF", 30),
-                False: _control_icon("pause", "#FFFFFF", 30)}
-        return icons[paused]
-
     def _reveal_popout_center(self) -> None:
-        """Flash the centre play/pause disc. Called from the pointer-move
-        handler, so - like the docked player's _reveal_center - it touches the
-        widget only when something actually changed: every setIcon, move and
-        raise_ here dirties the mirror underneath, and over a maximized video
-        each of those repaints costs a slice of a full-surface video blit."""
+        """Leave the picture clear while the controls show on a move."""
         btn = getattr(self, "_popout_center", None)
         win = self._popout_win
         if btn is None or win is None:
             return
+        card = getattr(self.player, "_np_card", None)
         paused = bool(getattr(self.player, "_paused", False))
-        loading = getattr(self.player, "loading_shown", None)
-        if not paused and callable(loading) and loading():
-            return      # the player's loading indicator has the centre
-        if paused is not getattr(self, "_popout_center_paused", None):
-            self._popout_center_paused = paused
-            btn.setIcon(self._popout_center_icon(paused))
-            btn.setIconSize(QSize(30, 30))
+        if not paused or (card and card.showing and card.showing.music):
+            btn.hide()
+            return
         if not btn.isVisible():
             btn.move((win.width() - btn.width()) // 2,
                      (win.height() - btn.height()) // 2)
             btn.show()
             btn.raise_()
-        # While paused it stays up; while playing it fades after a short idle.
-        if paused:
-            self._popout_center_timer.stop()
-        else:
-            self._popout_center_timer.start()
-
-    def _maybe_hide_popout_center(self) -> None:
-        btn = getattr(self, "_popout_center", None)
-        if btn is not None and not getattr(self.player, "_paused", False):
-            btn.hide()
 
     def _popout_cursor_activity(self) -> None:
         """A mirror move: restore the cursor and re-arm the idle-hide."""
@@ -474,8 +445,6 @@ class _PopoutMixin:
         if getattr(self, "_popout_mirror", None) is None:
             return
         p = self.player
-        if p.seek_overlay is not None and p.seek_overlay.isVisible():
-            p._place_seek_overlay()
         if p.ts_timeline.isVisible():
             p._place_ts_timeline()
         if p._stats_overlay.isVisible():
@@ -550,8 +519,7 @@ class _PopoutMixin:
                 if handle is not None:
                     handle.startSystemMove()
             return
-        # Idle pointer over the video flashes the centre play/pause disc and
-        # the seek bar / timeshift timeline (whichever applies), and brings the
+        # Idle pointer over the video reveals the timeline and brings the
         # cursor back. The edge cursor is applied after that restore, which
         # unsets whatever shape the mirror was carrying.
         self._popout_cursor_activity()
@@ -657,8 +625,7 @@ class _PopoutMixin:
             g = (getattr(self, "_popout_fs_geo", None) or win.geometry()) \
                 if win.isFullScreen() else win.geometry()
             self._popout_keep_geometry(g)
-            for tname in ("_popout_center_timer", "_mirror_click_timer",
-                          "_popout_cursor_timer"):
+            for tname in ("_mirror_click_timer", "_popout_cursor_timer"):
                 t = getattr(self, tname, None)
                 if t is not None:
                     t.stop()

@@ -1,12 +1,8 @@
 """Full screen's one bar, and every move over the picture bringing up what
 a move brings up (media/embedded.py, media/player_overlays.py).
 
-- One bar: Pause and Stop, the timeline, its time (LIVE over a programme
-  played from the archive) and the one button that opens the rest; what left the bar is at the top of that button's
-  menu (the channel before and after, the next episode, the sound and its
-  level, recording and going back where the stream has them, leaving full
-  screen). The other buttons stay made, their state kept, in a box never
-  shown. Full screen's Stop is the bar's own Stop, then out of full screen.
+- A centred transport row and a timeline above it. Full screen's Stop
+  is in the options menu and uses the docked Stop, then exits full screen.
 - A catch-up channel's DVR row and timeline take turns over that bar with
   their switch, as in the window - the choice was gone in full screen.
 - A real move of the pointer over the picture, whatever widget is under
@@ -44,11 +40,12 @@ p.resize(960, 540)
 p.show()
 app.processEvents()
 
-# 1. One bar: Pause and Stop, the timeline, its time and the options button.
+# 1. The timeline sits over a separate row of centred controls.
 lay = p.fs_controls.layout()
-inside = [lay.itemAt(i).widget() for i in range(lay.count())]
-assert inside == [p.fs_pause_btn, p.fs_stop_btn, p.fs_seek, p.fs_time_lbl,
-                  p.fs_live_btn, p.fs_opts_btn], inside
+seek_line = lay.itemAt(0).layout()
+assert [seek_line.itemAt(i).widget() for i in range(seek_line.count())] == [
+    p.fs_time_lbl, p.fs_seek, p.fs_end_lbl, p.fs_live_btn]
+assert lay.itemAt(1).layout().columnStretch(0) == lay.itemAt(1).layout().columnStretch(2) == 1
 # LIVE over a programme played from the archive alone - on full screen's bar
 # and on the scrubber over the picture - and it asks for the channel as it airs.
 assert p.fs_live_btn.isHidden() and p.prog_live_btn.isHidden()
@@ -67,14 +64,28 @@ for mode in ("live", "timeline", "vod"):
 assert p.fs_stop_btn.accessibleName() == tr("tooltip_stop_playback")
 assert p.fs_pause_btn.accessibleName() in (tr("btn_pause"), tr("btn_play"))
 assert not p.fs_pause_btn.icon().isNull() and not p.fs_stop_btn.icon().isNull()
-retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_back_btn,
-           p.fs_fwd_btn, p.fs_mute_btn, p.fs_vol, p.fs_ts_btn, p.fs_rec_btn, p.fs_exit_btn)
-assert all(b.parentWidget() is p._fs_off for b in retired)
-assert p._fs_off.isHidden() and not p._fs_off.isWindow()
-# Their state is kept as ever - shown is never on screen.
+buttons = (p.fs_prev_btn, p.fs_next_btn, p.fs_back_btn, p.fs_fwd_btn,
+           p.fs_mute_btn, p.fs_vol, p.fs_ts_btn, p.fs_rec_btn, p.fs_exit_btn)
+assert all(p.fs_controls.isAncestorOf(b) and not b.isWindow() for b in buttons)
+p.current_url = "http://x/movie.mp4"
+for width in (360, 540, 960):
+    p.resize(width, 540)
+    for mode in ("live", "vod"):
+        p.set_seek_mode(mode)
+        p.rec_btn.setVisible(mode == "live")
+        p.ts_btn.setVisible(mode == "live")
+        app.processEvents()
+        assert p.prev_btn.isVisible() == (mode == "live")
+        assert p.back_btn.isVisible() == (mode == "vod")
+        assert abs(p.pause_btn.mapTo(p.bar, p.pause_btn.rect().center()).x() - p.bar.width() / 2) <= 2
+        p.set_fullscreen_ui(True)
+        app.processEvents()
+        assert p.fs_prev_btn.isVisible() == (mode == "live")
+        assert p.fs_back_btn.isVisible() == (mode == "vod")
+        assert abs(p.fs_pause_btn.mapTo(p, p.fs_pause_btn.rect().center()).x() - p.width() / 2) <= 2
+        p.set_fullscreen_ui(False)
+p.current_url = None
 p.set_next_available(True)
-assert not p.fs_next_btn.isHidden() and not p.fs_next_btn.isVisible()
-assert not any(b.isWindow() for b in retired)
 # No ⏭ of its own beside ▶ (#66): ▶ goes to the next episode or queued file.
 assert not hasattr(p, "nextep_btn") and not hasattr(p, "fs_nextep_btn")
 # Every bar floating on the picture names the time under the pointer beside
@@ -160,15 +171,35 @@ assert order == ["stop", "left"], order
 
 # 3. A move over the picture brings the controls up, whatever is under it.
 p._fs_ui = True
+p.current_url = "file:///test.mp4"
+p._paused = False
 p.fs_controls.hide()
 p._pointer_over_picture()
 assert not p.fs_controls.isHidden()
+assert p.center_btn.isHidden()  # only one Pause on hover
+p._video_single_click()
+assert not p.center_btn.isHidden()
+p.center_btn.hide()
+p.current_url = None
 assert p._overlay_timer.isActive()
 # Up already: only its fade again (no re-placing on every move).
 placed = []
 p._place_overlay = lambda: placed.append(1)
 p._pointer_over_picture()
 assert not placed
+
+# The Mac fullscreen mirror does not reparent the player. A move over
+# any of its overlays must reveal the real bar, even without a click or
+# a video_mouse_move signal from the native view.
+p._fs_ui = p._popout_mode = False
+p._mirror = p._ov_surface
+p._popout_autohide = True
+p.bar.hide()
+p._mac_input_filter._last_at = None
+p._mac_input_filter._pointer_moved(p._mirror.mapToGlobal(p._mirror.rect().center()))
+assert not p.bar.isHidden() and p._popout_bar_timer.isActive()
+p._mirror = None
+p._fs_ui = True
 
 # 4. The app-wide filter tells a real move over the picture - once.
 told = []

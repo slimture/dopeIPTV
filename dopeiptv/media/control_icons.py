@@ -131,6 +131,44 @@ def _control_icon(name: str, color: str, px: int = 28) -> QIcon:
             p.drawArc(QRectF(ox - r, oy - r, 2 * r, 2 * r), 0, 90 * 16)
         fill()
         p.drawEllipse(QPointF(ox + span * 0.03, oy - span * 0.03), S * 0.04, S * 0.04)
+    elif name in ("star", "starred"):
+        import math
+        stroke(S * 0.075)
+        if name == "starred":
+            p.setBrush(col)
+        polygon = QPolygonF()
+        for i in range(10):
+            angle = i * math.pi / 5
+            r = S * (0.23 if i % 2 else 0.45)
+            polygon.append(QPointF(midx + r * math.sin(angle), S * 0.54 - r * math.cos(angle)))
+        p.drawPolygon(polygon)
+    elif name == "playlist_add":
+        stroke(S * 0.085)
+        for y, end in ((0.22, 0.82), (0.46, 0.48), (0.70, 0.40)):
+            p.drawLine(QPointF(S * 0.12, S * y), QPointF(S * end, S * y))
+        p.drawLine(QPointF(S * 0.56, S * 0.68), QPointF(S * 0.91, S * 0.68))
+        p.drawLine(QPointF(S * 0.735, S * 0.505), QPointF(S * 0.735, S * 0.855))
+    elif name == "more":
+        fill()
+        for x in (0.18, 0.5, 0.82):
+            p.drawEllipse(QPointF(S * x, midy), S * 0.083, S * 0.083)
+    elif name in ("back10", "forward30"):
+        p.save()
+        if name == "forward30":
+            p.translate(S, 0)
+            p.scale(-1, 1)
+        stroke(S * 0.065)
+        p.drawArc(QRectF(S * .16, S * .19, S * .68, S * .68), 123 * 16, -292 * 16)
+        p.drawPolyline(QPolygonF([QPointF(S * .29, S * .09), QPointF(S * .29, S * .29),
+                                  QPointF(S * .48, S * .29)]))
+        p.restore()
+        font = p.font()
+        font.setPixelSize(round(S * .34))
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(col)
+        p.drawText(QRectF(0, .04 * S, S, S), Qt.AlignmentFlag.AlignCenter,
+                   "10" if name == "back10" else "30")
     elif name == "options":
         rows = (T, midy, B)
         knobs = (R - w * 0.18, L + w * 0.22, R - w * 0.34)
