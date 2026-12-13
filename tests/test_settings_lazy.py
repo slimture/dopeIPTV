@@ -163,7 +163,9 @@ nerd.install(s)
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
+from dopeiptv.services import server_library
 from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.set_library import FolderRows
 from dopeiptv.ui.settings_ui import SettingsShell, ToggleSwitch
 from dopeiptv.ui.source_page import Origin
 
@@ -221,6 +223,15 @@ def first(self):
     shell = self.findChild(SettingsShell)
     assert [p.key for p in shell.pages if p.built] == ["playback"], [p.key for p in shell.pages if p.built]
     assert len(self.findChildren(QWidget)) < 900, len(self.findChildren(QWidget))
+    # Even with sharing off, a saved folder used to show as a window of
+    # its own while Home server was built (GNOME's spinning pointer).
+    folders = [server_library.Shared(tmp, False)]
+    s.setValue(server_library.K_FOLDERS, server_library.folders_text(folders))
+    shell.show_page("home_server")
+    app.processEvents()
+    rows = page(shell, "home_server").findChild(FolderRows)
+    assert rows.folders == folders and not rows.isVisible()
+    assert not stray, stray
     shell.show_page("audio")
     assert page(shell, "audio").built
     box = switch_named(self, tr("setting_sub_box"))

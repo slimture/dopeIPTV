@@ -70,6 +70,7 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     app.processEvents()
     assert lib.add.isVisibleTo(page)
     assert lib.state.text() == i18n.tr("srv_lib_none")
+    assert not lib.rows.isVisibleTo(page)
 
     films = tmp_path / "Films"
     kids = tmp_path / "Kids"
@@ -78,6 +79,7 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     picks = iter([str(films), str(kids), str(films)])
     monkeypatch.setattr(file_pick, "folder", lambda *a, **k: next(picks))
     lib.add.click()
+    assert lib.rows.isVisibleTo(page)
     lib.add.click()
     lib.add.click()                   # the same folder again: once
     assert [f.path for f in lib.rows.folders] == [str(films), str(kids)]
@@ -96,6 +98,9 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     app.processEvents()
     lib(put)
     assert [f.path for f in sl.shared_of(settings)] == [str(kids)]
+    lib.rows.lines()[0].remove.click()
+    app.processEvents()
+    assert not lib.rows.isVisibleTo(page)
     shell.close()
 
 

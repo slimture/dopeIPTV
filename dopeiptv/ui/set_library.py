@@ -95,7 +95,6 @@ class FolderRows(QWidget):
                 w.deleteLater()
         for i, f in enumerate(self.folders):
             self._lay.addWidget(self._line(i, f))
-        self.setVisible(bool(self.folders))
 
     def _line(self, i: int, f: Any) -> QWidget:
         w = QWidget()
@@ -178,6 +177,8 @@ def card(ctx: SettingsContext, page: Any,
 
     c.shown_if(switch_row, base)
     c.shown_if(state.parentWidget(), lambda: sharing() and bool(state.text()))
+    # The card alone shows the list. During construction FolderRows has
+    # no parent yet, so showing it there would create a separate window.
     c.shown_if(rows_row, lambda: sharing() and bool(rows.folders))
     c.shown_if(said.parentWidget(), lambda: sharing() and bool(said.text()))
     c.shown_if(add_row, sharing)
