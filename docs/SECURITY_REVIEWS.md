@@ -1932,3 +1932,31 @@ them for child profiles. Picking a list leaves playback and the queue alone.
 The playback controls and wrapping settings buttons invoke existing local
 actions. Screenshot generation uses demo clips and a generated album.
 No new external service, provider request or telemetry was added.
+
+## December 2026 - Music artwork, compact queue and full-screen overlays
+
+The existing online album art setting also applies to Music and the paired
+cover route. No address or search term comes from an API parameter. A
+shared track passes the same access checks as before. After a local miss,
+only artist and album tags go to iTunes Search. Missing, path-like and
+overlong tags are ignored. Offline and private playbacks suppress searches.
+Search uses verified HTTPS, no redirects, a size and depth limit, bounded
+concurrency, rate and caches, and no query in error logs. The match needs
+both names and an HTTPS image on Apple's artwork host. A paired client
+receives a size-limited, re-encoded JPEG. A mocked search and paired TLS
+test exercise source precedence, disabling search and cache behaviour.
+
+The queue preference is a local boolean. Its next-song label is plain
+text. The channel info box follows geometry only. Subtitle direction uses
+an mpv rendering option and local Unicode handling. Neither opens a stream
+or changes the source subtitle file. Tested at different player sizes,
+with both rewind rows, and with Swedish and Arabic subtitle tracks.
+
+The server saves track metadata in the private app cache under the
+server's keyed folder ID. The bounded index is only a hint for tags.
+The current walk and on-disk containment check still decide which files
+can appear. Cached cover paths are ignored. Sharing and profile checks
+are unchanged. A restart test removes one song, changes another and
+counts the reads. Desktop tests cover re-entering Music while the index
+loads and toggling a star without playing or changing the selected track.
+The buttons use the same local profile and paired favorites store.

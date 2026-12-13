@@ -1,4 +1,4 @@
-"""Artwork for a paired device's library. Only an authorised film or show
+"""Artwork for a paired device's library. Only an authorised film, show or song
 can lead here. Never use a client's search words, file name or URL. The
 desktop cache is read only, and only a re-encoded picture leaves the server.
 """
@@ -79,6 +79,35 @@ class Artwork:
         self._matches: OrderedDict[str, tuple[float, Match]] = OrderedDict()
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._busy: dict[str, threading.Event] = {}
+
+    def album(self, api: Any, path: str, tags: dict, side: int) -> bytes | None:
+        from ..providers import album_art
+
+        def enabled() -> bool:
+            with api.store.lock:
+                return api.store.settings.value("music_art_online", "true") == "true"
+
+        if not enabled():
+            return None
+        url = album_art.lookup(path, tags)
+        if not url or not enabled() or not album_art.allowed(path):
+            return None
+        with self._lock:
+            if url in self._pictures:
+                self._pictures.move_to_end(url)
+                return self._pictures[url]
+        try:
+            image = _jpeg(url, side, True)
+        except Exception as e:
+            log.debug("server: album picture unavailable (%s)", type(e).__name__)
+            return None
+        if image and enabled() and album_art.allowed(path):
+            with self._lock:
+                self._pictures[url] = image
+                if len(self._pictures) > PICTURES:
+                    self._pictures.popitem(last=False)
+            return image
+        return None
 
     def source(self, api: Any) -> Source:
         from .coverart import OFF, tmdb_choice

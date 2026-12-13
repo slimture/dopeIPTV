@@ -17,7 +17,9 @@ _DROP = dict.fromkeys(map(ord, _MARKS))
 
 
 def _has_rtl_letter(line: str) -> bool:
-    return any(unicodedata.bidirectional(c) in ("R", "AL") for c in line)
+    # RLM and ALM themselves have direction R/AL. A control character is
+    # not evidence that the line contains Hebrew or Arabic letters.
+    return any(c.isalpha() and unicodedata.bidirectional(c) in ("R", "AL") for c in line)
 
 
 def strip_stray_marks(text: str) -> str:

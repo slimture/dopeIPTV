@@ -288,7 +288,7 @@ def _from_row(r: Any) -> Track | None:
     return Track(path=path, title=words[0] or _text(os.path.basename(path)), artist=words[1],
                  album=words[2], albumartist=words[3], track=_whole(r[5], 9999),
                  disc=_whole(r[6], 99), year=year, length=length, compilation=r[9] == 1,
-                 size=_whole(r[10], 1 << 50), mtime=_whole(r[11], 1 << 40))
+                 size=_whole(r[10], 1 << 50), mtime=_whole(r[11], (1 << 63) - 1))
 
 
 def parse(text: str | bytes) -> tuple[list[Track], dict[str, str]]:

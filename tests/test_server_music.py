@@ -18,6 +18,41 @@ served = base.served
 ROOT = "/api/v1/music/"
 
 
+def test_new_shelf_reuses_tags_only_for_files_still_in_the_share(tmp_path, monkeypatch):
+    from dopeiptv.core import app_folders, audiotags
+    from dopeiptv.services import server_music
+
+    monkeypatch.setattr(app_folders, "cache", lambda: str(tmp_path / "cache"))
+    folder = tmp_path / "Music"
+    folder.mkdir()
+    files = [folder / f"{n}.flac" for n in range(10)]
+    for path in files:
+        path.write_bytes(b"song")
+    reads = []
+
+    def probe(path):
+        reads.append(path)
+        return audiotags.Probe({"title": f"Title {len(reads)}"})
+
+    monkeypatch.setattr(audiotags, "probe", probe)
+
+    def restart():
+        shelf = sl.Shelf(None, sl.LibIds(b"test"))
+        share = shelf._folder_of(sl.Shared(str(folder), False))
+        return [t for t, _ in server_music.scan(shelf, share, {"audio_paths": list(map(str, files))})]
+
+    original = restart()
+    assert len(original) == len(reads) == 10
+    reads.clear()
+    assert restart() == original and not reads
+    files[0].unlink()
+    files[1].write_bytes(b"new metadata")
+    modified = restart()
+    assert reads == [str(files[1])]
+    assert modified[0].title == "Title 1" and modified[1:] == original[2:]
+    assert len(modified) == 9
+
+
 def test_enable_music_in_an_existing_share_while_reading_tags(served, tmp_path, monkeypatch):
     """A phone can open Music as soon as the server advertises it."""
     from dopeiptv.core import audiotags
@@ -113,6 +148,46 @@ def songs(served, tmp_path):
     settings.setValue(sl.K_MUSIC, "true")
     _walked(api, lambda s: s.music is not None)
     return api, c, settings, folder
+
+
+def test_album_cover_on_paired_tls_prefers_local_then_tags_then_server_search(songs, monkeypatch):
+    from dopeiptv.core import audiotags
+    from dopeiptv.providers import album_art
+    from dopeiptv.services import server_art, server_lineup
+
+    api, c, settings, folder = songs
+    cover = c.call("GET", ROOT + "albums")[2]["items"][0]["cover"]
+    assert cover.startswith(ROOT + "tracks/")
+    lookups, images = [], []
+    tags = {"artist": "A", "album": "Record"}
+    url = "https://is2-ssl.mzstatic.com/image/thumb/Music1/ab/600x600bb.jpg"
+
+    def search(path, fields):
+        lookups.append((path, fields))
+        return url
+
+    def jpeg(address, side, online):
+        images.append(address)
+        return server_lineup.to_picture(PNG, side, "JPEG")
+
+    monkeypatch.setattr(album_art, "lookup", search)
+    monkeypatch.setattr(server_art, "_jpeg", jpeg)
+    assert _get(api, c.token, cover)[0] == 200
+    (folder / "cover.png").unlink()
+    _walked(api, lambda s: s.music and all(not it.picture for it in s.music.files.values()))
+    monkeypatch.setattr(audiotags, "read_tags", lambda path, want_cover: (tags, PNG))
+    assert _get(api, c.token, cover)[0] == 200
+    monkeypatch.setattr(audiotags, "read_tags", lambda path, want_cover: (tags, None))
+    settings.setValue("music_art_online", "false")
+    assert _get(api, c.token, cover)[0] == 404
+    assert not lookups and not images
+    settings.setValue("music_art_online", "true")
+    for _ in range(2):
+        status, headers, data = _get(api, c.token, cover)
+        assert status == 200 and headers["Content-Type"] == "image/jpeg" and data.startswith(b"\xff\xd8")
+    assert lookups[0][1] == tags and images == [url]
+    settings.setValue("music_art_online", "false")
+    assert _get(api, c.token, cover)[0] == 404
 
 
 def test_music_catalogue_and_private_folders(songs):
@@ -217,10 +292,12 @@ def test_music_lists_belong_to_the_chosen_server_viewer(songs):
 
 def test_playlist_can_be_sorted_by_track_artist_without_reordering_it(songs, monkeypatch):
     from dopeiptv.core import audiotags
-    api, c, _settings, _folder = songs
+    api, c, _settings, folder = songs
     artists = {"01": "Zoe", "02": "Anna", "03": "Kim"}
     monkeypatch.setattr(audiotags, "probe", lambda path: audiotags.Probe(
         {"artist": artists[os.path.basename(path)[:2]], "albumartist": "Collection"}))
+    for track in folder.glob("*.flac"):
+        track.write_bytes(track.read_bytes() + b"changed tags")
     _walked(api, lambda s: s.music and any(t["artist"] == "Zoe" for t in s.music.rows["tracks"].values()))
     assert c.call("PUT", "/api/v1/viewer", {"profile": "me"})[0] == 200
     ids = [r["id"] for r in c.call("GET", ROOT + "tracks?sort=track")[2]["items"]]

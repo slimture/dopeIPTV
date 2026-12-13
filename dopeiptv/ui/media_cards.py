@@ -1665,10 +1665,15 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
             p.drawText(lr, int(line_align), QFontMetrics(lf).elidedText(
                 card.line, Qt.TextElideMode.ElideRight, lr.width()))
 
+    def _row_content(self, p, rect, card, rtl):
+        """Room left for the row after any trailing action."""
+        return rect
+
     def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected) -> None:
         v = self._view
         ground = paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover,
                                    selected)
+        rect = self._row_content(p, rect, card, rtl)
         pills = card_pills(card, playing)
         parts = list_parts(rect, v.list_picture, pills_width(pills) if pills else 0, rtl,
                            v.list_scale)

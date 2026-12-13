@@ -145,6 +145,12 @@ p.set_now_playing(NowPlaying("Song", ["Artist", "Album"], coming="Next",
                              following=tuple(str(n) for n in range(50)), music=True))
 app.processEvents()
 controls = p._np_card.controls
+assert controls.tracks.isHidden() and controls.preview.isVisible()
+assert "Next" in controls.preview.text()
+compact_y = controls.pause.y()
+controls.upcoming.click()
+assert controls.preview.isHidden() and controls.pause.y() < compact_y
+assert settings.value("music_queue_open") == "true"
 viewport = controls.tracks.viewport()
 bar = controls.tracks.verticalScrollBar()
 assert viewport.isVisible() and bar.maximum() > 0 and p.wheel_can_seek()
@@ -199,6 +205,13 @@ assert controls.verses.isVisible() and controls.tracks.isHidden()
 assert controls.verses.currentIndex().row() == 1
 controls.upcoming.click()
 assert controls.tracks.isVisible() and controls.verses.isHidden()
+controls.upcoming.click()
+assert controls.tracks.isHidden() and controls.preview.isVisible()
+assert settings.value("music_queue_open") == "false"
+controls.lyrics.click()
+assert controls.verses.isVisible() and controls.preview.isHidden()
+controls.lyrics.click()
+assert controls.verses.isHidden() and controls.preview.isVisible()
 QTest.mouseClick(controls.star, Qt.MouseButton.LeftButton)
 assert actions[-1] == ("star", -1)
 jumps = []
@@ -210,6 +223,9 @@ assert jumps == [-1, 1]
 p.resize(580, 226)
 app.processEvents()
 assert not controls.tracks.isVisible() and controls.add.isVisible()
+assert controls.star.isVisible()
+QTest.mouseClick(controls.star, Qt.MouseButton.LeftButton)
+assert actions[-1] == ("star", -1)
 assert not controls.add.geometry().intersects(controls.queue.geometry())
 assert not controls.artist.geometry().intersects(controls.add.geometry())
 

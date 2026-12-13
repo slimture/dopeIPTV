@@ -329,7 +329,7 @@ class PlayerOverlaysMixin:
                  fullscreen, self.video.width(), self.video.height(),
                  self.video._ctx is not None, self._popout_mode)
         self._fs_ui = fullscreen
-        self._sync_bar_switch()     # fullscreen has the timeline alone
+        self._sync_bar_switch()
         self.bar.setVisible(not fullscreen)
         if fullscreen:
             self._hide_seek_overlay(force=True)
@@ -413,9 +413,14 @@ class PlayerOverlaysMixin:
         cap = min(self.width() - 2 * margin, 640)
         self.overlay.setFixedWidth(max(120, min(text_w + 34, cap)))
         self.overlay.adjustSize()
-        # Sit just above the control bar - and above the timeshift timeline too
-        # when it's showing, so the info text never lands on top of the bar.
-        bottom = self.height() - self.fs_controls.height() - margin - 8
-        if self.ts_timeline.isVisible():
-            bottom -= self.ts_timeline.height() + 12
-        self.overlay.move(margin, bottom - self.overlay.height())
+        self._position_overlay_info()
+
+    def _position_overlay_info(self) -> None:
+        """Keep the text above the highest visible row, whichever appeared first."""
+        if self.overlay.isHidden():
+            return
+        top = self.fs_controls.y()
+        for row in (self.local_buffer_bar, self.ts_timeline):
+            if row.isVisible():
+                top = min(top, row.y())
+        self.overlay.move(self.fs_controls.x(), top - 8 - self.overlay.height())

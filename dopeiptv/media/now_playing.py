@@ -238,8 +238,13 @@ class NowPlayingCard(QWidget):
         side = min(w * (0.42 if np.logo else 0.72), h * frac)
         art = QRectF((w - side) / 2, h * (0.10 if np.logo else 0.06), side, side)
         if np.music and self.full_song():
-            side = min(w * 0.7, h * 0.35, h - 323)
-            art = QRectF((w - side) / 2, h * 0.035, side, side)
+            if self.controls and self.controls.compact(np):
+                side = min(w * 0.76, h * 0.55, h - 280)
+                top = max(h * 0.035, (h - side - 260) / 2)
+            else:
+                side = min(w * 0.7, h * 0.35, h - 323)
+                top = h * 0.035
+            art = QRectF((w - side) / 2, top, side, side)
         title_f = _font(min(36, max(18, h * 0.04)), True)
         y = int(art.bottom() + h * 0.025)
         return art, title_f, y, QFontMetrics(title_f).height()
@@ -252,7 +257,9 @@ class NowPlayingCard(QWidget):
                 self.controls.hide()
             return
         if self.controls is None:
-            self.controls = SongControls(self.parentWidget())
+            self.controls = SongControls(self.parentWidget(), player._settings)
+            self.controls.layout_changed.connect(player._np_place)
+            self.controls.layout_changed.connect(self.update)
             self.controls.requested.connect(player.music_requested)
             self.controls.prev.clicked.connect(player.prev_btn.click)
             self.controls.next.clicked.connect(player.next_btn.click)

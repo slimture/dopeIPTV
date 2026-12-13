@@ -1245,6 +1245,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._prev_available = False
 
         self._build_ts_timeline()
+        self.ts_timeline.installEventFilter(self)
         # The bars that float on the picture name the time under the pointer
         # beside it, where the picture draws them (seek_slider.set_tip_host).
         for bar in (self.seek, self.fs_seek, self.local_buffer_seek, self.ts_slider):
@@ -1356,6 +1357,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # -- event filter (fullscreen overlay reveal on hover) --------------------
 
     def eventFilter(self, obj, event):
+        if (self._fs_ui and event.type() in (QEvent.Type.Show, QEvent.Type.Hide,
+                                             QEvent.Type.Move, QEvent.Type.Resize)
+                and (obj is self.local_buffer_bar or obj is self.ts_timeline)):
+            # A rewind row can appear after the info, change height or
+            # disappear on its own timer. Only move the caption here.
+            self._position_overlay_info()
         if (event.type() == QEvent.Type.Resize
                 and obj is getattr(self, "_ov_surface", None)):
             # The video the floating bars sit on changed size while the

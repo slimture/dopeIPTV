@@ -102,6 +102,8 @@ class MusicLists:
         changed = self.settings.value(music_lists.STARS, "[]") != getattr(self, "_mu_seen_stars", "")
         if changed:
             stars = frozenset(self._mu_stars())
+            if showing:
+                self._mu_page.view.set_favorites(stars)
             if now and now.music:
                 self._np_update(favorites=stars)
         if showing and (changed or self.settings.value(LISTS, "{}") != getattr(self, "_mu_seen_lists", "")):

@@ -92,13 +92,15 @@ class _MusicMixin(MusicLists):
         self._mu_tracks: list[music.Track] = []
         self._mu_index: dict[str, music.Track] = {}
         self._mu_covers: dict[str, str] = {}
-        self._mu_inner: dict[str, str] = {}       # an album folder's embedded cover ("" none)
+        self._mu_inner: dict[str, str] = {}       # album id -> embedded picture or artwork URL
         self._mu_asked: set[str] = set()
+        self._mu_retry: dict[str, float] = {}
         self._mu_open: tuple[str, str] | None = None
         self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int]] = []
         self._mu_scan: music.Scan | None = None
         self._mu_walked = 0.0
         self._mu_loaded = False
+        self._mu_loading = False
         self._mu_gen = 0
 
     def _mu_ready(self) -> None:
@@ -120,6 +122,7 @@ class _MusicMixin(MusicLists):
         v = page.view
         v.dress_fn = self._mu_dress
         v.activated.connect(self._mu_activate)
+        v.star.connect(self._mu_toggle_star)
         v.menu.connect(self._mu_menu)
         page.stations.strip.click_plays = None
         page.stations.activated.connect(self._mu_station_play)
@@ -359,18 +362,21 @@ class _MusicMixin(MusicLists):
     def _mu_look(self) -> None:
         """The index from before at once, the first time; then the folders
         walked again when it is time."""
+        if self._mu_loading:
+            return
         if not self._mu_loaded:
-            self._mu_loaded = True
+            self._mu_loading = True
             path, gen = self._mu_index_path(), self._mu_gen
 
             def done(got) -> None:
+                self._mu_loading = False
+                self._mu_loaded = True
                 tracks, covers = got
                 if gen == self._mu_gen and not self._mu_tracks:
                     self._mu_take(tracks, covers)
                 self._mu_walk()
 
-            run_async(self.pool, lambda: music.load(path), done,
-                      lambda _e: self._mu_walk())
+            run_async(self.pool, lambda: music.load(path), done, lambda _e: done(([], {})))
             return
         if time.monotonic() - self._mu_walked > RESCAN_S:
             self._mu_walk()
@@ -378,7 +384,9 @@ class _MusicMixin(MusicLists):
     def _mu_walk(self) -> None:
         """Local files' folders walked for music on the pool, a slice at a
         time; one walk at a time."""
-        if self._mu_scan is not None and not self._mu_scan.done:
+        # A second visit or Add folder while the index is still loading
+        # must not start a walk without it. The callback reads today's roots.
+        if self._mu_loading or (self._mu_scan is not None and not self._mu_scan.done):
             return
         roots = self._mu_roots()
         self._mu_walked = time.monotonic()
@@ -446,7 +454,12 @@ class _MusicMixin(MusicLists):
     # -- what it shows ----------------------------------------------------------------------------
 
     def _mu_cover(self, album: music.Album) -> str:
-        return album.cover or self._mu_inner.get(album.folder, "")
+        if album.cover:
+            return album.cover
+        picture = self._mu_inner.get(album.key, "")
+        if picture.startswith("https://") and self.settings.value("music_art_online", "true") != "true":
+            return ""
+        return picture
 
     def _mu_artist_name(self, name: str) -> str:
         if name == music.VARIOUS:
@@ -564,6 +577,7 @@ class _MusicMixin(MusicLists):
         layout = "list" if album or (opened is None and self._mu_section() == "songs") \
             else self._mu_layout()
         page.set_layout(layout, "square")
+        page.view.set_favorites(self._mu_stars())
         page.view.set_items(cards)
         page.header.set_title(title)
         page.header.set_count(count)
@@ -680,24 +694,42 @@ class _MusicMixin(MusicLists):
         return lib.album_of.get(thing.path) if lib is not None else None
 
     def _mu_ask_inner(self, album: music.Album) -> None:
-        folder = album.folder
-        if folder in self._mu_inner or folder in self._mu_asked or not album.tracks:
+        key = album.key
+        if key in self._mu_inner or key in self._mu_asked or not album.tracks:
             return
-        self._mu_asked.add(folder)
+        if self._mu_retry.get(key, 0) > time.monotonic():
+            return
         embedded = getattr(self, "_embedded_cover", None)
         if not callable(embedded):
             return
+        self._mu_asked.add(key)
         first = album.tracks[0].path
+        online = self.settings.value("music_art_online", "true") == "true"
+
+        def find_cover() -> str:
+            from ..core import audiotags
+            from ..providers import album_art
+            cover = embedded(first)
+            if cover or not online:
+                return cover or ""
+            return album_art.lookup(first, audiotags.probe(first).tags)
 
         def done(path) -> None:
-            self._mu_inner[folder] = path if isinstance(path, str) else ""
+            self._mu_asked.discard(key)
+            if path and path.startswith("https://"):
+                from ..providers import album_art
+                if self.settings.value("music_art_online", "true") != "true" or not album_art.allowed(first):
+                    return
             if path:
-                self._mu_inner_came(folder, path)
+                self._mu_retry.pop(key, None)
+                self._mu_inner[key] = path
+                self._mu_inner_came(key, path)
+            else:
+                self._mu_retry[key] = time.monotonic() + 60
 
-        run_async(self.pool, lambda: embedded(first) or "", done,
-                  lambda _e: self._mu_inner.__setitem__(folder, ""))
+        run_async(self.pool, find_cover, done, lambda _e: done(""))
 
-    def _mu_inner_came(self, folder: str, path: str) -> None:
+    def _mu_inner_came(self, key: str, path: str) -> None:
         """An album's cover found in its files: on its cards and its head,
         nothing laid out again."""
         page = self._mu_page
@@ -707,7 +739,7 @@ class _MusicMixin(MusicLists):
             d = getattr(c, "data", None)
             if isinstance(d, tuple) and not c.image and not c.key.startswith("track:"):
                 album = self._mu_album_for(d)
-                if album is not None and album.folder == folder:
+                if album is not None and album.key == key:
                     c.image = path
         page.view.viewport().update()
         opened = self._mu_open
@@ -719,7 +751,7 @@ class _MusicMixin(MusicLists):
             elif lib is not None and opened[0] == "artist" and opened[1] in lib.artist_by_key:
                 albums = lib.artist_by_key[opened[1]].albums
                 album = albums[-1] if albums else None
-            if album is not None and album.folder == folder:
+            if album is not None and album.key == key:
                 self._mu_head_cover(path, None)
 
     def _mu_render_queue(self) -> None:
@@ -958,6 +990,13 @@ class _MusicMixin(MusicLists):
     def _mu_queue_play(self, card) -> None:
         n = self._mu_queue_index(card)
         if n >= 0:
+            # Local files and Music share a queue. When it is played here,
+            # keep the song origin through later Next and gapless changes.
+            self._track_queue = [
+                {**row, "_music": True, "_song_id": song_id(row["_path"])}
+                if not row.get("_music") and self._np_is_song(row.get("_path")) else row
+                for row in self._track_queue
+            ]
             with self._from_pane():
                 self._play_queued(n)
             self._mu_render()

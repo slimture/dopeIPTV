@@ -3021,9 +3021,13 @@ including compilations. A track's displayed artist can differ.
 ```
 
 `GET` or `HEAD /tracks/<id>/cover` returns JPEG or 404. Use a placeholder
-on a miss. The server supplies the image from the shared folder or the
-track's tags. No Apple or TMDB key, image search or third-party URL
-is needed on the client.
+on a miss. The server checks the shared folder and then the track's
+embedded image. With **Look up missing album art online** enabled, the
+server can search Apple using the artist and album tags and return a
+matching image through this same authenticated route. Private playback
+and offline mode suppress the lookup. A miss can be temporary. Avoid
+persisting 404s across visits. No Apple or TMDB key, image search or
+third-party URL is needed on the client.
 
 ### 20.3 Sound and seeking
 

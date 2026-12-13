@@ -24,6 +24,13 @@ def test_arabic_and_hebrew_lines_keep_theirs():
     assert strip_stray_marks(text) == arabic + "Hello.\n" + hebrew
 
 
+@pytest.mark.parametrize("mark", [RLM, "\u061c"])
+def test_a_direction_mark_alone_is_not_a_letter(mark):
+    line = f"{mark}Hej då.{mark}\r\n{mark}Är du klar?\r\n"
+    assert strip_stray_marks(line) == "Hej då.\r\nÄr du klar?\r\n"
+    assert strip_stray_marks(mark + "مرحبا؟") == mark + "مرحبا؟"
+
+
 def test_text_without_marks_is_untouched():
     text = "Hej då.\r\nÄr du klar?\r\n"
     assert strip_stray_marks(text) is text

@@ -17,6 +17,34 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+
+def test_reopening_music_while_index_loads_does_not_reread_tags(tmp_path, monkeypatch):
+    from dopeiptv.core import music
+    from dopeiptv.ui import mw_music
+
+    song = tmp_path / "one.flac"
+    song.write_bytes(b"sample")
+    path = str(tmp_path / "music_index.json")
+    st = song.stat()
+    cached = music.track_of(str(song), {"title": "Original"}, None, st.st_size, int(st.st_mtime))
+    assert music.save(path, [cached])
+    tasks = []
+    monkeypatch.setattr(mw_music, "run_async", lambda pool, work, done, failed: tasks.append((work, done)))
+    window = mw_music._MusicMixin()
+    window._mu_init()
+    window.pool = None
+    window._mu_index_path = lambda: path
+    window._mu_roots = lambda: [str(tmp_path)]
+    window._mu_render = lambda: None
+    window._mu_look()
+    window._mu_look()
+    assert len(tasks) == 1
+    while tasks:
+        work, done = tasks.pop(0)
+        done(work())
+    assert window._mu_tracks == [cached]
+    assert window._mu_scan.read == 0
+
 _CHILD = r"""
 import json, os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -193,6 +221,22 @@ def jump():
 w._mu_back()
 jump()
 assert w._mu_open == ("album", isola.data[1].key)
+
+def click_star():
+    v = page.view
+    r = v.visualRect(v.currentIndex())
+    from PyQt6.QtCore import QPoint
+    pt = QPoint(r.right() - 23, r.center().y())
+    before = len(plays)
+    QTest.mouseClick(v.viewport(), Qt.MouseButton.LeftButton, pos=pt)
+    pump(2)
+    assert before == len(plays)
+    assert v.favorites == w.player.now_playing().favorites
+
+click_star()
+assert w.player.now_playing().song_key in page.view.favorites
+click_star()
+assert not page.view.favorites
 w._mu_section_picked("artists")
 jump()
 QTest.keyClick(page.view, Qt.Key.Key_Backspace)
@@ -204,6 +248,14 @@ w._mu_section_picked("songs")
 page.filter.setText("Dancing")
 jump()
 assert w._mu_section() == "songs"
+click_star()
+assert w.player.now_playing().song_key in page.view.favorites
+click_star()
+assert not page.view.favorites
+item = w._last_playback["item"]
+w._last_playback["item"] = {"_path": item["_path"]}
+jump()
+w._last_playback["item"] = item
 
 dancing = next(t for t in w._mu_tracks if t.title == "Dancing")
 w._mu_enqueue([dancing], True)
@@ -311,6 +363,17 @@ out["after_removed"] = os.path.basename(plays[-1][0])
 w._mu_queue_clear()
 out["cleared"] = [len(w._track_queue), page.queue.isVisible() is False or not page.queue.items()]
 assert controls.names.rowCount() == 0
+
+# Starting rows originally queued in Local files from Music's queue.
+w._track_queue = [{"_path": t.path, "name": t.title} for t in (dancing, ett)]
+w._mu_section_picked("queue")
+w._mu_queue_play(page.queue.items()[0])
+assert w._last_playback["item"]["_music"] and w.player.now_playing().music
+assert w._queue_step(1)
+w._show_place("tv")
+w._sidebar_logo.clicked.emit()
+pump(4)
+assert w._place == "music" and w.player.now_playing().music
 
 # Settings: even loudness and the cover off.
 s.setValue(mw_now_playing.LEVEL_KEY, "false")

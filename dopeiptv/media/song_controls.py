@@ -14,10 +14,13 @@ from .song_queue import ScrollingList, Upcoming
 
 class SongControls(QWidget):
     requested = pyqtSignal(str, int)
+    layout_changed = pyqtSignal()
 
-    def __init__(self, parent):
+    def __init__(self, parent, settings):
         super().__init__(parent)
         self.hide()
+        self._settings = settings
+        self._queue_open = settings is not None and settings.value("music_queue_open", "false") == "true"
         self.expanded = False
         self.rows = ()
         self.favorites = frozenset()
@@ -32,6 +35,7 @@ class SongControls(QWidget):
         self.star = self._button("star")
         self.queue = self._button("queue")
         self.album = self._label()
+        self.preview = self._label()
         self.elapsed = self._label()
         self.duration = self._label()
         self.seek = _SeekSlider(self)
@@ -43,8 +47,8 @@ class SongControls(QWidget):
         self.upcoming, self.lyrics = self._button(), self._button()
         for button in (self.upcoming, self.lyrics):
             button.setCheckable(True)
-        self.upcoming.clicked.connect(lambda: self._tab(False))
-        self.lyrics.clicked.connect(lambda: self._tab(True))
+        self.upcoming.clicked.connect(self._toggle_queue)
+        self.lyrics.clicked.connect(self._toggle_lyrics)
         self.names = QStringListModel(self)
         self.tracks = Upcoming(self)
         self.tracks.setModel(self.names)
@@ -138,14 +142,20 @@ class SongControls(QWidget):
         self.elapsed.setText(_format_time(self.seek.value()))
         self.duration.setText(_format_time(total) if total else "–:––")
 
-    def _tab(self, words):
-        words = bool(words and self._words)
-        self.lyrics.setChecked(words)
-        self.upcoming.setChecked(not words)
-        self.verses.setVisible(self.expanded and words)
-        self.tracks.setVisible(self.expanded and not words)
-        if words:
+    def _toggle_queue(self, checked):
+        self.lyrics.setChecked(False)
+        self._queue_open = checked
+        if self._settings is not None:
+            self._settings.setValue("music_queue_open", "true" if checked else "false")
+        self.layout_changed.emit()
+
+    def _toggle_lyrics(self):
+        self.layout_changed.emit()
+        if self.lyrics.isChecked():
             self.highlight(self._line)
+
+    def compact(self, np):
+        return not self._queue_open and not (np.words and self.lyrics.isChecked())
 
     def highlight(self, line):
         self._line = line
@@ -240,16 +250,21 @@ class SongControls(QWidget):
             put(self.queue, QRect(rect.x() + tabs + 2, y, 32, 30))
             y += 37
             area = QRect(rect.x(), y, w, max(0, rect.bottom() - y + 1))
-            self.tracks.setGeometry(area)
-            self.verses.setGeometry(area)
-            region = region.united(QRegion(area))
-            self._tab(self.lyrics.isChecked())
+            words = bool(np.words and self.lyrics.isChecked())
+            self.lyrics.setChecked(words)
+            self.upcoming.setChecked(self._queue_open and not words)
+            put(self.tracks, area, self.upcoming.isChecked())
+            put(self.verses, area, words)
+            title = tr("np_next", title=np.coming) if np.coming and self.compact(np) else ""
+            self.preview.setText(self.preview.fontMetrics().elidedText(
+                title, Qt.TextElideMode.ElideRight, w))
+            put(self.preview, QRect(rect.x(), y, w, 22), bool(title))
         else:
-            for widget in (self.seek, self.elapsed, self.duration, self.album, self.tracks,
+            for widget in (self.seek, self.elapsed, self.duration, self.album, self.preview, self.tracks,
                            self.verses, self.upcoming, self.lyrics, self.prev, self.next, self.pause):
                 widget.hide()
             put(self.artist, QRect(rect.x(), y, length, 30), length > 10)
-            for i, button in enumerate((self.queue, self.add, self.star), 1):
+            for i, button in enumerate((self.star, self.add, self.queue), 1):
                 put(button, QRect(rect.right() + 1 - 36 * i, y, 36, 30), w >= 36 * i)
         self.setMask(region)
         self.setVisible(not region.isEmpty())

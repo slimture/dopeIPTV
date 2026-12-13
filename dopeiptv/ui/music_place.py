@@ -23,7 +23,9 @@ from PyQt6.QtCore import QEvent, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from ..core.music_lists import song_id
 from ..i18n import tr
+from ..media.control_icons import _control_icon
 from .list_place import ListPlace, PlaceCardView, _Delegate
 from .media_cards import CardRow, initials_of, list_row_h, paint_row_surface
 from .mitt_page import QueueView
@@ -40,13 +42,28 @@ _SECTION_WORDS = {"albums": "music_albums", "artists": "music_artists",
 COVER = 168
 
 
+def _star_box(rect, card, rtl):
+    if not card or not card.key.startswith(("song:", "track:")) or rect.width() < 150:
+        return QRect()
+    return QRect(rect.left() + 6 if rtl else rect.right() - 41, rect.center().y() - 17, 36, 36)
+
+
 class _Tracks(_Delegate):
     """Track number, title and right-aligned duration on an album."""
+
+    def _row_content(self, p, rect, card, rtl):
+        box = _star_box(rect, card, rtl)
+        if box.isEmpty():
+            return rect
+        saved = song_id(card.data[1].path) in self._view.favorites
+        self._view.star_icons[saved].paint(p, box.adjusted(8, 8, -8, -8))
+        return rect.adjusted(36 if rtl else 0, 0, 0 if rtl else -36, 0)
 
     def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected):
         if not card.key.startswith("track:"):
             return super()._paint_row(p, rect, row, card, rtl, playing, hover, selected)
         paint_row_surface(p, rect, row, self._view.model_.rowCount(), rtl, playing, hover, selected)
+        rect = self._row_content(p, rect, card, rtl)
         middle = Qt.AlignmentFlag.AlignCenter
         edge = Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight
         lead = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
@@ -82,10 +99,51 @@ class MusicCardView(PlaceCardView):
     """The albums and artists as square covers or rows; songs as rows."""
 
     OBJECT_NAME = "MusicPlaceView"
+    star = pyqtSignal(str)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._star_pressed = ""
+        self.favorites = frozenset()
+        self.star_icons = (_control_icon("star", P["muted"], 20),
+                           _control_icon("starred", "#EAAF45", 20))
         self.setItemDelegate(_Tracks(self))
+
+    def set_favorites(self, keys):
+        self.favorites = frozenset(keys)
+        self.viewport().update()
+
+    def _star_at(self, event):
+        pt = event.position().toPoint()
+        ix = self.indexAt(pt)
+        if ix.isValid() and self.layout_kind == "list":
+            card = self.model_.item_at(ix.row())
+            if _star_box(self.visualRect(ix), card, self.isRightToLeft()).contains(pt):
+                return card.data[1].path
+        return ""
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._star_pressed = self._star_at(event)
+            if self._star_pressed:
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._star_at(event):
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._star_pressed:
+            path, self._star_pressed = self._star_pressed, ""
+            if path == self._star_at(event):
+                self.star.emit(path)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def set_items(self, items):
         compact = any(c.key.startswith("track:") for c in items)

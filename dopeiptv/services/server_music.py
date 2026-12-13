@@ -1,7 +1,7 @@
 """Opt-in Music on the paired server (server-api.md §20).
 
 Use the shared folder walk, scoped ids and existing file/HLS delivery.
-No player control, IPTV session, artwork search or viewing history.
+No player control, IPTV session or viewing history.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import os
 from dataclasses import replace
 from typing import Any
 
-from ..core import audiotags, music, music_lists, palette_match, profiles
+from ..core import app_folders, audiotags, music, music_lists, palette_match, profiles
 from ..core.recording import _inside
 from . import server_library as sl
 from .server_api import ApiError, make_cursor, page_limit, read_cursor, version_of
@@ -35,26 +35,42 @@ def mime(ext: str) -> str:
 
 
 def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Track, sl.Item]]:
+    # A separate tag index per share. Only today's walk can supply paths,
+    # artwork, or authority to serve a file. Never publish from the cache.
+    base = app_folders.cache()
+    cache = os.path.join(base, "meta", f"music_{folder.fid}.json") if base else ""
+    previous = music.load(cache)[0] if cache else []
+    known = {t.path: t for t in previous}
     found = []
     total = len(state["audio_paths"])
     for read, path in enumerate(state["audio_paths"]):
         shelf.music_step(read, total)
         if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
-            break
+            return []
         if not _inside(folder.path, path):
             continue
-        data = audiotags.probe(path)
-        tags = dict(data.tags)
-        # A disc folder at the root of a share must not disclose its parent.
-        if not tags.get("album") and os.path.normcase(music.album_folder(path)) == os.path.normcase(
-                os.path.dirname(folder.path)):
-            tags["album"] = folder.name
-        song = music.track_of(path, tags, data.length)
+        try:
+            st = os.stat(path, follow_symlinks=False)
+        except OSError:
+            continue
+        song = known.get(path)
+        if song is None or song.size != st.st_size or song.mtime != st.st_mtime_ns:
+            data = audiotags.probe(path)
+            tags = dict(data.tags)
+            # A disc folder at the root of a share must not disclose its parent.
+            if not tags.get("album") and os.path.normcase(music.album_folder(path)) == os.path.normcase(
+                    os.path.dirname(folder.path)):
+                tags["album"] = folder.name
+            song = music.track_of(path, tags, data.length, st.st_size, st.st_mtime_ns)
         picture = state.get("dircover", {}).get(os.path.dirname(path), "")
         iid = shelf.ids.of("t_", sl.path_key(path))
         found.append((song, sl.Item(iid, path, folder.fid, "song", sl._words(song.title),
                                     picture=picture)))
     shelf.music_step(total, total)
+    if cache and folder.fid not in shelf._limited and folder.fid not in shelf._unreadable:
+        tracks = [t for t, _ in found]
+        if tracks != previous:
+            music.save(cache, tracks)
     return found
 
 
@@ -309,8 +325,10 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
             h._only(method, "GET", "HEAD")
             data = sl.poster_bytes(shelf, snap.folder(it.fid), it.picture) if it.picture else None
             if data is None:
-                raw = audiotags.cover_bytes(it.path)
+                tags, raw = audiotags.read_tags(it.path, want_cover=True)
                 data = server_lineup.to_picture(raw, sl.POSTER_SIDE, "JPEG") if raw else None
+                if not data:
+                    data = shelf.art.album(h.api, it.path, tags, sl.POSTER_SIDE)
             if not data:
                 raise ApiError(404, "not_found", "no cover")
             server_lineup.serve_png(h, data, method, "image/jpeg")

@@ -25,7 +25,7 @@ pytest.importorskip("PyQt6")
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-_CHILD = r"""
+_PLAYER = r"""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QPoint
@@ -40,6 +40,9 @@ p.resize(960, 540)
 p.show()
 app.processEvents()
 
+"""
+
+_CHILD = _PLAYER + r"""
 # 1. The timeline sits over a separate row of centred controls.
 lay = p.fs_controls.layout()
 seek_line = lay.itemAt(0).layout()
@@ -242,8 +245,53 @@ print("OK")
 """
 
 
-def test_full_screens_one_bar_and_every_move_over_the_picture():
+_REWIND = _PLAYER + r"""
+# The info box can appear first. The actual row replaces its sibling on
+# a click and comes back independently on hover, even after a resize.
+p.current_url = "http://x/live.ts"
+p.set_seek_mode("timeline")
+p._local_buffer_enabled = p._local_buffer_ready = True
+p._sync_bar_switch()
+p.set_overlay_info("SVT 2")
+p.set_fullscreen_ui(True)
+app.processEvents()
+
+def check_info(row):
+    app.processEvents()
+    box, track, controls = [w.geometry() for w in (p.overlay, row, p.fs_controls)]
+    assert p.overlay.isVisible() and row.isVisible() and p.fs_controls.isVisible()
+    assert box.top() >= 0 and box.bottom() + 8 <= track.top(), (box, track)
+    assert track.bottom() < controls.top(), (track, controls)
+
+for width, words in ((1280, "SVT 2"), (640, "SVT 2\n" + "Världscupen i skidskytte " * 7)):
+    p.resize(width, 540)
+    p.set_overlay_info(words)
+    for mode, row in (("dvr", p.local_buffer_bar), ("timeshift", p.ts_timeline)):
+        p._pick_bar(mode)
+        check_info(row)
+        p.resize(width - 40, 480)
+        check_info(row)
+        row.hide()
+        assert p.overlay.geometry().bottom() == p.fs_controls.y() - 9
+        p._hide_fs_ui()
+        p._pointer_over_picture()
+        check_info(row)
+        p.set_overlay_info(words + " · HD")
+        check_info(row)
+print("OK")
+"""
+
+
+def _run(script):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
-    r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
+    r = subprocess.run([sys.executable, "-c", script], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=120)
     assert "OK" in r.stdout, r.stdout + r.stderr
+
+
+def test_full_screens_one_bar_and_every_move_over_the_picture():
+    _run(_CHILD)
+
+
+def test_fullscreen_info_clears_the_dvr_and_timeshift_rows():
+    _run(_REWIND)

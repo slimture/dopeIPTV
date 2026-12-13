@@ -78,6 +78,7 @@ assert p.play("http://x/movie/1.mkv", "Film")
 assert m["sid"] == "auto" and m["subs-fallback"] == "yes"
 # The languages asked for first, then the app's own (English here).
 assert m["slang"] == "swe,sv,eng,en" and m["sub-visibility"] is False
+assert m["sub-vsfilter-bidi-compat"] is True
 m.track_list = subs(1)
 m.sid = 1
 assert menu()[tr("opt_off")] is True and menu()["swe"] is False
@@ -98,6 +99,11 @@ assert m["sub-visibility"] is False
 p._pick_track("sid", 2)
 assert ("sid", 2) in m.sets and m["sub-visibility"] is True
 assert settings.value("sub_last_lang") == "eng"
+assert m["sub-vsfilter-bidi-compat"] is False
+m.sid = 2
+p._pick_track("sid", 1)
+assert m["sub-vsfilter-bidi-compat"] is True
+m.sid = 1
 
 # "auto": hidden at first; shown once the tracks are known if the file
 # flags the chosen one - the track mpv itself showed before.

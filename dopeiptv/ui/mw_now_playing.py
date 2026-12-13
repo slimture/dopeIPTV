@@ -247,6 +247,20 @@ class _NowPlayingMixin:
             if image is not None and (now is None or now.art is None):
                 changes["art"] = QPixmap.fromImage(image)
             self._np_update(**changes)
+            lp = getattr(self, "_last_playback", None) or {}
+            item = lp.get("item") or {}
+            if (image is None and now is not None and now.music and now.art is None
+                    and not lp.get("icon_url") and isinstance(item, dict) and not item.get("stream_icon")
+                    and self.settings.value("music_art_online", "true") == "true"):
+                from ..providers import album_art
+
+                def found(url):
+                    if (url and gen == self._np_gen and album_art.allowed(path)
+                            and self.settings.value("music_art_online", "true") == "true"
+                            and now.art is None):
+                        self._np_fetch(url, gen)
+
+                run_async(self.pool, lambda: album_art.lookup(path, tags), found, lambda _e: None)
 
         run_async(self.pool, work, done, lambda _e: None)
 
