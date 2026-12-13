@@ -1725,3 +1725,38 @@ changes against the security and privacy rules.
   windows also played a local test stream through the paired API over
   both the home route and a simulated external route. Returning the
   picture to the server reused the client's stream.
+
+## 13 December 2026 – recovering shared live TV and reporting the desktop window
+
+Codex reviewed the paired API, live events, desktop player and Linux video
+startup against the security and privacy rules.
+
+- A busy window used to look like a server with no window. The observer
+  now skips a failed read and keeps listening. Requests that need fresh
+  window state fail with 503. They do not reuse an old title or authorize a
+  change from stale state. A failed subscription frees its slot.
+- A new event stream can receive a visible channel immediately. It uses
+  the device's filtered view. The single-channel lookup applies the same
+  source, category, hidden, adult and child profile checks as the lineup.
+  Each logo still has an opaque ID and the logo endpoint checks access.
+  Activity uses the status rules for private broadcasts and device names.
+- A lost join reply could leave a second attempt competing with the
+  session it created. Recovery uses a random identifier tied to one
+  device and the exact request, held in memory only for the session.
+  It never reissues the stream key. A repeat still needs a valid token,
+  authorized channel and live broadcast. A command with a lost reply is
+  checked by reading the host, never sent a second time automatically.
+- The one-tuner path removes retired viewers and can return a device's own
+  public session on the host channel. It grants no control and stops no
+  other reader. Failed joins, probes and recovery of a followed channel
+  must not start a parallel provider stream. Stop still cancels the pending
+  action. A verified playlist match lasts only for the same client,
+  profile, source and pairing.
+- Linux can start the threaded renderer for a play in a hidden, already
+  created window. It does not create a new native window. No device,
+  network destination, stored secret or dependency was added. A failed
+  status read logs the exception type only.
+- Tests exercised real TLS requests, scope and privacy checks, a hidden
+  Linux window, an interrupted status read, dropped replies and rejoining
+  after a stale session. The phone requests used a test client. No iOS
+  build or device was used for these tests.

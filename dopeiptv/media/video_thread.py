@@ -1681,9 +1681,15 @@ class ThreadedVideoSurface(QWidget):
         fit_picture(self)
 
     def ensure_started(self) -> None:
-        """Start now if shown and not started (what play() needs before it
-        loads a file)."""
-        if self.mpv is None and not self._failed and self.isVisible():
+        """Start for an explicit play, including one requested remotely."""
+        if self.mpv is not None or self._failed:
+            return
+        # A Linux server window can be hidden before its first play. Its
+        # renderer starts offscreen, then draws when the window returns.
+        # Never force a native window or start an explicitly hidden page.
+        top = self.window()
+        if self.isVisible() or (sys.platform.startswith("linux") and top.windowHandle() is not None
+                                and not top.isVisible() and self.isVisibleTo(top)):
             self._start()
 
     def _start(self) -> None:

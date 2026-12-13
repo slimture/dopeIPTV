@@ -458,6 +458,14 @@ def serve(handler: Any, sub: Subscriber, hub: EventHub, still: Callable[[], bool
         handler.end_headers()
         handler.connection.settimeout(WRITE_S)
         handler.wfile.write(b": dopeIPTV events\n\n")
+        if sub.told_host is not None:
+            # A channel can start between GET /host and the subscription.
+            # Give a new stream the filtered snapshot without advancing the
+            # replay cursor. A reconnect with a cursor already has replay.
+            if sub.told_host.get("playing") and not handler.headers.get("Last-Event-ID"):
+                body = json.dumps(sub.told_host, ensure_ascii=False, separators=(",", ":"))
+                handler.wfile.write(f"event: host.changed\ndata: {body}\n\n".encode())
+            sub.told_host.pop("version", None)
         handler.wfile.flush()
         quiet = time.monotonic()
         while True:

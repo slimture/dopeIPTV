@@ -780,6 +780,131 @@ os._exit(0)
     assert result == [["p1", "2"]]
 
 
+def test_shared_switch_recovers_lost_reply_and_ignores_old_eof(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+shown = {str(n): row for n, row in ROW.items()}
+w._hsw_shown = lambda source, cb: cb(shown)
+w._conn_source = lambda: "local-copy"
+w._conn_cap = lambda account: 1
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+# The status answered but the more detailed host query did not.
+w._hs_activity_rows = (replace(host, follow=""),)
+commands, sessions = [], []
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    sessions.append((source, stream, follow))
+    return opened(int(stream), replaces)
+
+def change(p, source, stream, answers, **kw):
+    global host
+    commands.append(stream)
+    assert kw == {"version": host.version}
+    host = replace(host, stream=stream, name="C" + stream, version=host.version + 1)
+    raise sl.LinkError(sl.UNREACHABLE)  # command applied, reply lost
+
+def read_host(p):
+    if not reads:
+        reads.append(1)
+        raise sl.LinkError(sl.UNREACHABLE)
+    return host
+
+reads = []
+sl.host_channel = read_host
+sl.play_on_host = change
+sw.open_session = connect
+w.play_live_channel = take
+start(1)
+run_jobs()
+assert sessions == [("p1", "1", "host")] and len(plays) == 1, state()
+answer[0] = 1
+start(2)
+run_jobs()
+assert commands == ["2"] and w._hs_switch_pending(), state()
+w._reconnect_live("eof")
+w._retry_last_stream()
+w._hs_follow_check()
+assert not jobs and player.current_url == URL[1]
+wait_for(lambda: jobs, secs=2)
+run_jobs()
+assert w._hsw_cur.stream == "2" and not w._hs_switch_pending(), state()
+assert len(plays) == 2 and not said["toast"] and not said["error"]
+assert sessions[-1] == ("p1", "2", "host") and commands == ["2"]
+assert all(p["source"] for p in plays) and not launched
+# Stop during the recovery cancels it. A click before the idle card has
+# loaded again still goes to the verified source, with no control grant.
+start(3)
+run_jobs()
+assert w._hs_switch_pending()
+w._hsw_moot()
+w._hs_activity_rows = ()
+player.current_url = None
+wait_for(lambda: jobs, secs=0.5)
+run_jobs()
+assert not w._hsw_cur and len(plays) == 2
+start(4)
+run_jobs()
+assert sessions[-1] == ("p1", "4", "") and not w._hsw_cur.control
+assert plays[-1]["source"] and not launched
+print("RESULT" + json.dumps(commands), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result == ["2", "3"]
+
+
+def test_failed_follow_returns_to_the_visible_card_and_does_not_probe_the_provider(tmp_path_factory):
+    result = _child(_PRE + r"""
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+def pump_until(test):
+    def ready():
+        run_jobs()
+        return test()
+    wait_for(ready, secs=3)
+    assert test(), state()
+
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sl.host_channel = lambda p: host
+sl.activity = lambda p: sl.Status(channels=(host,))
+w._hsw_shown = lambda source, cb: cb({str(n): row for n, row in ROW.items()})
+w.play_live_channel = take
+w._hs_activity_sync()
+card = w._hs_card
+pump_until(lambda: card.isVisible() and card.join.isVisible())
+answers["open"] = [opened(1), sl.LinkError(sl.NO_DATA, 503), opened(2)]
+card.join.click()
+run_jobs()
+assert w._hsw_cur and w._hsw_cur.follow == "host", state()
+host = sl.Watching("C2", source="p1", stream="2", shared=True, follow="host", version=2)
+w._hs_follow_check()
+run_jobs()
+pump_until(lambda: not player.current_url and card.isVisible() and card.channel.text() == "C2")
+assert tr("hs_rec_where") in card.server.text() and card.join.isVisible()
+assert w._hsw_cur is None and not launched and len(plays) == 1, state()
+card.join.click()
+run_jobs()
+assert w._hsw_cur.stream == "2" and len(plays) == 2, state()
+probes = []
+w._early_probe_definitive = lambda *a: probes.append("early")
+w._try_failover = lambda *a: probes.append("fallback")
+w._diagnose_stream_failure = lambda *a: probes.append("diagnosis")
+w._playback_error("lost relay")
+w._stream_retries = w.MAX_STREAM_RETRIES
+w._playback_error("lost relay")
+pump_until(lambda: card.isVisible() and card.join.isVisible())
+assert not w._hsw_cur and not probes and not launched and all(x["source"] for x in plays)
+print("RESULT" + json.dumps(card.channel.text()), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result == "C2"
+
+
 def test_control_is_per_play_and_the_server_picture_uses_the_same_session(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

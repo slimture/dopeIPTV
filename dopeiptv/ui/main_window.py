@@ -1518,6 +1518,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._leave_demo()
         self.playlist_store.set_active(pid)
         self.client = candidate
+        if getattr(self, "_home_host", None) is not None:
+            self._server_sources_now()
         from ..core import nerd
         nerd.set_source(pl)
         # Another provider's category ids say nothing about this one.
@@ -3233,6 +3235,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                             buffer_key=f"{kind}:{key}" if key else None,
                             web=kind == "web", own_buffer=own_buffer,
                             outside=outside):
+            if getattr(self, "_home", None) is not None:
+                # The window may be covered and have no first frame yet.
+                self._server_host_poke()
             self.wake.acquire(wake_reason(title))
             self._health_begin(key, title, item, kind, catchup)
             self._events_started(key, title, item, kind, catchup)
@@ -3429,6 +3434,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.wake.release()
 
     def _playback_error(self, msg: str) -> None:
+        live = getattr(self, "_hsw_cur", None)
+        if live and self._hsw_changing_shared():
+            return
         self.rec.finish_all_inplayer("stream error")
         self._release_wake()
         self._trakt_active = None
@@ -3489,7 +3497,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # whole retry budget - that's what made the "not started yet" dialog
         # take several seconds. Transient results are ignored here so genuine
         # blips still recover silently.
-        if (lp and lp.get("kind") == "live" and self.player
+        if (not live and lp and lp.get("kind") == "live" and self.player
                 and getattr(self, "_stream_retries", 0) == 0
                 and not getattr(self, "_diag_shown", False)):
             self._early_probe_definitive(lp.get("url"), lp.get("item"))
@@ -3524,6 +3532,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._discord_stopped()
         self._ms_leave()
         self._together_stopped()
+        if live:
+            # The stored URL is the provider's, not the paired relay. A
+            # probe or failover here could take a second connection.
+            self._hsw_back_to_activity()
+            return
         url = (lp or {}).get("url")
         # Nerd: the same channel from another source, before giving up.
         if url and self._try_failover(lambda u=url: self._diagnose_stream_failure(u)):
@@ -3740,6 +3753,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         reconnecting steals the connection back from whatever other device just
         took it, so users who share their account can turn this off and let the
         stream simply stop instead of fighting for the slot."""
+        if getattr(self, "_hsw_cur", None) and self._hsw_changing_shared():
+            return
         lp = getattr(self, "_last_playback", None)
         if not (self.player and self.player.isVisible()):
             if reason == "eof":
@@ -3782,6 +3797,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if now - getattr(self, "_last_stream_error_ts", 0.0) > 20:
             self._stream_retries = 0
         if getattr(self, "_stream_retries", 0) >= self.MAX_STREAM_RETRIES:
+            if getattr(self, "_hsw_cur", None) and self._hsw_cur.follow:
+                self._hsw_back_to_activity()
+                return
             # Quick budget spent. Don't die - keep trying on a slow timer so a
             # channel that comes back (transient drop, provider hiccup) resumes
             # on its own instead of staying frozen. Armed once; re-armed each
@@ -3903,6 +3921,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return True
 
     def _retry_last_stream(self) -> None:
+        if getattr(self, "_hsw_cur", None) and self._hsw_changing_shared():
+            return
         # The early definitive probe already gave up on this stream (e.g. an
         # upcoming event) - don't replay it just to fail again.
         if getattr(self, "_diag_shown", False):

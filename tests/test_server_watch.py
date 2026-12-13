@@ -119,6 +119,95 @@ def test_desktops_join_and_read_after_a_zap_over_the_paired_link(watching):  # n
         relay.close()
 
 
+def test_activity_and_join_do_not_load_unrelated_lists_or_disk_status(watching, monkeypatch):  # noqa: F811
+    from tests.test_server_host import _live, _window
+    home, api, host, prov = watching
+    _window(host, _live("1"))
+    desk, mac = _paired(api), _paired(api, name="MacBook")
+    p1 = host.sources()[0]
+    monkeypatch.setattr(host, "sources", lambda: [p1, dict(p1, id="p2")])
+    home.config.sources = {"p1": [], "p2": []}
+    called = []
+    channels = home.share.channels
+
+    def lists(pl):
+        called.append(pl["id"])
+        return channels(pl)
+
+    monkeypatch.setattr(home.share, "channels", lists)
+    monkeypatch.setattr(api, "status", lambda dev: pytest.fail("the full status was requested"))
+    row, = sl.activity(mac).channels
+    assert row.follow == "host" and row.name == "One" and row.joinable
+    assert not prov.connections
+    sw.open_session(desk, "p1", "1")
+    sw.open_session(mac, "p1", "1", follow="live")
+    row, = sl.activity(mac).channels
+    assert row.follow == "host" and set(row.devices) == {"Desk", "MacBook"}
+    assert prov.connections == {"/live/1.ts": 1} and set(called) == {"p1"}
+
+
+def test_lost_join_reply_reuses_only_that_devices_session(watching, monkeypatch):  # noqa: F811
+    home, api, _host, prov = watching
+    desk, mac = _paired(api), _paired(api, name="MacBook")
+    sw.open_session(desk, "p1", "1")
+    row, = sl.watching(mac).channels
+    request, attempts = sl.request, []
+
+    def drop_one_reply(p, method, path, body=None, **kw):
+        got = request(p, method, path, body, **kw)
+        if path.endswith("/join"):
+            attempts.append((dict(body), got["session"]))
+            if len(attempts) == 1:
+                raise sl.LinkError(sl.UNREACHABLE)
+        return got
+
+    monkeypatch.setattr(sl, "request", drop_one_reply)
+    joined = sw.open_session(mac, "p1", "1", follow=row.follow)
+    first, second = attempts
+    assert first == second and joined.session == first[1]
+    assert sw.own_sessions(mac) == [(joined.session, "p1")]
+    assert home.restream.in_use() == 1 and prov.connections == {"/live/1.ts": 1}
+    path = "/api/v1/sessions/join"
+    with pytest.raises(sl.LinkError) as changed:
+        request(mac, "POST", path, dict(first[0], follow="live"))
+    assert changed.value.code == sl.CONFLICT
+    with pytest.raises(sl.LinkError) as invalid:
+        request(mac, "POST", path, dict(first[0], attempt="invalid"))
+    assert invalid.value.code == sl.INVALID
+    other = _paired(api, name="Other")
+    theirs = request(other, "POST", path, first[0], expected=(201,))
+    assert theirs["session"] != joined.session
+    assert prov.connections == {"/live/1.ts": 1}
+
+
+def test_join_retry_is_bounded_and_never_retries_denials_or_ordinary_opens(monkeypatch):
+    seen = []
+
+    def unavailable(p, method, path, body, **kw):
+        seen.append((path, dict(body)))
+        raise sl.LinkError(code)
+
+    monkeypatch.setattr(sl, "request", unavailable)
+    monkeypatch.setattr(sl, "host_channel", lambda p: sl.Watching("One", source="p1", stream="1"))
+    for code, follow, n in [(sl.UNREACHABLE, "host", 2), (sl.UNREACHABLE, "", 1),
+                            (sl.SCOPE, "host", 1), (sl.CONFLICT, "host", 1),
+                            (sl.NOT_FOUND, "host", 1), (sl.NO_DATA, "host", 2),
+                            (sl.NO_DATA, "live", 1), (sl.NO_DATA, "", 1)]:
+        seen.clear()
+        with pytest.raises(sl.LinkError) as err:
+            sw.open_session(None, "p1", "1", follow=follow)
+        assert err.value.code == code and len(seen) == n
+        assert all(item == seen[0] for item in seen)
+        assert seen[0][0].endswith("/join") == bool(follow)
+    for row in (None, sl.Watching("Two", source="p1", stream="2"),
+                sl.Watching("One", source="p1", stream="1", joinable=False)):
+        monkeypatch.setattr(sl, "host_channel", lambda p, row=row: row)
+        seen.clear()
+        with pytest.raises(sl.LinkError):
+            sw.open_session(None, "p1", "1", follow="host")
+        assert len(seen) == 1
+
+
 def test_a_full_account_s_holders_and_the_counts(watching):  # noqa: F811
     home, api, _host, _prov = watching
     tv = _paired(api, "watch", name="Living room TV")

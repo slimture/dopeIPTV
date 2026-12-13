@@ -213,6 +213,42 @@ def test_devices_on_one_channel_share_its_one_connection(watching):
     assert prov.connections == {"/live/1.ts": 1} and home.restream.in_use() == 1
 
 
+def test_phone_rejoins_the_window_on_one_tuner_before_the_session_sweep(watching, monkeypatch):
+    from tests.test_server_host import _live, _window
+    home, api, host, prov = watching
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    client = Client(api, phone)
+    monkeypatch.setattr(home, "total", lambda: 1)
+    first = {"source": "p1", "stream": "1", "private": False}
+    second = dict(first, stream="2")
+    # The window needs the slot. Its viewer has gone, but the session
+    # sweep has not run. The phone asks without 'replaces' or 'follow'.
+    sessions = ss.sessions_of(api)
+    monkeypatch.setattr(sessions, "look", lambda: None)
+    assert _open(api, phone, first)[0] == 201
+    assert home.restream.make_room("p1", 1) == 1
+    assert len(sessions.all()) == 1
+    box = _window(host, _live("2"))
+    host.app = 1
+    buf = host.pool().acquire(f"http://127.0.0.1:{prov.server_address[1]}/live/2.ts",
+                              "on-screen", "player", source="p1")
+    monkeypatch.setattr(home.restream, "_app_session", lambda pid, sid: buf if sid == "2" else None)
+    status, _, shared = _open(api, phone, second)
+    assert status == 201 and shared["host"], shared
+    status, _, again = _open(api, phone, second)
+    assert status == 200 and again["session"] == shared["session"] and "stream_key" not in again
+    assert _read(api, f"/api/v1/sessions/{again['session']}/stream.ts", phone)[0] == 200
+    assert len(sessions.all()) == 1 and prov.connections == {"/live/1.ts": 1, "/live/2.ts": 1}
+    # Changing to another channel is still refused. Only a public window
+    # handover gives the phone its recoverable connection_limit response.
+    assert _open(api, phone, first)[2]["error"]["code"] == "too_many_sessions"
+    box["state"] = _live("1", private=True)
+    assert _open(api, phone, first)[2]["error"]["code"] == "too_many_sessions"
+    box["state"] = _live("1")
+    assert _open(api, phone, first)[2]["error"]["code"] == "connection_limit"
+    assert client.call("GET", "/api/v1/sessions/" + again["session"])[0] == 200
+
+
 def test_join_cannot_open_an_idle_tuner_or_move_an_independent_viewer(watching):
     home, api, _host, prov = watching
     leader, _ = _pair(api, "watch", name="TV", kind="desktop")

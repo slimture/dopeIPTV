@@ -1073,51 +1073,70 @@ class HomeServer:
             held = self._lineup
             if held is not None and time.monotonic() - held[0] < LINEUP_TTL:
                 return held[1]
-        from ..core.profiles import adult_category, adult_item
-        picked: list[tuple[str | None, dict, dict, str, str]] = []
-        for pl in self.served():
-            pid = str(pl["id"])
-            try:
-                rows, cats = self.share.channels(pl)
-            except Exception as e:
-                log.info("server: %s left out (%s)", pl.get("name"), e)
-                continue
-            excluded, hidden, numbers = self.host.filters(pid)
-            shown = self._category_names(pid)
-            wanted = set(self.config.sources.get(pid) or [])
-            for r in rows:
-                cid = source_load.category_of(r)     # none's: Uncategorized's (#62)
-                sid = str(r.get("stream_id"))
-                if kept_out(r, cats, excluded, hidden, adult=self.config.adult) \
-                        or (wanted and cid not in wanted):
-                    continue
-                own = numbers.get(sid)
-                num = str(own if own is not None else (r.get("_num_own", r.get("num")) or "")).strip()
-                picked.append((num if re.fullmatch(r"[0-9]{1,6}", num) else None, r, pl,
-                               cats.get(cid, ""), shown.get(cid, "")))
+        picked = [row for pl in self.served() for row in self._selected(pl)]
         taken: set[str] = set()
         top = max([int(n) for n, *_ in picked if n is not None] or [0])
         out: list[LineupChannel] = []
-        for given, r, pl, group, given_name in picked:
+        for given, r, pid, group, given_name, listed in picked:
             num = given if given is not None and given not in taken else ""
             if not num:
                 top += 1
                 num = str(top)
             taken.add(num)
-            out.append(LineupChannel(num, str(r.get("name") or num), str(pl["id"]),
-                                     str(r.get("stream_id")), str(r.get("epg_channel_id") or ""),
-                                     # A logo with a box's login or a token in it
-                                     # is left out: devices never get either.
-                                     public_logo(r.get("stream_icon")), group,
-                                     source_load.category_of(r),
-                                     str(r.get("tv_archive") or "").strip() in ("1", "true"),
-                                     # For adults by the provider's name or the
-                                     # one given in the app ("Fun" -> "XXX").
-                                     adult_item(r) or adult_category(group, given_name),
-                                     source_load.category_of(r) in cats))
+            out.append(self._channel_row(num, r, pid, group, given_name, listed))
         with self._lineup_lock:
             self._lineup = (time.monotonic(), out)
         return out
+
+    def _selected(self, pl: dict, stream: str = "") -> Iterator[tuple[str | None, dict, str, str, str, bool]]:
+        """The same visibility rules for the tuner list and a single broadcast."""
+        pid = str(pl["id"])
+        try:
+            rows, cats = self.share.channels(pl)
+        except Exception as e:
+            log.info("server: %s left out (%s)", pl.get("name"), e)
+            return
+        excluded, hidden, numbers = self.host.filters(pid)
+        shown = self._category_names(pid)
+        wanted = set(self.config.sources.get(pid) or [])
+        for r in rows:
+            sid = str(r.get("stream_id"))
+            if stream and stream != sid:
+                continue
+            cid = source_load.category_of(r)
+            if kept_out(r, cats, excluded, hidden, adult=self.config.adult) or (wanted and cid not in wanted):
+                continue
+            own = numbers.get(sid)
+            num = str(own if own is not None else (r.get("_num_own", r.get("num")) or "")).strip()
+            yield (num if re.fullmatch(r"[0-9]{1,6}", num) else None, r, pid,
+                   cats.get(cid, ""), shown.get(cid, ""), cid in cats)
+
+    @staticmethod
+    def _channel_row(num: str, r: dict, pid: str, group: str, given_name: str, listed: bool) -> LineupChannel:
+        from ..core.profiles import adult_category, adult_item
+        return LineupChannel(num, str(r.get("name") or num), pid, str(r.get("stream_id")),
+                             str(r.get("epg_channel_id") or ""), public_logo(r.get("stream_icon")),
+                             group, source_load.category_of(r),
+                             str(r.get("tv_archive") or "").strip() in ("1", "true"),
+                             adult_item(r) or adult_category(group, given_name), listed)
+
+    def broadcast_channel(self, source: str, stream: str) -> LineupChannel | None:
+        """A single live channel must not wait for unrelated sources. Use
+        the tuner's assigned number if built, else the source's own number."""
+        pl = self.source(source)
+        if pl is None or not stream:
+            return None
+        with self._lineup_lock:
+            held = self._lineup
+        if held is not None and time.monotonic() - held[0] < LINEUP_TTL:
+            ch = next((c for c in held[1] if c.source == source and c.stream == stream), None)
+            if ch is not None:
+                return ch
+        row = next(self._selected(pl, stream), None)
+        if row is None:
+            return None
+        num, r, pid, group, given_name, listed = row
+        return self._channel_row(num or "", r, pid, group, given_name, listed)
 
     def channel(self, source: str, stream: str) -> LineupChannel | None:
         return next((c for c in self.lineup() if c.source == source and c.stream == stream), None)

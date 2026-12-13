@@ -191,6 +191,27 @@ def test_a_mac_context_that_cannot_be_made_is_a_reason(monkeypatch):
     s.shutdown()
 
 
+def test_linux_first_play_in_a_hidden_window_can_start_offscreen(monkeypatch):
+    attempts = []
+    monkeypatch.setattr(video_thread.ThreadedVideoSurface, "_start", lambda self: attempts.append(self))
+    host = QWidget()
+    surface = video_thread.ThreadedVideoSurface(host)
+    host.show()
+    app.processEvents()
+    host.hide()
+    attempts.clear()
+    try:
+        surface.ensure_started()
+        assert attempts == ([surface] if video_thread.sys.platform.startswith("linux") else [])
+        attempts.clear()
+        surface.hide()
+        surface.ensure_started()
+        assert not attempts
+    finally:
+        surface.shutdown()
+        host.close()
+
+
 class _FakeRenderer:
     def __init__(self, log):
         self.log, self.frames, self.pending_since = log, 0, 0.0

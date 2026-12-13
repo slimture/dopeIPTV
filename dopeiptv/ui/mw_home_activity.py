@@ -163,7 +163,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             card.join.clicked.connect(self._hs_activity_join)
             card.here.clicked.connect(lambda: self._hs_activity_join(only_here=True))
             timer = self._hs_activity_timer = QTimer(self)
-            timer.setInterval(5000)
+            timer.setInterval(1000)
             timer.timeout.connect(self._hs_activity_refresh)
             _HsShown(self._det, self._hs_activity_sync, self._hs_activity_clear)
             _HsShown(self.cast_bar, self._hs_activity_clear, self._hs_activity_sync)
@@ -240,7 +240,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_activity_draw()
 
         self._hs_activity_busy = True
-        self._hsw_job(lambda: sl.watching(p), done, lambda _e: done(None))
+        self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
 
     def _hs_player_visible(self, visible: bool) -> None:
         """Our own Show/Hide events are not the start or end of playback."""
@@ -271,6 +271,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
+                          on_server=ch.follow == "host",
                           can_move=can_join and ch.follow == "host" and p.may("control"),
                           unshared=ch.follow == "host" and not ch.joinable)
 
@@ -288,7 +289,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
         def current() -> bool:
             return (self._hsw_same(stamp) and self._hs_activity_idle(p)
-                    and bool(self._hs_activity_rows) and ch == self._hs_activity_rows[self._hs_activity_index])
+                    and bool(self._hs_activity_rows) and same_broadcast(self._hs_activity_rows[self._hs_activity_index]))
+
+        def same_broadcast(row: Any) -> bool:
+            # A status refresh can change the programme or viewer list
+            # while the local rows load. Only the broadcast must match.
+            return (row.joinable and not row.private and
+                    (row.source, row.stream, row.follow, row.name) == (ch.source, ch.stream, ch.follow, ch.name))
 
         if only_here and (ch.follow != "host" or not p.may("control")):
             return
@@ -363,7 +370,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hs_follow_context = self._hsw_stamp()[1:]  # source client and profile
         if self._hs_follow_timer is None:
             timer = self._hs_follow_timer = QTimer(self)
-            timer.setInterval(2000)
+            timer.setInterval(1000)
             timer.timeout.connect(self._hs_follow_check)
         self._hs_follow_timer.start()
 
@@ -376,14 +383,16 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 or live.private or not self._hsw_owns_player()):
             self._hs_follow_stop()
             return
-        if self._hs_follow_busy or self._hs_screen_busy or self._hsw_asking or self._hsw_read_by_recording(live):
+        if (self._hs_follow_busy or self._hs_screen_busy or self._hsw_changing_shared()
+                or self._hsw_read_by_recording(live)):
             return
         stamp = self._hsw_stamp()
 
         def current() -> bool:
             return (self._hsw_same(stamp) and self._hs_follow_context == stamp[1:]
                     and live is self._hsw_cur and self._hsw_owns_player()
-                    and not self._hs_screen_busy and not self._hsw_asking and not self._hsw_read_by_recording(live))
+                    and not self._hs_screen_busy and not self._hsw_changing_shared()
+                    and not self._hsw_read_by_recording(live))
 
         def check() -> Any:
             if live.follow == "host":
@@ -455,10 +464,15 @@ class _HomeActivityMixin(_HomeControlsMixin):
             nonlocal remember
             remember = True
 
+        def finish() -> None:
+            if self._hs_switch_stamp == stamp:
+                self._hs_switch_stamp = None
+
         def offer(result: tuple[bool, Any]) -> None:
             if not current():
                 return
             single, host = result
+            self._hsw_answered()
             if not single:
                 normal()
                 return
@@ -492,29 +506,43 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 if idx != 1:
                     return
             if current():
-                self._hs_change_host(p, plan.source, plan.stream, current, changed, previous=host)
+                self._hs_switch_stamp = stamp
+                self._hs_change_host(p, plan.source, plan.stream, current, changed, previous=host,
+                                     cancelled=finish)
 
         def changed(ch: Any, remaining: int = 6) -> None:
             if not current():
+                finish()
                 return
             if (ch and ch.source == plan.source and ch.stream == plan.stream
                     and ch.follow == "host" and ch.joinable):
+                finish()
                 self._hs_join_channel(p, ch, current, after_join="control" if remember else "")
             elif remaining:
                 # The window may still be opening its shared rewind buffer.
                 def retry() -> None:
-                    if current():
-                        self._hsw_job(lambda: sl.host_channel(p), lambda c: changed(c, remaining - 1),
-                                      lambda _e: changed(None, 0))
+                    if not current():
+                        finish()
+                        return
+                    def missed(e: Any) -> None:
+                        changed(None, remaining - 1 if getattr(e, "code", "") == sl.UNREACHABLE else 0)
+                    self._hsw_gate_job(lambda: sl.host_channel(p), lambda c: changed(c, remaining - 1), missed)
                 QTimer.singleShot(350, retry)
             else:
+                finish()
                 self._show_toast(tr("hsw_not_played"), 5000)
 
         def failed(_err: Any) -> None:
             if current():
                 # Never turn a failed check into a second direct connection.
                 self._show_toast(tr("hsw_not_played"), 5000)
-        self._hsw_gate_job(look, offer, failed)
+
+        def retry(err: Any) -> None:
+            if current() and getattr(err, "code", "") == sl.UNREACHABLE:
+                self._hsw_gate_job(look, offer, failed)
+            else:
+                failed(err)
+        self._hsw_gate_job(look, offer, retry)
 
     def _hs_host_action(self, menu: Any, row: dict) -> None:
         p = self._hs_paired()
@@ -587,16 +615,29 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
             def post(old: Any = None) -> None:
                 if not valid():
+                    if cancelled:
+                        cancelled()
                     return
                 if previous and (not old or old.source != source or old.stream != previous.stream
                                  or old.version != previous.version or not old.joinable):
                     failed(sl.LinkError(sl.CONFLICT))
                     return
                 guard = {"version": old.version} if old and old.version else ({"idle": True} if idle else {})
-                self._hsw_job(lambda: sl.play_on_host(p, source, stream, answers, **guard), done, failed)
+
+                def uncertain(e: Any) -> None:
+                    # The command may already have taken effect. Never send
+                    # it twice. Resolve the requested broadcast by reading
+                    # the window, with the usual source and profile checks.
+                    if previous and valid() and getattr(e, "code", "") == sl.UNREACHABLE:
+                        changed(None)
+                    else:
+                        failed(e)
+
+                self._hsw_gate_job(lambda: sl.play_on_host(p, source, stream, answers, **guard),
+                                   done, uncertain)
 
             if previous:
-                self._hsw_job(lambda: sl.host_channel(p), post, failed)
+                self._hsw_gate_job(lambda: sl.host_channel(p), post, failed)
             else:
                 post()
 

@@ -893,7 +893,7 @@ looked at. (`logo` is `null` when there is none.)
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
-| `POST /api/v1/sessions/join` `{"source", "stream", "follow", "private"?, "replaces"?}` | adult `watch` | Only an existing live broadcast (9.2). Same session response, refuses a stale or private target. |
+| `POST /api/v1/sessions/join` `{"source", "stream", "follow", "private"?, "replaces"?, "attempt"?}` | adult `watch` | Only an existing live broadcast (9.2). Same session response, refuses a stale or private target. |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
@@ -1043,9 +1043,11 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
 ### 9.2 When the account is full
 
 While the desktop video area is visible and idle, an adult client reads
-`GET /api/v1/status` and `GET /api/v1/host` every five seconds. It combines
-the two by source and stream. The host can supply `now.title` and can be
-visible before its buffer is shareable. Browsing opens no session.
+`GET /api/v1/host?activity=1` once a second. This adds the same filtered
+`channels` array as status, without querying recordings or disk usage. Older
+servers can return the host alone. The client then fetches status separately
+and merges the two by source and stream. The host can supply `now.title`
+before its buffer is shareable. Browsing opens no viewing session.
 
 An explicit Join uses `POST /api/v1/sessions/join` even with a free tuner.
 An older server rejects this route. Never retry a join as an ordinary open.
@@ -1054,12 +1056,28 @@ hosting window's shared live channel, or `live` for a channel without a leader.
 The server checks the device's lineup and rechecks the broadcast under the
 restream lock. This operation cannot open a new provider stream.
 
+A desktop can send a random 32-character lowercase hexadecimal `attempt`.
+If the reply is lost, it retries once with the same body. A matching active
+session of that device returns 200 with no stream key, even if the previous
+session has already ended. A different request with the same active ID or
+one still being processed returns 409. A `no_data` reply on a host join
+allows one more attempt if the host still shares that exact channel.
+A lost reply to a channel change is resolved by reading the host, without
+repeating the control command.
+
+On a single tuner the server discards a device's retired viewers before
+counting its sessions. A client using the ordinary sessions route to rejoin
+the same public channel on the hosting computer can recover its own session
+without another stream key. When the client's previous shared session is
+still live on another channel, `connection_limit` lets the client close that
+session and try again. A new request never evicts a different viewer.
+
 The first device's identifier survives a channel replacement on the same
 source. If all other viewers explicitly follow it, the old connection can
 give way before the next opens. A refused change restores those viewers
 when the old channel can be reopened. An independent viewer keeps its
-channel. A following desktop checks status (or the hosting window) every
-two seconds and joins the changed channel only after local profile and
+channel. A following desktop checks status (or the hosting window) once
+a second and joins the changed channel only after local profile and
 source checks. Stopping playback cancels following.
 
 The server knows every connection it holds and what each paired device told
@@ -1193,8 +1211,13 @@ window: `window` is false and nothing can be changed.
   channel, stops, pauses or plays on. A device that may only `watch` may
   follow the stream for this event alone. A change that tells a device
   nothing new - a private zap, a channel it may not see - is not sent to
-  it. The window tells the server at once (its player's first picture,
-  stop, pause); while a stream is open it is also looked at every 2 s.
+  it. A stream opened without a replay cursor receives the current visible
+  channel as an initial event without an ID. The server checks again when
+  a subscriber arrives, when playback starts, on first picture, stop and
+  pause, and every two seconds while a stream is open. If the desktop is
+  busy, the observer skips that reading. A direct request receives a
+  temporary 503. Only a server running without a window reports
+  `window: false` on a successful read.
 - `POST /api/v1/host/play` `{"source", "stream", "answers"?}` (`control`):
   the window plays that channel through its own path, as the phone remote
   plays one - the lists' hidden and locked categories, a kids profile's

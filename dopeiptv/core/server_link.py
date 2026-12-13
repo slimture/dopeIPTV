@@ -1143,6 +1143,23 @@ def _host_channel(got: Any) -> Watching | None:
                    programme=text(_dict(item.get("now")).get("title")))
 
 
+def activity(paired: Paired) -> Status:
+    """One read for the idle player, independent of recording and disk status."""
+    if paired.kids:
+        return Status()
+    try:
+        got = request(paired, "GET", "/api/v1/host?activity=1", timeout=5, connect_timeout=CONNECT_TIMEOUT)
+    except LinkError as e:
+        if e.code != NOT_FOUND:
+            raise
+        return status(paired)
+    host = _host_channel(got)
+    if isinstance(got, dict) and isinstance(got.get("channels"), list):
+        return _with_host(read_status(got), host)
+    # Older servers ignore the query or have no window at all.
+    return _with_host(status(paired), host)
+
+
 def watching(paired: Paired) -> Status:
     """One row per broadcast, including the host's own player when available."""
     st = status(paired)
@@ -1152,6 +1169,10 @@ def watching(paired: Paired) -> Status:
         host = host_channel(paired)
     except LinkError:
         host = None                 # older servers may lack /host
+    return _with_host(st, host)
+
+
+def _with_host(st: Status, host: Watching | None) -> Status:
     if host is None:
         return st
     rows = []

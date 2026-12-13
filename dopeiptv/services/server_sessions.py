@@ -183,6 +183,7 @@ class Session:
     external: bool = False      # a direct hold of an external player, beside the device's own
     key: bytes = field(default=b"", repr=False)
     viewer: Any = None
+    join_attempt: tuple = field(default=(), repr=False)
     held: Any = None
     created: float = 0.0
     seen: float = 0.0
@@ -317,6 +318,7 @@ class Sessions:
         self._by_id: dict[str, Session] = {}
         #: Slots taken by a POST still asking for its channel, per device.
         self._asking: dict[str, int] = {}
+        self._joining: set[tuple[str, str]] = set()
         #: Of those, the direct hold asked of each device, kind and source -
         #: one at a time (``_hold_done`` tells those waiting it is through).
         self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
@@ -425,8 +427,8 @@ class Sessions:
             if dev.kids:
                 raise _api_error(403, "kids", "a child's device cannot follow a broadcast")
             if follow == "host":
-                from .server_host import clean
-                p = clean(self.api.home.host_now())["playing"]
+                from .server_host import read_window
+                p = read_window(self.api.home)["playing"]
                 if (not p or p["private"] or not p["shared"] or p["kind"] != "live"
                         or (p["source"], p["stream"]) != (asked.source, asked.stream)):
                     raise _api_error(409, "conflict", "the window is not sharing that channel")
@@ -444,11 +446,57 @@ class Sessions:
             title = server_vod.playable(self.api, dev, asked.source, asked.film, asked.series,
                                         asked.episode)
         else:
-            from .server_api import device_lineup
-            ch = next((c for c in device_lineup(home, self.api.store, dev)
-                       if c.source == asked.source and c.stream == asked.stream), None)
+            from .server_api import device_channel
+            ch = device_channel(home, self.api.store, dev, asked.source, asked.stream)
             if ch is None:
                 raise _api_error(404, "not_found", "no such channel")
+        attempt = body.get("attempt") if join else None
+        if attempt is None:
+            return self._admit(dev, asked, ch, title, who, host, alive, follow)
+        if not isinstance(attempt, str) or not re.fullmatch(r"[a-f0-9]{32}", attempt):
+            raise _api_error(422, "invalid", "invalid join attempt", field="attempt")
+        # A reply can be lost after the old session has been retired. Check
+        # the same device's exact attempt before looking up that old ID.
+        key = (dev.id, attempt)
+        match = (attempt, asked, follow)
+        with self._lock:
+            if key in self._joining:
+                raise _api_error(409, "conflict", "this join is still in progress")
+            previous = next((s for s in self._by_id.values() if s.device_id == dev.id
+                             and s.join_attempt and s.join_attempt[0] == attempt), None)
+            self._joining.add(key)
+        try:
+            if previous is None:
+                return self._admit(dev, asked, ch, title, who, host, alive, follow, match)
+            if (previous.join_attempt != match or previous.ended
+                    or self._restream().viewer_gone(previous.viewer)):
+                raise _api_error(409, "conflict", "the broadcast has changed")
+            out = self._view(previous, dev, key=None)
+            if asked.replaces:
+                out["replaced"] = asked.replaces
+            return self._kept_alive((200, out), alive)
+        finally:
+            with self._lock:
+                self._joining.discard(key)
+
+    def _previous_host(self, dev: sd.Device, asked: Asked) -> Session | None:
+        """A single-tuner client can ask for the window's next channel before
+        closing its previous stream. Check both ends of that handover."""
+        from .server_host import read_window
+        previous = next((s for s in self.of_device(dev.id)
+                         if s.viewer is not None and not s.private and s.source == asked.source
+                         and s.viewer.channel.joined_app and not s.viewer.channel.private), None)
+        if previous is None:
+            return None
+        p = read_window(self.api.home)["playing"]
+        if (p and p["shared"] and not p["private"] and p["kind"] == "live"
+                and (p["source"], p["stream"]) == (asked.source, asked.stream)):
+            return previous
+        return None
+
+    def _admit(self, dev: sd.Device, asked: Asked, ch: Any, title: Any, who: str, host: str,
+               alive: Any, follow: str, attempt: tuple = ()) -> tuple[int, dict[str, Any]]:
+        playing_file = bool(asked.film or asked.series)
         old: Session | None = None
         if asked.replaces:
             old = self.find(dev, asked.replaces)
@@ -459,7 +507,22 @@ class Sessions:
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
             return 200, self._view(old, dev, key=None)
-        most = max(1, int(home.total()))
+        most = max(1, int(self.api.home.total()))
+        if old is None and not playing_file:
+            # A zap can retire this viewer before the periodic sweep sees it.
+            for s in self.of_device(dev.id):
+                if s.viewer is not None and self._restream().viewer_gone(s.viewer):
+                    self.end(s, s.viewer.why or "its channel ended")
+            if most == 1 and not follow and not asked.private and not dev.kids:
+                previous = self._previous_host(dev, asked)
+                if previous is not None and not previous.ended:
+                    if previous.stream == asked.stream:
+                        return self._kept_alive((200, self._view(previous, dev, key=None)), alive)
+                    # The Apple client releases its own previous session and
+                    # retries on connection_limit. Never evict a live reader.
+                    raise _api_error(409, "connection_limit", "the previous session is still in use",
+                                     holders=[{"device": THE_SERVER, "source": ch.source,
+                                               "stream": ch.stream, "channel": ch.name}])
         with self._lock:
             mine = [s for s in self._by_id.values()
                     if s.device_id == dev.id and not s.direct and s is not old]
@@ -472,7 +535,7 @@ class Sessions:
         try:
             if playing_file:
                 return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
-            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow), alive)
+            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow, attempt), alive)
         finally:
             with self._lock:
                 n = self._asking.get(dev.id, 0) - 1
@@ -500,7 +563,7 @@ class Sessions:
         raise _api_error(401, "unauthorized", "this token opens nothing")
 
     def _open_channel(self, dev: sd.Device, ch: Any, asked: Asked, old: Session | None,
-                      who: str, host: str, follow: str = "") -> tuple[int, dict[str, Any]]:
+                      who: str, host: str, follow: str = "", attempt: tuple = ()) -> tuple[int, dict[str, Any]]:
         home = self.api.home
         url = home.stream_url(ch)
         if not url:
@@ -541,7 +604,8 @@ class Sessions:
         key = secrets.token_urlsafe(16)
         now = self._clock()
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
-                    asked.private, key=key_digest(key), viewer=v, created=now, seen=now)
+                    asked.private, key=key_digest(key), viewer=v, created=now, seen=now,
+                    join_attempt=attempt)
         with self._lock:
             self._by_id[s.id] = s
         if old is not None:
@@ -814,11 +878,10 @@ class Sessions:
         channel (name, number, logo) and what is on now and next from the
         guide's copy on disk (never a download) - nothing for a channel not
         in that device's lineup."""
-        from .server_api import device_lineup
+        from .server_api import device_channel
         api = self.api
         try:
-            ch = next((c for c in device_lineup(api.home, api.store, dev)
-                       if c.source == s.source and c.stream == s.stream), None)
+            ch = device_channel(api.home, api.store, dev, s.source, s.stream)
         except Exception:  # noqa: BLE001 - the session stands without its name
             return {}
         return channel_view(api, ch) if ch is not None else {}
@@ -1250,10 +1313,14 @@ def channel_view(api: Any, ch: Any) -> dict[str, Any]:
     ``next`` (start, stop, title) from the guide's copy on disk, never a
     download - each left out while the guide has none. A session's answer
     and the server's window's (services/server_host.py) alike."""
-    from .server_lineup import logos_of
+    from .server_lineup import holds_login, logos_of
     from .server_xtream import Programmes
-    out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number,
-                                       "logo": logos_of(api).address(ch)}}
+    # Already a device-visible channel. Computing its own opaque logo ID
+    # avoids building the reverse map of every logo on every source. The
+    # actual logo GET still checks the current lineup before serving it.
+    logo = (f"/api/v1/logos/{logos_of(api).id_of(ch)}"
+            if ch.logo and not holds_login(str(ch.logo)) else None)
+    out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number, "logo": logo}}
     progs = Programmes.shared(api.home, getattr(api.home, "_guide_path", None))
     now = time.time()                   # the guide's clock, not the sessions'
     try:

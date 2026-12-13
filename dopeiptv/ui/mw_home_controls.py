@@ -55,7 +55,7 @@ class _HomeControlsMixin:
             bar = self._hs_controls = ServerControls()
             self._info_scroll.widget().layout().insertWidget(0, bar)
             bar.button.clicked.connect(self._hs_screen_toggle)
-        key = "hs_here_only" if live.solo else ("hs_controlling" if live.control else "hs_title")
+        key = "hs_here_only" if live.solo else ("hs_controlling" if live.control else "hs_rec_where")
         self._hs_controls.show_state(tr(key), live.solo, self._action_pixmap("server", 16, P["accent"]))
         self._hs_controls.button.setEnabled(not self._hs_screen_busy)
 

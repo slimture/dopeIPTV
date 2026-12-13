@@ -253,6 +253,7 @@ class _HomeWatchMixin:
     _hsw_ticking = False
     _hsw_guarded: _Guard | None = None  # the guards the gate asked, while the path runs again
     _hsw_asking = 0                     # gate asks on their way to the server
+    _hs_switch_stamp: tuple | None = None
     _hsw_said_here = False              # Play here, until the server answers again
     _hsw_ext_wait: _Direct | None = None
     _hsw_held: tuple | None = None
@@ -278,6 +279,15 @@ class _HomeWatchMixin:
 
     def _hsw_same(self, stamp: tuple) -> bool:
         return not sip.isdeleted(self) and stamp == self._hsw_stamp()
+
+    def _hs_switch_pending(self) -> bool:
+        """A confirmed retune, including the time until its new buffer appears."""
+        return self._hs_switch_stamp is not None and self._hsw_same(self._hs_switch_stamp)
+
+    def _hsw_changing_shared(self) -> bool:
+        # EOF of the old broadcast must not start a competing play.
+        cur = self._hsw_cur
+        return self._hs_switch_pending() or bool(cur and cur.follow and self._hsw_asking)
 
     def _hsw_reach_now(self) -> Any:
         if self._hsw_reach is None:
@@ -381,6 +391,10 @@ class _HomeWatchMixin:
             from ..core import connections
             source, stream = self._hsw_source_of(key, item)
             host = next((ch for ch in self._hs_activity_rows if ch.follow == "host"), None)
+            if host is None:
+                # Status can still name the shared stream when the separate
+                # host query timed out. Use it only to ask the host again.
+                host = next((ch for ch in self._hs_activity_rows if ch.shared), None)
             if (host and stream and connections.is_network(url) and source == self._conn_source()
                     and source not in self._hs_served()
                     and self._hs_can_join(self._hs_paired(), host)
@@ -453,7 +467,7 @@ class _HomeWatchMixin:
         if plan.live:
             cur = self._hsw_cur
             known = (cur and cur.source == plan.source and cur.follow == "host") or any(
-                ch.source == plan.source and ch.follow == "host" for ch in self._hs_activity_rows)
+                ch.source == plan.source and (ch.follow == "host" or ch.shared) for ch in self._hs_activity_rows)
             if candidate or (known and not plan.join and not quiet and not reconnect and not plan.private
                              and not self._hsw_ready and self._hsw_guarded is None):
                 self._hsw_gen += 1
@@ -713,7 +727,20 @@ class _HomeWatchMixin:
         sl = _sl()
         code = getattr(err, "code", sl.UNREACHABLE)
         log.info("home server: a channel not opened there (%s)", code)
-        if plan.join and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
+        cur = self._hsw_cur
+        if (plan.join and cur and cur.follow and cur.source == plan.source
+                and (reconnect or (cur.follow == plan.follow and cur.stream != plan.stream))):
+            # The broadcast we followed has moved or dropped. Do not leave
+            # its dead player covering the server card. A local Stop keeps
+            # the host, other viewers and any recording's buffer running.
+            if code == sl.UNREACHABLE:
+                self._hsw_reach_now().note(False)
+                self._hsw_sweep = True
+            self._hsw_back_to_activity()
+            return
+        if plan.join and not getattr(self.player, "current_url", None):
+            self._hs_activity_later()
+        if self._hsw_shared_only(plan) and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
             self._hsw_say(tr("hsw_not_played"), reconnect)
         elif code == sl.FULL:
             self._hsw_full(plan, _sw().read_holders(getattr(err, "error", None)), go, reconnect)
@@ -749,6 +776,11 @@ class _HomeWatchMixin:
                 self._hsw_sweep = True
             self._hsw_unanswered(plan, go, reconnect, code)
 
+    def _hsw_back_to_activity(self) -> None:
+        self.player.stop_btn.click()
+        self._hs_activity_later()
+        self._show_toast(tr("hsw_not_played"), 5000)
+
     def _hsw_say(self, text: str, reconnect: bool) -> None:
         """A refusal: what plays plays on - said beside it, on the video when
         nothing plays, in the status line on a reconnect."""
@@ -758,6 +790,11 @@ class _HomeWatchMixin:
             self._show_toast(text, 6000)
         else:
             self._show_stream_error(text)
+
+    def _hsw_shared_only(self, plan: _Plan) -> bool:
+        cur = self._hsw_cur
+        return plan.join or bool(plan.live and cur and cur.source == plan.source
+                                 and (cur.follow or cur.solo))
 
     def _hsw_unanswered(self, plan: _Plan, go: Callable[[], None], reconnect: bool,
                         code: str | None = None) -> bool:
@@ -771,7 +808,7 @@ class _HomeWatchMixin:
         still told, while the server is down or its answer did not come -
         never past counts held that say the account has no room for it, nor
         for a token the server no longer takes."""
-        if plan.join:
+        if self._hsw_shared_only(plan):
             self._hsw_say(tr("hsw_unanswered_status"), reconnect)
             return True
         d = self._hsw_direct
@@ -2001,7 +2038,7 @@ class _HomeWatchMixin:
                 x.telling = True
         # Not while a play is being asked for: the channel it replaces is
         # that ask's (never asked for again beside it).
-        live = cur if not self._hsw_asking else None
+        live = cur if not self._hsw_asking and not self._hs_switch_pending() else None
 
         counts = self._hsw_counts_call(paired)
 
@@ -2086,7 +2123,7 @@ class _HomeWatchMixin:
             if live is not None and isinstance(out.get("shared"), bool):
                 live.shared, live.shared_at = out["shared"], float(out["word_at"])
             again = out.get("again")
-            if out.get("lost") and self._hsw_asking:
+            if out.get("lost") and (self._hsw_asking or self._hs_switch_pending()):
                 # A play is being asked for meanwhile: its own answer decides
                 # - what was opened again ended before that ask goes on.
                 self._hsw_tick_release([again.session] if again is not None else [])
@@ -2189,7 +2226,10 @@ class _HomeWatchMixin:
         self._hsw_gen += 1
         self._hsw_held = None
         self._hsw_wait_hide()
-        self._hs_live_link = None
+        # Keep the verified source mapping for this client, profile and
+        # pairing. Stop ends the session and control, not the identity of
+        # the playlist. The next click may precede the idle card refresh.
+        self._hs_switch_stamp = None
         self._hs_next_action = None
         self._hs_controls_clear()
         ready, self._hsw_ready = self._hsw_ready, None

@@ -47,6 +47,7 @@ from ..core.log import log
 #: long the watcher sleeps between looks at whether one is.
 LOOK_S = 2.0
 QUIET_S = 30.0
+_creation = threading.Lock()
 #: A source's or stream's id as the window may name them.
 _ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
 _KINDS = ("live", "other")
@@ -72,9 +73,23 @@ def clean(raw: Any) -> dict[str, Any]:
         "shared": p.get("shared") is True}}
 
 
+def read_window(home: Any) -> dict[str, Any]:
+    """Only a genuinely windowless server can report no window. The GUI
+    thread can be busy during a change. Do not publish a fictitious Stop,
+    serve stale titles or accept a command based on an unverified state."""
+    try:
+        state = clean(home.host_now())
+        if not state["window"] and getattr(home, "mark", "") == "window":
+            raise ValueError("the window did not return its state")
+        return state
+    except Exception as e:  # noqa: BLE001 - HTTP 503, including a failed GUI call
+        log.info("server: window status temporarily unavailable (%s)", type(e).__name__)
+        raise TimeoutError("window status unavailable") from e
+
+
 def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[str, Any]:
     """What device *dev* is told of *state* (``clean``'s)."""
-    from .server_api import device_lineup
+    from .server_api import device_channel
     from .server_sessions import channel_view
     out: dict[str, Any] = {"version": version, "window": bool(state.get("window")),
                            "playing": None}
@@ -82,8 +97,7 @@ def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[
     if not isinstance(p, dict) or p.get("kind") != "live" or p.get("private"):
         return out
     try:
-        ch = next((c for c in device_lineup(api.home, api.store, dev)
-                   if c.source == p["source"] and c.stream == p["stream"]), None)
+        ch = device_channel(api.home, api.store, dev, p["source"], p["stream"])
     except Exception:  # noqa: BLE001 - said as nothing, never half
         return out
     if ch is None:
@@ -112,11 +126,7 @@ class HostWatch:
     def now(self) -> tuple[dict[str, Any], int]:
         """The window asked now: (its state, the version) - a change told."""
         with self._lock:
-            try:
-                state = clean(self.api.home.host_now())
-            except Exception as e:  # noqa: BLE001 - a window that does not answer: nothing
-                log.debug("server: the window's playing could not be read: %s", type(e).__name__)
-                state = {"window": False, "playing": None}
+            state = read_window(self.api.home)
             if self._state is not None and state != self._state:
                 self.version += 1
                 changed = True
@@ -163,29 +173,31 @@ class HostWatch:
             if self._stop.is_set():
                 return
             if poked or self._streams():
-                self.now()
+                try:
+                    self.now()
+                except TimeoutError:
+                    continue   # no event, try again while devices are watching
 
 
 def watch_of(api: Any) -> HostWatch:
     """*api*'s HostWatch, made and started the first time it is needed."""
-    w = getattr(api, "host_watch", None)
-    if not isinstance(w, HostWatch):
-        w = HostWatch(api)
-        api.host_watch = w
-        w.start()
-    return w
+    with _creation:
+        w = getattr(api, "host_watch", None)
+        if not isinstance(w, HostWatch):
+            w = HostWatch(api)
+            api.host_watch = w
+            w.start()
+        return w
 
 
 def told_now(api: Any, dev: sd.Device) -> dict[str, Any] | None:
-    """What device *dev* knows of the window as its stream opens - the last
-    look as it may see it, without its version -, so the first change told
-    is one that tells it something new; None before any look."""
-    got = watch_of(api).cached()
-    if got is None:
-        return None
-    seen = view(api, dev, *got)
-    seen.pop("version", None)
-    return seen
+    """Prime the event stream with the window as this device may see it.
+    A watcher started by GET /host can be in its 30 s idle wait when
+    the first subscriber arrives. Wake it even if no frame is drawn."""
+    watch = watch_of(api)
+    got = watch.now()
+    watch.poke()
+    return view(api, dev, *got) if got[0]["window"] else None
 
 
 def event_view(api: Any, dev: sd.Device, data: dict[str, Any]) -> dict[str, Any] | None:
@@ -216,7 +228,10 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         h._only(method, "GET")
         h._need(dev, "watch")
         state, version = watch.now()
-        h._send(200, view(api, dev, state, version))
+        out = view(api, dev, state, version)
+        if q.get("activity") == "1":
+            out["channels"] = api.live_channels(dev, api.home.restream.status())
+        h._send(200, out)
         return True
     h._only(method, "POST")
     if dev.local or not dev.may(sd.CONTROL):
@@ -256,9 +271,8 @@ def _command(api: Any, dev: sd.Device, rest: str, body: Any) -> None:
                 and isinstance(stream, str) and _ID.fullmatch(stream)):
             raise _api_error(422, "invalid", "source and stream are a channel's ids",
                              field="stream")
-        from .server_api import device_lineup
-        if not any(c.source == source and c.stream == stream
-                   for c in device_lineup(api.home, api.store, dev)):
+        from .server_api import device_channel
+        if device_channel(api.home, api.store, dev, source, stream) is None:
             raise _api_error(404, "not_found", "no such channel")
         _played(api.home.host_play(source, stream, body.get("answers")))
         log.info("server: a device changed the window's channel")

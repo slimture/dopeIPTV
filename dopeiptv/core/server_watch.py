@@ -30,6 +30,7 @@ Everything the server answers is read as from outside: bounded, plain text
 from __future__ import annotations
 
 import re
+import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -248,8 +249,30 @@ def open_session(paired: sl.Paired, source: str, stream: str, private: bool = Fa
     if follow:
         path += "/join"
         body["follow"] = follow
-    return read_opened(sl.request(paired, "POST", path, body, expected=(200, 201),
-                                  timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT))
+        # A dropped reply does not mean the server failed to join us. The
+        # same attempt can retrieve its session even after replacing one.
+        body["attempt"] = secrets.token_hex(16)
+
+    def send() -> Opened:
+        return read_opened(sl.request(paired, "POST", path, body, expected=(200, 201),
+                                      timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT))
+
+    try:
+        return send()
+    except sl.LinkError as e:
+        if follow == "host" and e.code == sl.NO_DATA and not (e.error or {}).get("ended"):
+            # A retune can be announced just before its buffer is ready.
+            # Recheck the public broadcast before this one additional join.
+            time.sleep(0.35)
+            host = sl.host_channel(paired)
+            if host and host.joinable and (host.source, host.stream) == (source, str(stream)):
+                return send()
+            raise
+        if not follow or e.code != sl.UNREACHABLE:
+            raise
+    # Only /join, which can never open a provider stream, off the window thread.
+    time.sleep(0.25)
+    return send()
 
 
 def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: str = "",

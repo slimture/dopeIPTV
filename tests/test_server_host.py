@@ -268,6 +268,61 @@ def test_a_change_is_told_on_the_stream_as_each_device_may_see_it(served):  # no
         k.close()
 
 
+def test_busy_desktop_never_reports_no_window_and_the_same_stream_recovers(served):  # noqa: F811
+    home, api, host, _s = served
+    home.mark = "window"
+    token, _ = _device(api, ["watch"])
+    client = Client(api, token)
+    box = _window(host, _live("1"))
+    watch = api.host_watch = sh.HostWatch(api, look_s=0.1)
+    watch.start()
+    stream = Stream(api, token)
+    try:
+        _, before = stream.next(timeout=3)
+        assert before["playing"]["stream"] == "1"
+        def busy():
+            raise TimeoutError("host_now")
+
+        host.host_now = busy
+        watch.poke()
+        for path in ("/api/v1/host", "/api/v1/host?activity=1", "/api/v1/events"):
+            status, _, reply = client.call("GET", path)
+            assert status == 503 and reply["error"]["code"] == "unavailable"
+        assert api.events.streams() == 1
+        assert watch.cached()[1] == before["version"]
+        # No retry of a stale title, no fake stop event, no lost subscription.
+        host.host_now = lambda: box["state"]
+        box["state"] = _live("2")
+        kind, after = stream.next(timeout=3)
+        assert kind == "host.changed" and after["playing"]["stream"] == "2"
+        assert after["version"] == before["version"] + 1
+    finally:
+        stream.close()
+
+
+def test_phone_gets_the_current_channel_even_when_the_first_frame_is_hidden(served):  # noqa: F811
+    _home, api, host, _s = served
+    box = _window(host, {"window": True, "playing": None})
+    token, _ = _device(api, ["watch"])
+    w = api.host_watch = sh.HostWatch(api, look_s=0.2, quiet_s=60)
+    w.start()
+    assert Client(api, token).call("GET", "/api/v1/host")[2]["playing"] is None
+    # A zap in the gap between the phone's initial GET and its subscription.
+    box["state"] = _live("1")
+    w.now()
+    stream = Stream(api, token)
+    try:
+        kind, first = stream.next(timeout=3)
+        assert kind == "host.changed" and first["playing"]["stream"] == "1"
+        # A covered window may never see a first-frame signal. No manual poke.
+        box["state"] = _live("2")
+        kind, second = stream.next(timeout=3)
+        assert kind == "host.changed" and second["playing"]["stream"] == "2"
+        assert second["version"] > first["version"]
+    finally:
+        stream.close()
+
+
 def test_the_window_s_own_signals_make_the_look_at_once(served):  # noqa: F811
     _home, api, host, _s = served
     box = _window(host, _live("1"))

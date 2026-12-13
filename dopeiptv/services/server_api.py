@@ -237,6 +237,14 @@ def device_lineup(home: Any, store: sd.DeviceStore, dev: sd.Device,
             or c.category in allowed]
 
 
+def device_channel(home: Any, store: sd.DeviceStore, dev: sd.Device, source: str, stream: str) -> Any:
+    """A single broadcast, with exactly the same device filters as the lineup."""
+    ch = home.broadcast_channel(source, stream)
+    if ch is None or not device_lineup(home, store, dev, [ch]):
+        return None
+    return ch
+
+
 def server_name() -> str:
     """What the server is called to its devices, a device without a token
     among them: the name server mode's HDHomeRun discover.json gives every
@@ -1377,17 +1385,8 @@ class ApiServer:
         keys = [f"{c.source}\t{c.stream}\t{c.number}\t{c.name}\t{c.category}" for c in chans]
         return paged(items, keys, q)
 
-    def status(self, dev: sd.Device) -> dict[str, Any]:
-        st, per = self._in_use()
-        idle = self._idle(st)
-        sources = [{"source": str(p["id"]), "limit": self.home.limit(str(p["id"])),
-                    "in_use": per.get(str(p["id"]), 0), "idle": idle.get(str(p["id"]), 0)}
-                   for p in self.home.served()]
-        out: dict[str, Any] = {
-            "server": {"id": self.sid, "name": self.name,
-                       "uptime": int(time.monotonic() - self.started) if self.started else 0},
-            "tuners": {"total": int(st.get("tuners") or 0), "in_use": int(st.get("in_use") or 0),
-                       "sources": sources}}
+    def live_channels(self, dev: sd.Device, st: dict) -> list[dict[str, Any]]:
+        """The live part of status, without disk, recording or account checks."""
         if dev.may("watch") and not dev.kids:
             chans: list[dict[str, Any]] = []
             for ch in st.get("channels") or []:
@@ -1404,7 +1403,22 @@ class ApiServer:
                               "shared": bool(ch.get("shared")),
                               **({"follow": ch["broadcast"]} if ch.get("broadcast") else {}),
                               **({"devices": devices} if devices else {})})
-            out["channels"] = chans
+            return chans
+        return []
+
+    def status(self, dev: sd.Device) -> dict[str, Any]:
+        st, per = self._in_use()
+        idle = self._idle(st)
+        sources = [{"source": str(p["id"]), "limit": self.home.limit(str(p["id"])),
+                    "in_use": per.get(str(p["id"]), 0), "idle": idle.get(str(p["id"]), 0)}
+                   for p in self.home.served()]
+        out: dict[str, Any] = {
+            "server": {"id": self.sid, "name": self.name,
+                       "uptime": int(time.monotonic() - self.started) if self.started else 0},
+            "tuners": {"total": int(st.get("tuners") or 0), "in_use": int(st.get("in_use") or 0),
+                       "sources": sources}}
+        if dev.may("watch") and not dev.kids:
+            out["channels"] = self.live_channels(dev, st)
         if not dev.may("record"):
             # A watch-only device hears no word of recording: neither what
             # records nor the recordings' disk.
@@ -2001,7 +2015,11 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(429, "too_many", str(e), {"Retry-After": "30"}) from e
         self._body_done = True
         from . import server_host
-        sub.told_host = server_host.told_now(api, dev)  # and looks while a stream is open
+        try:
+            sub.told_host = server_host.told_now(api, dev)
+        except Exception:
+            api.events.unsubscribe(sub)   # serve() has not taken ownership yet
+            raise
         server_events.serve(self, sub, api.events,
                             lambda: api.running and api.holds(dev, token, who),
                             api.home.mark, {k: v for k, v in SAFE_HEADERS.items()
