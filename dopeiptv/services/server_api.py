@@ -75,6 +75,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -2106,6 +2107,23 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._only(method, "GET")
             self._need(dev, "watch")
             self._send(200, {"items": api.sources()})
+        elif route == "sources/match":
+            # Compare only the active account, over the authenticated link.
+            # No account tags in URLs, logs or replies. A match grants no rights.
+            from ..core.connections import account_tag
+            self._only(method, "POST")
+            self._need(dev, "watch")
+            tag = (self._read_body() or {}).get("account")
+            if not isinstance(tag, str) or not re.fullmatch("[0-9a-f]{64}", tag):
+                raise ApiError(422, "invalid", "invalid account check")
+            known, matches = [], []
+            for pl in api.home.served():
+                actual = account_tag(pl, self._token_now)
+                if actual:
+                    known.append(str(pl["id"]))
+                    if hmac.compare_digest(actual, tag):
+                        matches.append(str(pl["id"]))
+            self._send(200, {"known": known, "matches": matches})
         elif route == "categories":
             self._only(method, "GET")
             self._need(dev, "watch")

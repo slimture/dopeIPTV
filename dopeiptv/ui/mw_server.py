@@ -47,17 +47,41 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
 
 from ..core import connections
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.restream import channel_key
 from ..i18n import tr
-from .mw_remote import _Bridge
+from .mw_remote import _Bridge, _Job
 
 #: Seconds of history a server-only buffer keeps in the player's pool.
 SERVER_KEEP_S = 120.0
+
+
+class _ServerCall(QEvent):
+    kind = QEvent.Type(QEvent.registerEventType())
+
+    def __init__(self, job: _Job) -> None:
+        super().__init__(self.kind)
+        self.job = job
+
+
+class _ServerBridge(_Bridge):
+    """Deliver each server request directly to the GUI event queue. A
+    missed bridge signal used to leave live TV streaming while every
+    status read and channel command waited for the window. No polling,
+    duplicate sends or reads of widgets from the API threads."""
+
+    def _post(self, job: _Job) -> None:
+        QCoreApplication.postEvent(self, _ServerCall(job))
+
+    def customEvent(self, event: QEvent | None) -> None:
+        if isinstance(event, _ServerCall):
+            self._run(event.job)
+        else:
+            super().customEvent(event)
 
 
 class _WindowHost:
@@ -112,10 +136,10 @@ class _WindowHost:
                 if str(r.get("stream_id")) == stream]
         if not rows:
             return {"ok": False, "note": "the window's lists have no such channel"}
-        return self.bridge.call("host_play", {"row": rows[0], "answers": answers})
+        return self.bridge.call("host_play", {"row": rows[0], "answers": answers}, abandon=True)
 
     def host_stop(self) -> None:
-        self.bridge.call("host_stop", {})
+        self.bridge.call("host_stop", {}, abandon=True)
 
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
@@ -305,7 +329,7 @@ class _ServerMixin:
             stopping.join(3.0)          # turned off a moment ago: its port free first
         p = getattr(self, "player", None)
         if self._home_bridge is None:
-            self._home_bridge = _Bridge(self._server_do)
+            self._home_bridge = _ServerBridge(self._server_do)
         host = self._home_host = _WindowHost(self, self._home_bridge)
         shared = getattr(p, "dvr_pool_for_server", None)
         if callable(shared):

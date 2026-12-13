@@ -389,6 +389,8 @@ def test_fuzz_a_recording_request():
 
 
 LINK_ANSWERS = [STATUS, DEVICE_PAGE,
+                {"known": ["p1", "p2"], "matches": ["p1"]},
+                {"known": ["p1"], "matches": ["p2"]},
                 {"items": [{"id": "r_" + "a" * 20, "title": "News", "channel": "One",
                             "start": 1767297420, "length": None, "size": 1288490188,
                             "format": "mp4", "folder": ""}], "next": None},
@@ -399,17 +401,22 @@ LINK_ANSWERS = [STATUS, DEVICE_PAGE,
                 {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV"}}]
 
 
-def test_fuzz_what_the_app_reads_of_the_server():
+def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
     """What the desktop reads of the home server (core/server_link.py): its
     status, devices, recordings, sources, a job and its info - each a
     LinkError or values of their type, in range and with no control
     character, never another exception."""
     from dopeiptv.core import server_link as sl
+    paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                       ("watch",), False)
+    reply = None
+    monkeypatch.setattr(sl, "request", lambda *a, **k: reply)
 
     def plain(t: str) -> None:
         assert isinstance(t, str) and not any(ord(c) < 32 or ord(c) == 0x7F for c in t), t[:80]
 
     def target(data: bytes) -> object:
+        nonlocal reply
         try:
             doc = json.loads(data)
         except (ValueError, RecursionError):
@@ -418,6 +425,14 @@ def test_fuzz_what_the_app_reads_of_the_server():
         if deeper_than(doc):
             return None
         out = []
+        reply = doc
+        try:
+            known, matches = sl.match_live_account(paired, "0" * 64)
+        except sl.LinkError:
+            pass
+        else:
+            assert matches <= known and len(known) <= 200
+            assert all(sl._ID.fullmatch(value) for value in known)
         for read in (sl.read_status, sl.read_devices, sl.read_recordings, sl.read_sources,
                      sl.read_job, sl.read_info):
             try:

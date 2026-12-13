@@ -905,6 +905,78 @@ os._exit(0)
     assert result == "C2"
 
 
+def test_a_different_login_with_the_same_channels_plays_independently(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dopeiptv.core.connections import account_tag
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+w._hs_activity_rows = (host,)
+pl = w.playlist_store.add(dict(id="copy", server="http://provider.invalid", username="one"))
+w._conn_source = lambda: "copy"
+same = account_tag(pl, paired.token)
+sl.match_live_account = lambda p, tag: ({"p1"}, {"p1"} if tag == same else set())
+assert w._hs_check_account(paired)
+run_jobs()
+assert w._hs_can_join(paired, host) and w._hs_live_source("copy") == "p1"
+w.playlist_store.update("copy", username="two")
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+start(2)
+run_jobs()
+assert not w._hs_can_join(paired, host) and w._hs_live_source("copy") == "copy"
+assert not calls and not said["choice"] and len(plays) == 1 and not plays[0]["source"], state()
+w.playlist_store.add(dict(id="p1", server="http://provider.invalid", username="two"))
+w._conn_source = lambda: "p1"
+assert w._hs_check_account(paired)
+run_jobs()
+assert not w._hs_can_join(paired, host) and not w._hs_live_source("p1")
+w._conn_source = lambda: "copy"
+w.playlist_store.update("copy", username="three")
+start(1)
+w._hsw_moot()
+run_jobs()
+assert len(plays) == 1 and not calls
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_idle_window_can_adopt_a_controllers_client_stream(tmp_path_factory):
+    result = _child(_PRE + r"""
+sl.activity = lambda p: sl.Status(window_idle=True)
+w._hs_activity_sync()
+card = w._hs_card
+run_jobs()
+wait_for(lambda: (run_jobs() or card.isVisible()))
+assert card.isVisible() and not card.join.isVisible() and tr("toast_nothing_playing") == card.programme.text()
+sl.activity = lambda p: None
+w._hs_activity_refresh()
+run_jobs()
+assert card.isHidden() and not w._hs_window_idle
+sl.activity = lambda p: sl.Status(window_idle=True)
+w._hs_activity_refresh()
+run_jobs()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+assert w._hsw_cur and w._hsw_cur.solo and not w._hsw_cur.follow, state()
+wait_for(lambda: w._hs_controls and w._hs_controls.isVisible())
+assert w._hs_controls.button.text() == tr("hs_show")
+sl.host_channel = lambda p: None
+commands = []
+def adopt(p, source, stream, answers, *, version=0, idle=False):
+    commands.append((source, stream, idle))
+    return sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sl.play_on_host = adopt
+w._hs_controls.button.click()
+run_jobs()
+assert commands == [("p1", "1", True)] and len(plays) == 1, state()
+assert w._hsw_cur.follow == "host" and not w._hsw_cur.solo
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_control_is_per_play_and_the_server_picture_uses_the_same_session(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

@@ -98,6 +98,10 @@ def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[
         return out
     try:
         ch = device_channel(api.home, api.store, dev, p["source"], p["stream"])
+    except TimeoutError:
+        # A filter lookup waiting for the window is not a Stop. Let the
+        # caller retry with the permission checks intact.
+        raise
     except Exception:  # noqa: BLE001 - said as nothing, never half
         return out
     if ch is None:

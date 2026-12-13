@@ -994,10 +994,11 @@ class _Renderer(QThread):
             self._glClear(_GL_COLOR_BUFFER_BIT)
 
     def _skip(self, gl, rctx) -> None:
-        # Nothing on screen to draw into: the frame is taken all the same,
-        # so mpv's clock never waits on us.
+        # Consume the frame without waiting for its presentation time.
+        # During a zap with the surface covered that wait can stall mpv
+        # and a GUI command updating an overlay at the same time.
         with gl.section():
-            rctx.render(skip_rendering=True)
+            rctx.render(skip_rendering=True, block_for_target_time=False)
         rctx.report_swap()
         self.pending_since = 0.0
 

@@ -62,13 +62,13 @@ class ServerActivity(QWidget):
         for part in (self.prev, self.number, self.next):
             head.addWidget(part)
         body.addLayout(head)
-        body.addSpacing(15)
+        body.addSpacing(10)
         self.channel = ElidedLabel()
         self.programme = ElidedLabel()
         body.addWidget(self.channel)
         body.addWidget(self.programme)
-        body.addSpacing(15)
         foot = QHBoxLayout()
+        foot.setContentsMargins(0, 12, 0, 0)
         foot.setSpacing(8)
         self.screen = QLabel()
         self.devices = ElidedLabel()
@@ -136,10 +136,28 @@ class ServerActivity(QWidget):
             label.setToolTip("")
         self.join.setAccessibleName("")
 
+    def show_idle(self, server: str) -> None:
+        """A successful status read with no visible broadcast."""
+        self._style()
+        self.live.setText("●")
+        self.server.setText(tr("hs_head_paired", name=server))
+        self.server.setToolTip(plain_text(self.server.text()))
+        self.channel.clear()
+        self.programme.setText(tr("toast_nothing_playing"))
+        self.programme.setToolTip(plain_text(self.programme.text()))
+        self.programme.show()
+        self.devices.clear()
+        for part in (self.prev, self.number, self.next, self.channel, self.screen,
+                     self.devices, self.join, self.here, self.note):
+            part.hide()
+        self.show()
+
     def show_channel(self, server: str, channel: str, programme: str, who: str,
                      index: int, total: int, can_join: bool, icon, *, unshared: bool = False,
                      can_move: bool = False, on_server: bool = False) -> None:
         self._style()
+        for part in (self.channel, self.screen, self.devices):
+            part.show()
         self.live.setText("●  " + tr("mv_live"))
         title = tr("phone_tv_now_playing") + " · " + tr("hs_rec_where") if on_server else tr("hs_title")
         self.server.setText(f"{title} · {server}")

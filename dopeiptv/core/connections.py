@@ -219,6 +219,16 @@ def account_of(playlist: dict | None) -> str:
     return f"{scheme}://{where}:{port or ''}|{user}"
 
 
+def account_tag(playlist: dict | None, token: str) -> str:
+    """Compare an account over an existing paired link. Never send the
+    address, user, password or an identifier reusable by another device."""
+    import hmac
+    account = account_of(playlist)
+    if not account or not token:
+        return ""
+    return hmac.digest(token.encode(), b"dopeiptv/live-account/v1\0" + account.encode(), "sha256").hex()
+
+
 def accounts(playlists: Iterable[dict]) -> dict[str, str]:
     """Source id -> the id that stands for its account: the first source,
     in the list's order, on the same provider account (account_of); itself

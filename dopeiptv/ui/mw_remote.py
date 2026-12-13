@@ -52,6 +52,9 @@ class _Bridge(QObject):
         self._do = do
         self.asked.connect(self._run)
 
+    def _post(self, job: _Job) -> None:
+        self.asked.emit(job)
+
     def _run(self, job: _Job) -> None:
         with job.lock:
             if job.abandoned:           # the asker was told it did not happen
@@ -75,7 +78,7 @@ class _Bridge(QObject):
         if QThread.currentThread() is self.thread():
             self._run(job)
         else:
-            self.asked.emit(job)
+            self._post(job)
             if not job.done.wait(_WAIT_S):
                 if not abandon:
                     raise TimeoutError(action)

@@ -17,6 +17,31 @@ from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from dopeiptv.core import video_mode
 from dopeiptv.media import video_surface, video_thread
 
+
+def test_linux_audio_preserves_native_order_without_sdl_or_file_outputs():
+    class Core(dict):
+        drivers = ["pulse", "pipewire", "alsa", "jack", "sdl", "sndio", "null", "pcm", "lavc"]
+
+        def _get_property(self, key):
+            assert key == "option-info/ao/choices"
+            return self.drivers
+
+    outputs = video_surface._linux_audio_outputs
+    core = Core({"ao": [], "audio-device": "auto"})
+    assert outputs(core) == "pulse,pipewire,alsa,jack,sndio"
+    core["audio-device"] = "alsa/custom"
+    assert not outputs(core)
+    core["audio-device"] = "auto"
+    core["ao"] = ["pulse"]
+    assert not outputs(core)
+    core["ao"] = []
+    core.drivers = ["alsa", "null", "pcm"]
+    assert not outputs(core)
+    core.drivers = ["sdl", "null", "pcm"]
+    assert not outputs(core)
+    assert not outputs({})
+
+
 app = QApplication.instance() or QApplication([])
 
 
@@ -401,12 +426,12 @@ def test_qts_context_is_driven_on_linux_and_windows_as_it_always_was(monkeypatch
     up, mc, sw = ("update",), "makeCurrent", "swap"
     assert log == [
         (mc, off, True),
-        up, ("render", "skip", None),                          # no window yet
+        up, ("render", "skip", False),                         # no window yet
         up, (mc, a, True), ("render", 7, None), (sw, a),       # current on it
         up, ("render", 7, None), (sw, a),                      # stays current
         up, ("render", 7, None), (sw, a),
-        up, (mc, off, True), ("render", "skip", None),         # not shown
-        up, ("render", "skip", None),
+        up, (mc, off, True), ("render", "skip", False),        # not shown
+        up, ("render", "skip", False),
         up, (mc, b, True), ("render", 7, None), (sw, b),       # another window
         up, ("render", 7, None), (sw, b),
         up, (mc, a, False), (mc, off, True),                   # could not be

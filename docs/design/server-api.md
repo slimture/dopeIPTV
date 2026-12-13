@@ -812,6 +812,7 @@ Each with the least scope it needs.
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use`, whether their `films` and `series` are listed (9.5) - never an address, a login or an option |
+| `POST /api/v1/sources/match` | `watch` | Given an `account` tag, return `known` (served source IDs with identifiable accounts) and `matches` (the subset on this account). See 9.2. |
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
 | `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=&desc=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below); `desc=0` leaves the descriptions out |
@@ -1048,6 +1049,21 @@ While the desktop video area is visible and idle, an adult client reads
 servers can return the host alone. The client then fetches status separately
 and merges the two by source and stream. The host can supply `now.title`
 before its buffer is shareable. Browsing opens no viewing session.
+
+An empty successful reply shows the connected server in the idle desktop
+player. Only a window with an explicit null `playing` allows a controller to
+offer the current local session to the server. The server checks its actual
+state again under the command lock before taking the stream.
+
+The desktop compares a separately added live source over the pinned link.
+`POST /api/v1/sources/match` accepts a JSON object with `account` equal to
+the lowercase hex HMAC-SHA256 of `dopeiptv/live-account/v1`, one zero byte
+and the UTF-8 output of `connections.account_of`, keyed by the device token.
+An account without a provider and username or portal MAC has no tag.
+The response contains only source IDs. A match grants no playback or control
+rights. The desktop checks again when the active account changes and after
+one minute. Older servers without this endpoint retain their previous
+source matching behaviour.
 
 An explicit Join uses `POST /api/v1/sessions/join` even with a free tuner.
 An older server rejects this route. Never retry a join as an ordinary open.

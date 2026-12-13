@@ -966,6 +966,7 @@ class Status:
     channels: tuple[Watching, ...] = ()
     free: int | None = None
     disk_total: int | None = None
+    window_idle: bool = False
 
 
 def _dict(v: Any) -> dict:
@@ -1155,7 +1156,8 @@ def activity(paired: Paired) -> Status:
         return status(paired)
     host = _host_channel(got)
     if isinstance(got, dict) and isinstance(got.get("channels"), list):
-        return _with_host(read_status(got), host)
+        idle = got.get("window") is True and "playing" in got and got["playing"] is None
+        return replace(_with_host(read_status(got), host), window_idle=idle)
     # Older servers ignore the query or have no window at all.
     return _with_host(status(paired), host)
 
@@ -1230,6 +1232,28 @@ def _pages(paired: Paired, path: str, read: Any) -> list[Any]:
 
 def devices(paired: Paired) -> list[Device]:
     return _pages(paired, "/api/v1/devices", read_devices)
+
+
+def match_live_account(paired: Paired, tag: str) -> tuple[set[str], set[str]]:
+    """Sources with identifiable accounts and the subset matching this device."""
+    try:
+        got = request(paired, "POST", "/api/v1/sources/match", {"account": tag},
+                      timeout=5, connect_timeout=CONNECT_TIMEOUT)
+    except LinkError as e:
+        if e.code == NOT_FOUND:  # Older servers have no comparison endpoint.
+            return set(), set()
+        raise
+
+    def ids(key: str) -> set[str]:
+        values = _dict(got).get(key)
+        if not isinstance(values, list) or len(values) > 200 or not all(
+                isinstance(v, str) and _ID.fullmatch(v) for v in values):
+            raise LinkError(BAD_ANSWER)
+        return set(values)
+    known, matches = ids("known"), ids("matches")
+    if not matches <= known:
+        raise LinkError(BAD_ANSWER)
+    return known, matches
 
 
 def sources(paired: Paired) -> list[tuple[str, str]]:

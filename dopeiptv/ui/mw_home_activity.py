@@ -6,6 +6,7 @@ player. A follower never starts a new provider stream.
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Callable
 
 from PyQt6 import sip
@@ -47,6 +48,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_activity_rows: tuple = ()
     _hs_activity_index = 0
     _hs_activity_busy = False
+    _hs_activity_online = False
+    _hs_window_idle = False
+    _hs_accounts: tuple | None = None
+    _hs_account_pending: tuple | None = None
     _hs_activity_context: tuple = ()
     _hs_hidden_player = False
     _hs_changing_player = False
@@ -59,12 +64,75 @@ class _HomeActivityMixin(_HomeControlsMixin):
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
                     and self._hsw_titles_ok())
 
+    def _hs_account_key(self, p: Any, local: str) -> tuple | None:
+        from ..core import connections, server_link as sl
+        store = getattr(self, "playlist_store", None)
+        if (not local or not store or not self._hs_activity_allowed(p)
+                or not sl.watch_here(self.settings) or self._offline()):
+            return None
+        tag = connections.account_tag(store.get(local), p.token)
+        return (p, self._hsw_stamp()[1:], local, tag) if tag else None
+
+    def _hs_check_account(self, p: Any, resume: Callable[[], None] | None = None) -> bool:
+        """Resolve separately added playlists before treating a matching
+        channel as a shared account. A late reply cannot change another play."""
+        from ..core import server_link as sl
+        local = self._conn_source()
+        key = self._hs_account_key(p, local)
+        cache = self._hs_accounts
+        if not key or (cache and cache[0] == key and time.monotonic() < cache[1]):
+            return False
+        if not resume and key == self._hs_account_pending:
+            return False
+        if resume:
+            self._hsw_gen += 1
+        self._hs_account_pending = key
+        stamp = self._hsw_stamp()
+
+        def done(result: Any) -> None:
+            if self._hs_account_pending is key:
+                self._hs_account_pending = None
+            if (not self._hsw_same(stamp) or self._conn_source() != local
+                    or self._hs_account_key(self._hs_paired(), local) != key):
+                return
+            if result is None:
+                # Never turn a timeout into permission to open another connection.
+                if resume:
+                    self._hsw_say(tr("hsw_not_played"), False)
+                return
+            self._hs_accounts = (key, time.monotonic() + 60, *result)
+            if self._hs_activity_context:
+                self._hs_activity_draw()
+            if resume:
+                resume()
+
+        self._hsw_job(lambda: sl.match_live_account(p, key[-1]), done, lambda _e: done(None))
+        return True
+
+    def _hs_account_sources(self, local: str) -> tuple[set, set]:
+        cache = self._hs_accounts
+        if cache and cache[0] == self._hs_account_key(self._hs_paired(), local):
+            return cache[2], cache[3]
+        return set(), set()
+
     def _hs_live_source(self, local: str) -> str:
         """Only live TV uses a different server ID, and only for this client
         and profile. Never rewrite a playlist, recording or account login."""
+        known, matches = self._hs_account_sources(local)
         link = getattr(self, "_hs_live_link", None)
-        if link and link[:3] == (self._hs_paired(), self._hsw_stamp()[1:], local):
-            return link[3]
+        if link and link[:3] != (self._hs_paired(), self._hsw_stamp()[1:], local):
+            link = None
+        if matches:
+            if link and link[3] in matches:
+                return link[3]
+            if local in matches:
+                return local
+            return next((row.source for row in self._hs_activity_rows
+                         if row.source in matches and row.follow == "host"), min(matches))
+        if local in known:
+            return ""
+        if link:
+            return local if link[3] in known else link[3]
         return local
 
     def _hs_join_source(self, p: Any) -> str:
@@ -82,6 +150,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
             return False
         local = self._conn_source()
         served = self._hs_served()
+        known, matches = self._hs_account_sources(local)
+        if ch.source in known:
+            return ch.source in matches and ch.source in served
         return bool(local and ch.source in served and (local == ch.source or local not in served))
 
     def _hs_match_live(self, p: Any, ch: Any, rows: dict) -> bool:
@@ -179,6 +250,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if self._hs_activity_context != context:
             self._hs_activity_context = context
             self._hs_activity_rows = ()
+            self._hs_activity_online = self._hs_window_idle = False
             self._hs_activity_index = 0
             self._hs_card.clear()
             self._hs_activity_timer.start()
@@ -202,6 +274,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hs_activity_context = ()
         self._hs_activity_timer.stop()
         self._hs_activity_rows = ()
+        self._hs_activity_online = self._hs_window_idle = False
         self._hs_activity_draw()
 
     def _hs_activity_refresh(self) -> None:
@@ -235,8 +308,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
             else:
                 self._hs_activity_index = 0
             self._hs_activity_rows = rows
-            if rows:
+            self._hs_activity_online = st is not None
+            self._hs_window_idle = bool(st and st.window_idle)
+            if st is not None:
                 self._hs_sources_soon()
+                self._hs_check_account(p)
             self._hs_activity_draw()
 
         self._hs_activity_busy = True
@@ -253,7 +329,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_draw(self) -> None:
         from .theme import P
         card, rows = self._hs_card, self._hs_activity_rows
-        if not rows:
+        if not rows and not self._hs_activity_online:
             card.clear()
             if self._hs_hidden_player:
                 self._hs_hidden_player = False
@@ -263,11 +339,14 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     self._hs_player_visible(True)
             return
         p = self._hs_paired()
-        index = self._hs_activity_index
-        ch = rows[index]
         if self.player is not None and not self.player.isHidden():
             self._hs_hidden_player = True
             self._hs_player_visible(False)
+        if not rows:
+            card.show_idle(p.name)
+            return
+        index = self._hs_activity_index
+        ch = rows[index]
         can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
@@ -324,8 +403,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
         def settings() -> None:
             self.open_settings(at_page="home_server")
 
-        def fill(rows: tuple) -> None:
+        def fill(rows: tuple, *, online: bool = False) -> None:
             sub.clear()
+            if online and not rows:
+                sub.addAction(tr("toast_nothing_playing")).setEnabled(False)
             for ch in rows:
                 join = self._hs_can_join(p, ch)
                 words = _menu_text(f"{ch.name} · {_viewers(ch)}")
@@ -334,7 +415,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                                   lambda _checked=False, ch=ch: self._hs_join_channel(p, ch, lambda: True))
                 else:
                     sub.addAction(words, settings)
-            if rows:
+            if rows or online:
                 sub.addSeparator()
             sub.addAction(tr("btn_settings"), settings)
 
@@ -349,7 +430,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             def done(st: Any) -> None:
                 if (not sip.isdeleted(sub) and sub.isVisible() and self._hs_paired() == p
                         and self._hs_activity_allowed(p) and not self._offline()):
-                    fill(_broadcasts(st))
+                    fill(_broadcasts(st), online=st is not None)
             self._hsw_job(lambda: sl.watching(p), done, lambda _e: None)
 
         fill(())

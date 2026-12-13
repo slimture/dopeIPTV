@@ -1760,3 +1760,46 @@ startup against the security and privacy rules.
   Linux window, an interrupted status read, dropped replies and rejoining
   after a stale session. The phone requests used a test client. No iOS
   build or device was used for these tests.
+
+## 13 December 2026 – live TV in a covered server window
+
+Codex reviewed the video thread, the home server's GUI requests, event
+replay and repeated requests for a live session.
+
+- A skipped frame no longer waits for a display time. Visible frames keep
+  their timing. The home server posts requests directly to the GUI event
+  queue. Only the GUI thread touches widgets. A play or stop command still
+  in the queue when its wait expires cannot run later.
+- Reconnecting devices can receive a missed public channel with its event
+  ID. Each event still passes through that device's lineup and privacy
+  checks. A timeout reading filters discloses no channel. Logging, control
+  permissions and the checks on children's devices are unchanged.
+- On a single tuner, a duplicate live request can wait up to five seconds
+  outside the session lock. Its in-memory entry belongs to the device and
+  exact request and is removed when opening finishes. Recovery requires a
+  public shared channel and the device's own live viewer. It returns no
+  stream key and cannot take over another device's session. No additional
+  provider connection, credential, destination or dependency is required.
+- Tests covered a missed GUI signal, a late command, an event missed during
+  reconnect, concurrent requests and the player joining an existing buffer.
+  Linux playback tests used local media and paired TLS clients. The tests
+  exercised the Apple clients' request format without running Apple apps.
+
+### Idle playback, source matching and Linux audio
+
+- The idle card requires a successful read under the existing profile and
+  visibility checks. Only a controller can request the server picture. The
+  existing idle-only command still rejects a competing or private play.
+- The live account comparison uses the existing paired server and TLS pin.
+  The request body contains a device-specific HMAC of the normalized
+  account. The password is excluded. No tag appears in a URL, response,
+  log or saved setting. A paired server that knows the token can test
+  guesses about a provider and username. Pair only with a trusted server.
+  The response names only served IDs and gives no additional rights.
+  Tests cover wrong credentials, another device's tag, a stale reply and
+  separately added copies of an account.
+- Linux playback keeps the native driver order when libmpv offers the
+  process-wide SDL audio fallback. The list excludes file outputs. Tests
+  used synthetic local video, including two concurrent libmpv instances.
+  No new network destination, external service, file permission or package
+  is needed.

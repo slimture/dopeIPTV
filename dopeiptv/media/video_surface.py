@@ -176,6 +176,23 @@ def set_soft(core, name: str, value) -> bool:
     return False
 
 
+def _linux_audio_outputs(core) -> str:
+    """Keep mpv's native output order. SDL2's audio subsystem is global:
+    two libmpv cores reaching it together after a channel change can hang
+    or segfault inside SDL2 on a machine without an audio server.
+    Never include file writers or replace an explicit output choice."""
+    try:
+        if core["ao"] or core["audio-device"] != "auto":
+            return ""
+        choices = core._get_property("option-info/ao/choices")
+        if not isinstance(choices, list) or "sdl" not in choices:
+            return ""
+        native = ("pipewire", "pulse", "alsa", "jack", "sndio", "oss", "openal")
+        return ",".join(name for name in choices if name in native)
+    except Exception:  # Older libmpv versions may not list the drivers.
+        return ""
+
+
 def build_core(owner, tuned: bool = False):
     """The player's mpv core with the app's options: what every video
     surface plays with (owner: its hwdec_pref, EXTRA_OPTS and
@@ -258,6 +275,10 @@ def build_core(owner, tuned: bool = False):
     if sys.platform == "darwin":
         from ..core.platform_macos import extra_mpv_opts
         soft.update(extra_mpv_opts())
+    elif sys.platform.startswith("linux"):
+        outputs = _linux_audio_outputs(core)
+        if outputs:
+            soft["ao"] = outputs
     # Demuxer cache: default to mpv's own buffering (what standalone mpv
     # uses). A hard byte cap here bounds RAM but also removes the cushion a
     # high-bitrate VBR 4K stream needs - too small a cap starves the

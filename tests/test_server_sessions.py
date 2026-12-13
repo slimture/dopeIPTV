@@ -249,6 +249,77 @@ def test_phone_rejoins_the_window_on_one_tuner_before_the_session_sweep(watching
     assert client.call("GET", "/api/v1/sessions/" + again["session"])[0] == 200
 
 
+def test_phone_rejoins_its_channel_after_the_player_adopted_the_same_buffer(watching, monkeypatch):
+    from tests.test_server_host import _live, _window
+    home, api, host, prov = watching
+    monkeypatch.setattr(home, "total", lambda: 1)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    body = {"source": "p1", "stream": "1", "private": False}
+    status, _, first = _open(api, phone, body)
+    assert status == 201
+    # The window is watching the phone's stream, not the other way round.
+    # A phone that lost its answer now presses Watch here too.
+    window = _window(host, _live("1"))
+    assert _open(api, phone, body)[0] == 409   # no shared buffer in the player yet
+    host.pool().adopt(home.restream.session_of("p1", "1"))
+    host.app = 1
+    assert Client(api, phone).call("GET", "/api/v1/host")[2]["playing"]["shared"]
+    status, _, again = _open(api, phone, body)
+    assert status == 200 and again["session"] == first["session"] and "stream_key" not in again
+    assert again["host"] and _read(api, f"/api/v1/sessions/{again['session']}/stream.ts", phone)[0] == 200
+    assert prov.connections == {"/live/1.ts": 1}
+    window["state"] = _live("1", private=True)
+    assert _open(api, phone, body)[0] == 409
+
+
+def test_repeated_phone_open_while_the_host_buffer_starts_gets_one_session(watching, monkeypatch):
+    import threading
+
+    from tests.test_server_host import _live, _window
+    home, api, host, prov = watching
+    monkeypatch.setattr(home, "total", lambda: 1)
+    phone, did = _pair(api, "watch", name="Phone", kind="phone")
+    body = {"source": "p1", "stream": "1", "private": False}
+    _window(host, _live("1"))
+    host.app = 1
+    buf = host.pool().acquire(f"http://127.0.0.1:{prov.server_address[1]}/live/1.ts",
+                              "on-screen", "player", source="p1")
+    monkeypatch.setattr(home.restream, "_app_session", lambda pid, sid: buf if sid == "1" else None)
+    opening, resume = threading.Event(), threading.Event()
+    real = home.restream.first_data
+
+    def wait(v):
+        opening.set()
+        return resume.wait(5) and real(v)
+
+    monkeypatch.setattr(home.restream, "first_data", wait)
+    first = []
+    worker = threading.Thread(target=lambda: first.append(_open(api, phone, body)), daemon=True)
+    worker.start()
+    try:
+        assert opening.wait(5)
+        assert _open(api, phone, dict(body, stream="2"))[0] == 409
+        assert _open(api, phone, dict(body, private=True))[0] == 409
+        sessions = ss.sessions_of(api)
+        # Release the first POST only when the duplicate is actually waiting.
+        event = sessions._opening_live[(did, ss.read_ask(body))]
+        original = event.wait
+
+        def release(timeout):
+            resume.set()
+            return original(timeout)
+
+        monkeypatch.setattr(event, "wait", release)
+        status, _, again = _open(api, phone, body)
+    finally:
+        resume.set()
+        worker.join(6)
+    assert first[0][0] == 201 and status == 200
+    assert again["session"] == first[0][2]["session"] and "stream_key" not in again
+    assert not sessions._opening_live and len(sessions.all()) == 1
+    assert prov.connections == {"/live/1.ts": 1}
+
+
 def test_join_cannot_open_an_idle_tuner_or_move_an_independent_viewer(watching):
     home, api, _host, prov = watching
     leader, _ = _pair(api, "watch", name="TV", kind="desktop")

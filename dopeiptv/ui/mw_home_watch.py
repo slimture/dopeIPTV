@@ -168,6 +168,7 @@ class _Plan:
     join: bool = False      # an explicit join never falls back to a provider connection
     follow: str = ""
     after_join: str = ""
+    window_idle: bool = False
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
 
@@ -206,7 +207,7 @@ class _Live:
     follow: str = ""
     follow_retry: bool = False
     control: bool = False   # this play's explicit consent to further shared changes
-    solo: bool = False      # the host player was stopped while this session kept playing
+    solo: bool = False      # only here, the idle host can adopt this session
 
 
 @dataclass
@@ -310,9 +311,14 @@ class _HomeWatchMixin:
         source, stream = self._hsw_source_of(key, item)
         self._hs_sources_soon()
         live = kind == "live" and not catchup and bool(stream) and _sl().watch_here(self.settings)
+        verified = False
         if live:
+            # A fresh comparison can precede the general /sources cache,
+            # particularly on the first click after pairing.
+            _, matches = self._hs_account_sources(source)
             source = self._hs_live_source(source)
-        if not source or source not in self._hs_served():
+            verified = source in matches
+        if not source or (not verified and source not in self._hs_served()):
             return None
         if not self._hsw_quiet_ok(url, kind, item, key, to_cast):
             return None
@@ -362,6 +368,14 @@ class _HomeWatchMixin:
             self._hsw_pending = None
             self._hsw_end_soon([pend[1].session])
         join = item.get("_hs_join") if isinstance(item, dict) else None
+        if (kind == "live" and own_buffer and not catchup and not quiet and not reconnect
+                and not self._hsw_ready and self._hsw_guarded is None and self._hs_paired()
+                and self._hsw_source_of(key, item)[0] == self._conn_source()
+                and not privacy.playback_private(kind, key)):
+            from ..core import connections
+            if (connections.is_network(url) and self._hsw_quiet_ok(url, kind, item, key, to_cast)
+                    and self._hs_check_account(self._hs_paired(), again)):
+                return True
         try:
             plan = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
         except Exception as e:  # noqa: BLE001 - never in the way of playback
@@ -413,6 +427,7 @@ class _HomeWatchMixin:
             # its guards (``_hsw_external``, from main_window._play_may_start).
             return False
         plan.quiet, plan.again = bool(quiet), again
+        plan.window_idle = self._hs_window_idle
         asked: list[_Guard] = []
 
         def go() -> None:
@@ -1738,7 +1753,8 @@ class _HomeWatchMixin:
             self._hsw_end_soon([opened.session])
             raise LiveHookRefused(f"no relay: {type(e).__name__}") from None
         old = self._hsw_cur
-        solo = bool(old and old.solo and old.source == plan.source and not plan.follow and not plan.private)
+        solo = bool(not plan.follow and not plan.private and paired.may("control")
+                    and (plan.window_idle or (old and old.solo and old.source == plan.source)))
         if old is not None and old.sid == opened.session and old.alias:
             # The same session (the channel it plays asked for again): its
             # alias kept, nothing ended - or, one the relay let go of (past

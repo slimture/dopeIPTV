@@ -329,6 +329,20 @@ def test_watching_now_keeps_names_and_channel_ids_but_nothing_private():
         sl.Watching(private=True), sl.Watching("News", 2, shared=True))
 
 
+def test_only_an_explicit_idle_window_allows_starting_the_server_picture(monkeypatch):
+    p = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                  ("record", "control"), False)
+    reply = {"window": True, "channels": []}
+    monkeypatch.setattr(sl, "request", lambda *a, **k: reply)
+    assert not sl.activity(p).window_idle
+    reply["playing"] = None
+    assert sl.activity(p).window_idle
+    reply["window"] = False
+    assert not sl.activity(p).window_idle
+    reply.update(window=True, playing={"private": True})
+    assert not sl.activity(p).window_idle
+
+
 def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
     paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
                        ("record", "control"), False)

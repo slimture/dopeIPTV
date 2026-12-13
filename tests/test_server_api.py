@@ -234,6 +234,27 @@ def test_an_address_outside_the_home_is_closed_without_a_word(served):
 
 # -- pairing ----------------------------------------------------------------------------------
 
+def test_compare_live_accounts_only_returns_matching_source_ids(served):
+    from dopeiptv.core.connections import account_tag
+    _, api, host, settings = served
+    token, _ = _pair(api, "watch")
+    other, _ = _pair(api, "watch")
+    path = "/api/v1/sources/match"
+    client = Client(api, token)
+    pl = host.sources()[0]
+    same = dict(pl, id="different", server="http://X.invalid:80/", password="rotated")
+    tag = account_tag(same, token)
+    assert tag and tag == account_tag(pl, token) and tag != account_tag(pl, other)
+    assert client.call("POST", path, {"account": tag})[2] == {"known": ["p1"], "matches": ["p1"]}
+    for different in (dict(pl, username="other"), dict(pl, server="http://other.invalid")):
+        body = {"account": account_tag(different, token)}
+        assert client.call("POST", path, body)[2] == {"known": ["p1"], "matches": []}
+    assert Client(api, other).call("POST", path, {"account": tag})[2]["matches"] == []
+    assert Client(api).call("POST", path, {"account": tag})[0] == 401
+    assert client.call("POST", path, {"account": ""})[0] == 422
+    assert tag not in json.dumps(settings.values)
+
+
 def test_a_device_pairs_by_the_code_and_its_token_opens_the_api(served):
     _home, api, _host, settings = served
     token, did = _pair(api, "watch", name="Living room‮ TV")

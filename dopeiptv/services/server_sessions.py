@@ -319,6 +319,7 @@ class Sessions:
         #: Slots taken by a POST still asking for its channel, per device.
         self._asking: dict[str, int] = {}
         self._joining: set[tuple[str, str]] = set()
+        self._opening_live: dict[tuple[str, Asked], threading.Event] = {}
         #: Of those, the direct hold asked of each device, kind and source -
         #: one at a time (``_hold_done`` tells those waiting it is through).
         self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
@@ -485,14 +486,23 @@ class Sessions:
         from .server_host import read_window
         previous = next((s for s in self.of_device(dev.id)
                          if s.viewer is not None and not s.private and s.source == asked.source
-                         and s.viewer.channel.joined_app and not s.viewer.channel.private), None)
+                         and not s.viewer.channel.private and self._with_player(s.viewer)), None)
         if previous is None:
             return None
         p = read_window(self.api.home)["playing"]
         if (p and p["shared"] and not p["private"] and p["kind"] == "live"
-                and (p["source"], p["stream"]) == (asked.source, asked.stream)):
+                and (p["source"], p["stream"]) == (asked.source, asked.stream)
+                and not self._restream().viewer_gone(previous.viewer)
+                and not previous.viewer.channel.private):
             return previous
         return None
+
+    @staticmethod
+    def _with_player(viewer: Any) -> bool:
+        # Either end can start the broadcast. The window can adopt a
+        # device's buffer after the restream created the channel.
+        ch = viewer.channel
+        return bool(ch.joined_app or ch.pool.active is ch.session)
 
     def _admit(self, dev: sd.Device, asked: Asked, ch: Any, title: Any, who: str, host: str,
                alive: Any, follow: str, attempt: tuple = ()) -> tuple[int, dict[str, Any]]:
@@ -513,31 +523,51 @@ class Sessions:
             for s in self.of_device(dev.id):
                 if s.viewer is not None and self._restream().viewer_gone(s.viewer):
                     self.end(s, s.viewer.why or "its channel ended")
-            if most == 1 and not follow and not asked.private and not dev.kids:
+        recover = (most == 1 and old is None and not playing_file and not follow
+                   and not asked.private and not dev.kids)
+        key = (dev.id, asked)
+        with self._lock:
+            mine = [s for s in self._by_id.values()
+                    if s.device_id == dev.id and not s.direct and s is not old]
+            asking = self._asking.get(dev.id, 0)
+            full = (len(mine) + asking >= most
+                    or len(self._by_id) + sum(self._asking.values()) >= SESSIONS_MAX)
+            opening = self._opening_live.get(key) if recover else None
+            if not full:
+                self._asking[dev.id] = asking + 1
+                if recover:
+                    self._opening_live[key] = threading.Event()
+        if full:
+            if recover:
+                # The same public request can arrive twice before the first
+                # bytes. Wait outside the lock. Never start a second open.
+                if opening is not None and not opening.wait(5.0):
+                    raise _api_error(503, "unavailable", "the channel is still opening",
+                                     headers={"Retry-After": "1"})
                 previous = self._previous_host(dev, asked)
                 if previous is not None and not previous.ended:
                     if previous.stream == asked.stream:
-                        return self._kept_alive((200, self._view(previous, dev, key=None)), alive)
+                        with self._lock:
+                            previous.seen = self._clock()
+                        out = self._view(previous, dev, key=None)
+                        if "host" in out:
+                            out["host"] = True  # verified public player above, either opener
+                        return self._kept_alive((200, out), alive)
                     # The Apple client releases its own previous session and
                     # retries on connection_limit. Never evict a live reader.
                     raise _api_error(409, "connection_limit", "the previous session is still in use",
                                      holders=[{"device": THE_SERVER, "source": ch.source,
                                                "stream": ch.stream, "channel": ch.name}])
-        with self._lock:
-            mine = [s for s in self._by_id.values()
-                    if s.device_id == dev.id and not s.direct and s is not old]
-            asking = self._asking.get(dev.id, 0)
-            if len(mine) + asking >= most \
-                    or len(self._by_id) + sum(self._asking.values()) >= SESSIONS_MAX:
-                raise _api_error(409, "too_many_sessions",
-                                 "this device holds as many sessions as the server has tuners")
-            self._asking[dev.id] = asking + 1
+            raise _api_error(409, "too_many_sessions",
+                             "this device holds as many sessions as the server has tuners")
         try:
             if playing_file:
                 return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
             return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow, attempt), alive)
         finally:
             with self._lock:
+                if recover:
+                    self._opening_live.pop(key).set()
                 n = self._asking.get(dev.id, 0) - 1
                 if n > 0:
                     self._asking[dev.id] = n

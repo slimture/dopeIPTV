@@ -300,20 +300,24 @@ def test_busy_desktop_never_reports_no_window_and_the_same_stream_recovers(serve
         stream.close()
 
 
-def test_phone_gets_the_current_channel_even_when_the_first_frame_is_hidden(served):  # noqa: F811
+@pytest.mark.parametrize("reconnect", [False, True])
+def test_phone_gets_the_current_channel_even_when_the_first_frame_is_hidden(served, reconnect):  # noqa: F811
     _home, api, host, _s = served
     box = _window(host, {"window": True, "playing": None})
     token, _ = _device(api, ["watch"])
     w = api.host_watch = sh.HostWatch(api, look_s=0.2, quiet_s=60)
     w.start()
     assert Client(api, token).call("GET", "/api/v1/host")[2]["playing"] is None
+    cursor = f"{api.events.run}-{api.events._next - 1}"
     # A zap in the gap between the phone's initial GET and its subscription.
     box["state"] = _live("1")
     w.now()
-    stream = Stream(api, token)
+    stream = Stream(api, token, {"Last-Event-ID": cursor} if reconnect else {})
     try:
         kind, first = stream.next(timeout=3)
         assert kind == "host.changed" and first["playing"]["stream"] == "1"
+        if reconnect:
+            assert stream.last_id and stream.last_id != cursor
         # A covered window may never see a first-frame signal. No manual poke.
         box["state"] = _live("2")
         kind, second = stream.next(timeout=3)
@@ -344,6 +348,56 @@ def test_the_window_s_own_signals_make_the_look_at_once(served):  # noqa: F811
 
 
 # -- the window's side ---------------------------------------------------------------------------
+
+def test_home_server_reaches_a_responsive_window_without_bridge_signals(monkeypatch):
+    import threading
+
+    qt = pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.ui import mw_remote, mw_server
+
+    app = qt.QApplication.instance() or qt.QApplication([])
+    window = _window_mixin()
+    calls = []
+
+    def handle(action, params):
+        calls.append((action, threading.get_ident()))
+        return window._server_do(action, params)
+
+    bridge = mw_server._ServerBridge(handle)
+    host = mw_server._WindowHost(window, bridge)
+    monkeypatch.setattr(mw_remote, "_WAIT_S", 0.5)
+    # Keep processing events normally, but drop the old signal to the window.
+    bridge.blockSignals(True)
+    replies = []
+
+    def ask():
+        try:
+            replies.append(host.host_now())
+            host.host_stop()
+            replies.append(host.host_now())
+        except TimeoutError:
+            replies.append("timed out")
+
+    worker = threading.Thread(target=ask)
+    worker.start()
+    while worker.is_alive():
+        app.processEvents()
+        worker.join(0.005)
+    assert replies[0] == window._server_host_now()
+    assert replies[1] == replies[0] and window.stopped == 1
+    assert calls == [(action, threading.get_ident())
+                     for action in ("host_now", "host_stop", "host_now")]
+
+    # An unstarted Stop that already timed out must not take effect when
+    # the event queue resumes.
+    monkeypatch.setattr(mw_remote, "_WAIT_S", 0.05)
+    worker = threading.Thread(target=lambda: pytest.raises(TimeoutError, host.host_stop))
+    worker.start()
+    worker.join(2)
+    assert not worker.is_alive()
+    app.processEvents()
+    assert window.stopped == 1
+
 
 def _window_mixin():
     pytest.importorskip("PyQt6.QtWidgets")

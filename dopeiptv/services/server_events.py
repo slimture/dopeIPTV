@@ -458,11 +458,16 @@ def serve(handler: Any, sub: Subscriber, hub: EventHub, still: Callable[[], bool
         handler.end_headers()
         handler.connection.settimeout(WRITE_S)
         handler.wfile.write(b": dopeIPTV events\n\n")
+        replay_version = None
         if sub.told_host is not None:
             # A channel can start between GET /host and the subscription.
             # Give a new stream the filtered snapshot without advancing the
-            # replay cursor. A reconnect with a cursor already has replay.
-            if sub.told_host.get("playing") and not handler.headers.get("Last-Event-ID"):
+            # replay cursor. On reconnect the snapshot was never sent. Do
+            # not count its channel as already delivered and swallow the
+            # only replay of it. Hidden channels stay indistinguishable.
+            if handler.headers.get("Last-Event-ID") and sub.told_host.get("playing"):
+                replay_version = sub.told_host["version"]
+            elif sub.told_host.get("playing"):
                 body = json.dumps(sub.told_host, ensure_ascii=False, separators=(",", ":"))
                 handler.wfile.write(f"event: host.changed\ndata: {body}\n\n".encode())
             sub.told_host.pop("version", None)
@@ -482,7 +487,10 @@ def serve(handler: Any, sub: Subscriber, hub: EventHub, still: Callable[[], bool
                     data = personal(ev.data) if personal is not None else None
                     seen = None if data is None else {k: v for k, v in data.items()
                                                       if k != "version"}
-                    if data is not None and seen == sub.told_host:
+                    if data is not None and replay_version is not None and data.get("version") == replay_version:
+                        replay_version = None   # the missed channel, with its event id
+                        sub.told_host = seen
+                    elif data is not None and seen == sub.told_host:
                         data = None             # nothing new for this device
                     elif data is not None:
                         sub.told_host = seen
