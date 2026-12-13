@@ -239,7 +239,7 @@ def test_what_the_server_answers_is_read_as_from_outside():
                          "disk": {"recordings": {"free": 5.5, "total": 10}}})
     assert st.total == 2 and st.in_use == 0 and st.more == 0
     assert st.now[0][0] == "A[2J" and st.now[1][:2] == ("", "")
-    assert st.channels == (("One", 2, False), ("", 0, True)) and st.free is None
+    assert st.channels == (sl.Watching("One", 2), sl.Watching(private=True)) and st.free is None
     recs, nxt = sl.read_recordings({"items": [{"id": "r_" + "a" * 20, "format": "exe"},
                                               {"id": "../x", "format": "mp4"},
                                               {"id": "r_" + "b" * 20, "format": "mp4",
@@ -317,3 +317,13 @@ def test_the_relay_hands_on_no_header_of_the_client_s(server, monkeypatch):
         assert relay.key not in redact(f"mpv opened {url}"), "the relay's key masked in the log"
     finally:
         relay.close()
+
+
+def test_watching_now_keeps_names_and_channel_ids_but_nothing_private():
+    row = {"source": "p1", "stream": 42, "name": "News", "viewers": 2,
+           "devices": ["T\nV", "Phone", "extra"], "shared": True}
+    st = sl.read_status({"channels": [row, dict(row, private=True),
+                                      dict(row, devices="TV", stream="../x", source=False)]})
+    assert st.channels == (
+        sl.Watching("News", 2, False, ("TV", "Phone"), "p1", "42", True),
+        sl.Watching(private=True), sl.Watching("News", 2, shared=True))

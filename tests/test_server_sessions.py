@@ -201,6 +201,13 @@ def test_devices_on_one_channel_share_its_one_connection(watching):
     sa_ = _open(api, a, {"source": "p1", "stream": "1"})[2]
     sb = _open(api, b, {"source": "p1", "stream": "1"})[2]
     assert sb["shared"] is True and sb["viewers"] == 2
+    from dopeiptv.core import server_link
+    admin, _ = _pair(api, "admin", name="Desktop")
+    status = Client(api, admin).call("GET", "/api/v1/status")[2]
+    channel, = server_link.read_status(status).channels
+    assert (channel.source, channel.stream, channel.name) == ("p1", "1", "One")
+    assert set(channel.devices) == {"TV", "MacBook"}
+    assert "channels" not in Client(api, a).call("GET", "/api/v1/status")[2]
     _read(api, f"/api/v1/sessions/{sa_['session']}/stream.ts", a)
     _read(api, f"/api/v1/sessions/{sb['session']}/stream.ts", b)
     assert prov.connections == {"/live/1.ts": 1} and home.restream.in_use() == 1

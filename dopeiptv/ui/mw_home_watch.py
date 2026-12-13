@@ -165,6 +165,7 @@ class _Plan:
     title: str
     private: bool
     live: bool          # through the server's session; else told as a direct hold
+    join: bool = False      # an explicit join never falls back to a provider connection
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
 
@@ -342,11 +343,21 @@ class _HomeWatchMixin:
             # Made ready for a play that never reached the player: let go.
             self._hsw_pending = None
             self._hsw_end_soon([pend[1].session])
+        join = item.get("_hs_join") if isinstance(item, dict) else None
         try:
             plan = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
         except Exception as e:  # noqa: BLE001 - never in the way of playback
-            log.warning("home server: the play not looked at (%s) - played as before", e)
-            return False
+            log.warning("home server: the play not looked at (%s)", e)
+            plan = None
+            if not join:
+                return False
+        if join:
+            paired = self._hs_paired()
+            if (plan is None or not plan.live or self.player is None or paired is None
+                    or join != (paired.sid, plan.source, plan.stream)):
+                self._hsw_say(tr("hsw_not_played"), reconnect)
+                return True
+            plan.join = True
         if plan is None:
             self._hsw_not_ours()
             return False
@@ -392,7 +403,7 @@ class _HomeWatchMixin:
                 self._hsw_guarded = before
                 self._hsw_after_go(plan)
         bypass, self._hsw_bypass = self._hsw_bypass, None
-        if bypass is not None and bypass[0] == plan.ident:
+        if not plan.join and bypass is not None and bypass[0] == plan.ident:
             if not bypass[1]:
                 self._hsw_hold_soon(plan)
             return False                        # asked, or room: played here, told
@@ -522,7 +533,7 @@ class _HomeWatchMixin:
                 self._live_hook_sync()
                 return False
             self._hsw_end_soon([opened.session])
-        if self._hsw_reach_now().down():
+        if not plan.join and self._hsw_reach_now().down():
             return self._hsw_unanswered(plan, go, reconnect)
         paired = self._hs_paired()
         cur = self._hsw_cur
@@ -622,7 +633,7 @@ class _HomeWatchMixin:
                 self._hsw_wait_hide(stamp)
                 return
             self._hsw_wait_hide()
-            if keep and not ended["hold"] and getattr(err, "code", "") == sl.FULL:
+            if not plan.join and keep and not ended["hold"] and getattr(err, "code", "") == sl.FULL:
                 # The channel it plays here picked again while its own hold
                 # takes the room: played here again, its own connection.
                 log.info("home server: the channel played here kept - its own hold is the room")
@@ -644,7 +655,9 @@ class _HomeWatchMixin:
         sl = _sl()
         code = getattr(err, "code", sl.UNREACHABLE)
         log.info("home server: a channel not opened there (%s)", code)
-        if code == sl.FULL:
+        if plan.join and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
+            self._hsw_say(tr("hsw_not_played"), reconnect)
+        elif code == sl.FULL:
             self._hsw_full(plan, _sw().read_holders(getattr(err, "error", None)), go, reconnect)
         elif code == sl.PRIVATE:
             self._hsw_private(plan, go, reconnect)
@@ -700,6 +713,9 @@ class _HomeWatchMixin:
         still told, while the server is down or its answer did not come -
         never past counts held that say the account has no room for it, nor
         for a token the server no longer takes."""
+        if plan.join:
+            self._hsw_say(tr("hsw_unanswered_status"), reconnect)
+            return True
         d = self._hsw_direct
         if reconnect and d is not None and d.key == str(plan.key) \
                 and code in (None, _sl().UNREACHABLE) and self._hsw_room(plan) is not False:
@@ -1370,6 +1386,9 @@ class _HomeWatchMixin:
         direct hold - asked first where the account may be full - renewed
         for EXTERNAL_MAX_S at most. False: not opened. *own_buffer* False:
         an address opened by hand, no source's - nothing told."""
+        if isinstance(item, dict) and item.get("_hs_join"):
+            self._hsw_say(tr("hsw_not_played"), False)
+            return False
         try:
             plan = self._hsw_plan(url, key, kind, item, False, own_buffer, False, title)
         except Exception as e:  # noqa: BLE001 - opened as before

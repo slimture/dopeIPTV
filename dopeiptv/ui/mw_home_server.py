@@ -8,7 +8,8 @@ the person presses it), an address, the code the server shows and a name
 for this computer there - Pair. **Once paired** that page says which
 server, its key and what this computer may there; its status - channels at
 once, what records and comes next, its disk - and, for a computer that may
-run the server, its devices, asked every ``STATUS_EVERY_MS`` only while the
+run the server, who watches what and its devices, asked every
+``STATUS_EVERY_MS`` only while the
 page is on screen (``_HsShown``: no timer runs while it is not); Pair again
 and Forget (the pairing taken away on the server too, where it answers).
 
@@ -680,6 +681,11 @@ class _HomeServerMixin:
         status.setTextFormat(Qt.TextFormat.PlainText)
         status.setWordWrap(True)
         status_row = s.widget(status, search="tuners recordings disk")
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+        watching = QWidget()
+        column = QVBoxLayout(watching)
+        column.setContentsMargins(0, 0, 0, 0)
+        watching_row = s.widget(watching, search=tr("srv_watching"))
         dc = page.card(tr("hs_card_devices"))
 
         def paired_now() -> sl_types.Paired | None:
@@ -694,6 +700,7 @@ class _HomeServerMixin:
         c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record"))
         c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch"))
         s.shown_if(status_row, lambda: paired_now() is not None)
+        s.shown_if(watching_row, lambda: state.get("watching") is not None)
         if hooks is not None:
             hooks.paired = lambda: paired_now() is not None
             hooks.connect = open_form
@@ -812,6 +819,7 @@ class _HomeServerMixin:
                     window.accept()
                 self._hs_sources_soon(force=True)
                 admin.now = None
+                show_watching()
                 redraw()
                 ask_now()
                 admin.ask()
@@ -840,6 +848,7 @@ class _HomeServerMixin:
             timer.stop()                # nothing more to ask
             state["reached"] = None
             admin.now = None
+            show_watching()
             redraw()
 
             def done(got: tuple[str, Any]) -> None:
@@ -870,6 +879,74 @@ class _HomeServerMixin:
                                 total=format_size(st.disk_total)))
             return "\n".join(lines)
 
+        def can_watch(p: sl_types.Paired) -> bool:
+            return p.may("admin") and not p.kids and self._hsw_titles_ok()
+
+        def join(p: sl_types.Paired, ch: sl_types.Watching) -> None:
+            # Resolve only on a click, through the same list (hidden and
+            # locked channels removed) as Join in the connection-limit box.
+            def found(rows: dict) -> None:
+                if not alive() or not page.isVisible() or paired_now() != p or not can_watch(p):
+                    return
+                row = rows.get(ch.stream)
+                if (not row or ch not in state.get("active", ()) or not watch.isChecked()
+                        or ch.source != self._conn_source() or ch.source not in self._hs_served()):
+                    message_box.information(d, tr("hs_title"), tr("hsw_not_played"))
+                    return
+                d.accept()
+                self.play_live_channel(dict(row, _hs_join=(p.sid, ch.source, ch.stream)))
+            self._hsw_shown(ch.source, found)
+
+        def show_watching(st: sl_types.Status | None = None) -> None:
+            p = paired_now()
+            active = tuple(ch for ch in st.channels if ch.private or ch.viewers or ch.shared) \
+                if st is not None and p is not None and can_watch(p) else ()
+            source = self._conn_source() if active and watch.isChecked() and self.player else ""
+            if source and source not in self._hs_served():
+                source = ""
+            state["status"] = st if active else None
+            key = (p, active, source) if active else None
+            if key == state.get("watching"):
+                return
+            state.update(watching=key, active=active)
+            while column.count():
+                old = column.takeAt(0).widget()
+                old.hide()
+                old.deleteLater()
+            if active:
+                heading = QLabel(tr("srv_watching"))
+                heading.setTextFormat(Qt.TextFormat.PlainText)
+                column.addWidget(heading)
+            for ch in active:
+                if ch.private:
+                    words = tr("hs_status_private")
+                else:
+                    names = list(ch.devices)
+                    if ch.shared:
+                        names.append(tr("hsw_h_server"))
+                    if ch.viewers > len(ch.devices):
+                        names.append(tr("hsw_h_taken"))
+                    who = tr("onb_list_sep").join(names)
+                    words = tr("hsw_h_channel", device=who, channel=ch.name) if ch.name else who
+                line = QLabel(words)
+                line.setTextFormat(Qt.TextFormat.PlainText)
+                line.setWordWrap(True)
+                if source and ch.source == source and ch.stream and ch.name and not ch.private:
+                    button = QPushButton(tr("together_join"))
+                    button.setAccessibleName(tr("hsw_join", channel=ch.name))
+                    button.clicked.connect(lambda _checked, ch=ch: join(p, ch))
+                    row = QWidget()
+                    layout = hbox(line, button, stretch=False)
+                    layout.setContentsMargins(0, 0, 0, 0)
+                    layout.setStretch(0, 1)
+                    row.setLayout(layout)
+                    column.addWidget(row)
+                else:
+                    column.addWidget(line)
+            s.refresh()
+
+        watch.toggled.connect(lambda _on: show_watching(state.get("status")))
+
         def ask_now() -> None:
             p = paired_now()
             if p is None or state.get("asking"):
@@ -890,6 +967,7 @@ class _HomeServerMixin:
                 if not alive() or paired_now() != p:
                     return
                 if got[0] != "ok":
+                    show_watching()
                     status.setText(error_words(got[1]))
                     if state["reached"] is not False:
                         state["reached"] = False
@@ -903,11 +981,16 @@ class _HomeServerMixin:
                 status.setText(status_words(st, paired_now() or p))
                 if srcs is not None:
                     self._hs_keep_sources(srcs)
+                if page.isVisible():
+                    show_watching(st)
                 if devs is not None:
                     admin.devices_in(devs, p)
 
             def failed(_m: str) -> None:
                 state["asking"] = False
+                if alive() and paired_now() == p:
+                    show_watching()
+                    status.setText(error_words(sl.BAD_ANSWER))
             run_async(self.pool, _try(work), done, failed)
 
         timer.timeout.connect(ask_now)
@@ -921,6 +1004,7 @@ class _HomeServerMixin:
 
         def hidden() -> None:
             timer.stop()
+            show_watching()
 
         _HsShown(page, shown, hidden)
         if page.isVisible():

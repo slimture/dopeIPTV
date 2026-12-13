@@ -659,6 +659,31 @@ def _child(code: str, tmp_path_factory) -> dict:
     return json.loads(line[6:])
 
 
+def test_join_from_status_only_plays_through_the_server(tmp_path_factory):
+    result = _child(_PRE + r"""
+# The explicit join in Settings must never turn into a direct play.
+for code in (sl.NOT_FOUND, sl.UNREACHABLE):
+    reset()
+    answers["open"] = [sl.LinkError(code)]
+    w._start_playback(URL[2], "C2", None, 2, "live",
+                      item=dict(ROW[2], _hs_join=(paired.sid, "p1", "2")))
+    run_jobs()
+    assert [c[0] for c in calls if c[0] in ("open", "hold")] == ["open"], calls
+    assert not plays and not launched and not jobs
+
+reset()
+answers["open"] = [opened(2)]
+w._start_playback(URL[2], "C2", None, 2, "live",
+                  item=dict(ROW[2], _hs_join=(paired.sid, "p1", "2")))
+run_jobs()
+print("RESULT" + json.dumps(state()), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result["cur"] == S[2]
+    assert result["plays"][0]["source"].startswith("http://127.0.0.1:9/w_")
+    assert not result["launched"]
+
+
 @pytest.fixture(scope="module")
 def seen(tmp_path_factory):
     return _child(_WINDOW, tmp_path_factory)

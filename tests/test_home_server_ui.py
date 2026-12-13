@@ -98,6 +98,23 @@ def pair_page(dlg):
     assert not use.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
     timer = page.findChild(QTimer, "hs_status_timer")
     assert timer.isActive(), "asked on after pairing while the page shows"
+    # The admin sees device names, never a private or idle title.
+    def watching():
+        return [l.text() for l in page.findChildren(QLabel) if l.isVisibleTo(page)]
+    settle(lambda: tr("hsw_h_channel", device="Kitchen", channel="News") in watching(),
+           what="the active channel")
+    assert tr("hs_status_private") in watching()
+    assert not any("Secret" in text or "Idle" in text for text in watching())
+    if w.player is not None:
+        joined = []
+        w._hsw_shown = lambda source, then: then({"7": {"stream_id": 7, "name": "News"}})
+        w.play_live_channel = joined.append
+        join = next(b for b in page.findChildren(QPushButton)
+                    if b.accessibleName() == tr("hsw_join", channel="News"))
+        join.click()
+        assert joined == [{"stream_id": 7, "name": "News",
+                           "_hs_join": (w._hs_paired().sid, "p1", "7")}]
+        del w.play_live_channel, w._hsw_shown
     dlg.hide()
     assert not timer.isActive(), "not while the page is not on screen"
     return 0
@@ -106,7 +123,9 @@ def pairing(dlg):
     return pair_page(dlg) if dlg.findChild(SettingsShell) is not None else pair_form(dlg)
 
 QDialog.exec = pairing
+w._conn_source = lambda: "p1"
 w.open_settings(at_page="home_server")
+del w._conn_source
 p = w._hs_paired()
 assert p is not None and p.may("admin") and p.host == "127.0.0.1"
 assert str(settings.value("home_server_token")).startswith("dpt1_")
@@ -210,8 +229,14 @@ os._exit(0)
 """
 
 
-def test_the_window_pairs_lists_plays_records_and_forgets(server):
+def test_the_window_pairs_lists_plays_records_and_forgets(server, monkeypatch):
     api, _fake, root = server
+    monkeypatch.setattr(api.home.restream, "status", lambda: {
+        "tuners": 2, "in_use": 1,
+        "channels": [{"source": "p1", "stream": "7", "name": "News",
+                      "viewers": [{"device": "Kitchen"}]},
+                     {"name": "Secret", "private": True},
+                     {"name": "Idle", "viewers": []}]})
     data = bytes(range(256)) * 40
     _old(root / "news.mp4", data, info={"title": "News", "channel": "One",
                                         "start": int(time.time()) - 7200})

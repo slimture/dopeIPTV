@@ -940,6 +940,18 @@ def watch_here(settings: Any) -> bool:
 # -- what the server answers, read as from outside --------------------------------------------
 
 @dataclass(frozen=True)
+class Watching:
+    """One line of the admin's status. Devices are display names, never addresses."""
+    name: str = ""
+    viewers: int = 0
+    private: bool = False
+    devices: tuple[str, ...] = ()
+    source: str = ""
+    stream: str = ""
+    shared: bool = False
+
+
+@dataclass(frozen=True)
 class Status:
     total: int = 0
     in_use: int = 0
@@ -947,8 +959,7 @@ class Status:
     now: tuple[tuple[str, str, str, int, bool], ...] = ()
     next: tuple[tuple[str, str, str, int, bool], ...] = ()
     more: int = 0
-    #: Each channel watched (admin): (name, viewers, private).
-    channels: tuple[tuple[str, int, bool], ...] = ()
+    channels: tuple[Watching, ...] = ()
     free: int | None = None
     disk_total: int | None = None
 
@@ -979,9 +990,21 @@ def read_status(answer: Any) -> Status:
         return tuple(out)
     chans = []
     for c in _rows(answer.get("channels"), 100):
-        private = c.get("private") is True
-        chans.append(("" if private else text(c.get("name")),
-                      _whole(c.get("viewers"), 0, 10 ** 4) or 0, private))
+        if c.get("private") is True:
+            chans.append(Watching(private=True))
+            continue
+        viewers = _whole(c.get("viewers"), 0, 10 ** 4) or 0
+        names = c.get("devices")
+        devices = tuple(name for v in names[:min(viewers, 32)]
+                        if (name := text(v, sd.NAME_MAX))) if isinstance(names, list) else ()
+        source, stream = c.get("source"), c.get("stream")
+        if type(stream) is int:
+            stream = str(stream)
+        chans.append(Watching(
+            text(c.get("name")), viewers, False, devices,
+            source if isinstance(source, str) and _ID.fullmatch(source) else "",
+            stream if isinstance(stream, str) and re.fullmatch(r"[0-9A-Za-z._:-]{1,64}", stream)
+            else "", c.get("shared") is True))
     disk = _dict(_dict(answer.get("disk")).get("recordings"))
     return Status(total=_whole(tuners.get("total"), 0, 10 ** 4) or 0,
                   in_use=_whole(tuners.get("in_use"), 0, 10 ** 4) or 0,
