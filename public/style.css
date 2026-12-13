@@ -204,10 +204,17 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .tl-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--faint); margin-top: 8px; }
 .tl-meta .behind { color: var(--accent); }
 .strip { padding: 8px 0 16px; }
-.hero .strip { margin-top: 52px; text-align: start; }
+.hero .strip { margin-top: 32px; padding-bottom: 0; }
 .strip .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: center; justify-content: center; }
 .chip { font-size: 14px; color: var(--faint); display: inline-flex; gap: 26px; align-items: center; }
 section { padding: 96px 0; }
+/* The formats close the hero. Balance a wrapped line and leave one gap
+   before the home server introduction, including when the strip is hidden. */
+@media (min-width: 721px) {
+  .hero .strip .wrap { display: block; text-wrap: balance; }
+  .hero .chip { margin: 4px 8px; white-space: nowrap; }
+}
+.hero + .srv { padding-top: 32px; }
 .sec-head { max-width: 60ch; margin-bottom: 40px; }
 h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height: 1.08; margin: 0; text-wrap: balance; font-weight: 700; }
 .sec-head p { color: var(--muted); margin: 14px 0 0; font-size: 1.1rem; }
