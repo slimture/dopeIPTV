@@ -956,6 +956,7 @@ class Watching:
     media: str = ""
     fmt: str = ""
     position: float = field(default=0, compare=False)
+    seek: int = field(default=0, compare=False)
     indexed: bool = field(default=False, compare=False)
     media_source: str = ""
     media_id: str = ""
@@ -1167,8 +1168,11 @@ def _host_item(got: Any) -> Watching | None:
     allowed = ((_MOVIE.fullmatch(key) and fmt in ("mp4", "mkv"))
                or (_LID.fullmatch(key) and isinstance(fmt, str) and fmt in LIB_FORMATS))
     position = item.get("position")
+    seek = item.get("seek")
+    if type(seek) is not int or not 0 <= seek <= 2**31 - 1:
+        seek = 0
     if not isinstance(position, (int, float)) or isinstance(position, bool) or not 0 <= position <= 604800:
-        position = 0
+        position = seek = 0
     source, ident, series = (str(item.get(k) or "") for k in ("source", "stream", "series"))
     if not (allowed and _MOVIE.fullmatch(key) and _ID.fullmatch(source)
             and re.fullmatch("[0-9]{1,18}", ident)
@@ -1176,7 +1180,7 @@ def _host_item(got: Any) -> Watching | None:
         source = ident = series = ""
     return Watching(name=title, stream=key if allowed else "media", shared=True,
                     media_source=source, media_id=ident, series_id=series if kind == "episode" else "",
-                    media=kind, fmt=fmt if allowed else "", position=float(position),
+                    media=kind, fmt=fmt if allowed else "", position=float(position), seek=seek,
                     joinable=bool(allowed), programme=text(item.get("episode")),
                     indexed=item.get("indexed") is True)
 

@@ -701,6 +701,7 @@ class _ServerMixin:
             movie = self._server_movie
             if movie and movie.url == last["url"] and movie.size:
                 out["buffer"] = movie.ident
+                out["seek"] = getattr(self.player, "movie_seek", 0)
         out["position"] = self.player.playback_position()
         return out
 

@@ -919,7 +919,7 @@ os._exit(0)
     assert result
 
 
-def test_movie_follows_only_a_new_provider_buffer_and_keeps_the_viewers_own_place(tmp_path_factory):
+def test_movie_follows_new_provider_buffers_and_explicit_seeks_but_not_drift(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace
 row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
@@ -943,12 +943,19 @@ assert not w.resume.saved_position("42", "movie")
 w._hs_account_sources = lambda local: ({"host"}, {"host"})
 w._hs_movie_save()
 assert w.resume.saved_position("42", "movie") == 83
+seeks = []
+player.follow_movie_seek = seeks.append
 old = row
 for row in (replace(old, position=191), None, replace(old, stream="media", joinable=False),
             replace(old, stream="l_" + "c"*20)):
     w._hs_follow_check()
     run_jobs()
-assert len(started) == 1
+assert len(started) == 1 and not seeks
+for serial, position in [(1, 270), (1, 271), (2, 0), (1, 272)]:
+    row = replace(old, seek=serial, position=position)
+    w._hs_follow_check()
+    run_jobs()
+assert seeks == [270, 0] and len(started) == 1
 row = replace(old, stream="m_"+"b"*24, media="episode", media_id="72", series_id="5",
               name="Show", programme="Pilot", position=27)
 w._hs_follow_check()

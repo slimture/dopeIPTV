@@ -249,3 +249,30 @@ def test_a_pause_leaves_live():
     window[0] = BufferWindow(0, 40)
     EmbeddedPlayer._update_local_buffer(p, 21)
     assert p.local_buffer_time.text() == "DVR −0:10 / 0:31"
+
+
+def test_host_seek_only_moves_a_viewer_still_following_the_read_only_relay():
+    p, m = player()
+    p._local_buffer_enabled = False
+    p._seek_mode = "vod"
+    p._joined_movie = p._own_movie_position = p._user_paused = m.pause = False
+    p.seek = p.fs_seek = SimpleNamespace(dragging=False)
+    p._sync_pause_label = lambda paused: None
+    EmbeddedPlayer._do_seek(p, 40)
+    EmbeddedPlayer._relative_seek(p, 20)
+    assert p.movie_seek == 2
+    m.commands.clear()
+    EmbeddedPlayer.follow_movie_seek(p, 45)
+    assert not m.commands
+    p._joined_movie = True
+    EmbeddedPlayer.follow_movie_seek(p, 45)
+    assert m.commands == [("seek", 45, "absolute+exact")]
+    EmbeddedPlayer.toggle_pause(p)
+    EmbeddedPlayer.toggle_pause(p)
+    EmbeddedPlayer.follow_movie_seek(p, 60)
+    assert len(m.commands) == 1
+    p._own_movie_position = False
+    EmbeddedPlayer._do_seek(p, 300)
+    assert m.commands[-1][1] <= 90
+    EmbeddedPlayer.follow_movie_seek(p, 35)
+    assert len(m.commands) == 2

@@ -225,6 +225,8 @@ def visible(api: Any, dev: Any, p: dict) -> dict:
             # a viewer keep their own place without storing a relay URL.
             out.update(id=movie.ident, format=movie.fmt, source=title.source,
                        stream=title.ident, series=title.series)
+            if "seek" in p:
+                out["seek"] = p["seek"]
             if movie.fmt == "mkv" and movie.read(movie.size - 1):
                 out["indexed"] = True
         return out

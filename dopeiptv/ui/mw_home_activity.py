@@ -270,7 +270,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                            pos, duration, item=item, series_ctx=ctx)
 
     def _hs_movie_check(self) -> None:
-        """Follow a change of provider buffer, never the host's playhead.
+        """Follow a change of provider buffer or an explicit seek, never clock drift.
         A late answer must not take over a different play, even of the same URL."""
         from ..core import server_link as sl
         follow = self._hs_movie_follow
@@ -299,8 +299,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     self._hs_follow_stop()
                 return
             self._hs_movie_gap = 0.0
-            if row.stream != previous.stream and self._hs_can_join(p, row):
+            if not self._hs_can_join(p, row):
+                return
+            if row.stream != previous.stream:
                 self._hs_play_media(p, row)
+            elif row.seek > previous.seek and row.fmt == previous.fmt:
+                self._hs_movie_follow = (p, stamp, url, row)
+                self.player.follow_movie_seek(row.position)
 
         self._hs_follow_busy = True
         self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))

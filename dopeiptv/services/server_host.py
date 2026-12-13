@@ -82,6 +82,9 @@ def clean(raw: Any) -> dict[str, Any]:
             buffer = str(p.get("buffer") or "")
             if re.fullmatch(r"m_[0-9a-f]{24}", buffer):
                 media["buffer"] = buffer
+                seek = p.get("seek")
+                if type(seek) is int and 0 <= seek <= 2**31 - 1 and "position" in media:
+                    media["seek"] = seek
             return {"window": True, "playing": {**media, "source": source, "stream": stream,
                                                "series": series if kind == "episode" else ""}}
     if kind == "live" and not (_ID.fullmatch(source) and _ID.fullmatch(stream)):

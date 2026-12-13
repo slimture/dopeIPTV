@@ -1232,7 +1232,12 @@ film). Use these for the viewer's own resume point only in the matching
 source and profile. Never persist the temporary buffer id or its URL.
 Desktop checks activity once a second after an explicit join. A new
 authorised `m_` id starts the new film or episode at the host's position.
-Position changes on the same id leave the viewer's own controls alone.
+On the same id, `media.seek` is an optional non-negative integer. Remember
+its initial value on join. On an increase, seek once to the new `position`
+on this relay, even if polling missed intermediate seeks. A normal clock
+update, a missing counter or an older answer never triggers a seek. Once
+the viewer pauses or seeks independently, ignore host seeks for this title
+until the viewer rejoins. Do not start a provider read on a cache miss.
 A short gap while loading another title is normal. Stop, changing profile,
 or choosing another play cancels the follow.
 

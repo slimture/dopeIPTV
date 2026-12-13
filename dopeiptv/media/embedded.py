@@ -2562,6 +2562,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{32}/m_[0-9a-f]{24}\.(mp4|mkv)(?:\?indexed=1)?",
             opened))
         self._joined_movie = not source and local_movie
+        self._own_movie_position = False
+        self.movie_seek = 0
         local_opts = {} if web else buffer_options(opened)
         if self._joined_movie and url.endswith(".mkv"):
             # The file's final cues may be outside the host's read window.
@@ -2739,8 +2741,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 held = buffer_window(m.demuxer_cache_state, self.playback_position())
                 if held is not None:
                     m.command("seek", held.clamp(seconds), "absolute+exact")
+                    self._own_movie_position = True
                 return
             m.command("seek", seconds, "absolute")
+            self.movie_seek = getattr(self, "movie_seek", 0) + 1
         except Exception:
             pass
 
@@ -2768,8 +2772,24 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._do_seek(int(self.playback_position() + seconds))
                 return
             m.command("seek", seconds)
+            self.movie_seek = getattr(self, "movie_seek", 0) + 1
         except Exception:
             pass
+
+    def follow_movie_seek(self, seconds: float) -> None:
+        """Only the joined, read-only relay. A viewer who has taken control
+        of their own position stays there until the next join."""
+        if (not getattr(self, "_joined_movie", False) or self._own_movie_position
+                or self._user_paused or self.seek.dragging or self.fs_seek.dragging):
+            return
+        m = self.video.mpv
+        if m is None:
+            return
+        try:
+            if not m.pause and abs(self.playback_position() - seconds) > 1:
+                m.command("seek", seconds, "absolute+exact")
+        except Exception as exc:
+            log.debug("Home movie seek unavailable: %s", type(exc).__name__)
 
     def toggle_pause(self) -> None:
         # Pressing play after a Stop replays the last item (the main window
@@ -2786,6 +2806,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Remember a DELIBERATE pause, so the post-load unpause watchdog
             # never yanks playback back out of it.
             self._user_paused = bool(m.pause)
+            if self._user_paused and getattr(self, "_joined_movie", False):
+                self._own_movie_position = True
             self._sync_pause_label(m.pause)
         except Exception:
             pass

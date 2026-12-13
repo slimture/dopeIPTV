@@ -93,6 +93,13 @@ def test_two_viewers_seek_without_any_provider_read(served, monkeypatch):
         row, = sl.activity(first).channels
         assert row.stream == movie.ident and row.position == 42.5 and row.fmt == "mp4"
         assert row.joinable and row.media == "film"
+        assert row.seek == 0
+        state.update(seek=2, position=91.0)
+        jumped, = sl.activity(second).channels
+        assert jumped.seek == 2 and jumped.position == 91 and jumped.stream == row.stream
+        for invalid in (False, -1, 2**32, "1"):
+            state["seek"] = invalid
+            assert sl.activity(first).channels[0].seek == 0
         assert (row.media_source, row.media_id, row.series_id) == ("p1", "1", "")
         a, b = relay.url(row.stream, row.fmt), other.url(row.stream, row.fmt)
         with ThreadPoolExecutor(2) as pool:

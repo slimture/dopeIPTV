@@ -1908,3 +1908,12 @@ replay and repeated requests for a live session.
 - Tested a blocked tag read during opt-in, unauthorized and child requests,
   revocation, missing and empty folders, and the administration page on a
   narrow display.
+
+## December 2026 - following a seek in a joined movie
+
+The optional seek counter belongs only to the current authorised provider
+buffer and is bounded on both sides. A client checks playback, pairing and
+profile again when the reply arrives. The seek runs only on the joined
+loopback relay, whose misses cannot open the provider. Local viewer actions
+opt out for that title. Tested anonymous, child, private and expired-buffer
+reads, concurrent viewers, stale replies and a viewer keeping their place.
