@@ -643,6 +643,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # it sits in is aria-hidden, so only search engines read them.
   def fx($k; $version):
     "feat-\($k)" as $name
+    | (if $k == "music" then "fl_music_h" else "feat_\($k)_h" end) as $alt
     | pic_lang($name) as $l
     | if $l == null then "" else
         ($SP[$l][$k] // null) as $sp
@@ -653,12 +654,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
              else "" end)
           + "><img src=\"\(pic_src($l; $name; $version) | h)\""
           + (if $set != "" then " srcset=\"\($set | h)\" sizes=\"(max-width: 860px) 94vw, 860px\"" else "" end)
-          + " width=\"1600\" height=\"1000\" alt=\"\(t("feat_\($k)_h"))\" loading=\"lazy\" decoding=\"async\">"
+          + " width=\"1600\" height=\"1000\" alt=\"\(t($alt))\" loading=\"lazy\" decoding=\"async\">"
           + (if $sp != null then "<i class=\"fx-spot\"></i>" else "" end)
           + "</div>"
       end;
   def fx_blocks($version):
-    reduce ("c1", "c2", "c3", "mv", "c4", "mine", "tv", "room", "c5", "lf",
+    reduce ("c1", "c2", "c3", "mv", "music", "c4", "mine", "tv", "room", "c5", "lf",
             "cast", "subs", "keys", "c6") as $k
       ({}; .["fx_\($k)"] = fx($k; $version));
   # json_encode(..., JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), which

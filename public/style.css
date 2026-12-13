@@ -1791,6 +1791,7 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 /* scenes */
 .sc { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .55s ease, visibility 0s .55s; }
 .sc.on { opacity: 1; visibility: visible; transition: opacity .55s ease; }
+.sc-music > .ic { position: absolute; inset: 30%; width: 40%; height: 40%; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .sc > .fx-pic { position: absolute; inset: 0; z-index: 1; background: #0b0b0e;
   transform-origin: var(--fx, 50%) var(--fy, 50%); }
 .sc > .fx-pic ~ * { display: none; }
@@ -2300,11 +2301,11 @@ footer { background: var(--bg); border-top: 1px solid var(--line); margin-top: 0
 /* ---- phones: still, not sliding ------------------------------------------ */
 /* Nothing moves sideways by itself on a phone: the drifting format line is
    left out, the explorer does not step on by itself (app.js), and its tabs
-   are a fixed grid of icons, two even rows of seven - tap one, the screen
+   are a fixed grid of icons, three even rows of five - tap one, the screen
    changes - instead of a row of pills that scrolled along. A swipe on the
    screen still works. */
 @media (max-width: 860px) {
-  .fxp-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; overflow: visible;
+  .fxp-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; overflow: visible;
     margin: 0; padding: 0; }
   .fxp-tab { justify-content: center; width: auto; height: 46px; padding: 0; border-radius: 14px; }
   .fxp-tab .ic { width: 22px; height: 22px; }

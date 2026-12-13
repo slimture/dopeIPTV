@@ -17,7 +17,7 @@ SITE = os.path.join(ROOT, "site")
 DESCS = ("meta_desc", "sp_desc", "help_meta_desc", "fl_meta_desc",
          "apple_desc", "aps_desc", "tp_desc")
 WIDE = ("zh", "ja", "ko")   # one character there says what a word does here
-FEATS = ("c1", "c2", "c3", "mv", "c4", "mine", "tv", "room", "c5", "lf",
+FEATS = ("c1", "c2", "c3", "mv", "music", "c4", "mine", "tv", "room", "c5", "lf",
          "cast", "subs", "keys", "c6")
 
 
@@ -49,7 +49,7 @@ def test_the_feature_titles_can_be_alt_text():
     for code in _codes():
         w = _words(code)
         for k in FEATS:
-            title = w[f"feat_{k}_h"]
+            title = w["fl_music_h" if k == "music" else f"feat_{k}_h"]
             assert title.strip(), (code, k)
             assert not re.search(r'[<>"]|&(?!amp;)', title), (code, k, title)
 
@@ -97,7 +97,8 @@ def test_every_picture_on_the_front_page_has_words(release, lang):
     assert all('aria-hidden="true"' in s for s in slides[1:])
     w = _words(lang)
     for k in FEATS:
-        assert f'alt="{w[f"feat_{k}_h"]}"' in page, k
+        title = w["fl_music_h" if k == "music" else f"feat_{k}_h"]
+        assert any(f"feat-{k}.webp" in img and f'alt="{title}"' in img for img in imgs), k
 
 
 def test_the_support_page_icon_has_words():
