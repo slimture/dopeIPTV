@@ -289,17 +289,17 @@ class DvrPlayerMixin:
             pool.on_private_disk = lambda _s: signal.emit()
         return pool
 
-    def _end_dvr(self) -> None:
+    def _end_dvr(self, *, stopped: bool = False) -> None:
         """Leave the session - its provider connection closes at once,
         before another channel may need the account's only one, unless a
-        recording reads it. Its history stays in the pool."""
+        recording reads it. Keep history across zaps, not an explicit Stop."""
         session, self._dvr = self._dvr, None
         self._dvr_open_wall = None
         self._dvr_open_seq = None
         if session is None:
             return
         if self._dvr_pool is not None:
-            self._dvr_pool.release(session)
+            self._dvr_pool.release(session, stopped=stopped)
         else:
             session.close()
 

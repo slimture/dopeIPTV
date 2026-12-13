@@ -1,0 +1,66 @@
+diff --git a/sub/sd_ass.c b/sub/sd_ass.c
+index c329b61..9442a09 100644
+--- a/sub/sd_ass.c
++++ b/sub/sd_ass.c
+@@ -367,4 +367,51 @@ static bool is_animated(const char *str)
+ }
+
++// A translated cue can retain an explicit RTL embedding even when the
++// default paragraph direction is LTR. Touch only the new converted text,
++// never a demux packet, an authored ASS track or a mixed-script cue.
++static bool stray_direction(int c)
++{
++    return c == 0x200f || c == 0x061c || (c >= 0x202a && c <= 0x202e) ||
++           (c >= 0x2066 && c <= 0x2069);
++}
++
++static void clean_swedish_cue(char *text)
++{
++    if (!text)
++        return;
++
++    bool marked = false, latin = false;
++    bstr s = bstr0(text);
++    while (s.len) {
++        int c = bstr_decode_utf8(s, &s);
++        if (stray_direction(c)) {
++            if (c == 0x200f || c == 0x061c || c == 0x202b || c == 0x202e || c == 0x2067)
++                marked = true;
++        } else if (c < 0 || (c > 0x024f && c != 0xfeff &&
++                             !(c >= 0x0300 && c <= 0x036f) &&
++                             !(c >= 0x2000 && c <= 0x206f))) {
++            return;
++        } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
++                   (c >= 0x00c0 && c <= 0x024f)) {
++            latin = true;
++        }
++    }
++    if (!marked || !latin)
++        return;
++
++    char *out = text;
++    s = bstr0(text);
++    while (s.len) {
++        bstr before = s;
++        int c = bstr_decode_utf8(s, &s);
++        if (!stray_direction(c)) {
++            size_t bytes = before.len - s.len;
++            memmove(out, before.start, bytes);
++            out += bytes;
++        }
++    }
++    *out = 0;
++}
++
+ // Note: pkt is not necessarily a fully valid refcounted packet.
+ static void filter_and_add(struct sd *sd, struct demux_packet *pkt)
+@@ -388,4 +435,9 @@ static void filter_and_add(struct sd *sd, struct demux_packet *pkt)
+                       floor(pkt->pts * 1000 + 1e-6),
+                       floor(pkt->duration * 1000 + 1e-6));
++    if (ctx->is_converted && sd->lang &&
++        (!strcmp(sd->lang, "swe") || !strcmp(sd->lang, "sv"))) {
++        for (int n = old_n_events; n < track->n_events; n++)
++            clean_swedish_cue(track->events[n].Text);
++    }
+     if (pkt != orig_pkt)
+         talloc_free(pkt);

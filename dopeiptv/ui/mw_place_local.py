@@ -225,6 +225,7 @@ class _PlaceLocalMixin:
     def _lp_context(self) -> tuple:
         return (self._local_view(), getattr(self, "_current_cat", None),
                 getattr(self, "_local_ctx", None), getattr(self, "_local_series", None),
+                self._hs_lib_at if self._hs_lib_here() else (),
                 self._local_search_text())
 
     def _lp_library_top(self) -> bool:
@@ -483,6 +484,8 @@ class _PlaceLocalMixin:
         return top, None
 
     def _lp_deep(self) -> bool:
+        if self._hs_lib_here():
+            return bool(self._hs_lib_at)
         return bool(getattr(self, "_local_ctx", None) or getattr(self, "_local_series", None))
 
     def _lp_count(self) -> str:
@@ -638,6 +641,8 @@ class _PlaceLocalMixin:
         """The files in progress under the folder shown, newest first: from
         the resume points the app keeps, named from the list or History -
         nothing read from the disk."""
+        if self._hs_lib_here():
+            return []
         base = getattr(self, "_local_ctx", None) or self._lp_root()
         if not base:
             return []

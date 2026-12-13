@@ -134,6 +134,14 @@ def test_the_spec_takes_that_libmpv_and_ffmpeg_alone(tmp_path, monkeypatch):
         raise AssertionError("a missing libmpv was not refused")
 
 
+def test_swedish_text_fix_is_built_into_both_linux_players():
+    name = "mpv-swedish-subs.patch"
+    assert f'git -C "$WORK/mpv" apply "$ROOT/packaging/linux-media/{name}"' in _read(BUILD)
+    manifest = _read(os.path.join(ROOT, "packaging", "flatpak", "io.github.slimture.dopeIPTV.yaml"))
+    assert f"path: ../linux-media/{name}" in manifest
+    assert os.path.isfile(os.path.join(ROOT, "packaging", "linux-media", name))
+
+
 def test_zero_copy_is_built_in_and_takes_no_libdrm_of_its_own():
     """VA-API's zero-copy (DMA-BUF interop) and VA-API on the GPU's render
     node: libdrm's headers alone, the library deleted, mpv's one-line patch

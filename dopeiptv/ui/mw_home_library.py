@@ -2,8 +2,8 @@
 server_library.py on the server; core/server_link.library here). While this
 computer is paired with a server that may be watched through - not as a
 child's device, never in a kids profile, which plays no local file
-(mw_profiles' KIDS_NEVER) - Local files' column has a row of it, "On
-<server>" (``ROOT``), after the folders and before "Add folder…". Picked,
+(mw_profiles' KIDS_NEVER) - Local files' column has a row of it, "Home
+server · <name>" (``ROOT``), after the folders and before "Add folder…". Picked,
 it asks the server for what it shares, off the window's thread, and shows
 its films, its series and its other videos as three folders (``_hs_lib_at``:
 where in it one stands; the way back as a folder's); a series opens on its
@@ -55,7 +55,7 @@ class _HomeLibraryMixin:
         kids = getattr(self, "_hs_kids_here", None)
         if callable(kids) and kids():
             return None
-        return tr("hs_rec_category", name=paired.name), ROOT
+        return f"{tr('hs_title')} · {paired.name}", ROOT
 
     def _hs_lib_here(self) -> bool:
         return getattr(self, "mode", "") == "local" and getattr(self, "_current_cat", None) == ROOT
@@ -72,6 +72,7 @@ class _HomeLibraryMixin:
         if got is not None and got[0] != paired.sid:
             got = self._hs_lib_got = None
             self._hs_lib_at = ()
+            self._hs_lib_eps = None
         self._hs_lib_paint()
         if not self._hs_lib_at:
             self._hs_lib_ask(paired)
@@ -93,7 +94,7 @@ class _HomeLibraryMixin:
 
         def done(answer: tuple[str, Any]) -> None:
             self._hs_lib_loading = False
-            if self._hs_paired() != paired:
+            if self._hs_paired() != paired or self._hs_lib_row() is None:
                 return
             if answer[0] != "ok":
                 if self._hs_lib_here():
@@ -230,9 +231,9 @@ class _HomeLibraryMixin:
         if not at:
             return name, None
         if len(at) > 1:
-            return at[2] or tr("nav_series"), tr("fp_back_to", name=tr("nav_series"))
+            return f"{at[2] or tr('nav_series')} · {name}", tr("fp_back_to", name=tr("nav_series"))
         words = {FILMS: "nav_movies", SERIES: "nav_series", VIDEOS: "hs_lib_videos"}.get(at[0])
-        return tr(words or "nav_local"), tr("fp_back_to", name=name)
+        return f"{tr(words or 'nav_local')} · {name}", tr("fp_back_to", name=name)
 
     def _hs_lib_episodes(self, sid: str) -> None:
         paired = self._hs_paired()
@@ -247,8 +248,10 @@ class _HomeLibraryMixin:
                 return "error", e.code
 
         def done(answer: tuple[str, Any]) -> None:
+            if self._hs_paired() != paired or self._hs_lib_row() is None:
+                return
             if answer[0] != "ok":
-                if self._hs_lib_here():
+                if self._hs_lib_here() and self._hs_lib_at[1:2] == (sid,):
                     from .mw_home_server import error_words
                     self._set_status(error_words(answer[1]), error=True)
                 return
@@ -287,6 +290,8 @@ class _HomeLibraryMixin:
         self._start_playback(url, title, it.get("stream_icon") or None,
                              str(it.get("_key") or ""), "recording", record=False)
         self._hs_hold_relay()
+        if hasattr(self, "_hs_media_started"):
+            self._hs_media_started(paired, url, title)
 
     # -- posters ----------------------------------------------------------------------------
     def _hs_lib_poster_folder(self) -> str:

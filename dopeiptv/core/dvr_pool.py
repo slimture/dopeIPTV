@@ -206,7 +206,7 @@ class DvrPool:
                 return s
             return None
 
-    def release(self, s: DvrSession) -> None:
+    def release(self, s: DvrSession, *, stopped: bool = False) -> None:
         """The player is done with *s*: frozen - unless a recording still
         reads it, which keeps its connection until it ends."""
         with self._lock:
@@ -219,6 +219,8 @@ class DvrPool:
             if s.recording or s.held:
                 log.info("DVR pool: %s keeps the channel left streaming",
                          "a recording" if s.recording else "a cast")
+            elif stopped:
+                self._drop(s, "playback stopped")
             else:
                 s.freeze()
             self._enforce()

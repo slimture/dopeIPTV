@@ -38,6 +38,48 @@ class ServerControls(QWidget):
         self.show()
 
 
+class ServerStream(QWidget):
+    """Source and independent stop actions in the docked player."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 4, 6, 4)
+        box.setSpacing(6)
+        head = QHBoxLayout()
+        self.icon = QLabel()
+        self.origin = ElidedLabel()
+        head.addWidget(self.icon)
+        head.addWidget(self.origin, 1)
+        box.addLayout(head)
+        buttons = QHBoxLayout()
+        self.here = QPushButton(tr("hs_stop_here"))
+        self.host = QPushButton(tr("hs_stop_server"))
+        for button in (self.here, self.host):
+            button.setStyleSheet("font-size:12px; padding:6px 10px;")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        box.addLayout(buttons)
+
+    def show_stream(self, name: str, title: str, may_stop: bool, icon: QPixmap,
+                    *, waiting: bool = False) -> None:
+        self.icon.setPixmap(icon)
+        self.origin.setText(tr("hs_wait_for_host", name=name) if waiting
+                            else tr("hs_stream_from", name=name) + " · " + title)
+        self.origin.setToolTip(plain_text(self.origin.text()))
+        self.origin.setStyleSheet(f"font-size:13px;font-weight:600;color:{P['text']};")
+        self.here.setVisible(waiting or may_stop)
+        self.host.setVisible(may_stop)
+        self.show()
+
+    def clear(self) -> None:
+        self.hide()
+        self.origin.clear()
+        self.origin.setToolTip("")
+
+
 class ServerActivity(QWidget):
     """One broadcast at a time, keeping the chosen one across status updates."""
 
@@ -57,6 +99,10 @@ class ServerActivity(QWidget):
         self.number = QLabel()
         head.addWidget(self.live)
         head.addWidget(self.server, 1)
+        self.stop = QPushButton(tr("hs_stop_server"))
+        self.stop.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stop.setStyleSheet("font-size:12px; padding:6px 10px;")
+        head.addWidget(self.stop)
         self.prev = self._arrow(-1)
         self.next = self._arrow(1)
         for part in (self.prev, self.number, self.next):
@@ -148,13 +194,14 @@ class ServerActivity(QWidget):
         self.programme.show()
         self.devices.clear()
         for part in (self.prev, self.number, self.next, self.channel, self.screen,
-                     self.devices, self.join, self.here, self.note):
+                     self.devices, self.join, self.here, self.stop, self.note):
             part.hide()
         self.show()
 
     def show_channel(self, server: str, channel: str, programme: str, who: str,
                      index: int, total: int, can_join: bool, icon, *, unshared: bool = False,
-                     can_move: bool = False, on_server: bool = False, media: str = "") -> None:
+                     can_move: bool = False, on_server: bool = False, media: str = "",
+                     can_stop: bool = False) -> None:
         self._style()
         for part in (self.channel, self.screen, self.devices):
             part.show()
@@ -173,6 +220,7 @@ class ServerActivity(QWidget):
         self.here.setText(tr("hs_here"))
         self.here.setToolTip(tr("hs_here_hint"))
         self.here.setVisible(can_move)
+        self.stop.setVisible(can_stop)
         self.note.setText(tr("hs_unshared") if unshared else "")
         self.note.setVisible(unshared)
         self.number.setText(f"{index + 1} / {total}")

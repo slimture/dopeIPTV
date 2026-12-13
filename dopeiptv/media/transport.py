@@ -17,15 +17,18 @@ def row(player, parent, full=False):
         grid.setColumnStretch(col, 1)
     if full:
         parent.layout().addLayout(grid)
+        player._fs_rows = []
     else:
         parent.setLayout(grid)
     groups = (
         ("ts_btn", "rec_btn", "mute_btn", "vol"),
         ("prev_btn", "back_btn", "pause_btn", "fwd_btn", "next_btn"),
-        ("opts_btn", "exit_btn") if full else ("stop_btn", "cast_btn", "opts_btn", "pop_btn", "fs_btn"))
+        ("stop_btn", "opts_btn", "exit_btn") if full else ("stop_btn", "cast_btn", "opts_btn", "pop_btn", "fs_btn"))
     for col, group in enumerate(groups):
         line = QHBoxLayout()
         line.setSpacing(10 if full else 4)
+        if full:
+            player._fs_rows.append(line)
         if col == 2:
             line.addStretch()
         for name in group:
@@ -45,16 +48,16 @@ def arrange(p, width):
         b.setVisible(not skip and not full_song)
     p.pause_btn.setVisible(not full_song)
     p.cast_btn.setVisible(music)
-    p.stop_btn.setVisible(full_song)
+    p.stop_btn.show()
     p.pop_btn.hide()
     p.fs_btn.setVisible(not music or p._in_popout())
     p.vol.setVisible(width >= (440 if live else 338) or full_song)
     p.fs_vol.setVisible(p.width() >= 560)
+    for line in p._fs_rows:
+        line.setSpacing(4 if p.width() < 420 else 10)
 
 
 def actions(p, menu):
-    if p.stop_btn.isHidden():
-        menu.addAction(tr("tooltip_stop_playback"), p.stop_btn.click)
     menu.addAction(tr("tooltip_popout_exit" if p._in_popout() else "tooltip_popout"), p.pop_btn.click)
     if p._zap_kind == "episode":
         for btn in (p.prev_btn, p.next_btn):

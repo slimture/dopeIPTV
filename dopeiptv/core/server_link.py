@@ -1136,6 +1136,14 @@ def host_channel(paired: Paired) -> Watching | None:
     return _host_channel(got)
 
 
+def host_playback(paired: Paired) -> Watching | None:
+    """The host player alone. A failed look must never mean Stop."""
+    got = request(paired, "GET", "/api/v1/host", timeout=5, connect_timeout=CONNECT_TIMEOUT)
+    if not isinstance(got, dict) or got.get("window") is not True or "playing" not in got:
+        raise LinkError(UNREACHABLE)
+    return _host_item(got)
+
+
 def _host_channel(got: Any) -> Watching | None:
     if not isinstance(got, dict) or got.get("window") is not True:
         return None
@@ -1179,6 +1187,7 @@ def _host_item(got: Any) -> Watching | None:
             and (kind == "film" or re.fullmatch("[0-9]{1,18}", series))):
         source = ident = series = ""
     return Watching(name=title, stream=key if allowed else "media", shared=True,
+                    version=_whole(got.get("version"), 1, 2 ** 53) or 0,
                     media_source=source, media_id=ident, series_id=series if kind == "episode" else "",
                     media=kind, fmt=fmt if allowed else "", position=float(position), seek=seek,
                     joinable=bool(allowed), programme=text(item.get("episode")),
@@ -1228,6 +1237,32 @@ def _with_host(st: Status, host: Watching | None) -> Status:
     return replace(st, channels=(host, *rows))
 
 
+def stop_host_channel(paired: Paired, expected: Watching) -> None:
+    """A right click can outlive a channel change on another device."""
+    if paired.kids or not paired.may("control"):
+        raise LinkError(SCOPE)
+    if expected.private or expected.follow != "host" or not expected.source or not expected.stream:
+        raise LinkError(CONFLICT)
+    now = host_channel(paired)
+    if (not now or (now.source, now.stream) != (expected.source, expected.stream)
+            or (expected.version and expected.version != now.version)):
+        raise LinkError(CONFLICT)
+    stop_on_host(paired, now.version)
+
+
+def stop_host_media(paired: Paired, expected: Watching) -> None:
+    """Recheck the joined buffer after the user confirmed, then compare and stop."""
+    if paired.kids or not paired.may("control"):
+        raise LinkError(SCOPE)
+    if not expected.media or not expected.joinable or not expected.version:
+        raise LinkError(CONFLICT)
+    now = _host_item(request(paired, "GET", "/api/v1/host"))
+    if (not now or not now.joinable or now.media != expected.media or now.stream != expected.stream
+            or (expected.stream.startswith("l_") and now.version != expected.version)):
+        raise LinkError(CONFLICT)
+    stop_on_host(paired, now.version)
+
+
 def stop_on_host(paired: Paired, version: int) -> None:
     """Stop only the hosting player's picture, leaving the server running."""
     if paired.kids or not paired.may("control"):
@@ -1235,7 +1270,8 @@ def stop_on_host(paired: Paired, version: int) -> None:
     if version <= 0:
         raise LinkError(CONFLICT)
     got = request(paired, "POST", f"/api/v1/host/stop?if_version={version}")
-    if not isinstance(got, dict) or got.get("window") is not True or got.get("playing") is not None:
+    if (not isinstance(got, dict) or got.get("window") is not True
+            or got.get("playing") is not None or got.get("media") is not None):
         raise LinkError(CONFLICT)
 
 

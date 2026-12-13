@@ -58,6 +58,9 @@ def test_a_nul_in_a_title_never_raises_out_of_the_recorders_tick(tmp_path, monke
             return None
 
     monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
+    # A fake recorder has no pipe. Never start a real HTTP reader that
+    # can keep retrying the test URL during a later test.
+    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
     monkeypatch.setattr(RecordingManager, "recorder",
                         staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
     now = time.time()
@@ -117,6 +120,7 @@ def test_a_job_from_the_settings_with_a_folder_outside_records_inside(tmp_path, 
             return None
 
     monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
     monkeypatch.setattr(RecordingManager, "recorder",
                         staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
     rm.tick()

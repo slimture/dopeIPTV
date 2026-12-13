@@ -3450,6 +3450,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._release_wake()
         self._trakt_active = None
         self._simkl_active = None
+        if getattr(self, "_hs_movie_follow", ()) and self._hs_media_current():
+            # The host may have withdrawn its old buffer to switch titles.
+            self._hs_movie_failed = True
+            self._hs_follow_check()
+            return
         # A catch-up segment that fails right after starting is usually the
         # wrong archive-URL format for this provider - walk to the next
         # candidate. Only while still probing (early failure); once a format has
@@ -3514,14 +3519,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 and not getattr(self, "_diag_shown", False)
                 and getattr(self, "_stream_retries", 0) < self.MAX_STREAM_RETRIES):
             self._stream_retries = getattr(self, "_stream_retries", 0) + 1
-            self.player.current_url = None
+            if not (live and live.follow == "host"):
+                self.player.current_url = None
             if not self._player_fs:
                 self.stream_error.hide()
             self._set_status(tr("status_reconnecting"), emphasis=True)
             if self._player_fs and self.player:
                 self.player.set_overlay_info(tr("status_reconnecting"))
             self._health_drop()
-            QTimer.singleShot(1500, self._retry_last_stream)
+            if live and live.follow == "host":
+                self._hs_retry_host(live, 1500)
+            else:
+                QTimer.singleShot(1500, self._retry_last_stream)
             return
         self._stream_retries = 0
         if self.player:
@@ -3824,6 +3833,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._stream_retries = getattr(self, "_stream_retries", 0) + 1
         log.info("live reconnect (%s) try %s/%s", reason, self._stream_retries,
                  self.MAX_STREAM_RETRIES)
+        live = getattr(self, "_hsw_cur", None)
+        if live and live.follow == "host":
+            # Keep ownership until the server confirms the next target.
+            self._diag_shown = False
+            self._set_status(tr("status_reconnecting"), emphasis=True)
+            self._hs_retry_host(live, 300)
+            return
         self.player.current_url = None
         # Clearing current_url above is what tells the rest of the app "nothing
         # is playing" - but it also removes the guard that stops the failure
@@ -3946,6 +3962,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not lp or lp.get("kind") != "live":
             log.info("retry skipped: last playback is %r, not live",
                      (lp or {}).get("kind"))
+            return
+        live = getattr(self, "_hsw_cur", None)
+        if live and live.follow == "host":
+            # A phone may have stopped the host or switched titles during
+            # backoff. Never replay the old catalogue URL on a follower.
+            live.follow_retry = True
+            self._hs_follow_check()
             return
         # Its start says "Reconnecting…" - also when a portal's new link
         # comes later (_links_later); _start_playback takes it.

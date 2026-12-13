@@ -134,7 +134,8 @@ def _counts(p):
 sw.open_session = _open
 sw.renew = _renew
 sw.counts = _counts
-sw.end = lambda p, sid: (calls.append(["end", sid]), True)[1]
+sw.end = lambda p, sid, at_once=False: (calls.append(["end", sid]), True)[1]
+sl.host_playback = lambda p: sl.host_channel(p)
 sw.hold_direct = lambda p, source, private=False, title="", external=False: (
     calls.append(["hold", source, bool(private), title] + (["external"] if external else [])),
     "s_" + "d" * 20)[1]
@@ -919,12 +920,199 @@ os._exit(0)
     assert result
 
 
+def test_follow_the_server_across_phone_stop_tv_film_episode_and_local_stop(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+w.play_live_channel = take
+sessions = []
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    sessions.append((stream, follow))
+    return opened(int(stream), replaces)
+sw.open_session = connect
+def check():
+    w._hs_follow_check()
+    run_jobs()
+    app.processEvents()
+    run_jobs()
+live = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow="host", version=1)
+host = live
+sl.host_playback = lambda p: host
+sl.activity = lambda p: sl.Status(channels=(host,) if host else (), window_idle=host is None)
+w._hs_join_channel(paired, live, lambda: True)
+run_jobs()
+app.processEvents()
+assert w._hsw_cur.follow == "host" and player.current_url == URL[1]
+bar = w._hs_media_bar
+assert not bar.isHidden() and "C1" in bar.origin.text() and paired.name in bar.origin.text()
+assert not bar.host.isHidden()
+from PyQt6.QtWidgets import QMenu
+menu = QMenu(w)
+w._hs_host_action(menu, ROW[1])
+assert menu.actions()[0].text() == tr("hs_stop_server")
+w._last_stream_error_ts = time.time()
+w._stream_retries = w.MAX_STREAM_RETRIES - 1
+w._reconnect_live("eof")
+assert w._stream_retries == w.MAX_STREAM_RETRIES
+host = None
+w._retry_last_stream()   # EOF races a Stop from another controller
+run_jobs()
+assert w._hs_wait_host and not player.current_url and w._hsw_cur is None, state()
+assert bar.here.isVisible() and sessions == [("1", "host")]
+check()
+assert w._hs_wait_host and not player.current_url
+host = replace(live, name="C2", stream="2", version=3)
+check()
+assert player.current_url == URL[2] and w._hsw_cur.follow == "host", state()
+assert w._stream_retries == 0
+assert "C2" in bar.origin.text() and not w._hs_wait_host
+film = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                   position=100, fmt="mkv", media_source="p1", media_id="42", version=4)
+host = film
+check()
+assert player.current_url.endswith(film.stream+".mkv") and w._hs_movie_follow
+assert w._now_playing().group == "vod" and w._now_playing().key == "42"
+assert "The Film" in bar.origin.text() and not bar.host.isHidden()
+seen = []
+w._np_reveal_soon = seen.append
+w.switch_mode = lambda mode: seen.append(mode)
+w._jump_to_now_playing()
+assert seen == ["42","vod"] and not said["toast"], (seen, said)
+w._hs_account_sources = lambda local: ({"p1"}, set())
+w._jump_to_now_playing()
+assert "The Film" in said["toast"][-1] and seen == ["42","vod"]
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+host = replace(film, stream="m_" + "b"*24, name="Series", programme="Pilot",
+               media="episode", series_id="5", media_id="64", version=5)
+w._playback_error("old film buffer withdrawn")
+run_jobs()
+assert w._now_playing().series_ctx["series_id"] == "5"
+assert "Pilot" in bar.origin.text() and player.current_url.endswith(host.stream+".mkv")
+host = None
+check()
+assert w._hs_wait_host and not player.current_url
+host = replace(live, name="C3", stream="3")
+check()
+assert player.current_url == URL[3] and w._hsw_cur.follow == "host", state()
+host = None
+check()
+host = live
+w._hs_follow_check()
+bar.here.click()                 # cancel while the answer is in flight
+run_jobs()
+assert not w._hs_wait_host and not w._hs_follow_timer.isActive() and not player.current_url
+assert sessions == [("1", "host"), ("2", "host"), ("3", "host")] and not launched
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_stop_the_host_from_the_channel_menu_and_idle_card_without_joining(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+live = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+host = live
+sent = []
+def stop(p, row):
+    global host
+    sent.append(row)
+    host = None
+sl.stop_host_channel = stop
+sl.host_channel = lambda p: host
+sl.activity = lambda p: sl.Status(channels=(host,) if host else (), window_idle=host is None)
+w._hs_activity_sync()
+card = w._hs_card
+run_jobs()
+wait_for(lambda: (run_jobs() or card.isVisible()))
+assert card.stop.isVisible() and card.join.isVisible()
+menu = QMenu(w)
+w._hs_host_action(menu, ROW[1])
+w._hs_host_action(menu, ROW[2])
+assert [a.text() for a in menu.actions()] == [tr("hs_stop_server"), tr("hs_play_on_server")]
+answer[0] = 0
+card.stop.click()
+assert not sent
+answer[0] = 1
+menu.actions()[0].trigger()
+run_jobs()
+assert sent == [live] and not plays and not launched and card.stop.isHidden()
+host = live
+other = QMenu(w)
+w._hs_host_action(other, ROW[1])
+other.aboutToShow.emit()
+run_jobs()
+assert other.actions()[0].text() == tr("hs_stop_server")
+w._hs_activity_refresh()
+run_jobs()
+card.stop.click()
+run_jobs()
+assert sent == [live, live] and not plays
+host = live
+paired = replace(paired, scopes=("watch",))
+w._hs_activity_sync()
+run_jobs()
+assert card.stop.isHidden()
+w._hs_activity_stop()
+run_jobs()
+assert len(sent) == 2 and not plays
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_joined_film_stop_here_does_not_send_stop_and_only_control_can_stop_host(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+row = sl.Watching("Cinema", stream="m_" + "c"*24, media="film", shared=True,
+                  position=100, fmt="mkv", version=4)
+sent = []
+sl.stop_host_media = lambda p, current: sent.append(current.stream)
+w._hs_play_media(paired, row)
+bar = w._hs_media_bar
+assert not bar.host.isHidden() and "Cinema" in bar.origin.text()
+player.stop_btn.click()
+run_jobs()
+assert not sent and not player.current_url and not w._hs_movie_follow and bar.isHidden()
+w._hs_play_media(paired, row)
+answer[0] = 0
+bar.host.click()
+assert not sent and player.current_url
+answer[0] = 1
+bar.host.click()
+run_jobs()
+assert sent == [row.stream] and not player.current_url and not w._hs_wait_host
+paired = replace(paired, scopes=("watch",))
+w._hs_play_media(paired, row)
+assert bar.host.isHidden()
+w._hs_media_stop_host()
+run_jobs()
+assert sent == [row.stream] and player.current_url
+player.stop_btn.click()
+assert bar.isHidden() and not w._hs_movie_follow
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_movie_follows_new_provider_buffers_and_explicit_seeks_but_not_drift(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace
 row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
                   position=100, fmt="mkv", media_source="host", media_id="42")
 sl.activity = lambda p: sl.Status(channels=(row,) if row else ())
+sl.host_playback = lambda p: row
 relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
 w._hs_hold_relay = lambda: None
 def take(url, name, *args, **kw):
@@ -946,8 +1134,7 @@ assert w.resume.saved_position("42", "movie") == 83
 seeks = []
 player.follow_movie_seek = seeks.append
 old = row
-for row in (replace(old, position=191), None, replace(old, stream="media", joinable=False),
-            replace(old, stream="l_" + "c"*20)):
+for row in (replace(old, position=191), replace(old, stream="media", joinable=False)):
     w._hs_follow_check()
     run_jobs()
 assert len(started) == 1 and not seeks
@@ -1166,11 +1353,11 @@ assert commands[-1] == "6" and len(sessions) == 5
 previous, host = host, None
 w._hs_follow_check()
 run_jobs()
-assert w._hsw_cur.solo
+assert w._hsw_cur is None and w._hs_wait_host and not player.current_url
 host = previous
 w._hs_follow_check()
 run_jobs()
-assert not w._hsw_cur.solo
+assert not w._hsw_cur.solo and not w._hs_wait_host
 w._hs_screen_toggle()
 paired = replace(paired, scopes=("record",))
 run_jobs()
@@ -2778,7 +2965,7 @@ def m_open(p, source, stream, private=False, replaces=""):
     return sw.Opened(sid, replaced=replaces)
 
 
-def m_end(p, sid):
+def m_end(p, sid, at_once=False):
     calls.append(["end", sid])
     return live.pop(sid, None) is not None
 
@@ -4205,7 +4392,7 @@ def external(n):
 _WINDOW_G = _PRE + _SERVER + _G_HELPERS + r"""
 # D2: a cast hands the player's channel over to a connection of this
 # computer's own - ended there at once (the server keeps it while another
-# device watches it); a plain Stop keeps the server's grace.
+# device watches it). A plain Stop releases the last connection too.
 for label, tv in (("g_cast", False), ("g_cast_shared", True)):
     clean()
     LIMIT[0] = 2
@@ -4522,8 +4709,8 @@ def test_d2_a_cast_ends_the_player_s_channel_there_at_once(seen_g):
     assert ["end", shared["sid"], "at_once"] in shared["calls"]
     assert shared["live"] == ["ch1"], "the TV watches it still: the server keeps it"
     stop = seen_g["g_stop"]
-    assert ["end", stop["sid"]] in stop["calls"], "a plain Stop keeps the grace"
-    assert stop["idle"] == 1 and stop["live"] == ["ch1"]
+    assert ["end", stop["sid"], "at_once"] in stop["calls"]
+    assert stop["idle"] == 0 and stop["live"] == []
 
 
 def test_d2_a_multiview_cell_ends_the_player_s_channel_there_at_once(seen_g):

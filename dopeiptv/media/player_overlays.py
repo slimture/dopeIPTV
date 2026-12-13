@@ -399,7 +399,7 @@ class PlayerOverlaysMixin:
         self._overlay_timer.start()
 
     def _place_overlay(self) -> None:
-        margin = 24
+        margin = 12 if self.width() < 420 else 24
         self.fs_controls.setFixedWidth(max(80, self.width() - 2 * margin))
         self.fs_controls.adjustSize()
         self.fs_controls.move(

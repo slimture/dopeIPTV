@@ -1094,7 +1094,8 @@ give way before the next opens. A refused change restores those viewers
 when the old channel can be reopened. An independent viewer keeps its
 channel. A following desktop checks status (or the hosting window) once
 a second and joins the changed channel only after local profile and
-source checks. Stopping playback cancels following.
+source checks. Stopping on the client cancels following. A remote Stop
+leaves a client that joined the host waiting for the host's next play.
 
 The server knows every connection it holds and what each paired device told
 it (9.3). A session that would need one more answers:
@@ -1230,8 +1231,12 @@ For a playable provider buffer the optional `media.source`, `media.stream`
 and `media.series` are catalogue identifiers (the series is empty for a
 film). Use these for the viewer's own resume point only in the matching
 source and profile. Never persist the temporary buffer id or its URL.
-Desktop checks activity once a second after an explicit join. A new
-authorised `m_` id starts the new film or episode at the host's position.
+After joining the host, follow the **window** across changes of type.
+Desktop reads `GET /api/v1/host` once a second. A client using the event
+stream should also refresh on `host.changed` and after reconnecting.
+Use `playing` to join the exact shared live channel with `follow=host`
+and `media` to join a film or episode. A new authorised `m_` id starts
+the new film or episode at the host's position.
 On the same id, `media.seek` is an optional non-negative integer. Remember
 its initial value on join. The server publishes the new value when the
 player has restarted at the destination of a deliberate seek. On an
@@ -1240,8 +1245,14 @@ on this relay, even if polling missed intermediate seeks. A normal clock
 update, a missing counter or an older answer never triggers a seek. Once
 the viewer pauses or seeks independently, ignore host seeks for this title
 until the viewer rejoins. Do not start a provider read on a cache miss.
-A short gap while loading another title is normal. Stop, changing profile,
-or choosing another play cancels the follow.
+A successful response with `window: true`, `playing: null` and no
+visible `media` can be a gap while changing titles. Leave the old session,
+close the local reader and wait for the next visible play. Do not retry
+the last URL. A timeout or HTTP 503 leaves the last verified state intact.
+Local Stop, changing profile or choosing another play ends the follow
+and cancels pending joins. Use `DELETE /api/v1/sessions/<id>?at_once=1`
+to release a live session on Stop. Other viewers and recordings retain
+their own readers. Never send a host command for local Stop.
 
 `PUT /api/v1/host/media/<id>/position` accepts the same position and
 length in seconds as a file session. It requires a chosen viewer and
@@ -1309,7 +1320,12 @@ is a 404. The client never supplies the source, title or profile here.
   when it did not play it (the profile waits for its PIN, a channel its
   lists hide); `409 no_window`. `200`: `GET host`'s answer.
 - `POST /api/v1/host/stop` (`control`): the window stops what it plays,
-  as its Stop does. `200`: `GET host`'s answer.
+  as its Stop does. `200`: `GET host`'s answer. For **Stop on server**,
+  confirm the title, re-read the host and verify the source and stream or
+  the media id before posting with `?if_version=N`. A conditional Stop
+  also checks the channel, provider buffer or library id in the window
+  when the command executes. An absent, private or different target
+  returns `409 conflict`. Refresh the card before offering another action.
 - Both commands accept `?if_version=N` using the version returned by
   `GET /api/v1/host`. To start the client's current channel on an idle
   server screen, use `play?if_idle=1`. The server checks its window's
@@ -2831,7 +2847,7 @@ TV - asks for a play:
 ### 19.4 The desktop
 
 A desktop paired with the server, not as a child's device and not in a kids
-profile, has a row *On <server>* in Local files. Picked, it asks the server
+profile, has a row *Home server · <name>* in Local files. Picked, it asks the server
 for what it shares and shows its films, series and other videos as three
 folders; a file plays from the server through the app's own relay on
 loopback (pinned TLS, `Range`), as the server's recordings do, its resume

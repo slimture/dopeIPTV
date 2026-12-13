@@ -119,7 +119,7 @@ def test_a_narrow_pane_gives_the_controls_rows_of_their_own(app):
     _let_go(place)
 
 
-_CHILD = r"""
+_WINDOW = r"""
 import json, os, shutil, sys, tempfile, threading, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QPointF, QSettings, Qt
@@ -180,7 +180,9 @@ def listed():
     return w._local_listing is None
 
 settle(lambda: w.list_model.rowCount() > 0, what="first list")
+"""
 
+_CHILD = _WINDOW + r"""
 # -- the place where the list was ----------------------------------------------------
 assert w._show_place("local") is True
 settle(lambda: w._place_local_showing() and listed() and w.list_model.rowCount() == 5,
@@ -376,11 +378,61 @@ def _tree(tmp_path) -> str:
     return str(root)
 
 
-def test_the_local_files_place_in_the_window(tmp_path):
+_SERVER = _WINDOW + r"""
+from types import SimpleNamespace
+from dopeiptv.core import server_link as sl
+from dopeiptv.ui import mw_home_library as hl
+paired = SimpleNamespace(sid="f"*32, name="NAS", kids=False, may=lambda s:s=="watch")
+w._hs_paired = lambda: paired
+film = sl.LibItem("l_" + "a"*20, "film", "Heat", "1995", 4000, "mkv", False)
+show = sl.LibSeries("s_" + "c"*20, "Bluey", 1, 2, False)
+ep = sl.LibItem("l_" + "b"*20, "episode", "Pilot", "", 300, "mp4", False, series=show.id, season=1, episode=1)
+sl.library = lambda p: (True, [film], [show], [])
+sl.library_episodes = lambda p, sid: [ep]
+jobs = []
+hl.run_async = lambda _pool, work, done, failed: jobs.append(lambda: done(work()))
+assert w._show_place("local")
+place = w._lp_page
+v = place.view
+settle(lambda: w.cat_list.count() >= 3 and listed())
+r = next(i for i in range(w.cat_list.count()) if w.cat_list.item(i).data(Qt.ItemDataRole.UserRole)==hl.ROOT)
+w.cat_list.setCurrentRow(r)
+settle(lambda: jobs)
+jobs.pop(0)()
+settle(lambda: len(v.items()) == 2)
+assert "NAS" in place.header.title_text() and tr("hs_title") in w.cat_list.item(r).text()
+v.activated.emit(v.items()[0])
+settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Heat")
+assert w._lw_what() is None and w._lw_target is None
+assert "NAS" in place.header.title_text()
+place.back.click()
+settle(lambda: len(v.items()) == 2)
+v.activated.emit(v.items()[1])
+settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
+v.activated.emit(v.items()[0])
+settle(lambda: jobs and not v.items())
+place.back.click()
+jobs.pop(0)()  # a reply after Back cannot take the user back into a series
+settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
+v.activated.emit(v.items()[0])
+settle(lambda: len(v.items()) == 1 and "Pilot" in v.items()[0].title)
+assert "NAS" in place.header.title_text()
+place.back.click()
+settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
+place.back.click()
+settle(lambda: len(v.items()) == 2 and not place._back_row.isVisible())
+assert not played
+print("LOCAL_PLACE_OK", flush=True)
+os._exit(0)
+"""
+
+
+@pytest.mark.parametrize("script", [_CHILD, _SERVER], ids=["computer", "server"])
+def test_the_local_files_place_in_the_window(tmp_path, script):
     pytest.importorskip("PyQt6")
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(tmp_path / "c"),
                XDG_DATA_HOME=str(tmp_path / "d"), XDG_CACHE_HOME=str(tmp_path / "k"))
-    proc = subprocess.run([sys.executable, "-c", _CHILD, _tree(tmp_path)],
+    proc = subprocess.run([sys.executable, "-c", script, _tree(tmp_path)],
                           capture_output=True, text=True, env=env, cwd=_REPO_ROOT,
                           timeout=240)
     assert "LOCAL_PLACE_OK" in proc.stdout, (

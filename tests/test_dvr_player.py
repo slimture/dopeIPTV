@@ -362,8 +362,16 @@ def test_a_recording_reads_the_buffer_from_what_is_on_screen():
 
 def test_leaving_a_channel_hands_it_back_to_the_pool():
     released = []
-    p = Player(Mpv(), Session())
-    p._dvr_pool = SimpleNamespace(release=released.append, sessions=[])
-    s = p._dvr
-    p._end_dvr()
-    assert released == [s] and p._dvr is None
+
+    def release(session, *, stopped=False):
+        released.append((session, stopped))
+
+    for stop in (False, True):
+        p = Player(Mpv(), Session())
+        p._dvr_pool = SimpleNamespace(release=release, sessions=[])
+        s = p._dvr
+        if stop:
+            p._end_dvr(stopped=True)
+        else:
+            p._end_dvr()
+        assert released.pop() == (s, stop) and p._dvr is None

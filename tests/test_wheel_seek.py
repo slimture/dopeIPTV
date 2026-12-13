@@ -147,8 +147,28 @@ app.processEvents()
 controls = p._np_card.controls
 assert controls.tracks.isHidden() and controls.preview.isVisible()
 assert "Next" in controls.preview.text()
+# The threaded surface (including macOS) sends a rendered image to mpv.
+# A masked controls widget must paint at the same place as its hit targets.
+from dopeiptv.media.video_thread import _Overlays
+from types import SimpleNamespace
+p._vis_now = (True, "wave")
+p._np_place()
+def music_layer():
+    visual = p._np_card.visual
+    assert not visual.isEmpty() and visual.bottom() < controls.artist.y()
+    for scale in (1, 2):
+        overlay = SimpleNamespace(_over_alive=lambda: SimpleNamespace(devicePixelRatioF=lambda: scale))
+        img = _Overlays._image_of(overlay, controls, controls.geometry().getRect())
+        at = controls.pause.geometry().center() * scale
+        assert img.pixelColor(at).alpha() > 0, (scale, at, controls.mask().boundingRect())
+        assert not img.pixelColor(visual.center() * scale).alpha()
+        assert not img.pixelColor(controls.artist.geometry().center().x() * scale, 10 * scale).alpha()
+music_layer()
 compact_y = controls.pause.y()
 controls.upcoming.click()
+music_layer()
+p._vis_now = (False, "")
+p._np_place()
 assert controls.preview.isHidden() and controls.pause.y() < compact_y
 assert settings.value("music_queue_open") == "true"
 viewport = controls.tracks.viewport()

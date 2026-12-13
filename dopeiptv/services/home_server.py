@@ -1323,12 +1323,14 @@ class HomeServer:
         fn = getattr(self.host, "host_play", None)
         return fn(source, stream, answers) if callable(fn) else None
 
-    def host_stop(self) -> bool:
+    def host_stop(self, expected: str = "") -> bool:
         """What the window plays stopped, as its Stop does: False for a host
         without a window."""
         fn = getattr(self.host, "host_stop", None)
         if not callable(fn):
             return False
+        if expected:
+            return fn(expected) is True
         fn()
         return True
 

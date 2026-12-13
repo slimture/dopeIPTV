@@ -1,8 +1,8 @@
 """Full screen's one bar, and every move over the picture bringing up what
 a move brings up (media/embedded.py, media/player_overlays.py).
 
-- A centred transport row and a timeline above it. Full screen's Stop
-  is in the options menu and uses the docked Stop, then exits full screen.
+- A centred transport row and a timeline above it. The visible Stop
+  button uses the docked Stop, then exits full screen.
 - A catch-up channel's DVR row and timeline take turns over that bar with
   their switch, as in the window - the choice was gone in full screen.
 - A real move of the pointer over the picture, whatever widget is under
@@ -65,6 +65,7 @@ for mode in ("live", "timeline", "vod"):
     p.set_seek_mode(mode)
     assert p.fs_live_btn.isHidden() and p.prog_live_btn.isHidden(), mode
 assert p.fs_stop_btn.accessibleName() == tr("tooltip_stop_playback")
+assert not p.fs_stop_btn.isHidden() and not p.stop_btn.isHidden()
 assert p.fs_pause_btn.accessibleName() in (tr("btn_pause"), tr("btn_play"))
 assert not p.fs_pause_btn.icon().isNull() and not p.fs_stop_btn.icon().isNull()
 buttons = (p.fs_prev_btn, p.fs_next_btn, p.fs_back_btn, p.fs_fwd_btn,

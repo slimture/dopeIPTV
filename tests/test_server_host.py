@@ -36,9 +36,12 @@ def _window(host, state):
             box["state"] = _live(stream)
         return got
 
-    def stop():
+    def stop(expected=""):
+        if expected and sh.stop_target(box["state"]["playing"]) != expected:
+            return False
         box["stopped"] += 1
         box["state"] = {"window": True, "playing": None}
+        return True
     host.host_play, host.host_stop = play, stop
     return box
 
@@ -165,6 +168,56 @@ def test_what_the_window_says_is_read_as_from_outside():
 
 
 # -- changing it -----------------------------------------------------------------------------------
+
+def test_stopping_a_movie_rechecks_its_buffer_in_the_window(served, monkeypatch):  # noqa: F811
+    from dopeiptv.services import server_movie
+    _, api, host, _s = served
+    key = "m_" + "a" * 24
+    # This fixture only has a live catalogue. The movie's own catalogue
+    # visibility checks are exercised in test_server_movie.
+    monkeypatch.setattr(server_movie, "visible", lambda api, dev, p: {"id": p["buffer"]})
+    state = {"window": True, "playing": {"kind": "film", "source": "p1",
+                                         "stream": "7", "buffer": key, "private": False}}
+    box = _window(host, state)
+    a = Client(api, _device(api, ["watch", "control"])[0])
+    v = a.call("GET", "/api/v1/host")[2]["version"]
+    path = f"/api/v1/host/stop?if_version={v}"
+    assert Client(api, _device(api, ["watch"])[0]).call("POST", path)[0] == 403
+    expected = []
+
+    def changed(buffer):
+        expected.append(buffer)
+        box["state"] = _live("2")
+        return False
+
+    host.host_stop = changed
+    assert a.call("POST", path)[0] == 409 and expected == [key]
+    assert a.call("POST", path)[0] == 409 and expected == [key]
+    assert box["state"] == _live("2")
+
+
+def test_window_refuses_a_late_stop_for_the_previous_channel():
+    w = _window_mixin()
+    stopped = []
+    w.player.stop = lambda: stopped.append(1)
+    expected = sh.stop_target(w._server_host_now()["playing"])
+    w._last_playback["item"]["stream_id"] = 8
+    assert not w._server_do("host_stop", {"expected": expected})
+    w._last_playback["item"]["stream_id"] = 7
+    assert w._server_do("host_stop", {"expected": expected})
+    assert stopped == [1]
+
+
+def test_window_refuses_a_late_stop_for_the_previous_film():
+    w = _window_mixin()
+    stopped = []
+    w.player.stop = lambda: stopped.append(1)
+    key = "m_" + "a" * 24
+    w._server_host_now = lambda: {"playing": {"kind": "film", "buffer": key, "private": False}}
+    assert not w._server_do("host_stop", {"expected": "m_" + "b" * 24})
+    assert w._server_do("host_stop", {"expected": key})
+    assert stopped == [1]
+
 
 def test_multiple_controllers_cannot_undo_a_newer_play_or_take_over_a_private_one(served):  # noqa: F811
     _, api, host, _s = served

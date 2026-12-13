@@ -1028,9 +1028,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_exit_btn = QPushButton("✕", objectName="MiniBtn")
         self.fs_exit_btn.setToolTip(tr("tooltip_exit_fullscreen"))
         self.fs_exit_btn.clicked.connect(self.exit_fullscreen.emit)
-        # Keep the original stop action, also used by the options menu.
-        self.fs_stop_btn.setParent(self.fs_controls)
-        self.fs_stop_btn.hide()
         self.fs_live_btn = live_button()
         self.fs_live_btn.clicked.connect(lambda: self.timeshift_seek.emit(0))
         self.fs_live_btn.hide()
@@ -2818,8 +2815,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # (the subtitles/options menu simply never appeared there).
         menu = QMenu(anchor.window())
         if anchor is self.fs_opts_btn:
-            # Full screen's one bar: what left it, first.
-            menu.addAction(tr("tooltip_stop_playback"), self.fs_stop_btn.click)
             self._fs_actions(menu)
         else:
             transport.actions(self, menu)
@@ -3518,7 +3513,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_armed = (None, False)
         self._ttx_reset()
         self._ttx_pending = False
-        self._end_dvr()
+        self._end_dvr(stopped=True)
         self._local_buffer_enabled = False
         self._local_buffer_ready = False
         self._local_buffer_hide_timer.stop()

@@ -359,6 +359,8 @@ class _HomeWatchMixin:
         gate's: asked of the server off the window's thread and started
         again through the path (*again*) once it may - or not at all.
         *quiet*: the list's auto-preview - no question, as a reconnect."""
+        if self._hs_wait_host and not reconnect:
+            self._hs_follow_stop()
         if not reconnect:
             # Any play but the app's own reconnect: a held reconnect is moot.
             self._hsw_held = None
@@ -1768,6 +1770,11 @@ class _HomeWatchMixin:
             if old is not None:
                 self._hsw_left(old, replaced=old.sid == opened.replaced)
         address = relay.watch_url(alias)
+        if plan.follow == "host" and (old is None or
+                                      (old.source, old.stream) != (plan.source, plan.stream)):
+            # EOF during a remote zap belongs to the previous channel. Only
+            # retries of the same broadcast share its reconnect budget.
+            self._stream_retries = 0
         live = _Live(opened.session, alias, plan.source, plan.stream, key, url, plan.private,
                      time.monotonic(), shared=bool(getattr(opened, "shared", False)),
                      shared_at=time.monotonic(), follow=plan.follow, solo=solo)
@@ -2088,6 +2095,11 @@ class _HomeWatchMixin:
                     out["shared"] = getattr(looked, "shared", None)
                     if not looked:
                         out["lost"] = True
+                        if live.follow == "host":
+                            # The host, not this expired session, decides
+                            # whether there is still a channel to open.
+                            out["again_err"] = sl.LinkError(sl.CONFLICT)
+                            return out
                         # Not while a play is asked for meanwhile: its own
                         # ask decides (the gate waits for this tick).
                         if not self._hsw_asking:
@@ -2206,7 +2218,8 @@ class _HomeWatchMixin:
             return
         # A zap can retire the old session just before its renewal. Give
         # the follower a turn to resolve the new channel before stopping.
-        if self._hs_follow_context and not live.follow_retry and err.code in (sl.NO_DATA, sl.CONFLICT):
+        if (self._hs_follow_context and (live.follow == "host" or not live.follow_retry)
+                and err.code in (sl.NO_DATA, sl.CONFLICT)):
             live.follow_retry = True
             self._hs_follow_check()
             return
@@ -2256,7 +2269,7 @@ class _HomeWatchMixin:
         # press Stop on the way there and go on.
         cur = self._hsw_cur
         if cur is not None:
-            self._hsw_left(cur)
+            self._hsw_hand_over(lambda: self._hsw_left(cur))
         d = self._hsw_direct
         if d is not None:
             self._hsw_direct = None

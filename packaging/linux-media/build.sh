@@ -160,9 +160,9 @@ say "mpv (libmpv alone)"
 # libdrm's headers alone (packaging/linux-media/mpv-vaapi-drm.patch; the
 # Flatpak takes the same patch).
 git -C "$WORK/mpv" apply "$ROOT/packaging/linux-media/mpv-vaapi-drm.patch"
-# A build rule, no code: mpv still names itself by its tag (v0.42.0), not
-# "-dirty" in Nerd > Diagnostics and the error report.
-git -C "$WORK/mpv" update-index --assume-unchanged meson.build
+# Converted Swedish subtitles can carry an explicit RTL embedding.
+# Keep mpv's local-change marker in its version for this source patch.
+git -C "$WORK/mpv" apply "$ROOT/packaging/linux-media/mpv-swedish-subs.patch"
 PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$DRM_HEADERS/lib/pkgconfig" \
 meson setup "$WORK/mpv/build" "$WORK/mpv" --prefix="$PREFIX" --libdir=lib \
   --buildtype=release --default-library=shared \

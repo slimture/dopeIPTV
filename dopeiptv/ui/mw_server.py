@@ -138,8 +138,9 @@ class _WindowHost:
             return {"ok": False, "note": "the window's lists have no such channel"}
         return self.bridge.call("host_play", {"row": rows[0], "answers": answers}, abandon=True)
 
-    def host_stop(self) -> None:
-        self.bridge.call("host_stop", {}, abandon=True)
+    def host_stop(self, expected: str = "") -> bool:
+        return self.bridge.call("host_stop", {"expected": expected} if expected else {},
+                                abandon=True) is True
 
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
@@ -1002,6 +1003,14 @@ class _ServerMixin:
             except ValueError as e:
                 return {"ok": False, "note": str(e)}
         if action == "host_stop":
+            expected = params.get("expected")
+            if expected:
+                from ..services.server_host import stop_target
+                item = self._server_host_now().get("playing") or {}
+                if expected != stop_target(item):
+                    return False
+                self.player.stop()
+                return True
             self._remote_media("stop")
             return True
         if action == "app_playing":

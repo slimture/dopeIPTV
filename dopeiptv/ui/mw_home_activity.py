@@ -60,7 +60,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_follow_busy = False
     _hs_follow_context: tuple = ()
     _hs_movie_follow: tuple = ()
-    _hs_movie_gap = 0.0
+    _hs_movie_failed = False
 
     def _hs_activity_allowed(self, p: Any) -> bool:
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
@@ -243,11 +243,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._start_playback(url, name, None, None, "recording", record=False,
                              start_at=row.position, to_cast=False)
         self._hs_hold_relay()
-        if row.stream.startswith("m_") and self.player and self.player.current_url == url:
+        if self.player and self.player.current_url == url:
             self._hs_follow_stop()
             self._hs_movie_follow = (p, self._hsw_stamp(), url, row)
-            self._hs_check_account(p)
+            if row.media_id:
+                self._hs_check_account(p)
             self._hs_follow_poll()
+        self._hs_media_started(p, url, name, row)
 
     def _hs_movie_save(self) -> None:
         """Only a matching Xtream account owns these catalogue ids. Never
@@ -284,31 +286,33 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if not current():
             self._hs_follow_stop()
             return
-        if self._hs_follow_busy or self._offline():
+        if self._hs_follow_busy or self._hs_screen_busy or self._offline():
             return
 
-        def done(st: Any) -> None:
+        def done(row: Any) -> None:
             self._hs_follow_busy = False
-            if not current() or st is None:
+            if not current() or self._hs_screen_busy:
                 return
-            row = next((r for r in st.channels if r.media and r.stream.startswith("m_")), None)
             if row is None:
-                # The old relay closes before the next file has headers.
-                self._hs_movie_gap = self._hs_movie_gap or time.monotonic()
-                if time.monotonic() - self._hs_movie_gap >= 30:
-                    self._hs_follow_stop()
+                self._hs_wait_after_stop(p)
                 return
-            self._hs_movie_gap = 0.0
+            if self._hs_movie_failed and row.stream == previous.stream:
+                # The host still has the failed buffer. Offer a fresh Join
+                # without looping or testing an unrelated provider URL.
+                self._hsw_back_to_activity()
+                return
             if not self._hs_can_join(p, row):
                 return
-            if row.stream != previous.stream:
+            if not row.media:
+                self._hs_join_channel(p, row, current, automatic=True)
+            elif row.stream != previous.stream:
                 self._hs_play_media(p, row)
             elif row.seek > previous.seek and row.fmt == previous.fmt:
                 self._hs_movie_follow = (p, stamp, url, row)
                 self.player.follow_movie_seek(row.position)
 
         self._hs_follow_busy = True
-        self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
+        self._hsw_job(lambda: sl.host_playback(p), done, self._hs_follow_unavailable)
 
     def _hs_join_holder(self, p: Any, source: str, stream: str) -> None:
         """Join from the full-account question with the same checks as Me."""
@@ -334,6 +338,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         """Keep the server visible while browsing TV, films or series over local playback."""
         if self._hs_changing_player or not hasattr(self, "_det") or sip.isdeleted(self):
             return
+        if self._hs_media_context:
+            self._hs_media_sync()
         p = self._hs_paired()
         if p is None and self._hs_card is None:
             return
@@ -344,6 +350,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._det.layout().insertWidget(1, card)   # immediately before the docked player
             card.step.connect(self._hs_activity_step)
             card.join.clicked.connect(self._hs_activity_join)
+            card.stop.clicked.connect(self._hs_activity_stop)
             card.here.clicked.connect(lambda: self._hs_activity_join(only_here=True))
             timer = self._hs_activity_timer = QTimer(self)
             timer.setInterval(1000)
@@ -374,6 +381,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         QTimer.singleShot(0, self._hs_activity_refresh)
 
     def _hs_activity_wanted(self, p: Any) -> bool:
+        if self._hs_wait_host:
+            return False
         group = getattr(self, "_playing_group", None)
         watching_file = (group == "local" or
                          (group == "rec" and str(getattr(self, "_playing_key", "")).startswith("srvlib:")))
@@ -468,8 +477,25 @@ class _HomeActivityMixin(_HomeControlsMixin):
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
                           on_server=ch.follow == "host" or bool(getattr(ch, "media", "")),
                           media=getattr(ch, "media", ""),
+                          can_stop=bool(p.may("control") and not ch.private and ch.version
+                                        and (ch.follow == "host" or (ch.media and ch.joinable))),
                           can_move=can_join and ch.follow == "host" and p.may("control"),
                           unshared=ch.follow == "host" and not ch.joinable)
+
+    def _hs_activity_stop(self) -> None:
+        p = self._hs_paired()
+        if not self._hs_activity_rows or not self._hs_activity_wanted(p):
+            return
+        row = self._hs_activity_rows[self._hs_activity_index]
+
+        def current() -> bool:
+            if not self._hs_activity_rows or not self._hs_activity_wanted(p):
+                return False
+            now = self._hs_activity_rows[self._hs_activity_index]
+            return ((now.source, now.stream, now.version) == (row.source, row.stream, row.version)
+                    and not now.private)
+
+        self._hs_stop_target(p, row, current)
 
     def _hs_activity_step(self, by: int) -> None:
         if self._hs_activity_rows:
@@ -559,7 +585,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hs_controls_clear()
         self._hs_follow_context = ()
         self._hs_movie_follow = ()
-        self._hs_movie_gap = 0.0
+        self._hs_movie_failed = False
+        self._hs_media_clear()
         if self._hs_follow_timer is not None:
             self._hs_follow_timer.stop()
 
@@ -577,9 +604,61 @@ class _HomeActivityMixin(_HomeControlsMixin):
             timer.timeout.connect(self._hs_follow_check)
         self._hs_follow_timer.start()
 
+    def _hs_follow_unavailable(self, _error: Any) -> None:
+        self._hs_follow_busy = False
+
+    def _hs_retry_host(self, live: Any, delay: int) -> None:
+        """A delayed EOF belongs only to the session that reported it."""
+        stamp = self._hsw_stamp()
+
+        def retry() -> None:
+            if self._hsw_same(stamp) and self._hsw_cur is live and live.follow == "host":
+                self._retry_last_stream()
+
+        QTimer.singleShot(delay, retry)
+
+    def _hs_wait_after_stop(self, p: Any) -> None:
+        """Only a host stop keeps the decision to follow. Leave the old
+        buffer before waiting so the account is free for the next channel."""
+        self.player.stop()
+        if self._hs_paired() != p or not self._hs_activity_allowed(p) or self.player.current_url:
+            return
+        self._hs_wait_host = (p, self._hsw_stamp())
+        self._hs_media_sync()
+        self._hs_activity_sync()
+        self._hs_follow_poll()
+
+    def _hs_wait_check(self) -> None:
+        from ..core import server_link as sl
+        waiting = self._hs_wait_host
+        p, stamp = waiting
+
+        def current() -> bool:
+            return (self._hsw_same(stamp) and waiting is self._hs_wait_host
+                    and self._hs_paired() == p and self._hs_activity_allowed(p)
+                    and self.player is not None and not self.player.current_url)
+
+        def done(row: Any) -> None:
+            self._hs_follow_busy = False
+            if current() and row and self._hs_can_join(p, row):
+                if row.media:
+                    self._hs_play_media(p, row)
+                else:
+                    self._hs_join_channel(p, row, current, automatic=True)
+
+        if not current():
+            self._hs_follow_stop()
+            self._hs_activity_sync()
+        elif not self._offline() and not self._hs_follow_busy:
+            self._hs_follow_busy = True
+            self._hsw_job(lambda: sl.host_playback(p), done, self._hs_follow_unavailable)
+
     def _hs_follow_check(self) -> None:
         """Only the chosen broadcast, never a guess based on a device name."""
         from ..core import server_link as sl
+        if self._hs_wait_host:
+            self._hs_wait_check()
+            return
         if self._hs_movie_follow:
             self._hs_movie_check()
             return
@@ -602,7 +681,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
         def check() -> Any:
             if live.follow == "host":
-                return sl.host_channel(p)
+                return sl.host_playback(p)
             return next((ch for ch in sl.status(p).channels
                          if ch.follow == live.follow and not ch.private), None)
 
@@ -610,17 +689,24 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_follow_busy = False
             if not current() or p != self._hs_paired():
                 return
+            if live.follow == "host":
+                if ch is None:
+                    self._hs_wait_after_stop(p)
+                    return
+                if ch.media:
+                    if self._hs_can_join(p, ch):
+                        self._hs_play_media(p, ch)
+                    return
             if live.follow == "host" and p.may("control"):
-                # Another controller can turn the server picture off and
-                # back on. Keep following through the gap between channels.
                 before = live.solo, live.control
-                live.solo = ch is None
-                if not ch or (ch.source, ch.stream) != (live.source, live.stream):
+                live.solo = False
+                if (ch.source, ch.stream) != (live.source, live.stream):
                     live.control = False
                 if before != (live.solo, live.control):
                     self._hs_controls_draw(live)
-            if (ch and ch.source == live.source
-                    and ch.stream != live.stream and ch.joinable):
+            if (ch and ch.source == live.source and ch.joinable
+                    and (ch.stream != live.stream or (live.follow == "host" and live.follow_retry))):
+                live.follow_retry = False
                 self._hs_join_channel(p, ch, current, automatic=True)
 
         def failed(_err: Any) -> None:
@@ -772,8 +858,41 @@ class _HomeActivityMixin(_HomeControlsMixin):
                                 channel=str(row.get("name") or stream)), 3500)
             self._hs_follow_check()
 
-        act = menu.addAction(tr("hs_play_on_server"))
-        act.triggered.connect(lambda: self._hs_change_host(p, source, stream, valid, changed))
+        def matches(ch: Any) -> bool:
+            return bool(ch and ch.follow == "host" and not ch.private
+                        and (ch.source, ch.stream) == (source, stream))
+
+        target = next((ch for ch in self._hs_activity_rows if matches(ch)), self._hs_live_target(p))
+        act = menu.addAction(tr("hs_stop_server" if matches(target) else "hs_play_on_server"))
+
+        def trigger() -> None:
+            if not valid():
+                return
+            if matches(target):
+                self._hs_stop_target(p, target, valid)
+            else:
+                self._hs_change_host(p, source, stream, valid, changed)
+
+        def read() -> None:
+            # The activity card is hidden during local playback. Check the
+            # server off the GUI thread before enabling an unknown action.
+            from ..core import server_link as sl
+            if matches(target) or not valid():
+                return
+            act.setEnabled(False)
+
+            def ready(ch: Any) -> None:
+                nonlocal target
+                if sip.isdeleted(act) or sip.isdeleted(self) or not valid():
+                    return
+                target = ch
+                act.setText(tr("hs_stop_server" if matches(ch) else "hs_play_on_server"))
+                act.setEnabled(True)
+
+            self._hsw_job(lambda: sl.host_channel(p), ready, lambda _: ready(None))
+
+        act.triggered.connect(trigger)
+        menu.aboutToShow.connect(read)
 
     def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],
                         changed: Callable[[Any], None], previous: Any = None, *, idle: bool = False,

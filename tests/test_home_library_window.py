@@ -87,7 +87,7 @@ def _paired(**more: Any) -> Any:
 
 
 def test_the_row_only_where_this_computer_may_watch_and_never_for_kids():
-    assert Window(_paired())._hs_lib_row() == (tr("hs_rec_category", name="NAS"), hl.ROOT)
+    assert Window(_paired())._hs_lib_row() == (f"{tr('hs_title')} · NAS", hl.ROOT)
     assert Window(None)._hs_lib_row() is None
     assert Window(_paired(), kids=True)._hs_lib_row() is None, "a kids profile"
     child = _paired()
@@ -108,7 +108,7 @@ def test_three_folders_then_their_files_and_back_as_a_folder_s():
     eps = w.rendered[-1][0]
     assert [r["name"] for r in eps] == [tr("hs_lib_episode", season=1, episode=1,
                                            title="Magic Xylophone")]
-    assert w._hs_lib_where()[0] == "Bluey"
+    assert w._hs_lib_where()[0] == f"Bluey · {tr('hs_title')} · NAS"
     assert w._hs_lib_up() and [r["name"] for r in w.rendered[-1][0]] == ["Bluey"]
     assert w._hs_lib_up() and not w.back_btn.shown
     assert not w._hs_lib_up(), "at its top: the way back is Local files' own"

@@ -1979,3 +1979,35 @@ Switching back to the cover restores the graph's audio track for that
 song only. The compact channel header keeps the existing plain text
 labels and action permissions. No new network source, permissions or
 playback commands from clients.
+
+## December 2026 - following the server player and stopping playback
+
+Reviewed desktop follow, server commands, the shared library, DVR release
+and the music overlay against the project rules. All network access stays
+on the existing paired, pinned routes. A host change goes through the
+visible catalogue and account checks or the authorised media relay. A
+failed read never authorises a direct provider request. A paired viewer
+can leave a session without control permission. Stopping the host requires
+control on the server. The desktop confirms the title and checks identity
+again. Conditional stops also check the target in the GUI to avoid stopping
+a later channel or movie while the command waits. Existing unconditional
+commands remain available to authorised clients.
+
+Tests cover stale responses, changed sources, revoked control, hidden
+playback, a stop between two plays, and an active recording. The server
+folder marker never goes to the local file watcher. Display labels use the
+existing plain text controls. The music overlay correction changes Qt paint
+coordinates only. No new destination, logging of titles or credentials,
+persistent relay addresses, or permissions.
+
+## December 2026 - Swedish embedded subtitles on Linux
+
+The Linux and Flatpak builds apply the same local patch to the pinned
+mpv source. The change reads new converted text events tagged sv or swe,
+validates UTF-8 before shortening the owned, NUL-terminated text in place
+and skips mixed scripts outside the Latin and punctuation ranges. It
+does not edit packet data, files or authored ASS tracks. The renderer
+test used 18 embedded tracks including Arabic, Hebrew, mixed-language
+text, periods, questions and an exclamation. The helper also ran on
+100,000 generated inputs including malformed UTF-8 under AddressSanitizer
+and UndefinedBehaviorSanitizer. No package version or trust root changed.

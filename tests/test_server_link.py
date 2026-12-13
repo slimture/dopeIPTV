@@ -343,6 +343,52 @@ def test_only_an_explicit_idle_window_allows_starting_the_server_picture(monkeyp
     assert not sl.activity(p).window_idle
 
 
+def test_only_stop_the_joined_movie_after_a_fresh_version_check(monkeypatch):
+    p = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                  ("record", "control"), False)
+    media = {"id": "m_" + "a" * 24, "format": "mkv", "name": "First", "kind": "film"}
+    reply = {"window": True, "playing": None, "media": media, "version": 4}
+    sent = []
+
+    def request(paired, method, path, **kwargs):
+        if method == "POST":
+            sent.append(path)
+            return {"window": True, "playing": None}
+        return reply
+
+    monkeypatch.setattr(sl, "request", request)
+    joined = sl.host_playback(p)
+    assert joined and joined.version == 4
+    media["id"] = "m_" + "b" * 24
+    with pytest.raises(sl.LinkError):
+        sl.stop_host_media(p, joined)
+    assert not sent
+    media["id"] = joined.stream
+    reply["version"] = 6
+    sl.stop_host_media(p, joined)
+    assert sent == ["/api/v1/host/stop?if_version=6"]
+
+
+def test_channel_stop_is_guarded_by_account_channel_version_and_control(monkeypatch):
+    from dataclasses import replace
+
+    p = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                  ("record", "control"), False)
+    target = sl.Watching("News", source="p1", stream="1", follow="host", version=4)
+    sent = []
+    monkeypatch.setattr(sl, "stop_on_host", lambda pair, version: sent.append(version))
+    for now in (None, replace(target, source="p2"), replace(target, stream="2"), replace(target, version=5)):
+        monkeypatch.setattr(sl, "host_channel", lambda pair, now=now: now)
+        with pytest.raises(sl.LinkError):
+            sl.stop_host_channel(p, target)
+    monkeypatch.setattr(sl, "host_channel", lambda pair: target)
+    with pytest.raises(sl.LinkError):
+        sl.stop_host_channel(replace(p, scopes=("watch",)), target)
+    assert not sent
+    sl.stop_host_channel(p, target)
+    assert sent == [4]
+
+
 def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
     paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
                        ("record", "control"), False)

@@ -1461,7 +1461,11 @@ class _Overlays(QObject):
             # window colour first - a square box around the round centre
             # button. A widget that fills its background (autoFillBackground,
             # a style sheet's) still does.
-            w.render(p, QPoint(0, 0), QRegion(), QWidget.RenderFlag.DrawChildren)
+            # Qt maps the *masked* source's top left to the target origin.
+            # Keep controls below the visualiser, aligned with hit testing.
+            mask = w.mask()
+            origin = mask.intersected(QRegion(w.rect())).boundingRect().topLeft() if not mask.isEmpty() else QPoint()
+            w.render(p, origin, QRegion(), QWidget.RenderFlag.DrawChildren)
         finally:
             self._rendering = False
             p.end()

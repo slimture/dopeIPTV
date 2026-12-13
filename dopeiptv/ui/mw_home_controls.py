@@ -1,7 +1,7 @@
 """Move the picture between paired desktops without leaving the shared stream."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
@@ -13,6 +13,121 @@ class _HomeControlsMixin:
     _hs_next_action: tuple | None = None
     _hs_controls: Any = None
     _hs_screen_busy = False
+    _hs_media_bar: Any = None
+    _hs_media_context: tuple = ()
+    _hs_wait_host: tuple = ()
+
+    def _hs_media_started(self, paired: Any, url: str, title: str, row: Any = None) -> None:
+        """Only an accepted play may label the player or take over its buttons."""
+        if self.player and self.player.current_url == url:
+            self._hs_media_context = (paired, self._hsw_stamp()[1:], url, title, row)
+            self._hs_media_sync()
+
+    def _hs_media_current(self) -> bool:
+        if not self._hs_media_context or not self.player:
+            return False
+        p, stamp, url, _, _ = self._hs_media_context
+        return bool(self.player.current_url == url and stamp == self._hsw_stamp()[1:]
+                    and self._hs_paired() == p and self._hs_activity_allowed(p))
+
+    def _hs_media_clear(self) -> None:
+        self._hs_media_context = ()
+        self._hs_wait_host = ()
+        if self._hs_media_bar is not None and not sip.isdeleted(self._hs_media_bar):
+            self._hs_media_bar.clear()
+
+    def _hs_media_sync(self) -> None:
+        if not self._hs_wait_host and not self._hs_media_current():
+            self._hs_media_clear()
+            return
+        from .server_activity import ServerStream
+        from .theme import P
+        if self._hs_media_bar is None:
+            bar = self._hs_media_bar = ServerStream(self._det)
+            self._det.layout().insertWidget(1, bar)
+            bar.here.clicked.connect(self._hs_media_leave)
+            bar.host.clicked.connect(self._hs_media_stop_host)
+        icon = self._action_pixmap("server", 16, P["accent"])
+        if self._hs_wait_host:
+            p, _ = self._hs_wait_host
+            self._hs_media_bar.show_stream(p.name, "", False, icon, waiting=True)
+            return
+        p, _, _, title, row = self._hs_media_context
+        may_stop = bool((row and row.version or self._hs_live_target(p))
+                        and p.may("control") and not self._offline())
+        self._hs_media_bar.host.setEnabled(not self._hs_screen_busy)
+        self._hs_media_bar.show_stream(p.name, title, may_stop, icon)
+
+    def _hs_media_leave(self) -> None:
+        if self._hs_wait_host:
+            self._hs_follow_stop()
+            self._hs_activity_sync()
+        elif self._hs_media_current():
+            self.player.stop()
+
+    def _hs_live_target(self, p: Any) -> Any:
+        from ..core import server_link as sl
+        live = self._hsw_cur
+        if not (self._hs_media_context and self._hs_controls_allowed(live, p) and live.follow == "host"):
+            return None
+        return sl.Watching(self._hs_media_context[3], source=live.source, stream=live.stream, follow="host")
+
+    def _hs_media_stop_host(self) -> None:
+        if not self._hs_media_current():
+            return
+        context = self._hs_media_context
+        p, _, _, _, row = context
+        self._hs_stop_target(p, row or self._hs_live_target(p),
+                             lambda: self._hs_media_context is context and self._hs_media_current())
+
+    def _hs_stop_target(self, p: Any, row: Any, current: Callable[[], bool]) -> None:
+        """A host command never starts a local player or stops an unrelated one."""
+        from ..core import server_link as sl
+        if (not row or row.private or self._hs_screen_busy or not p or not p.may("control")
+                or (not row.media and row.follow != "host")
+                or (row.media and (not row.joinable or not row.version))):
+            return
+        stamp = self._hsw_stamp()
+
+        def valid() -> bool:
+            return (self._hsw_same(stamp) and self._hs_paired() == p and self._hs_activity_allowed(p)
+                    and not self._offline() and current())
+
+        if not valid():
+            return
+        title = " · ".join(filter(None, (row.name, row.programme if row.media else "")))
+        choice = self._choice_dialog(tr("hs_stop_server"), tr("hs_stop_shared", title=title),
+                                     [(tr("common_cancel"), "normal"), (tr("hs_stop_server"), "danger")],
+                                     stay=valid)
+        if choice != 1 or not valid() or self._hs_screen_busy:
+            return
+        self._hs_screen_busy = True
+        if self._hs_media_bar is not None:
+            self._hs_media_bar.host.setEnabled(False)
+
+        def finish(ok: bool) -> None:
+            if sip.isdeleted(self) or not self._hsw_same(stamp):
+                return
+            self._hs_screen_busy = False
+            if self._hs_media_context:
+                self._hs_media_sync()
+            if not ok and valid():
+                self._show_toast(tr("hs_screen_failed"), 5000)
+            if ok and self._hs_paired() == p and self._hs_media_current():
+                context = self._hs_media_context
+                playing = context[4] or self._hs_live_target(p)
+                if playing and (playing.source, playing.stream) == (row.source, row.stream):
+                    if row.stream.startswith("l_"):
+                        # The library player has its own file reader.
+                        self._hs_follow_stop()
+                        self._hs_media_started(p, context[2], context[3])
+                    else:
+                        self._hs_media_leave()
+            if self._hs_activity_context:
+                self._hs_activity_refresh()
+
+        stop = sl.stop_host_media if row.media else sl.stop_host_channel
+        self._hsw_gate_job(lambda: stop(p, row), lambda _: finish(True), lambda _: finish(False))
 
     def _hs_controls_clear(self) -> None:
         if self._hs_controls is not None and not sip.isdeleted(self._hs_controls):
@@ -31,14 +146,17 @@ class _HomeControlsMixin:
         """A transfer starts with a successful Join. Only then can it stop
         the server player. The existing session keeps the buffer alive."""
         p = self._hs_paired()
-        if not (p and p.may("control") and (live.follow == "host" or live.solo)):
+        if not p or live.private:
             return
-        live.control = plan.after_join == "control"
+        live.control = p.may("control") and plan.after_join == "control"
         stamp = self._hsw_stamp()
 
         def ready() -> None:
-            if (self._hsw_same(stamp) and p == self._hs_paired()
-                    and self._hs_controls_allowed(live, p)):
+            if (not self._hsw_same(stamp) or p != self._hs_paired()
+                    or live is not self._hsw_cur or not self._hsw_owns_player()):
+                return
+            self._hs_media_started(p, self.player.current_url, plan.title)
+            if self._hs_controls_allowed(live, p):
                 self._hs_controls_draw(live)
                 if plan.after_join == "solo":
                     self._hs_screen_toggle()
@@ -80,7 +198,9 @@ class _HomeControlsMixin:
                 live.solo = not show
                 live.control = False
                 live.follow = "host" if show else ""
+                title = self._hs_media_context[3] if self._hs_media_context else ""
                 self._hs_follow_start(live)
+                self._hs_media_started(p, self.player.current_url, title)
             self._hs_screen_busy = False
             self._hs_controls_draw(live)
 

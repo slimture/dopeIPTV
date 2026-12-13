@@ -71,7 +71,7 @@ GROUP_OF = {"live": "live", "movie": "vod", "episode": "episode", "recording": "
 
 class NowPlaying(NamedTuple):
     """What plays now: its key (``_item_key``'s), the lists' group of it
-    (live, vod, episode, rec, local, radio, web), its play kind, its row, an
+    (live, vod, episode, rec, local, radio, web, server), its play kind, its row, an
     episode's series, a local file's path, how far it got (0-1), and
     whether it plays on a TV (*device*) rather than here."""
     key: Any
@@ -150,6 +150,17 @@ class _PaneFollowMixin:
         None while nothing does. Every place asks this one."""
         lp = getattr(self, "_last_playback", None) or {}
         key = getattr(self, "_playing_key", None)
+        if key is None and getattr(self, "_hs_media_context", ()) and self._hs_media_current():
+            # A joined film uses a short-lived relay, never a local recording
+            # key. Only the exact same account can resolve the provider IDs.
+            p, _, _, title, row = self._hs_media_context
+            if row and row.media_id and row.media_source in self._hs_account_sources(self._conn_source())[1]:
+                episode = row.media == "episode"
+                item = {"id" if episode else "stream_id": row.media_id, "name": row.programme or row.name}
+                ctx = {"name": row.name, "series_id": row.series_id} if episode else None
+                return NowPlaying(row.media_id, "episode" if episode else "vod",
+                                  "episode" if episode else "movie", item, ctx, "", 0.0, False, "")
+            return NowPlaying("server", "server", "recording", {"name": title}, None, "", 0.0, False, p.name)
         if key is not None:
             item = getattr(self, "_playing_item", None) or lp.get("item") or {}
             frac = 0.0
@@ -340,6 +351,10 @@ class _PaneFollowMixin:
             self._show_toast(tr("toast_nothing_playing"))
             return
         key, group = now.key, now.group
+        if group == "server":
+            self._clear_pending_jump()
+            self._show_toast(tr("hs_stream_from", name=now.device) + " · " + playing["name"])
+            return
         if group == "local" and now.path:
             # A replay can have a plain local item. Only use the active
             # Music queue row if it really describes this local playback.
@@ -358,7 +373,9 @@ class _PaneFollowMixin:
         if group == "episode" and now.series_ctx:
             self._open_series_page(now.series_ctx, focus=key)
             return
-        if self._try_select_key(key):
+        # A channel can have the same numeric id as the joined film.
+        elsewhere = group == "vod" and self.mode != "vod" and getattr(self, "_hs_media_context", ())
+        if not elsewhere and self._try_select_key(key):
             return
         # A station: the list it was played from in Radio (mw_radio).
         if group == "radio" and self._radio_jump(key):

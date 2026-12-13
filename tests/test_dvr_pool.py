@@ -9,6 +9,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import pytest
+
 from dopeiptv.core.dvr_ingest import wait_until
 from dopeiptv.core.dvr_pool import DvrPool
 
@@ -61,6 +63,18 @@ def _feed(session, n: int) -> None:
 
 def _open_connections() -> int:
     return sum(1 for i in FakeIngest.instances if i.alive)
+
+
+def test_stop_releases_the_active_history_and_connection(tmp_path):
+    pool = _pool(tmp_path)
+    try:
+        a = pool.open("http://p.invalid/a.ts")
+        _feed(a, 5)
+        pool.release(a, stopped=True)
+        assert pool.active is None and a.closed and a not in pool.sessions
+        assert wait_until(lambda: _open_connections() == 0, 3)
+    finally:
+        pool.close_all()
 
 
 def test_a_channel_left_keeps_its_history_and_lets_go_of_its_connection(
@@ -139,8 +153,9 @@ def test_old_history_and_too_many_channels_go(tmp_path):
         pool.close_all()
 
 
+@pytest.mark.parametrize("stopped", [False, True])
 def test_a_recording_reads_the_buffer_and_keeps_its_channel_streaming(
-        tmp_path):
+        tmp_path, stopped):
     pool = _pool(tmp_path)
     out = tmp_path / "rec.ts"
     try:
@@ -149,7 +164,7 @@ def test_a_recording_reads_the_buffer_and_keeps_its_channel_streaming(
         first = a.store.segment_at(a.span()[0])
         rec = a.record(out, from_time=first.t0)     # from the past on
         assert a.recording
-        pool.release(a)                 # another channel on screen
+        pool.release(a, stopped=stopped)
         assert a.streaming and not a.frozen, "the recording keeps it open"
         assert _open_connections() == 1
         b = pool.open("http://p.invalid/b.ts")

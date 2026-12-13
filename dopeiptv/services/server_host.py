@@ -95,6 +95,15 @@ def clean(raw: Any) -> dict[str, Any]:
         "shared": p.get("shared") is True}}
 
 
+def stop_target(item: dict) -> str:
+    """Local identity rechecked when a conditional Stop reaches the GUI."""
+    if item.get("private") is not False:
+        return ""
+    if item.get("kind") == "live":
+        return f"live/{item['source']}/{item['stream']}"
+    return item.get("buffer") or item.get("library") or ""
+
+
 def read_window(home: Any) -> dict[str, Any]:
     """Only a genuinely windowless server can report no window. The GUI
     thread can be busy during a change. Do not publish a fictitious Stop,
@@ -320,12 +329,17 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     if not watch.command.acquire(blocking=False):
         raise _api_error(409, "conflict", "another device is changing the channel")
     try:
+        expected = ""
         if "if_version" in q or "if_idle" in q:
             state, version = watch.now()
             if (not state["window"] or ("if_version" in q and q["if_version"] != str(version))
                     or ("if_idle" in q and state["playing"] is not None)):
                 raise _api_error(409, "conflict", "the server player has changed")
-        _command(api, dev, rest, body)
+            if rest == "stop" and "if_version" in q:
+                expected = stop_target(state["playing"] or {})
+                if not expected:
+                    raise _api_error(409, "conflict", "no shared playback to stop")
+        _command(api, dev, rest, body, expected)
         state, version = watch.now()
     finally:
         watch.command.release()
@@ -333,9 +347,12 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     return True
 
 
-def _command(api: Any, dev: sd.Device, rest: str, body: Any) -> None:
+def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "") -> None:
     if rest == "stop":
-        if not api.home.host_stop():
+        if expected:
+            if not api.home.host_stop(expected):
+                raise _api_error(409, "conflict", "the server player has changed")
+        elif not api.home.host_stop():
             raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
         log.info("server: a device stopped what the window plays")
     else:
