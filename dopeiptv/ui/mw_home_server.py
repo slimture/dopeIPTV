@@ -892,7 +892,7 @@ class _HomeServerMixin(_HomeActivityMixin):
 
         def join(p: sl_types.Paired, ch: sl_types.Watching) -> None:
             def current() -> bool:
-                return (alive() and page.isVisible() and watch.isChecked()
+                return (alive() and page.isVisible() and (ch.media or watch.isChecked())
                         and ch in state.get("active", ()))
             self._hs_join_channel(p, ch, current, d.accept)
 

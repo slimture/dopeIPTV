@@ -408,7 +408,7 @@ class _HomeWatchMixin:
             if host is None:
                 # Status can still name the shared stream when the separate
                 # host query timed out. Use it only to ask the host again.
-                host = next((ch for ch in self._hs_activity_rows if ch.shared), None)
+                host = next((ch for ch in self._hs_activity_rows if ch.shared and not getattr(ch, "media", "")), None)
             if (host and stream and connections.is_network(url) and source == self._conn_source()
                     and source not in self._hs_served()
                     and self._hs_can_join(self._hs_paired(), host)

@@ -75,6 +75,14 @@ class _NowPlayingMixin:
         pl = getattr(self, "player", None)
         if pl is not None and pl.now_playing() is not None:
             pl.set_now_playing(None)
+        self._np_layout()
+
+    def _np_layout(self) -> None:
+        handle = getattr(self, "_player_resize", None)
+        if handle is not None:
+            handle.show_music(self._place == "music" and self._local_is_playing()
+                              and self._np_is_song(self._last_playback.get("url"))
+                              and self.player.now_playing() is not None)
 
     def _np_level_on(self) -> bool:
         return str(self.settings.value(LEVEL_KEY, "true")) == "true"
@@ -98,9 +106,11 @@ class _NowPlayingMixin:
         if not sound or not self._np_cover_on() or lp.get("url") != url:
             if pl.now_playing() is not None:
                 pl.set_now_playing(None)
+            self._np_layout()
             return
         self._np_gen = getattr(self, "_np_gen", 0) + 1
         pl.set_now_playing(self._np_from_row(lp))
+        self._np_layout()
         if kind == "local":
             self._np_read_song(url, self._np_gen)
 
@@ -149,8 +159,9 @@ class _NowPlayingMixin:
         album = str(item.get("_album") or item.get("album") or "")
         if art is None and icon:
             self._np_fetch(icon, self._np_gen)
+        coming = self._np_upcoming()
         return NowPlaying(str(item.get("_title") or title), [artist, album], art=art,
-                          coming=self._np_coming())
+                          coming=coming[0] if coming else "", following=coming[1:])
 
     def _np_cached(self, icon) -> QPixmap | None:
         if not isinstance(icon, str) or not icon:
@@ -179,14 +190,13 @@ class _NowPlayingMixin:
         except Exception as e:
             log.debug("now playing: no picture: %s", e)
 
-    def _np_coming(self) -> str:
+    def _np_upcoming(self) -> tuple[str, ...]:
         q = getattr(self, "_track_queue", []) or []
         i = getattr(self, "_track_index", -1)
-        for it in q[i + 1:i + 3] if 0 <= i < len(q) else ():
-            name = it.get("_title") or it.get("name")
-            if name:
-                return str(name)
-        return ""
+        if not -1 <= i < len(q):
+            return ()
+        return tuple(str(name) for it in q[i + 1:i + 4]
+                     if (name := it.get("_title") or it.get("name")))
 
     def _np_read_song(self, path: str, gen: int) -> None:
         """The song's own tags, cover and words, read on the pool."""
@@ -234,8 +244,6 @@ class _NowPlayingMixin:
             return
         for k, v in changes.items():
             setattr(now, k, v)
-        if "coming" not in changes:
-            now.coming = self._np_coming() if now.coming or not now.logo else ""
         pl.set_now_playing(now)
 
     def _np_queue_changed(self) -> None:
@@ -246,8 +254,9 @@ class _NowPlayingMixin:
             return
         pl.renew_next()
         now = pl.now_playing()
-        if now is not None and not now.logo:
-            self._np_update(coming=self._np_coming())
+        if now is not None and self._local_is_playing():
+            coming = self._np_upcoming()
+            self._np_update(coming=coming[0] if coming else "", following=coming[1:])
 
     def _np_icy(self, text: str) -> None:
         """(the ICY poll) What the station says is on changed."""

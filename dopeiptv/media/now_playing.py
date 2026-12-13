@@ -40,6 +40,7 @@ class NowPlaying:
     logo: bool = False
     coming: str = ""
     words: Lyrics | None = None
+    following: tuple[str, ...] = ()
 
 
 def _font(size: float, bold: bool = False) -> QFont:
@@ -83,6 +84,7 @@ class NowPlayingCard(QWidget):
         words = [np.title, *np.lines]
         if np.coming:
             words.append(tr("np_next", title=np.coming))
+            words.extend(np.following)
         self.setAccessibleName(" - ".join(w for w in words if w))
         self.update()
 
@@ -206,8 +208,8 @@ class NowPlayingCard(QWidget):
     def _paint_stacked(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor) -> None:
         w, h = self.width(), self.height()
         words = np.words if np.words else None
-        side = min(w * 0.42, h * (0.42 if words else 0.52))
-        art = QRectF((w - side) / 2, h * 0.10, side, side)
+        side = min(w * (0.42 if np.logo else 0.72), h * (0.42 if words else 0.52))
+        art = QRectF((w - side) / 2, h * (0.10 if np.logo else 0.06), side, side)
         self._art(p, np, art)
         width = int(w * 0.8)
         left = (w - width) // 2
@@ -228,7 +230,10 @@ class NowPlayingCard(QWidget):
             p.drawText(QRect(left, int(y), width, lh), int(center), _elided(shown, line_f, width))
             y += lh + 4
         bottom = h - h * 0.05
-        if np.coming:
+        if np.following and not words and bottom - y >= 128:
+            self._paint_queue(p, np, text, muted, art, y, bottom)
+            return
+        if np.coming and bottom - y >= lh:
             p.drawText(QRect(left, int(bottom - lh), width, lh), int(center),
                        _elided(tr("np_next", title=np.coming), line_f, width))
             bottom -= lh + 8
@@ -236,6 +241,32 @@ class NowPlayingCard(QWidget):
             self._paint_words(p, words, QRectF(left, y + h * 0.02, width,
                                                max(0.0, bottom - y - h * 0.02)),
                               line_f, text, muted, Qt.AlignmentFlag.AlignHCenter)
+
+    def _paint_queue(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor,
+                     art: QRectF, top: float, bottom: float) -> None:
+        """A short preview. The full, editable queue stays in Music."""
+        left, width = int(art.left()), int(art.width())
+        font = _font(min(19, max(14, self.height() * 0.022)))
+        row = min(int((bottom - top - 12) / 4), QFontMetrics(font).height() + 12)
+        names = (np.coming, *np.following)
+        y = int((top + bottom - (1 + len(names)) * row) / 2)
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        align = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
+        flags = int(align | Qt.AlignmentFlag.AlignVCenter)
+        colour = QColor(muted)
+        colour.setAlpha(55)
+        p.fillRect(left, y, width, 1, colour)
+        p.setPen(muted)
+        p.setFont(_font(font.pixelSize() * 0.8, True))
+        p.drawText(QRect(left, y + 3, width, row), flags, tr("music_queue").upper())
+        p.setFont(font)
+        for i, name in enumerate(names, 1):
+            y += row
+            p.setPen(muted)
+            p.drawText(QRect(left, y, width, row), flags, str(i))
+            p.setPen(text if i == 1 else muted)
+            p.drawText(QRect(left if rtl else left + row, y, width - row, row), flags,
+                       _elided(name, font, width - row))
 
     def _paint_words(self, p: QPainter, words: Lyrics, box: QRectF, font: QFont,
                      text: QColor, muted: QColor, align) -> None:

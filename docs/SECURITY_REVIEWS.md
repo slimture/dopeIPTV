@@ -1803,3 +1803,35 @@ replay and repeated requests for a live session.
   used synthetic local video, including two concurrent libmpv instances.
   No new network destination, external service, file permission or package
   is needed.
+
+## 13 December 2026 – shared films, library posters and Music
+
+- The window reports catalogue or library ids. The API resolves these
+  for paired adult devices with watch access, checking private playback,
+  served sources, hidden titles, category exclusions and folder access.
+  The response contains no path, upstream URL or account credentials.
+  The existing live channel field and control grants stay separate.
+- Only the window's loopback player can advance the upstream read of
+  a progressive Xtream MP4 or MKV. The player URL uses the relay's
+  random secret, loopback Host check and cross-site refusal. The request
+  uses the existing guarded source opener, certificate and VPN settings.
+  A new seek supersedes the old connection. The paired endpoint has
+  no upstream opener. It validates one range and an opaque playback id,
+  rechecks the token and current playback during transfer, and reads only
+  memory already received. The buffer holds at most 128 MiB per window.
+  A recipient can retain bytes already delivered. A slow reader can lose
+  the buffered window. Revocation cannot retract delivered content.
+- Local art stays first. A paired library request can trigger a lookup
+  with the server's configured TMDB key. Existing TMDB hosts, identifiers
+  and title/year searches only. The client supplies no lookup text or
+  destination. Redirects are off. Images are size limited, decoded and
+  re-encoded. Home videos and private lookups are excluded. The response
+  has neither the TMDB address nor the key. Disk reads are contained.
+- Music layout and queue changes use the existing playback state with
+  no new storage or network access. The server card uses the same
+  profile checks while browsing during local playback.
+- Tests cover hidden/private titles, children, stale ids, mismatched
+  origins and keys, two viewers seeking with a single provider read,
+  evicted data, the shared library, concurrent artwork requests, offline
+  use and the music player. Synthetic video was also played in two
+  desktop windows over pinned TLS in a virtual Wayland session.

@@ -389,6 +389,11 @@ def test_fuzz_a_recording_request():
 
 
 LINK_ANSWERS = [STATUS, DEVICE_PAGE,
+                {"window": True, "media": {"id": "m_" + "a" * 24, "name": "Film",
+                 "kind": "film", "position": 57.8, "format": "mkv", "indexed": True}},
+                {"window": True, "media": {"id": "l_" + "1" * 20, "name": "Show",
+                 "kind": "episode", "episode": "Pilot", "position": 1, "format": "mp4"}},
+                {"poster": "https://image.tmdb.org/t/p/w500/art.jpg"},
                 {"known": ["p1", "p2"], "matches": ["p1"]},
                 {"known": ["p1"], "matches": ["p2"]},
                 {"items": [{"id": "r_" + "a" * 20, "title": "News", "channel": "One",
@@ -403,10 +408,11 @@ LINK_ANSWERS = [STATUS, DEVICE_PAGE,
 
 def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
     """What the desktop reads of the home server (core/server_link.py): its
-    status, devices, recordings, sources, a job and its info - each a
+    status, devices, recordings, sources, a job, media and its info - each a
     LinkError or values of their type, in range and with no control
     character, never another exception."""
     from dopeiptv.core import server_link as sl
+    from dopeiptv.services import server_art
     paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
                        ("watch",), False)
     reply = None
@@ -426,6 +432,18 @@ def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
             return None
         out = []
         reply = doc
+        item = sl._host_item(doc)
+        if item and item.media:
+            plain(item.name)
+            plain(item.programme)
+            assert item.media in ("film", "episode") and 0 <= item.position <= 604800
+            if item.joinable:
+                assert sl._MOVIE.fullmatch(item.stream) or sl._LID.fullmatch(item.stream)
+        url = server_art._poster(doc.get("poster") if isinstance(doc, dict) else doc)
+        if url:
+            plain(url)
+            assert url.startswith("https://image.tmdb.org/t/p/w500/")
+            assert url.count("/") == 6 and not any(c in url for c in "?#%")
         try:
             known, matches = sl.match_live_account(paired, "0" * 64)
         except sl.LinkError:

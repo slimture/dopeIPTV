@@ -144,6 +144,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_can_join(self, p: Any, ch: Any, *, watch: bool | None = None) -> bool:
         from ..core import server_link as sl
+        if getattr(ch, "media", ""):
+            return bool(self._hs_activity_allowed(p) and self.player and not self._offline()
+                        and not ch.private and ch.joinable and ch.stream and ch.fmt)
         if (not self._hs_activity_allowed(p) or self.player is None or self._offline()
                 or not (sl.watch_here(self.settings) if watch is None else watch)
                 or ch.private or not ch.joinable or not ch.stream or not ch.source):
@@ -174,6 +177,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
                          before: Callable[[], None] | None = None, *, automatic: bool = False,
                          after_join: str = "") -> None:
         """Resolve again through this profile's visible rows after every change."""
+        if getattr(ch, "media", ""):
+            if not automatic and not after_join and self._hs_can_join(p, ch):
+                self._hs_join_media(p, ch, current, before)
+            return
         if ch.private or not ch.joinable or not ch.source or not ch.stream:
             return
 
@@ -198,6 +205,38 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self.play_live_channel(item)
         self._hsw_shown(self._conn_source(), found)
 
+    def _hs_join_media(self, p: Any, ch: Any, current: Callable[[], bool],
+                       before: Callable[[], None] | None) -> None:
+        """Only the current window's buffer or an authorised library file.
+        Ask again for the position before starting, including from Settings."""
+        from ..core import server_link as sl
+        stamp = self._hsw_stamp()
+
+        def done(st: Any) -> None:
+            if not self._hsw_same(stamp) or self._hs_paired() != p or not current():
+                return
+            row = next((r for r in st.channels if r.media == ch.media
+                        and r.stream == ch.stream and r.fmt == ch.fmt), None) if st else None
+            if row is None or not self._hs_can_join(p, row):
+                self._show_toast(tr("hsw_not_played"), 5000)
+                return
+            try:
+                relay = self._hs_relay_for(p)
+                url = (relay.library_url if row.stream.startswith("l_") else relay.url)(row.stream, row.fmt)
+                if row.fmt == "mkv" and row.stream.startswith("m_") and row.indexed:
+                    url += "?indexed=1"
+            except OSError:
+                self._show_toast(tr("hsw_not_played"), 5000)
+                return
+            if before is not None:
+                before()
+            name = " · ".join(filter(None, (row.name, row.programme)))
+            self._start_playback(url, name, None, None, "recording", record=False,
+                                 start_at=row.position, to_cast=False)
+            self._hs_hold_relay()
+
+        self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
+
     def _hs_join_holder(self, p: Any, source: str, stream: str) -> None:
         """Join from the full-account question with the same checks as Me."""
         from ..core import server_link as sl
@@ -219,7 +258,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hsw_job(lambda: sl.watching(p), done, lambda _e: done(None))
 
     def _hs_activity_sync(self) -> None:
-        """Only an idle docked player needs automatic status requests."""
+        """Keep the server visible while browsing TV, films or series over local playback."""
         if self._hs_changing_player or not hasattr(self, "_det") or sip.isdeleted(self):
             return
         p = self._hs_paired()
@@ -243,7 +282,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 # stopped is emitted while current_url still names the old play.
                 self.player.stopped.connect(self._hs_activity_later)
                 self.player.finished.connect(self._hs_activity_later)
-        if not self._hs_activity_idle(p):
+        if not self._hs_activity_wanted(p):
             self._hs_activity_clear()
             return
         context = (p, self._hsw_stamp()[1:])
@@ -261,9 +300,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_later(self) -> None:
         QTimer.singleShot(0, self._hs_activity_refresh)
 
-    def _hs_activity_idle(self, p: Any) -> bool:
+    def _hs_activity_wanted(self, p: Any) -> bool:
+        group = getattr(self, "_playing_group", None)
+        watching_file = (group == "local" or
+                         (group == "rec" and str(getattr(self, "_playing_key", "")).startswith("srvlib:")))
+        browsing = self._place in ("tv", "films", "series") and watching_file
         return bool(self._det.isVisible() and self.cast_bar.isHidden()
-                    and (self.player is None or (not self.player.current_url
+                    and (self.player is None or ((not self.player.current_url or browsing)
                          and self.player.parentWidget() is self._det
                          and not self.player._fs_ui and not self.player._popout_mode))
                     and self._hs_activity_allowed(p) and not self._offline())
@@ -280,7 +323,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_refresh(self) -> None:
         from ..core import server_link as sl
         p = self._hs_paired()
-        if not self._hs_activity_idle(p):
+        if not self._hs_activity_wanted(p):
             self._hs_activity_clear()
             return
         if self._hs_activity_context != (p, self._hsw_stamp()[1:]):
@@ -295,7 +338,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if context is not self._hs_activity_context:
                 return
             if (self._hs_paired() != p or context[1] != self._hsw_stamp()[1:]
-                    or not self._hs_activity_idle(p)):
+                    or not self._hs_activity_wanted(p)):
                 self._hs_activity_sync()
                 return
             rows = _broadcasts(st)
@@ -339,7 +382,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     self._hs_player_visible(True)
             return
         p = self._hs_paired()
-        if self.player is not None and not self.player.isHidden():
+        if self.player is not None and not self.player.current_url and not self.player.isHidden():
             self._hs_hidden_player = True
             self._hs_player_visible(False)
         if not rows:
@@ -350,7 +393,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
-                          on_server=ch.follow == "host",
+                          on_server=ch.follow == "host" or bool(getattr(ch, "media", "")),
+                          media=getattr(ch, "media", ""),
                           can_move=can_join and ch.follow == "host" and p.may("control"),
                           unshared=ch.follow == "host" and not ch.joinable)
 
@@ -361,13 +405,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_activity_join(self, *, only_here: bool = False) -> None:
         p = self._hs_paired()
-        if not self._hs_activity_rows or not self._hs_activity_idle(p):
+        if not self._hs_activity_rows or not self._hs_activity_wanted(p):
             return
         ch = self._hs_activity_rows[self._hs_activity_index]
         stamp = self._hsw_stamp()
 
         def current() -> bool:
-            return (self._hsw_same(stamp) and self._hs_activity_idle(p)
+            return (self._hsw_same(stamp) and self._hs_activity_wanted(p)
                     and bool(self._hs_activity_rows) and same_broadcast(self._hs_activity_rows[self._hs_activity_index]))
 
         def same_broadcast(row: Any) -> bool:

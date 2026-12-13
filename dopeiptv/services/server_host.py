@@ -14,6 +14,10 @@ and for a channel not in that device's lineup (a kids device hears only of
 its own lineup's). ``window`` false: no window runs (``dopeiptv
 --server``), nothing to see or change.
 
+An eligible film or episode has a separate ``media`` field. Older
+clients continue to see only a live channel in ``playing``. A join reads
+the host's existing buffer (server_movie) or a shared library file.
+
 **Followed live** on the event stream: ``host.changed`` (services/
 server_events.py) whenever what the window plays changes - another
 channel, stopped, paused or played on - with the same answer as ``GET
@@ -50,7 +54,7 @@ QUIET_S = 30.0
 _creation = threading.Lock()
 #: A source's or stream's id as the window may name them.
 _ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
-_KINDS = ("live", "other")
+_KINDS = ("live", "film", "episode", "other")
 
 
 def clean(raw: Any) -> dict[str, Any]:
@@ -65,6 +69,21 @@ def clean(raw: Any) -> dict[str, Any]:
         return {"window": True, "playing": None}
     kind = p.get("kind") if p.get("kind") in _KINDS else "other"
     source, stream = str(p.get("source") or ""), str(p.get("stream") or "")
+    if kind in ("film", "episode") and p.get("private") is False:
+        media = {"kind": kind, "private": False, "paused": p.get("paused") is True}
+        lid, series = str(p.get("library") or ""), str(p.get("series") or "")
+        pos = p.get("position")
+        if isinstance(pos, (float, int)) and not isinstance(pos, bool) and 0 <= pos <= 604800:
+            media["position"] = float(pos)
+        if re.fullmatch(r"l_[0-9a-f]{20}", lid):
+            return {"window": True, "playing": {**media, "library": lid}}
+        if (_ID.fullmatch(source) and _ID.fullmatch(stream)
+                and (kind == "film" or _ID.fullmatch(series))):
+            buffer = str(p.get("buffer") or "")
+            if re.fullmatch(r"m_[0-9a-f]{24}", buffer):
+                media["buffer"] = buffer
+            return {"window": True, "playing": {**media, "source": source, "stream": stream,
+                                               "series": series if kind == "episode" else ""}}
     if kind == "live" and not (_ID.fullmatch(source) and _ID.fullmatch(stream)):
         kind, source, stream = "other", "", ""
     return {"window": True, "playing": {
@@ -94,6 +113,13 @@ def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[
     out: dict[str, Any] = {"version": version, "window": bool(state.get("window")),
                            "playing": None}
     p = state.get("playing")
+    if (isinstance(p, dict) and p.get("kind") in ("film", "episode")
+            and p.get("private") is False and not dev.kids and not dev.local and dev.may("watch")):
+        from . import server_movie
+        media = server_movie.visible(api, dev, p)
+        if media:
+            out["media"] = media
+        return out
     if not isinstance(p, dict) or p.get("kind") != "live" or p.get("private"):
         return out
     try:
@@ -131,12 +157,21 @@ class HostWatch:
         """The window asked now: (its state, the version) - a change told."""
         with self._lock:
             state = read_window(self.api.home)
-            if self._state is not None and state != self._state:
+            # Position is useful to a new viewer. It must not invalidate a
+            # control request or publish a change on every tick.
+            playback = state.get("playing")
+            if playback and "position" in playback:
+                plain = dict(playback)
+                plain.pop("position")
+                stamp = {**state, "playing": plain}
+            else:
+                stamp = state
+            if self._state is not None and stamp != self._state:
                 self.version += 1
                 changed = True
             else:
                 changed = False
-            self._state = state
+            self._state = stamp
             version = self.version
         if changed:
             events = getattr(self.api, "events", None)
@@ -228,6 +263,26 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         return False
     api = h.api
     watch = watch_of(api)
+    if rest.startswith("media/"):
+        from . import server_movie
+        h._only(method, "GET", "HEAD")
+        h._need(dev, "watch")
+        ident = rest[6:]
+        movie = getattr(getattr(api.home.host, "win", None), "_server_movie", None)
+
+        def current(device: Any) -> bool:
+            if not api.running or movie is None or movie.ident != ident:
+                return False
+            try:
+                media = view(api, device, *watch.now()).get("media") or {}
+                return bool(media.get("id") == ident)
+            except TimeoutError:
+                return False
+
+        if movie is None or not server_movie.FILE_ID.fullmatch(ident) or not current(dev):
+            raise _api_error(404, "not_found", "no such playback")
+        server_movie.serve(h, dev, movie, method, current)
+        return True
     if not rest:
         h._only(method, "GET")
         h._need(dev, "watch")

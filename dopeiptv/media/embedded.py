@@ -24,7 +24,7 @@ from ..core import (
 from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
-from ..core.local_buffer import rewind_bytes
+from ..core.local_buffer import buffer_window, rewind_bytes
 from ..i18n import tr
 from .ab_loop import AbLoopMixin
 from .audio_effects import AudioEffectsMixin
@@ -2546,7 +2546,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_hook(m)
         self._ld_begin(title, loading_art)
         rtsp_opts = {} if web or source else rtsp_file_options(url)
-        if web:
+        self._joined_movie = bool(not source and not web and re.fullmatch(
+            r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{32}/m_[0-9a-f]{24}\.(mp4|mkv)(?:\?indexed=1)?", url))
+        if self._joined_movie and url.endswith(".mkv"):
+            # The file's final cues may be outside the host's read window.
+            # Build the index as clusters arrive, for this file alone.
+            self._own_file_options = load_with_options(m, opened, {"index": "recreate"})
+        elif web:
             # A picture with its sound apart is never played alone: a libmpv
             # that takes no options for a file opens neither, and the window
             # hands the page to an external mpv (main_window._play_open).
@@ -2709,6 +2715,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if m is None:
             return
         try:
+            if getattr(self, "_joined_movie", False):
+                held = buffer_window(m.demuxer_cache_state, self.playback_position())
+                if held is not None:
+                    m.command("seek", held.clamp(seconds), "absolute+exact")
+                return
             m.command("seek", seconds, "absolute")
         except Exception:
             pass
@@ -2733,6 +2744,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if m is None:
             return
         try:
+            if getattr(self, "_joined_movie", False):
+                self._do_seek(int(self.playback_position() + seconds))
+                return
             m.command("seek", seconds)
         except Exception:
             pass

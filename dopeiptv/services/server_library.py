@@ -101,8 +101,9 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..core import library
+from ..core import library, nfo
 from ..core.log import log
+from . import server_art
 
 K_ON = "nerd_server_library"
 K_FOLDERS = "nerd_server_library_folders"
@@ -437,7 +438,8 @@ class Shelf:
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
         self.posters: OrderedDict[str, bytes | None] = OrderedDict()
-        self.nfos: OrderedDict[str, tuple[str, str, str]] = OrderedDict()
+        self.nfos: OrderedDict[str, nfo.Nfo] = OrderedDict()
+        self.art = server_art.Artwork()
         self.lock = threading.Lock()
 
     # -- the host's side -------------------------------------------------------------------
@@ -605,12 +607,15 @@ def poster_path(kind: str, ident: str) -> str:
     return f"/api/v1/library/{kind}/{ident}/poster"
 
 
-def item_view(it: Item) -> dict[str, Any]:
+def item_view(it: Item, art: server_art.Source | None = None,
+              series_poster: str | None = None) -> dict[str, Any]:
+    picture = it.picture or (it.kind == FILM and art and art.offers(
+        "vod", it.title, it.year, bool(it.nfo)))
     out: dict[str, Any] = {
         "id": it.iid, "kind": it.kind, "name": it.title, "year": it.year or None,
         "folder": it.fid, "size": it.size or None, "added": it.added or None,
         "format": it.ext.lstrip(".") or None,
-        "poster": poster_path("items", it.iid) if it.picture else None}
+        "poster": poster_path("items", it.iid) if picture else series_poster}
     if it.kind == EPISODE:
         out.update({"series": it.sid, "season": it.season, "episode": it.episode})
     if it.collection:
@@ -618,11 +623,12 @@ def item_view(it: Item) -> dict[str, Any]:
     return out
 
 
-def series_view(s: Series) -> dict[str, Any]:
+def series_view(s: Series, art: server_art.Source | None = None) -> dict[str, Any]:
     seasons = sorted({e.season for e in s.episodes})
+    picture = s.picture or (art and art.offers("tv", s.title, has_nfo=bool(s.nfo)))
     return {"id": s.sid, "kind": "series", "name": s.title, "folder": s.fid,
             "seasons": len(seasons), "episodes": len(s.episodes), "added": s.added or None,
-            "poster": poster_path("series", s.sid) if s.picture else None}
+            "poster": poster_path("series", s.sid) if picture else None}
 
 
 def overview(api: Any, dev: Any) -> dict[str, Any]:
@@ -681,8 +687,9 @@ def listing(api: Any, dev: Any, kind: str, q: dict[str, str]) -> dict[str, Any]:
     start = read_cursor(q.get("cursor"), version)
     part = rows[start:start + limit]
     end = start + len(part)
-    view = series_view if kind == "series" else item_view
-    return {"items": [view(r) for r in part],
+    art = _shelf.art.source(api) if kind != "videos" else None
+    return {"items": [series_view(r, art) if kind == "series" else item_view(r, art)
+                      for r in part],
             "next": make_cursor(version, end) if end < len(rows) else None,
             "total": len(rows), "walking": snap.walking}
 
@@ -703,20 +710,16 @@ def _series(api: Any, dev: Any, sid: str) -> tuple[Shelf, Series]:
     return shelf, s
 
 
-def _nfo_words(shelf: Shelf, path: str, role: str) -> tuple[str, str, str]:
-    """(title, year, plot) the NFO at *path* says, kept NFO_KEPT."""
-    if not path:
-        return "", "", ""
+def _nfo(shelf: Shelf, path: str, role: str) -> nfo.Nfo:
+    from ..core.recording import _inside
+    if not path or not any(_inside(f.path, path) for f in shelf.snapshot().folders):
+        return nfo.Nfo()
     with shelf.lock:
         got = shelf.nfos.get(path)
         if got is not None:
             shelf.nfos.move_to_end(path)
             return got
-    from ..core import nfo
-    info = nfo.load(path, role)
-    out = ("", "", "")
-    if info is not None:
-        out = (_words(info.title), str(info.year or ""), nfo.clean_plot(info.plot)[:PLOT_MAX])
+    out = nfo.load(path, role) or nfo.Nfo()
     with shelf.lock:
         shelf.nfos[path] = out
         while len(shelf.nfos) > NFO_KEPT:
@@ -724,37 +727,60 @@ def _nfo_words(shelf: Shelf, path: str, role: str) -> tuple[str, str, str]:
     return out
 
 
+def _nfo_words(shelf: Shelf, path: str, role: str) -> tuple[str, str, str]:
+    info = _nfo(shelf, path, role)
+    return _words(info.title), str(info.year or ""), nfo.clean_plot(info.plot)[:PLOT_MAX]
+
+
+def _artwork(shelf: Shelf, src: server_art.Source, entry: Item | Series,
+             side: int = 0) -> tuple[str, bytes | None]:
+    if isinstance(entry, Series):
+        return shelf.art.resolve(src, "tv", entry.title, "", _nfo(shelf, entry.nfo, nfo.SHOW),
+                                 entry.sid, side)
+    if entry.kind == FILM:
+        return shelf.art.resolve(src, "vod", entry.title, entry.year,
+                                 _nfo(shelf, entry.nfo, nfo.MOVIE), entry.path, side)
+    return "", None
+
+
+def _episode_poster(snap: Snapshot, it: Item, art: server_art.Source) -> str | None:
+    show = snap.series.get(it.sid)
+    if show and show.fid == it.fid and not it.picture:
+        return series_view(show, art)["poster"]
+    return None
+
+
 def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
     """``GET library/items/<id>``."""
-    from ..core import nfo
     shelf, it = _item(api, dev, iid)
-    out = item_view(it)
+    art = shelf.art.source(api)
+    out = item_view(it, art, _episode_poster(shelf.snapshot(), it, art))
     role = nfo.EPISODE if it.kind == EPISODE else nfo.MOVIE
     title, year, plot = _nfo_words(shelf, it.nfo, role)
     if title and it.kind != EPISODE:
         out["name"] = title
     if year and not out.get("year"):
         out["year"] = year
-    out["plot"] = plot or None
+    out["plot"] = plot or _artwork(shelf, art, it)[0][:PLOT_MAX] or None
     out["resume"] = file_points(api, dev, [it]).get(it.iid)
     return out
 
 
 def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
     """``GET library/series/<id>``: the series and its seasons' episodes."""
-    from ..core import nfo
     shelf, s = _series(api, dev, sid)
-    out = series_view(s)
+    art = shelf.art.source(api)
+    out = series_view(s, art)
     title, year, plot = _nfo_words(shelf, s.nfo, nfo.SHOW)
     if title:
         out["name"] = title
     out["year"] = year or None
-    out["plot"] = plot or None
+    out["plot"] = plot or _artwork(shelf, art, s)[0][:PLOT_MAX] or None
     seasons: dict[int, list[dict[str, Any]]] = {}
     shown = s.episodes[:EPISODES_MAX]
     where = file_points(api, dev, shown)
     for e in shown:
-        view = item_view(e)
+        view = item_view(e, series_poster=out["poster"])
         view["resume"] = where.get(e.iid)
         seasons.setdefault(e.season, []).append(view)
     out["seasons_list"] = [{"season": n, "episodes": eps} for n, eps in sorted(seasons.items())]
@@ -805,13 +831,19 @@ def poster_bytes(shelf: Shelf, folder: Folder | None, path: str) -> bytes | None
 
 def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
     from . import server_lineup
+    entry: Item | Series
     if kind == "items":
-        shelf, it = _item(h.api, dev, ident)
-        fid, path = it.fid, it.picture
+        shelf, entry = _item(h.api, dev, ident)
     else:
-        shelf, s = _series(h.api, dev, ident)
-        fid, path = s.fid, s.picture
-    data = poster_bytes(shelf, shelf.snapshot().folder(fid), path) if path else None
+        shelf, entry = _series(h.api, dev, ident)
+    folder = shelf.snapshot().folder(entry.fid)
+    if isinstance(entry, Item) and entry.kind == EPISODE and not entry.picture:
+        show = shelf.snapshot().series.get(entry.sid)
+        if show and show.fid == entry.fid:
+            entry = show
+    data = poster_bytes(shelf, folder, entry.picture) if entry.picture else None
+    if data is None and folder is not None:
+        _, data = _artwork(shelf, shelf.art.source(h.api), entry, POSTER_SIDE)
     if data is None:
         raise _api_error(404, "not_found", "no such picture")
     server_lineup.serve_png(h, data, method, "image/jpeg")
@@ -1165,6 +1197,7 @@ def continue_answer(api: Any, dev: Any) -> dict[str, Any]:
     ``resume`` and ``"library": true`` (an episode its series' name too)."""
     from . import server_continue as sc
     _shelf, snap, seen = _need(api, dev)
+    art = _shelf.art.source(api)
     p = sc._must_viewer(api, dev)
     try:
         rows = sc.call(api, p.id, local_source(api),
@@ -1185,7 +1218,7 @@ def continue_answer(api: Any, dev: Any) -> dict[str, Any]:
         if where is None or where["position"] >= where["length"]:
             continue
         done.add(it.iid)
-        entry = item_view(it)
+        entry = item_view(it, art, _episode_poster(snap, it, art))
         entry.update(resume=where, library=True)
         if it.kind == EPISODE:
             show = snap.series.get(it.sid)

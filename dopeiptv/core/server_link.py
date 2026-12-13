@@ -953,6 +953,10 @@ class Watching:
     joinable: bool = True
     programme: str = ""
     version: int = field(default=0, compare=False)
+    media: str = ""
+    fmt: str = ""
+    position: float = field(default=0, compare=False)
+    indexed: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1144,6 +1148,30 @@ def _host_channel(got: Any) -> Watching | None:
                    programme=text(_dict(item.get("now")).get("title")))
 
 
+_MOVIE = re.compile(r"m_[0-9a-f]{24}")
+
+
+def _host_item(got: Any) -> Watching | None:
+    live = _host_channel(got)
+    if live or not isinstance(got, dict) or got.get("window") is not True:
+        return live
+    item = _dict(got.get("media"))
+    kind, fmt = item.get("kind"), str(item.get("format") or "")
+    title = text(item.get("name"))
+    if not title or kind not in ("film", "episode") or item.get("private"):
+        return None
+    key = str(item.get("id") or "")
+    allowed = ((_MOVIE.fullmatch(key) and fmt in ("mp4", "mkv"))
+               or (_LID.fullmatch(key) and isinstance(fmt, str) and fmt in LIB_FORMATS))
+    position = item.get("position")
+    if not isinstance(position, (int, float)) or isinstance(position, bool) or not 0 <= position <= 604800:
+        position = 0
+    return Watching(name=title, stream=key if allowed else "media", shared=True,
+                    media=kind, fmt=fmt if allowed else "", position=float(position),
+                    joinable=bool(allowed), programme=text(item.get("episode")),
+                    indexed=item.get("indexed") is True)
+
+
 def activity(paired: Paired) -> Status:
     """One read for the idle player, independent of recording and disk status."""
     if paired.kids:
@@ -1154,9 +1182,10 @@ def activity(paired: Paired) -> Status:
         if e.code != NOT_FOUND:
             raise
         return status(paired)
-    host = _host_channel(got)
+    host = _host_item(got)
     if isinstance(got, dict) and isinstance(got.get("channels"), list):
-        idle = got.get("window") is True and "playing" in got and got["playing"] is None
+        idle = (got.get("window") is True and "playing" in got and got["playing"] is None
+                and got.get("media") is None)
         return replace(_with_host(read_status(got), host), window_idle=idle)
     # Older servers ignore the query or have no window at all.
     return _with_host(status(paired), host)
@@ -1168,7 +1197,7 @@ def watching(paired: Paired) -> Status:
     if paired.kids:
         return replace(st, channels=())
     try:
-        host = host_channel(paired)
+        host = _host_item(request(paired, "GET", "/api/v1/host"))
     except LinkError:
         host = None                 # older servers may lack /host
     return _with_host(st, host)
@@ -1411,6 +1440,13 @@ def open_file(paired: Paired, rid: str, range_header: str = "",
     if not _RID.fullmatch(rid or "") or method not in ("GET", "HEAD"):
         raise LinkError(NOT_FOUND)
     return _open(paired, f"/api/v1/recordings/{rid}/file", range_header, method)
+
+
+def open_movie(paired: Paired, ident: str, range_header: str = "",
+               method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
+    if paired.kids or not _MOVIE.fullmatch(ident or "") or method not in ("GET", "HEAD"):
+        raise LinkError(NOT_FOUND)
+    return _open(paired, f"/api/v1/host/media/{ident}", range_header, method)
 
 
 def open_library_file(paired: Paired, lid: str, range_header: str = "",

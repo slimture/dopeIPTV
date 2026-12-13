@@ -154,11 +154,12 @@ class ServerActivity(QWidget):
 
     def show_channel(self, server: str, channel: str, programme: str, who: str,
                      index: int, total: int, can_join: bool, icon, *, unshared: bool = False,
-                     can_move: bool = False, on_server: bool = False) -> None:
+                     can_move: bool = False, on_server: bool = False, media: str = "") -> None:
         self._style()
         for part in (self.channel, self.screen, self.devices):
             part.show()
-        self.live.setText("●  " + tr("mv_live"))
+        badge = {"film": "nav_movies", "episode": "nav_series"}.get(media, "mv_live")
+        self.live.setText("●  " + tr(badge))
         title = tr("phone_tv_now_playing") + " · " + tr("hs_rec_where") if on_server else tr("hs_title")
         self.server.setText(f"{title} · {server}")
         self.channel.setText(channel)

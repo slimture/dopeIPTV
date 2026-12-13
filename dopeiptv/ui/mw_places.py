@@ -225,6 +225,10 @@ class _PlacesMixin:
         if not name:
             return
         self._place = name
+        if getattr(self, "_player_resize", None) is not None:
+            self._np_layout()
+        if getattr(self, "_hs_card", None) is not None:
+            self._hs_activity_sync()
         if name not in places.PAGE_PLACES:
             self._list_place = name
         if hasattr(self, "nav_btns"):

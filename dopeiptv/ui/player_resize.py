@@ -18,6 +18,7 @@ class PlayerResizeHandle(QWidget):
         self.info = info
         self.settings = settings
         self._drag = None
+        self._music = False
         try:
             self._preferred = max(self.MIN_VIDEO_HEIGHT, min(2160, int(
                 settings.value("docked_video_height", player.VIDEO_BOX_HEIGHT))))
@@ -38,11 +39,20 @@ class PlayerResizeHandle(QWidget):
             self._update.start(0)
         return False
 
+    def show_music(self, on: bool) -> None:
+        """Give Now playing the pane without changing the saved video height."""
+        if self._music != on:
+            self._music = on
+            self._drag = None
+            self.apply_height()
+
     def apply_height(self) -> None:
         p = self.player
         docked = (p.parentWidget() is self.parentWidget()
                   and not p._fs_ui and not p._popout_mode and not p.isHidden())
-        self.setVisible(docked)
+        self.setVisible(docked and not self._music)
+        if not p._fs_ui:
+            self.info.setVisible(not (docked and self._music))
         if not docked:
             return
         layout = self.parentWidget().layout()
@@ -57,7 +67,8 @@ class PlayerResizeHandle(QWidget):
                               else widget.height())
         bar = (p.bar.sizeHint().height() + p.layout().spacing()
                if p.bar.isVisible() and p.bar.parentWidget() is p else 0)
-        height = max(self.MIN_VIDEO_HEIGHT, min(self._preferred, available - bar))
+        height = max(self.MIN_VIDEO_HEIGHT, available - bar if self._music
+                     else min(self._preferred, available - bar))
         if (getattr(p, "_docked_video_height", None) != height
                 or p.minimumHeight() != self.MIN_VIDEO_HEIGHT + bar
                 or p.maximumHeight() != height + bar):

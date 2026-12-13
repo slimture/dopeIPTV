@@ -222,6 +222,10 @@ class _PaneFollowMixin:
         if (lp.get("kind") != kind or str(getattr(self, "_playing_key", None)) != key
                 or not self._pane_may_follow()):
             return False
+        if kind == "local" and (lp.get("item") or {}).get("_music"):
+            # The queue can advance while someone reads a programme. Only
+            # an explicit Now playing jump should take them back to Music.
+            return False
         if kind == "live":
             elsewhere = getattr(self, "_playing_elsewhere", None)
             if callable(elsewhere) and elsewhere():

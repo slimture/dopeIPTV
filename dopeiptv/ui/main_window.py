@@ -394,7 +394,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._cache_settings = self._open_cache_settings(settings)
         self.cover = CoverArtService(
             self._cache_settings, self.logos,
-            lambda: self._poster_refresh_timer.start(150))
+            lambda: self._poster_refresh_timer.start(150), preferences=settings)
         self._trakt_active: dict | None = None
         self._simkl_active: dict | None = None
         # The profile's accounts (Trakt; Simkl beside it, offered only when
@@ -1201,6 +1201,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # sized bakes in a wrong height that a later resize doesn't
             # reliably clear (the same class of bug as the PiP letterboxing).
             self.player.set_fullscreen_ui(False)
+            if getattr(self, "_hs_card", None) is not None:
+                self._hs_activity_sync()
         finally:
             if cw is not None:
                 cw.setUpdatesEnabled(True)
@@ -2901,6 +2903,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 self._play_prepare(url, title, key, kind, item)
                 self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
                                 resume_at, reconnect)
+                if getattr(self, "_hs_card", None) is not None:
+                    self._hs_activity_sync()
             else:
                 # No embedded player (libmpv unavailable): open externally.
                 launch_player("mpv", url, title, self)
@@ -2995,6 +2999,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _play_start_at(self, key, kind: str, item, catchup: bool, start_at: float) -> float:
         """Where it starts: where the room is (watch together), a series
         page's Continue, else its resume point; an archive link's own."""
+        if kind == "recording" and key is None and start_at > 0:
+            return start_at
         # Watch together: what the room plays starts where the room is,
         # without the resume question.
         together_at = self._together_take_start()
@@ -3170,9 +3176,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # branch, so player.play() fell into the else and every stream
         # opened in an external mpv window.
         if kind == "local":
-            if item is not None and self._is_audio(url):
-                # Show THIS track - a queue rolling on by itself must
-                # not leave the panel on the first one.
+            if (item is not None and self._is_audio(url)
+                    and not (item.get("_music") and self.player.now_playing() is not None)):
+                # The Music card follows the queue itself. A song change
+                # must not replace the programme or film being browsed.
                 try:
                     self._show_detail(item)
                 except Exception as e:

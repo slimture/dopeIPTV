@@ -30,11 +30,28 @@ def tmdb_off(settings) -> bool:
     return (settings.value("metadata_source", "") or "") == OFF
 
 
+def tmdb_choice(settings: Any) -> tuple[str, str]:
+    """The household's artwork source and the key for Local files."""
+    source = settings.value("metadata_source", "") or ""
+    if source == OFF:
+        return OFF, ""
+    user_key = str(settings.value("tmdb_api_key", "") or "").strip()
+    bundled = bundled_tmdb_key()
+    if not source:
+        source = "tmdb" if bundled else ("custom" if user_key else "playlist")
+    if source == "custom":
+        return source, user_key
+    if source == "tmdb":
+        return source, bundled or user_key
+    return source, user_key or bundled
+
+
 class CoverArtService:
     """Owns the TMDB poster-resolver lifecycle and the ordered cover-candidate logic shared by the list and detail views."""
     def __init__(self, settings, logos,
-                 on_poster_ready: Callable[[], None]) -> None:
+                 on_poster_ready: Callable[[], None], *, preferences: Any = None) -> None:
         self._settings = settings
+        self._preferences = settings if preferences is None else preferences
         self._logos = logos
         self._on_poster_ready = on_poster_ready
         # The active TMDB poster resolver, or None when no key is available.
@@ -69,13 +86,7 @@ class CoverArtService:
         # setup. When one is present TMDB is the default artwork source;
         # otherwise we fall back to the provider's own images. A user who
         # explicitly picks a source in Settings overrides the default.
-        bundled = bundled_tmdb_key()
-        user_key = (self._settings.value("tmdb_api_key", "") or "").strip()
-        # Three explicit sources:
-        #   "tmdb"     - the built-in key (default when one ships)
-        #   "custom"   - the user's own key
-        #   "playlist" - the provider's own artwork
-        source = self._settings.value("metadata_source", "") or ""
+        source, key = tmdb_choice(self._preferences)
         self.off = source == OFF
         if self.off:
             # Off: no resolver - every caller (the detail panel, a series'
@@ -84,18 +95,7 @@ class CoverArtService:
             self.prefer_tmdb = False
             log.info("tmdb: turned off - nothing is asked of it")
             return
-        if not source:
-            source = "tmdb" if bundled else ("custom" if user_key
-                                             else "playlist")
         self.prefer_tmdb = source in ("tmdb", "custom")
-        if source == "custom":
-            key = user_key
-        elif source == "tmdb":
-            # Prefer the built-in key; fall back to a user key so an
-            # older "tmdb" setting keeps working before this split.
-            key = bundled or user_key
-        else:  # provider artwork - still resolve ids for Trakt/badges
-            key = user_key or bundled
         if not key:
             return
         # Dedicated thread pool: TMDB lookups must never compete with

@@ -90,7 +90,7 @@ class _DetailMixin:
             lp = getattr(self, "_last_playback", None) or {}
             playing = lp.get("item")
             if playing and (lp.get("kind") in ("radio", "podcast") or (
-                    lp.get("kind") == "local"
+                    lp.get("kind") == "local" and not playing.get("_music")
                     and str(lp.get("url") or "").lower().endswith(
                         getattr(self, "AUDIO_EXTS", ())))):
                 self._show_detail(playing)

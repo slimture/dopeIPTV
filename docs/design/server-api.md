@@ -1200,6 +1200,34 @@ see what that window plays and join it, and a device with `control` can
 change its channel - "take over the server". `dopeiptv --server` has no
 window: `window` is false and nothing can be changed.
 
+#### Films and episodes in the desktop player
+
+`GET /api/v1/host` and `host.changed` keep `playing` for live TV. A paired
+adult device with `watch` can also receive `media` when the film or episode
+is visible in its catalogue or shared library. Private titles stay hidden.
+Read the current position again on Join. Position is in seconds and moving
+the playhead alone does not advance `version`.
+
+```json
+{"window":true,"version":8,"playing":null,
+ "media":{"kind":"episode","name":"Show","episode":"Pilot","paused":false,
+          "position":42.5,"id":"m_0123456789abcdef01234567","format":"mp4"}}
+```
+
+An absent `id` means display only. For an `l_` id use the library file
+routes in section 19. For an `m_` id (24 lower-case hex digits), use
+`GET` or `HEAD /api/v1/host/media/<id>` with the device's bearer token and
+the pinned server connection. This endpoint reads the window's existing
+buffer. Never create a provider session for this action. The MP4 or MKV
+file is read whole or in single byte ranges. A missing starting byte
+returns 416. At the growing end the reader waits for the window. A gap,
+eviction, expired pairing or a new playback can end the response. A
+stale id returns 404. Restrict seeking to contiguous cached data. For MKV,
+`indexed: true` means the tail is available for a cue lookup. Otherwise
+build the index while reading.
+
+#### Live channels
+
 - `GET /api/v1/host` (`watch`):
 
   ```json
@@ -2708,6 +2736,11 @@ also keeps where each file got to (19.5).
 in a page is `{"id", "kind": "series", "name", "folder", "seasons",
 "episodes", "added", "poster"}`. Any value but `id`, `kind` and `name` may
 be `null`.
+
+The server prefers local artwork and NFO descriptions. Where TMDB is
+enabled, a film or show can also use its cached poster or a lookup on the
+server. Use the returned `poster` path directly. Episodes may share the
+show's poster. A missing match gives 404. The client needs no TMDB key.
 
 ### 19.3 Playing a file
 

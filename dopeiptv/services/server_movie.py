@@ -1,0 +1,266 @@
+"""Read-only copies of the bytes the window's player has received.
+
+Only the window's secret loopback address can start or move a provider
+read. A paired device reads the bounded window via the authenticated API.
+A cache miss never asks the provider, changes the host's playhead or
+evicts a block. Nothing is written to disk.
+"""
+from __future__ import annotations
+
+import hmac
+import re
+import secrets
+import threading
+import time
+from collections import deque
+from itertools import chain
+from typing import Any
+
+from ..core import server_relay
+
+CHUNK = server_relay.CHUNK
+BLOCKS = 2048                         # 128 MiB at most, including the index
+INDEX = 4 * 1024 * 1024               # protect header and tail on long titles
+_FILE = re.compile(r"bytes (\d{1,18})-(\d{1,18})/(\d{1,18})")
+FILE_ID = re.compile(r"m_[0-9a-f]{24}")
+
+
+class Movie:
+    def __init__(self, source: dict, url: str, fmt: str) -> None:
+        self.ident = "m_" + secrets.token_hex(12)
+        self.fmt = fmt
+        self.url = url
+        self._source = source
+        self._ready = threading.Condition()
+        self._opening = threading.Lock()
+        self._generation = 0
+        self._response: Any = None
+        self._closed = False
+        self._index: dict[int, bytes] = {}
+        self._blocks: deque[tuple[int, bytes]] = deque()
+        self._size = 0
+        self._video = False
+        self.relay = server_relay.Relay(None, owner=self)
+        self.relay.hold(True)
+
+    @property
+    def address(self) -> str:
+        return self.relay.url(self.ident, self.fmt)
+
+    @property
+    def size(self) -> int:
+        with self._ready:
+            return self._size if self._video and not self._closed else 0
+
+    def close(self) -> None:
+        from ..core.dvr_ingest import _hard_close
+        with self._ready:
+            self._closed = True
+            response, self._response = self._response, None
+            self._blocks.clear()
+            self._index.clear()
+            self._ready.notify_all()
+        self.relay.close(wait=False)
+        if response is not None:
+            threading.Thread(target=_hard_close, args=(response,), daemon=True).start()
+
+    def _open(self, want: str) -> Any:
+        from ..core import nerd, offline
+        from ..core.dvr_ingest import _hard_close, open_for
+        if offline.stream_refusal(self.url) or nerd.blocks_stream(self.url, self._source.get("_kind")):
+            return None
+        with self._ready:
+            self._generation += 1
+            gen = self._generation
+        with self._opening:
+            with self._ready:
+                if self._closed or gen != self._generation:
+                    return None
+                before, self._response = self._response, None
+            if before is not None:
+                _hard_close(before)
+            headers = {"Accept-Encoding": "identity"}
+            if want:
+                headers["Range"] = want
+            response = open_for(self._source, self.url, stream=True, timeout=(10, 30), headers=headers)
+            with self._ready:
+                if not self._closed and gen == self._generation:
+                    self._response = response
+                    return response
+            _hard_close(response)
+            return None
+
+    def play(self, handler: Any, method: str, want: str) -> None:
+        """Only for the window's own loopback player."""
+        if method == "HEAD":
+            handler.send_response(200)
+            handler.send_header("Accept-Ranges", "bytes")
+            handler.send_header("Content-Type", server_relay.TYPES[self.fmt])
+            if self.size:
+                handler.send_header("Content-Length", str(self.size))
+            handler.end_headers()
+            return
+        try:
+            resp = self._open(want)
+        except Exception as e:  # noqa: BLE001 - never include a provider URL
+            self.relay.say(type(e).__name__)
+            resp = None
+        if resp is None:
+            handler._plain(502)
+            return
+        try:
+            status = resp.status_code
+            if status not in (200, 206):
+                handler._plain(status if status in (401, 403, 404, 416, 429) else 502)
+                return
+            raw = str(resp.headers.get("Content-Length", ""))
+            length = int(raw) if re.fullmatch(r"[0-9]{1,18}", raw) else 0
+            offset, size = 0, length
+            content_range = str(resp.headers.get("Content-Range", ""))
+            if status == 206:
+                match = _FILE.fullmatch(content_range)
+                if not match:
+                    handler._plain(502)
+                    return
+                offset, end, size = map(int, match.groups())
+                if not offset <= end < size or length and length != end - offset + 1:
+                    handler._plain(502)
+                    return
+                length = end - offset + 1
+            handler.send_response(status)
+            if status == 206:
+                handler.send_header("Content-Range", content_range)
+            if length:
+                handler.send_header("Content-Length", str(length))
+            handler.send_header("Connection", "close")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Content-Type", server_relay.TYPES[self.fmt])
+            if status == 206 or resp.headers.get("Accept-Ranges") == "bytes":
+                handler.send_header("Accept-Ranges", "bytes")
+            handler.end_headers()
+            while True:
+                data = resp.raw.read(CHUNK)
+                if not data:
+                    break
+                with self._ready:
+                    if self._closed or self._response is not resp:
+                        break
+                    if size and offset + len(data) <= size:
+                        self._keep(offset, data, size)
+                handler.wfile.write(data)
+                offset += len(data)
+        except Exception as e:  # noqa: BLE001 - a seek also closes the preceding response
+            if self._response is resp and not isinstance(e, OSError):
+                self.relay.say(type(e).__name__)
+        finally:
+            with self._ready:
+                if self._response is resp:
+                    self._response = None
+            resp.close()
+
+    def _keep(self, offset: int, data: bytes, size: int) -> None:
+        if self._size and self._size != size:
+            self._video = False
+            self._index.clear()
+            self._blocks.clear()
+        self._size = size
+        if offset == 0:
+            self._video = data[4:8] == b"ftyp" or data.startswith(b"\x1aE\xdf\xa3")
+        if ((offset < INDEX or offset >= size - INDEX)
+                and (offset in self._index or len(self._index) < min(BLOCKS, 2 * INDEX // CHUNK))):
+            self._index[offset] = data
+        else:
+            self._blocks.append((offset, data))
+        while len(self._blocks) + len(self._index) > BLOCKS:
+            self._blocks.popleft()
+        self._ready.notify_all()
+
+    def read(self, offset: int, wait: float = 0) -> bytes:
+        """Only wait at the growing edge. A seek into a gap fails promptly."""
+        end = time.monotonic() + wait
+        with self._ready:
+            while not self._closed and self._video:
+                edge = False
+                for pos, part in chain(reversed(self._blocks), self._index.items()):
+                    if pos <= offset < pos + len(part):
+                        return part[offset - pos:]
+                    if offset == pos + len(part):
+                        edge = True
+                if not edge or not self._ready.wait(max(0, end - time.monotonic())):
+                    break
+        return b""
+
+
+def visible(api: Any, dev: Any, p: dict) -> dict:
+    """Resolve the same IDs and filters as browsing this server. Never
+    include a provider URL, credentials or a path from the window."""
+    from . import server_library as lib, server_vod as vod
+    from .server_api import ApiError
+    out = {"kind": p["kind"], "paused": p["paused"], "position": p.get("position", 0)}
+    try:
+        if "library" in p:
+            shelf, entry = lib._item(api, dev, p["library"])
+            if entry.kind != p["kind"]:
+                return {}
+            out.update(name=entry.title, id=entry.iid, format=entry.ext.lstrip("."))
+            show = shelf.snapshot().series.get(entry.sid)
+            if show and show.fid == entry.fid:
+                out.update(name=show.title, episode=entry.title)
+            return out
+        if p["kind"] == "film":
+            title = vod.playable(api, dev, p["source"], film_id=p["stream"])
+        else:
+            title = vod.playable(api, dev, p["source"], series_id=p["series"], episode_id=p["stream"])
+        out["name"] = title.name
+        if title.episode_title:
+            out["episode"] = title.episode_title
+        movie = getattr(getattr(api.home.host, "win", None), "_server_movie", None)
+        if movie is not None and p.get("buffer") == movie.ident and movie.size:
+            out.update(id=movie.ident, format=movie.fmt)
+            if movie.fmt == "mkv" and movie.read(movie.size - 1):
+                out["indexed"] = True
+        return out
+    except ApiError as exc:
+        if exc.status == 404:
+            return {}
+        raise
+
+
+def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
+    """A read-only range. The window and the pairing must stay current."""
+    from .server_api import ANSWER_S, SAFE_HEADERS
+    from .server_rec import read_range
+    size = movie.size
+    want = read_range(h.headers.get("Range"), size)
+    first, last = want if isinstance(want, tuple) else (0, size - 1)
+    part = movie.read(first)
+    missing = not size or want is False or not part
+    headers = {**SAFE_HEADERS, "Accept-Ranges": "bytes", "Cache-Control": "no-store",
+               "Content-Type": server_relay.TYPES[movie.fmt],
+               "X-dopeIPTV-Server": h.api.home.mark, "Connection": "close",
+               "Content-Length": "0" if missing else str(last - first + 1)}
+    if missing:
+        headers["Content-Range"] = f"bytes */{size}"
+    elif want:
+        headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    h.close_connection = True
+    h.send_response(416 if missing else 206 if want else 200)
+    for k, v in headers.items():
+        h.send_header(k, v)
+    h.end_headers()
+    if missing or method == "HEAD":
+        return
+    checked = time.monotonic()
+    while first <= last and part:
+        if time.monotonic() - checked >= 1:
+            paired = h.api.store.get(dev.id)
+            if (not paired or not hmac.compare_digest(paired.token_sha256, dev.token_sha256)
+                    or not current(paired)):
+                break
+            checked = time.monotonic()
+        part = part[:last - first + 1]
+        h._idle_limit(ANSWER_S)
+        h.wfile.write(part)
+        first += len(part)
+        if first <= last:
+            part = movie.read(first, wait=25)

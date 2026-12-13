@@ -159,8 +159,9 @@ class TmdbClient:
     STILL_IMG_BASE = "https://image.tmdb.org/t/p/w300"
     BASE = "https://api.themoviedb.org/3"
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, *, poster_timeout: float = 10) -> None:
         self.api_key = api_key
+        self.poster_timeout = poster_timeout
 
     def poster_url(self, title: str, kind: str) -> str | None:
         return (self.fetch_details(title, kind) or {}).get("poster_url")
@@ -174,66 +175,75 @@ class TmdbClient:
         with a year takes only a hit within a year of it - no poster rather
         than another title's (#67: "Big Shot (2021)", a show, had shown a
         film of a like name; "Ben 10 (2016)" a 2009 film's). "" for none."""
+        hit = self.match_by_search(title, kind, year, strict)
+        return self._poster_url(hit.get("poster_path"))
+
+    def match_by_search(self, title: str, kind: str, year: int | None = None,
+                        strict: bool = False) -> dict:
+        """One match for a library poster and its accompanying overview."""
         endpoint = "movie" if kind == "vod" else "tv"
         params: dict[str, Any] = {"api_key": self.api_key, "query": title,
                                   "include_adult": "false"}
         if year is not None:
             params["year" if endpoint == "movie" else "first_air_date_year"] = year
         r = requests.get(f"{self.BASE}/search/{endpoint}", params=params,
-                         timeout=10)
+                         timeout=self.poster_timeout, allow_redirects=False)
         r.raise_for_status()
         results = r.json().get("results") or []
-        if not results and year is not None:
+        if not results and year is not None and not privacy.title_private(title):
             params.pop("year", None)
             params.pop("first_air_date_year", None)
             r = requests.get(f"{self.BASE}/search/{endpoint}", params=params,
-                             timeout=10)
+                             timeout=self.poster_timeout, allow_redirects=False)
             r.raise_for_status()
             results = r.json().get("results") or []
         results = [x for x in results if isinstance(x, dict)]
         if strict and year is not None:
             near = (year - 1, year, year + 1)
             results = [x for x in results if self._result_year(x) in near]
-        best = self._pick_result(results, year)
-        path = best.get("poster_path") if best else None
-        if not isinstance(path, str) or not path.startswith("/") or "?" in path:
-            return ""
-        return f"{self.IMG_BASE}{path}"
+        return self._pick_result(results, year) or {}
 
     def poster_by_id(self, tmdb_id: object, kind: str) -> str:
         """The poster of TMDB's title *tmdb_id* - a film for *kind* "vod",
         else a show - from its own record: one request with the key and the
         id alone, nothing of the file, its name or the person (a Local files
         card whose NFO names the id, core/nfo.py). "" for none, a 404 too."""
+        return self._poster_url(self.match_by_id(tmdb_id, kind).get("poster_path"))
+
+    def match_by_id(self, tmdb_id: object, kind: str) -> dict:
         tid = nfo.tmdb_id(tmdb_id)
         if tid is None:
-            return ""
+            return {}
         endpoint = "movie" if kind == "vod" else "tv"
         r = requests.get(f"{self.BASE}/{endpoint}/{tid}",
-                         params={"api_key": self.api_key}, timeout=10)
+                         params={"api_key": self.api_key}, timeout=self.poster_timeout,
+                         allow_redirects=False)
         if r.status_code == 404:
-            return ""
+            return {}
         r.raise_for_status()
         data = r.json()
-        return self._poster_url(data.get("poster_path") if isinstance(data, dict) else None)
+        return data if isinstance(data, dict) else {}
 
     def poster_by_imdb(self, imdb_id: object, kind: str) -> str:
         """The poster of the title IMDb's *imdb_id* names, through TMDB's
         /find by that id: the key, the id and which kind of id alone. The
         kind asked (*kind* "vod" a film, else a show) first, the other after
         - one id names one title. "" for none, a 404 too."""
+        return self._poster_url(self.match_by_imdb(imdb_id, kind).get("poster_path"))
+
+    def match_by_imdb(self, imdb_id: object, kind: str) -> dict:
         tt = nfo.imdb_id(imdb_id)
         if not tt:
-            return ""
+            return {}
         r = requests.get(f"{self.BASE}/find/{tt}",
                          params={"api_key": self.api_key, "external_source": "imdb_id"},
-                         timeout=10)
+                         timeout=self.poster_timeout, allow_redirects=False)
         if r.status_code == 404:
-            return ""
+            return {}
         r.raise_for_status()
         data = r.json()
         if not isinstance(data, dict):
-            return ""
+            return {}
         order = ("movie_results", "tv_results") if kind == "vod" \
             else ("tv_results", "movie_results")
         for key in order:
@@ -242,8 +252,8 @@ class TmdbClient:
                 if isinstance(hit, dict):
                     url = self._poster_url(hit.get("poster_path"))
                     if url:
-                        return url
-        return ""
+                        return hit
+        return {}
 
     @classmethod
     def _poster_url(cls, path: object) -> str:

@@ -152,13 +152,24 @@ out["now_playing"] = [np is not None, getattr(np, "title", ""), list(getattr(np,
                       getattr(np, "coming", "")]
 out["level"] = levels[-1] if levels else None
 out["from_pane_place"] = w._place
+assert np.following == ("Tredje",)
+assert w._info_scroll.isHidden() and w._player_resize.isHidden()
+assert not w.play_mpv.isVisible()
+music_height = w.player.height()
+preferred = w._player_resize._preferred
 
 def jump():
     w._show_place("tv")
+    channel = {"name": "News", "stream_id": 3232}
+    w._show_detail(channel, as_mode="live", ask=False)
     pump(3)
+    assert w._info_scroll.isVisible() and w._player_resize.isVisible()
+    assert w.player.height() < music_height and w._player_resize._preferred == preferred
     w._sidebar_logo.clicked.emit()
     pump(5)
     assert w._place == "music" and len(plays) == 1
+    assert w._info_scroll.isHidden() and not w.play_mpv.isVisible()
+    assert w.player.height() == music_height
     view = page.queue if w._mu_section() == "queue" else page.view
     assert view.currentIndex().isValid()
     assert view.items()[view.currentIndex().row()].title == "Första"
@@ -180,6 +191,8 @@ assert w._mu_section() == "songs"
 
 dancing = next(t for t in w._mu_tracks if t.title == "Dancing")
 w._mu_enqueue([dancing], True)
+assert w.player.now_playing().coming == "Dancing"
+assert w.player.now_playing().following == ("Andra", "Tredje")
 out["play_next"] = [it["name"] for it in w._track_queue]
 ett = next(t for t in w._mu_tracks if t.title == "Ett")
 w._mu_enqueue([ett], False)
@@ -198,8 +211,16 @@ w._mu_queue_remove(playing)
 out["removed"] = [it["name"] for it in w._track_queue]
 out["removed_index"] = w._track_index
 out["still_playing"] = w.player.current_url == plays[-1][0]
+w._show_place("tv")
+w._show_detail({"name": "News", "stream_id": 3232}, as_mode="live", ask=False)
+pump(4)
+detail = w._detail_name
 w._queue_step(1)
 pump(5)
+assert w._place == "tv" and w._info_scroll.isVisible() and w._detail_name == detail
+w._sidebar_logo.clicked.emit()
+pump(5)
+assert w._place == "music" and w._info_scroll.isHidden()
 out["after_removed"] = os.path.basename(plays[-1][0])
 w._mu_queue_clear()
 out["cleared"] = [len(w._track_queue), page.queue.isVisible() is False or not page.queue.items()]
@@ -209,6 +230,7 @@ s.setValue(mw_now_playing.LEVEL_KEY, "false")
 w._np_level(w._last_playback.get("url"), False)
 out["level_off"] = levels[-1]
 w._np_cover_choose(False)
+assert w._info_scroll.isVisible() and w._player_resize.isVisible()
 out["cover_off"] = [s.value(mw_now_playing.COVER_KEY), w.player.now_playing() is None]
 # A radio station is never levelled.
 s.setValue(mw_now_playing.LEVEL_KEY, "true")

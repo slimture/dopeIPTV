@@ -695,6 +695,8 @@ class _MusicMixin:
 
     def _place_music_playing(self) -> None:
         """(the playback path) What plays marked, and the queue said again."""
+        if not self._playing_key:
+            self._np_layout()
         if self._mu_showing():
             if self._mu_section() == "queue" and self._mu_open is None:
                 self._mu_render_queue()

@@ -58,6 +58,7 @@ _PATH = re.compile(r"/([A-Za-z0-9_-]{32})/(r_[0-9a-f]{20})\.(" + "|".join(TYPES)
 #: A file of the server's library (services/server_library.py): its id and
 #: format (core/server_link.LIB_FORMATS).
 _LIB = re.compile(r"/([A-Za-z0-9_-]{32})/(l_[0-9a-f]{20})\.([a-z0-9]{2,4})")
+_MOVIE = re.compile(r"/([A-Za-z0-9_-]{32})/(m_[0-9a-f]{24})\.(mp4|mkv)")
 #: A live channel watched through the server (core/server_watch.py): an
 #: alias of the relay's own for the server's session, so the rewind buffer's
 #: address stays the same when the session is asked for again.
@@ -116,23 +117,30 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 return
             self._watch(method, relay, w.group(2))
             return
-        m = _PATH.fullmatch(path) or _LIB.fullmatch(path)
+        m = _PATH.fullmatch(path) or _LIB.fullmatch(path) or _MOVIE.fullmatch(path)
         if m is None or not hmac.compare_digest(m.group(1).encode(), relay.key.encode()):
             self._plain(404)
             return
         lib = m.group(2).startswith("l_")
+        given = str(self.headers.get("Range") or "").replace(" ", "")
+        want = given if _RANGE.fullmatch(given) else ""
+        if relay.owner is not None:
+            self.close_connection = True
+            if (m.group(2), m.group(3)) != (relay.owner.ident, relay.owner.fmt):
+                self._plain(404)
+                return
+            relay.owner.play(self, method, want)
+            return
         paired = relay.paired
         if paired is None:
             self._plain(404)
             return
-        given = str(self.headers.get("Range") or "").replace(" ", "")
-        want = given if _RANGE.fullmatch(given) else ""
-        from .server_link import LIB_FORMATS, LinkError, open_file, open_library_file
+        from .server_link import LIB_FORMATS, LinkError, open_file, open_library_file, open_movie
         if lib and m.group(3) not in LIB_FORMATS:
             self._plain(404)
             return
         try:
-            opener = open_library_file if lib else open_file
+            opener = open_movie if m.group(2).startswith("m_") else open_library_file if lib else open_file
             status, head, resp, conn = opener(paired, m.group(2), want, method)
         except LinkError as e:
             relay.say(e.code)
@@ -239,7 +247,8 @@ class Relay:
     the window may hand it another, or None, as it is paired again or
     forgotten)."""
 
-    def __init__(self, paired: Any, idle_s: float = IDLE_S) -> None:
+    def __init__(self, paired: Any, idle_s: float = IDLE_S, *, owner: Any = None) -> None:
+        self.owner = owner
         self.paired = paired
         self.idle_s = idle_s
         self.key = secrets.token_urlsafe(24)

@@ -149,7 +149,8 @@ def test_tmdb_is_asked_once_for_a_poster_the_year_choosing(monkeypatch):
         def json(self):
             return self.body
 
-    def fake_get(url, params=None, timeout=None):
+    def fake_get(url, params=None, timeout=None, allow_redirects=True):
+        assert not allow_redirects
         endpoint = url.rsplit("/", 1)[-1]
         asked.append((endpoint, params.get("query"), params.get("year"),
                       params.get("first_air_date_year")))

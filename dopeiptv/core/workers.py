@@ -327,6 +327,12 @@ def default_image_cache_dir(sub: str = "images") -> Path:
     return Path(base) / sub
 
 
+def image_cache_path(directory: Path, url: str) -> Path:
+    """The disk name used by both the desktop and the library's poster reader."""
+    h = hashlib.sha1(url.encode("utf-8"), usedforsecurity=False).hexdigest()
+    return directory / h[:2] / h[2:]
+
+
 def dir_size_bytes(path: Path) -> int:
     """Total on-disk size of *path*, best-effort (missing/unreadable files
     are silently skipped) so a broken symlink can't crash the Settings dialog."""
@@ -761,10 +767,7 @@ class LogoLoader(QObject):
     def _disk_path(self, url: str) -> Path | None:
         if self.disk_dir is None:
             return None
-        # A file's name, not a secret: the cache every copy has kept since
-        # its first start is named so.
-        h = hashlib.sha1(url.encode("utf-8"), usedforsecurity=False).hexdigest()
-        return self.disk_dir / h[:2] / h[2:]
+        return image_cache_path(self.disk_dir, url)
 
     #: The person's own folders whose pictures get a small copy: Local files'
     #: (their shares and discs) and the downloads' (core/picture_files.py).

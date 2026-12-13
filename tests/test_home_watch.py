@@ -856,6 +856,69 @@ os._exit(0)
     assert result == ["2", "3"]
 
 
+def test_server_stays_visible_when_browsing_over_a_local_file(tmp_path_factory):
+    result = _child(_PRE + r"""
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sl.activity = lambda p: sl.Status(channels=(host,))
+player.current_url = "/music.flac"
+w._playing_group = "local"
+player.show()
+w._hs_activity_sync()
+card = w._hs_card
+for place in ("music", "tv", "films", "series", "music"):
+    w._place_entered(place)
+    if place == "music":
+        assert card.isHidden()
+    else:
+        def shown():
+            run_jobs()
+            return card.isVisible() and card.join.isVisible()
+        wait_for(shown)
+        assert shown() and card.channel.text() == "C1"
+    assert player.isVisible() and player.current_url == "/music.flac"
+assert not plays and not launched
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_join_movie_uses_current_server_position_never_live_or_provider(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                  position=30, fmt="mkv")
+sl.activity = lambda p: sl.Status(channels=(row,))
+w._hs_activity_sync()
+card = w._hs_card
+def ready():
+    run_jobs()
+    return card.isVisible() and card.join.isVisible()
+wait_for(ready)
+assert ready() and card.channel.text() == row.name and tr("nav_movies") in card.live.text()
+assert not card.here.isVisible()
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+started = []
+w._start_playback = lambda *a, **k: started.append((a, k))
+w._hs_hold_relay = lambda: None
+card.join.click()
+old = row
+row = replace(row, stream="m_" + "b"*24)
+run_jobs()
+assert not started and not joined and not calls
+row = replace(old, position=91.25, indexed=True)
+card.join.click()
+run_jobs()
+assert not joined and not calls and not launched
+(args, opts), = started
+assert args[0].endswith(row.stream+".mkv?indexed=1") and args[4]=="recording"
+assert opts["start_at"] == 91.25 and not opts["to_cast"]
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_failed_follow_returns_to_the_visible_card_and_does_not_probe_the_provider(tmp_path_factory):
     result = _child(_PRE + r"""
 def take(item):

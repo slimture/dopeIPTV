@@ -271,6 +271,7 @@ def server_wanted(settings: Any) -> bool:
 
 
 class _ServerMixin:
+    _server_movie: Any = None
     _home: Any = None
     _home_host: _WindowHost | None = None
     _home_bridge: _Bridge | None = None
@@ -648,7 +649,8 @@ class _ServerMixin:
         """What the docked player plays, for a paired app (services/
         server_host.py reads it as from outside): a live channel's source
         and stream, whether it is private, paused, and whether a device
-        joins the player's own connection; anything else "other"."""
+        joins the player's own connection. A film or episode supplies
+        catalogue IDs only. The API checks them for the viewing device."""
         from ..core import privacy
         p = getattr(self, "player", None)
         if p is None or getattr(p, "current_url", None) is None:
@@ -657,6 +659,14 @@ class _ServerMixin:
         item = last.get("item") or {}
         private = bool(privacy.playing_private() or last.get("private"))
         paused = bool(getattr(p, "_paused", False))
+        kind = last.get("kind")
+        if (kind in ("movie", "episode", "local") and not private
+                and not privacy.playback_private(kind, last.get("key"))
+                and last.get("url") == p.current_url):
+            media = self._server_media(last)
+            if media:
+                media.update(private=False, paused=paused)
+                return {"window": True, "playing": media}
         if last.get("kind") != "live" or item.get("stream_id") is None:
             return {"window": True, "playing": {"kind": "other", "private": private,
                                                 "paused": paused}}
@@ -673,6 +683,32 @@ class _ServerMixin:
             "kind": "live", "source": pid, "stream": sid, "private": private,
             "paused": paused, "shared": shared}}
 
+    def _server_media(self, last: dict) -> dict:
+        from ..services import server_library as lib
+        if last["kind"] == "local":
+            shelf = lib.shelf_of(getattr(self._home, "api", None))
+            entry = shelf.snapshot().by_path.get(lib.path_key(last["url"])) if shelf else None
+            if entry is None or entry.kind not in (lib.FILM, lib.EPISODE):
+                return {}
+            out: dict = {"kind": entry.kind, "library": entry.iid}
+        else:
+            row = last.get("item") or {}
+            episode = last["kind"] == "episode"
+            out = {"kind": "episode" if episode else "film",
+                   "source": self._conn_player_source(),
+                   "stream": str(row.get("id" if episode else "stream_id") or ""),
+                   "series": str((last.get("series_ctx") or {}).get("series_id") or "")}
+            movie = self._server_movie
+            if movie and movie.url == last["url"] and movie.size:
+                out["buffer"] = movie.ident
+        out["position"] = self.player.playback_position()
+        return out
+
+    def _server_close_movie(self) -> None:
+        movie, self._server_movie = self._server_movie, None
+        if movie is not None:
+            movie.close()
+
     def _server_host_poke(self, *_a: Any) -> None:
         """The player started, stopped, paused or played on: a paired app
         following the window hears it now (server_host.HostWatch)."""
@@ -687,6 +723,10 @@ class _ServerMixin:
         if p is None or self.__dict__.get("_server_host_heard"):
             return
         self._server_host_heard = True
+        for name in ("stopped", "finished"):
+            sig = getattr(p, name, None)
+            if sig is not None:
+                sig.connect(self._server_close_movie)
         for name in ("first_frame", "stopped", "paused_changed", "finished"):
             sig = getattr(p, name, None)
             if sig is not None:
@@ -1076,6 +1116,7 @@ class _ServerMixin:
         """(the player, before a stream opens; *key* the live channel's, else
         None) The server's session when it streams this channel - else room
         made for the player's connection."""
+        self._server_close_movie()
         srv = self._home
         if srv is None or not connections.is_network(url):
             return None
@@ -1086,6 +1127,23 @@ class _ServerMixin:
             if shared is not None:
                 return shared
         self._server_make_room(self._conn_uses(free_player=True), src)
+        last = getattr(self, "_last_playback", None) or {}
+        if (key is None and last.get("kind") in ("movie", "episode") and last.get("url") == url
+                and last.get("item") and last.get("own_buffer") and getattr(srv, "api", None)):
+            from urllib.parse import urlsplit
+
+            from ..core import privacy
+            from ..services import server_movie, server_vod
+            parsed = urlsplit(url)
+            fmt = parsed.path.rsplit(".", 1)[-1].lower()
+            pl = srv.source(src)
+            mode = server_vod.FILM if last["kind"] == "movie" else server_vod.SERIES
+            if (pl and (pl.get("kind") or "xtream") == "xtream" and server_vod.offers(pl, mode)
+                    and parsed.scheme in ("http", "https") and fmt in ("mp4", "mkv")
+                    and not last.get("private") and not privacy.playback_private(last["kind"], last.get("key"))):
+                options = dict(pl.get("options") or {}, _kind="xtream", _server=str(pl.get("server") or ""))
+                self._server_movie = server_movie.Movie(options, url, fmt)
+                return self._server_movie.address
         return None
 
     def _server_make_room(self, uses: list | None = None, source: str | None = None,
