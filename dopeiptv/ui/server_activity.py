@@ -51,6 +51,10 @@ class ServerActivity(QWidget):
         foot.addWidget(self.devices, 1)
         foot.addWidget(self.join)
         body.addLayout(foot)
+        self.note = QLabel()
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setWordWrap(True)
+        body.addWidget(self.note)
         self._look = None
 
     def _arrow(self, by: int) -> QToolButton:
@@ -79,6 +83,7 @@ class ServerActivity(QWidget):
         self.channel.setStyleSheet(base + f"color:{text};font-size:23px;font-weight:700;")
         self.programme.setStyleSheet(base + f"color:{sub};font-size:14px;")
         self.devices.setStyleSheet(base + f"color:{sub};font-size:13px;")
+        self.note.setStyleSheet(base + f"color:{sub};font-size:12px;padding-top:5px;")
         self.join.setStyleSheet(
             f"QPushButton{{background:{accent};color:{ink_on(accent)};border-radius:8px;"
             "font-size:13px;font-weight:600;padding:8px 15px;border:2px solid transparent;}"
@@ -98,7 +103,7 @@ class ServerActivity(QWidget):
         self.join.setAccessibleName("")
 
     def show_channel(self, server: str, channel: str, programme: str, who: str,
-                     index: int, total: int, can_join: bool, icon) -> None:
+                     index: int, total: int, can_join: bool, icon, *, unshared: bool = False) -> None:
         self._style()
         self.live.setText("●  " + tr("mv_live"))
         self.server.setText(f"{tr('hs_title')} · {server}")
@@ -110,6 +115,8 @@ class ServerActivity(QWidget):
         self.join.setText(tr("together_join"))
         self.join.setAccessibleName(tr("hsw_join", channel=channel))
         self.join.setVisible(can_join)
+        self.note.setText(tr("hs_unshared") if unshared else "")
+        self.note.setVisible(unshared)
         self.number.setText(f"{index + 1} / {total}")
         self.number.setVisible(total > 1)
         for btn, previous in ((self.prev, True), (self.next, False)):

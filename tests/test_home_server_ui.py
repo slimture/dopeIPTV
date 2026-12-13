@@ -153,8 +153,12 @@ if w.player is not None:
     next(a for a in sub.actions() if "Kitchen" in a.text()).trigger()
     assert joined[0]["_hs_join"] == (p.sid, "p1", "7")
     assert card.join.isVisible()
+    w._conn_source = lambda: "separately-added"
+    w._hs_activity_draw()
+    assert card.join.isVisible()
     card.join.click()
     assert joined[1] == joined[0]
+    w._conn_source = lambda: "p1"
     del w.play_live_channel, w._hsw_shown
 sub.close()
 # A fresh status can arrive in a different order or after the lock
@@ -173,6 +177,7 @@ activity(news, host)
 assert card.next.isVisible() and card.channel.text() == "News"
 card.next.click()
 assert card.channel.text() == "Sports" and card.join.isHidden()
+assert card.note.isVisible() and card.note.text() == tr("hs_unshared")
 assert card.programme.text() == "<b>Final</b>" and card.programme.textFormat() == Qt.TextFormat.PlainText
 activity(host, news)
 assert card.channel.text() == "Sports" and card.number.text() == "1 / 2"
@@ -185,7 +190,7 @@ if w.player is not None:
     activity()
     assert card.isHidden() and not w.player.isHidden() and w._hs_activity_timer.isActive()
     activity(news)
-    assert card.isVisible() and w.player.isHidden()
+    assert card.isVisible() and w.player.isHidden() and card.note.isHidden()
 w._hs_activity_refresh()
 w._profile_kids = lambda: True
 w._update_playlist_btn()

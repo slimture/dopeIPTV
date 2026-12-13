@@ -346,7 +346,15 @@ class _NavMixin:
             pr.setPen(Qt.PenStyle.NoPen)
             pr.setBrush(col)
 
-        if kind == "home":
+        if kind == "server":
+            stroke()
+            pen.setWidthF(max(1.0, s * 0.075))
+            pr.setPen(pen)
+            for top in (0.13, 0.56):
+                pr.drawRoundedRect(QRectF(s * 0.09, s * top, s * 0.82, s * 0.31),
+                                   s * 0.08, s * 0.08)
+                pr.drawPoint(QPointF(s * 0.26, s * (top + 0.155)))
+        elif kind == "home":
             # A house: roof triangle over a body with a door notch.
             stroke()
             pr.drawPolyline(QPointF(s * 0.14, s * 0.52), QPointF(s * 0.50, s * 0.16),

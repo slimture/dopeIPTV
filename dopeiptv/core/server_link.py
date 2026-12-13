@@ -1123,6 +1123,10 @@ def status(paired: Paired) -> Status:
 def host_channel(paired: Paired) -> Watching | None:
     """The hosting window may be playing before any device has joined it."""
     got = request(paired, "GET", "/api/v1/host", timeout=5, connect_timeout=CONNECT_TIMEOUT)
+    return _host_channel(got)
+
+
+def _host_channel(got: Any) -> Watching | None:
     if not isinstance(got, dict) or got.get("window") is not True:
         return None
     item = _dict(got.get("playing"))
@@ -1157,14 +1161,14 @@ def watching(paired: Paired) -> Status:
     return replace(st, channels=(host, *rows))
 
 
-def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict]) -> None:
+def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict]) -> Watching | None:
     """Change the hosting window's channel. Questions return as 409 with their choices."""
     if paired.kids or not paired.may("control"):
         raise LinkError(SCOPE)
     body: dict[str, Any] = {"source": source, "stream": stream}
     if answers:
         body["answers"] = answers
-    request(paired, "POST", "/api/v1/host/play", body)
+    return _host_channel(request(paired, "POST", "/api/v1/host/play", body))
 
 
 def _pages(paired: Paired, path: str, read: Any) -> list[Any]:

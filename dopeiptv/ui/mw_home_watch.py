@@ -296,11 +296,13 @@ class _HomeWatchMixin:
             return None
         source, stream = self._hsw_source_of(key, item)
         self._hs_sources_soon()
+        live = kind == "live" and not catchup and bool(stream) and _sl().watch_here(self.settings)
+        if live:
+            source = self._hs_live_source(source)
         if not source or source not in self._hs_served():
             return None
         if not self._hsw_quiet_ok(url, kind, item, key, to_cast):
             return None
-        live = kind == "live" and not catchup and bool(stream) and _sl().watch_here(self.settings)
         return _Plan(source, stream, key, kind, url, title,
                      bool(privacy.playback_private(kind, key)), live)
 
@@ -362,6 +364,23 @@ class _HomeWatchMixin:
                 return True
             plan.join = True
             plan.follow = item.get("_hs_follow") or "live"
+        # A local copy of the server playlist may have an unrelated source
+        # ID. Check the visible broadcast before starting a direct play.
+        candidate = None
+        if (plan is None and not catchup and kind == "live" and own_buffer and not join
+                and not self._hsw_guarded and self._hs_activity_rows and self.player is not None):
+            from ..core import connections
+            source, stream = self._hsw_source_of(key, item)
+            host = next((ch for ch in self._hs_activity_rows if ch.follow == "host"), None)
+            if (host and stream and connections.is_network(url) and source == self._conn_source()
+                    and source not in self._hs_served()
+                    and self._hs_can_join(self._hs_paired(), host)
+                    and not privacy.playback_private(kind, key)
+                    and self._hsw_quiet_ok(url, kind, item, key, to_cast)):
+                if quiet or reconnect:
+                    return True
+                candidate = host
+                plan = _Plan(host.source, stream, key, kind, url, title, False, True)
         if plan is None:
             self._hsw_not_ours()
             return False
@@ -423,6 +442,31 @@ class _HomeWatchMixin:
                 return True
             asked.append(_Guard(url, act, self._hsw_rec_state()))
         if plan.live:
+            cur = self._hsw_cur
+            known = (cur and cur.source == plan.source and cur.follow == "host") or any(
+                ch.source == plan.source and ch.follow == "host" for ch in self._hs_activity_rows)
+            if candidate or (known and not plan.join and not quiet and not reconnect and not plan.private
+                             and not self._hsw_ready and self._hsw_guarded is None):
+                self._hsw_gen += 1
+                local = self._conn_source()
+
+                def normal() -> None:
+                    if candidate:
+                        # A different playlist or a multi-connection account.
+                        # No server association was made. Resume the local path.
+                        plan.live = False
+                        go()
+                    else:
+                        self._hsw_live_gate(plan, go, reconnect)
+
+                def check(shown: dict) -> None:
+                    if (candidate and shown and not self._hs_match_live(self._hs_paired(), candidate, shown)):
+                        normal()
+                    else:
+                        self._hs_switch_offer(plan, shown, normal)
+
+                self._hsw_shown(local, check)
+                return True
             return self._hsw_live_gate(plan, go, reconnect)
         return self._hsw_direct_gate(plan, go, reconnect)
 
@@ -934,7 +978,7 @@ class _HomeWatchMixin:
         """The channels the lists show of *source* by stream id (hidden,
         locked while the lock is shut, a kids profile's left out) handed to
         *then* - {} for another source's or when none could be read."""
-        if source != self._conn_source():
+        if source not in (self._conn_source(), self._hs_live_source(self._conn_source())):
             then({})
             return
         client, stamp = getattr(self, "client", None), self._hsw_stamp()
@@ -970,8 +1014,15 @@ class _HomeWatchMixin:
         if kids or not any(h.channel for h in holders):
             self._hsw_full_ask(plan, self._hsw_who(holders, {}, kids), [], {}, go)
             return
-        self._hsw_shown(plan.source, lambda shown: self._hsw_full_ask(
-            plan, self._hsw_who(holders, shown), chans, shown, go))
+        def loaded(shown: dict) -> None:
+            def normal() -> None:
+                self._hsw_full_ask(plan, self._hsw_who(holders, shown), chans, shown, go)
+
+            if any(h.device == _sw().THE_SERVER and h.stream in shown for h in chans):
+                self._hs_switch_offer(plan, shown, normal)
+            else:
+                normal()
+        self._hsw_shown(plan.source, loaded)
 
     def _hsw_full_ask(self, plan: _Plan, who: str, chans: list, shown: dict,
                       go: Callable[[], None]) -> None:
@@ -2126,6 +2177,7 @@ class _HomeWatchMixin:
         self._hsw_gen += 1
         self._hsw_held = None
         self._hsw_wait_hide()
+        self._hs_live_link = None
         ready, self._hsw_ready = self._hsw_ready, None
         if ready is not None:
             self._hsw_end_soon([ready[2].session])

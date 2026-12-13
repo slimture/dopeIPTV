@@ -193,6 +193,7 @@ class _HomeServerMixin(_HomeActivityMixin):
         """Paired with *paired* from now on, or with none: kept or forgotten,
         the relay told, the server's recordings asked again."""
         self._hs_follow_stop()
+        self._hs_live_link = None
         sl = _sl()
         if paired is None:
             sl.forget(self.settings)
@@ -895,11 +896,9 @@ class _HomeServerMixin(_HomeActivityMixin):
             p = paired_now()
             active = tuple(ch for ch in st.channels if ch.private or ch.viewers or ch.shared) \
                 if st is not None and self._hs_activity_allowed(p) else ()
-            source = self._conn_source() if active and watch.isChecked() and self.player else ""
-            if source and source not in self._hs_served():
-                source = ""
+            joinable = tuple(self._hs_can_join(p, ch, watch=watch.isChecked()) for ch in active)
             state["status"] = st if active else None
-            key = (p, active, source) if active else None
+            key = (p, active, joinable) if active else None
             if key == state.get("watching"):
                 return
             state.update(watching=key, active=active)
@@ -911,11 +910,11 @@ class _HomeServerMixin(_HomeActivityMixin):
                 heading = QLabel(tr("srv_watching"))
                 heading.setTextFormat(Qt.TextFormat.PlainText)
                 column.addWidget(heading)
-            for ch in active:
+            for ch, can_join in zip(active, joinable, strict=True):
                 line = QLabel(watching_words(ch))
                 line.setTextFormat(Qt.TextFormat.PlainText)
                 line.setWordWrap(True)
-                if source and ch.source == source and ch.stream and ch.name and ch.joinable and not ch.private:
+                if can_join and ch.name:
                     button = QPushButton(tr("together_join"))
                     button.setAccessibleName(tr("hsw_join", channel=ch.name))
                     button.clicked.connect(lambda _checked, ch=ch: join(p, ch))

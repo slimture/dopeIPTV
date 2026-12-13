@@ -1664,3 +1664,34 @@ boundaries and the source picker for issue #76 before pushing to testing.
   source. The source saw one request per channel. Join reused the first
   stream, the desktop followed a change, and the card cleared after the
   last viewer left and returned on the next broadcast.
+
+## 13 December 2026 – joining a local copy and switching the server channel
+
+Codex reviewed the desktop playback gate, the Me menu, the idle card and
+the commands sent over the existing pinned home server connection.
+
+- A different local playlist ID previously hid Join. A join across IDs
+  requires a visible stream with the same ID and name in the active
+  playlist. The live association stays in memory for that pairing,
+  client and profile. It does not rewrite playlist IDs, credentials or
+  recording settings. A matching channel is evidence for sharing that
+  broadcast, not proof of account ownership. The server independently
+  checks the device's lineup and the broadcast under its stream lock.
+- A device name cannot authorize a channel change. The desktop checks
+  the hosting window and the connection limit. Only a device with
+  control can request a change, after an explicit choice with Cancel
+  as the default. The profile, playback and server channel are checked
+  again before sending the command. The host still enforces permissions
+  and asks any recording questions. The read and command are separate
+  requests, so two simultaneous controllers can still race.
+- After a switch, the desktop joins only the requested broadcast.
+  A failed check or a missing shared buffer cannot turn that join into
+  a direct provider request. No new destination, permission, persistent
+  identifier or dependency was added.
+- Tests cover cancellation, late replies after Stop, a stale host channel,
+  a failed count request, a mismatched title, watch-only access and spare
+  connections. Local Wayland tests used two desktop windows, the paired
+  API, a test video source and the actual confirmation dialog. With the
+  test source counted as a provider, the old connection closed before
+  the next channel opened. A change from the server also reached the
+  joined client.

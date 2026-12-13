@@ -663,6 +663,123 @@ def _child(code: str, tmp_path_factory) -> dict:
     return json.loads(line[6:])
 
 
+def test_one_connection_switch_confirm_cancel_and_join_across_local_ids(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+paired = replace(paired, scopes=("record", "control"))
+shown = {str(n): row for n, row in ROW.items()}
+w._hsw_shown = lambda source, cb: cb(shown)
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host")
+sl.host_channel = lambda p: host
+limit = 1
+sw.counts = lambda p: sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, limit),))
+switched, sessions = [], []
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+def change(p, source, stream, answers):
+    global host
+    assert p.may("control") and not answers
+    switched.append((source, stream))
+    host = replace(host, stream=stream, name="C" + stream)
+    return host
+
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    sessions.append((source, stream, follow))
+    if limit == 1 and not follow:
+        raise sl.LinkError(sl.FULL, 409, error={"holders": [
+            {"device": "the server", "channel": host.name, "source": "p1", "stream": host.stream}]})
+    return opened(int(stream), replaces)
+
+sl.play_on_host = change
+sw.open_session = connect
+w.play_live_channel = take
+# No cached card yet. Even then a full account offers to change the host.
+start(2)
+run_jobs()
+question, = said["choice"]
+assert question["options"] == [tr("common_cancel"), tr("hs_switch_server")], state()
+assert "C1" in question["body"] and "C2" in question["body"]
+assert not switched and not plays
+
+# The same playlist added separately. A dismissed prompt binds no source.
+reset()
+sessions.clear()
+w._conn_source = lambda: "local-copy"
+w._hs_activity_rows = (host,)
+assert w._hs_can_join(paired, host)
+w._hs_join_channel(paired, replace(host, name="Different"), lambda: True)
+assert not jobs and not plays
+answer[0] = 0
+start(2)
+run_jobs()
+assert not plays and not switched and not sessions and said["choice"]
+assert w._hs_live_source("local-copy") == "local-copy"
+real_counts = sw.counts
+sw.counts = _counts
+start(2)
+run_jobs()
+assert not plays and not switched and not sessions and said["toast"]
+sw.counts = real_counts
+
+# Stop or a change of channel during the question makes the answer stale.
+answer[0] = 1
+start(2)
+w._hsw_moot()
+run_jobs()
+assert not plays and not switched and not sessions
+start(2)
+work, done, _ = jobs.pop(0)
+done(work())
+assert jobs
+w._hsw_moot()
+run_jobs()
+assert not switched and not plays and not sessions
+start(2)
+work, done, _ = jobs.pop(0)
+done(work())
+before = host
+host = replace(host, name="C3", stream="3")
+run_jobs()
+assert not switched and not plays and not sessions
+host = before
+start(2)
+run_jobs()
+assert switched == [("p1", "2")] and sessions == [("p1", "2", "host")], (switched, sessions, state())
+assert len(plays) == 1 and plays[0]["source"] and w._hsw_cur.follow == "host"
+w._hs_activity_rows = ()
+reset()
+answer[0] = 0
+start(3)
+run_jobs()
+assert not plays and len(switched) == 1 and w._hsw_cur.stream == "2"
+assert len(said["choice"]) == 1
+
+# More than one connection leaves the host alone.
+reset()
+limit = 2
+start(3)
+run_jobs()
+assert not said["choice"] and len(switched) == 1 and sessions[-1] == ("p1", "3", ""), state()
+assert w._hsw_cur.stream == "3" and not launched
+
+# Watching alone never grants control. The original Join option is safe.
+reset()
+limit = 1
+w._conn_source = lambda: "p1"
+paired = replace(paired, scopes=("watch",))
+start(4)
+run_jobs()
+assert said["choice"][0]["options"] == [tr("hsw_join", channel="C2"), tr("common_cancel")], state()
+assert len(switched) == 1 and not plays
+print("RESULT" + json.dumps(switched), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result == [["p1", "2"]]
+
+
 def test_a_join_follows_the_host_or_the_paired_leader_until_stop(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

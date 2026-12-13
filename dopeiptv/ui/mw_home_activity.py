@@ -58,12 +58,45 @@ class _HomeActivityMixin:
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
                     and self._hsw_titles_ok())
 
+    def _hs_live_source(self, local: str) -> str:
+        """Only live TV uses a different server ID, and only for this client
+        and profile. Never rewrite a playlist, recording or account login."""
+        link = getattr(self, "_hs_live_link", None)
+        if link and link[:3] == (self._hs_paired(), self._hsw_stamp()[1:], local):
+            return link[3]
+        return local
+
     def _hs_join_source(self, p: Any) -> str:
         from ..core import server_link as sl
         if not (self._hs_activity_allowed(p) and self.player and sl.watch_here(self.settings)):
             return ""
-        source = self._conn_source()
+        source = self._hs_live_source(self._conn_source())
         return source if source in self._hs_served() else ""
+
+    def _hs_can_join(self, p: Any, ch: Any, *, watch: bool | None = None) -> bool:
+        from ..core import server_link as sl
+        if (not self._hs_activity_allowed(p) or self.player is None or self._offline()
+                or not (sl.watch_here(self.settings) if watch is None else watch)
+                or ch.private or not ch.joinable or not ch.stream or not ch.source):
+            return False
+        local = self._conn_source()
+        served = self._hs_served()
+        return bool(local and ch.source in served and (local == ch.source or local not in served))
+
+    def _hs_match_live(self, p: Any, ch: Any, rows: dict) -> bool:
+        """A separately added copy can have a different local source ID.
+        For an explicit join, require both the visible stream ID and title.
+        The server still checks the exact broadcast under its stream lock."""
+        from ..core import server_link as sl
+        local = self._conn_source()
+        row = rows.get(ch.stream)
+        if not row or not self._hs_can_join(p, ch):
+            return False
+        if local != ch.source:
+            name = sl.text(row.get("name"))
+            if not name or name.casefold() != ch.name.casefold():
+                return False
+        return True
 
     def _hs_join_channel(self, p: Any, ch: Any, current: Callable[[], bool],
                          before: Callable[[], None] | None = None, *, automatic: bool = False) -> None:
@@ -75,18 +108,19 @@ class _HomeActivityMixin:
             if not current() or self._hs_paired() != p:
                 return
             row = rows.get(ch.stream)
-            if not row or self._hs_join_source(p) != ch.source:
+            if not self._hs_match_live(p, ch, rows):
                 if automatic:
                     self._hs_follow_stop()
                 self._show_toast(tr("hsw_not_played"), 5000)
                 return
+            self._hs_live_link = (p, self._hsw_stamp()[1:], self._conn_source(), ch.source)
             if before is not None:
                 before()
             item = dict(row, _hs_join=(p.sid, ch.source, ch.stream))
             if ch.follow:
                 item["_hs_follow"] = ch.follow
             self.play_live_channel(item)
-        self._hsw_shown(ch.source, found)
+        self._hsw_shown(self._conn_source(), found)
 
     def _hs_join_holder(self, p: Any, source: str, stream: str) -> None:
         """Join from the full-account question with the same checks as Me."""
@@ -228,9 +262,10 @@ class _HomeActivityMixin:
         if self.player is not None and not self.player.isHidden():
             self._hs_hidden_player = True
             self._hs_player_visible(False)
-        can_join = ch.joinable and bool(ch.source) and self._hs_join_source(p) == ch.source
+        can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
-                          index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]))
+                          index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
+                          unshared=ch.follow == "host" and not ch.joinable)
 
     def _hs_activity_step(self, by: int) -> None:
         if self._hs_activity_rows:
@@ -255,9 +290,19 @@ class _HomeActivityMixin:
         p = self._hs_paired()
         if p is None or self._hs_kids_here():
             return
+        from PyQt6.QtGui import QIcon
         from ..core import server_link as sl
+        from .theme import P
         name = _menu_text(p.name)
-        sub = menu.addMenu(self._nav_icon("tv", 16), f"{tr('hs_title')} · {name}")
+        icon = self._nav_icon("server", 16)
+        on = self._action_pixmap("server", 16, P["on_accent"])
+        for mode in (QIcon.Mode.Active, QIcon.Mode.Selected):
+            icon.addPixmap(on, mode)
+        # The menu reserves a column for checkmarks. Inset the server
+        # glyph into the gap next to its label, keeping those marks still.
+        # Qt mirrors this relative offset for right-to-left menus.
+        menu.setStyleSheet("QMenu::icon { position: relative; left: 8px; }")
+        sub = menu.addMenu(icon, f"{tr('hs_title')} · {name}")
         menu.addSeparator()
 
         def settings() -> None:
@@ -265,9 +310,8 @@ class _HomeActivityMixin:
 
         def fill(rows: tuple) -> None:
             sub.clear()
-            source = self._hs_join_source(p)
             for ch in rows:
-                join = bool(source and ch.source == source and ch.joinable)
+                join = self._hs_can_join(p, ch)
                 words = _menu_text(f"{ch.name} · {_viewers(ch)}")
                 if join:
                     sub.addAction(f"{tr('together_join')} · {words}",
@@ -344,22 +388,124 @@ class _HomeActivityMixin:
         self._hs_follow_busy = True
         self._hsw_job(check, done, lambda _e: done(None))
 
+    def _hs_switch_offer(self, plan: Any, shown: dict, normal: Callable[[], None]) -> None:
+        """Only offer to retune the actual hosting window on a one-slot account.
+        A holder's display name is never authority to control that window."""
+        from ..core import privacy, server_link as sl, server_watch as sw
+        p, stamp = self._hs_paired(), self._hsw_stamp()
+        local = self._conn_source()
+
+        def current() -> bool:
+            cur = self._hsw_cur
+            return bool(self._hsw_same(stamp) and p and p == self._hs_paired()
+                        and self._conn_source() == local and self._hs_activity_allowed(p)
+                        and sl.watch_here(self.settings) and not self._offline()
+                        and not privacy.playback_private("live", plan.key)
+                        and not (cur and self._hsw_read_by_recording(cur)))
+
+        if not plan.live or plan.join or plan.private or plan.quiet:
+            normal()
+            return
+        if not current() or plan.stream not in shown:
+            if self._hs_live_source(local) == plan.source:
+                normal()
+            else:
+                self._show_toast(tr("hsw_not_played"), 5000)
+            return
+        one = self._conn_cap(self._conn_account(local)) == 1
+
+        def look() -> tuple[bool, Any]:
+            if not one:
+                count = sw.counts(p).of(plan.source)
+                if not count or count.limit is None:
+                    raise sl.LinkError(sl.BAD_ANSWER)
+                if count.limit != 1:
+                    return False, None
+            return True, sl.host_channel(p)
+
+        def offer(result: tuple[bool, Any]) -> None:
+            if not current():
+                return
+            single, host = result
+            if not single:
+                normal()
+                return
+            if not host or host.source != plan.source or not self._hs_match_live(p, host, shown):
+                if self._hs_live_source(local) == plan.source:
+                    normal()
+                else:
+                    self._show_toast(tr("hsw_not_played"), 5000)
+                return
+            if host.stream == plan.stream:
+                self._hs_join_channel(p, host, current)
+                return
+            if not p.may("control"):
+                idx = self._choice_dialog(tr("hsw_full_title"),
+                                          tr("hsw_full_body", who=watching_words(host)),
+                                          [(tr("hsw_join", channel=host.name), "primary"),
+                                           (tr("common_cancel"), "normal")], stay=current)
+                if idx == 0 and current():
+                    self._hs_join_channel(p, host, current)
+                return
+            idx = self._choice_dialog(tr("hsw_full_title"),
+                                      tr("hs_switch_body", channel=host.name, target=plan.title),
+                                      [(tr("common_cancel"), "normal"), (tr("hs_switch_server"), "primary")],
+                                      stay=current)
+            if idx == 1 and current():
+                self._hs_change_host(p, plan.source, plan.stream, current, changed, previous=host.stream)
+
+        def changed(ch: Any, remaining: int = 6) -> None:
+            if not current():
+                return
+            if (ch and ch.source == plan.source and ch.stream == plan.stream
+                    and ch.follow == "host" and ch.joinable):
+                self._hs_join_channel(p, ch, current)
+            elif remaining:
+                # The window may still be opening its shared rewind buffer.
+                def retry() -> None:
+                    if current():
+                        self._hsw_job(lambda: sl.host_channel(p), lambda c: changed(c, remaining - 1),
+                                      lambda _e: changed(None, 0))
+                QTimer.singleShot(350, retry)
+            else:
+                self._show_toast(tr("hsw_not_played"), 5000)
+
+        def failed(_err: Any) -> None:
+            if current():
+                # Never turn a failed check into a second direct connection.
+                self._show_toast(tr("hsw_not_played"), 5000)
+        self._hsw_gate_job(look, offer, failed)
+
     def _hs_host_action(self, menu: Any, row: dict) -> None:
         p = self._hs_paired()
         if not (p and p.may("control") and self._hs_activity_allowed(p)):
             return
-        source = self._conn_source()
+        source = self._hs_live_source(self._conn_source())
         stream = str(row.get("stream_id") or "")
         if not source or not stream or source not in self._hs_served():
             return
-        from ..core import privacy, server_link as sl
+        from ..core import privacy
         if privacy.playback_private("live", self._item_key(row)):
             return
 
         def valid() -> bool:
             return (self._hs_paired() == p and self._hs_activity_allowed(p)
-                    and self._conn_source() == source and source in self._hs_served()
+                    and self._hs_live_source(self._conn_source()) == source and source in self._hs_served()
                     and not privacy.playback_private("live", self._item_key(row)))
+
+        def changed(_result: Any) -> None:
+            self._show_toast(tr("hsw_h_channel", device=p.name,
+                                channel=str(row.get("name") or stream)), 3500)
+            self._hs_follow_check()
+
+        act = menu.addAction(tr("hs_play_on_server"))
+        act.triggered.connect(lambda: self._hs_change_host(p, source, stream, valid, changed))
+
+    def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],
+                        changed: Callable[[Any], None], previous: str = "") -> None:
+        """Send a confirmed command, relaying any further questions the
+        host asks. A stale prompt cannot change a different broadcast."""
+        from ..core import server_link as sl
 
         def send(answers: list[dict]) -> None:
             if not valid():
@@ -384,13 +530,21 @@ class _HomeActivityMixin:
                         return
                 self._show_toast(sl.text(err.get("message")) or tr("hsw_not_played"), 5000)
 
-            def done(_result: Any) -> None:
+            def done(result: Any) -> None:
                 if valid():
-                    self._show_toast(tr("hsw_h_channel", device=p.name,
-                                        channel=str(row.get("name") or stream)), 3500)
-                    self._hs_follow_check()
+                    changed(result)
 
-            self._hsw_job(lambda: sl.play_on_host(p, source, stream, answers), done, failed)
+            def post(old: Any = None) -> None:
+                if not valid():
+                    return
+                if previous and (not old or old.source != source or old.stream != previous or not old.joinable):
+                    failed(sl.LinkError(sl.CONFLICT))
+                    return
+                self._hsw_job(lambda: sl.play_on_host(p, source, stream, answers), done, failed)
 
-        act = menu.addAction(tr("hs_play_on_server"))
-        act.triggered.connect(lambda: send([]))
+            if previous:
+                self._hsw_job(lambda: sl.host_channel(p), post, failed)
+            else:
+                post()
+
+        send([])
