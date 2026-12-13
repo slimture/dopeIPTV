@@ -20,24 +20,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 _RUN = textwrap.dedent("""
-    import os, sys, threading, time
+    import enum, os, sys, threading, time
+    from pathlib import Path
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     sys.path.insert(0, sys.argv[1])
-    from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
-    from PyQt6.QtGui import QColor, QGuiApplication, QImage
+    from PyQt6.QtGui import QGuiApplication, QImage
     app = QGuiApplication([])
     from dopeiptv.core.workers import checked_picture, decode_image
-    img = QImage(32, 32, QImage.Format.Format_RGB32)
-    img.fill(QColor(10, 20, 30))
-    ba = QByteArray()
-    b = QBuffer(ba)
-    b.open(QIODevice.OpenModeFlag.WriteOnly)
-    img.save(b, "PNG")
-    b.close()
-    png = bytes(ba)
+    # A cached logo on a cold start. Making the test PNG with QBuffer here
+    # used to hide a race in the first creation of PyQt's OpenModeFlag.
+    png = (Path(sys.argv[1]) / "packaging/icons/io.github.slimture.dopeIPTV-32.png").read_bytes()
     stop = False
     bad = []
+    threading.excepthook = lambda args: bad.append(repr(args.exc_value))
+    def created(frame, event, result):
+        if (event == "return" and frame.f_code is enum.EnumType.__new__.__code__
+                and getattr(result, "__name__", "") == "OpenModeFlag"):
+            bad.append("OpenModeFlag first built on a worker")
+
+    start = threading.Barrier(4, timeout=10)
     def work(fn):
+        start.wait()
+        sys.setprofile(created)
+        try:
+            if fn(png) is None:
+                bad.append(fn.__name__)
+        finally:
+            sys.setprofile(None)
         while not stop:
             if fn(png) is None:
                 bad.append(fn.__name__)
@@ -52,7 +61,7 @@ _RUN = textwrap.dedent("""
     stop = True
     for t in ts:
         t.join()
-    print("bad" if bad else "ok")
+    print(bad if bad else "ok")
 """)
 
 

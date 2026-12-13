@@ -119,6 +119,12 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QImage, QImageReader, QPixmap
 
+# PyQt creates OpenModeFlag lazily. Several logo workers opening their
+# first buffers together can get distinct flag types and fail inside
+# QBuffer.open, where a native crash was reported on macOS. Resolve it once here,
+# before any loader can start, just as for the image formats below.
+_READ_ONLY = QIODevice.OpenModeFlag.ReadOnly
+
 #: The formats a QPixmap keeps a picture in on the raster backends: an image
 #: already in one becomes a pixmap without a conversion on the GUI thread.
 _PIXMAP_FORMATS = (QImage.Format.Format_RGB32, QImage.Format.Format_ARGB32_Premultiplied)
@@ -308,7 +314,7 @@ def _read_only(data: bytes) -> QBuffer | None:
         return None
     buf = QBuffer()
     buf.setData(data)
-    return buf if buf.open(QIODevice.OpenModeFlag.ReadOnly) else None
+    return buf if buf.open(_READ_ONLY) else None
 
 
 def default_image_cache_dir(sub: str = "images") -> Path:
