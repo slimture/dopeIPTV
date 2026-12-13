@@ -2908,3 +2908,110 @@ in a Western European encoding reads wrongly; from a moment in the middle, a
 track inside does not show a cue that began before the play did; and that
 track's ffmpeg reads the file a second time, from where the play begins.
 
+## 20. Music on the home server
+
+Client contract for the optional v1 extension. A client must discover it
+at runtime. A nightly number, the presence of video files and a server
+with a window do not imply music support.
+
+### 20.1 Discovery and access
+
+Look for the exact string `music` in the authenticated
+`GET /api/v1/info` → `capabilities` array. Without it, hide server music.
+It requires an adult device with `watch`, shared folders (19.1) and the
+server's explicit music sharing switch, initially off. No other folder,
+IPTV subscription, public share, Xtream login, tuner, provider session or
+resume store participates. Enabling music also shares the chosen viewer's
+music playlists as described below. An unavailable library, hidden id or
+child device gets 404. Recheck on reconnect, revocation or a change of viewer.
+
+All paths below start with `/api/v1/music`. Use the usual pinned TLS
+connection at home and away, with the paired device's bearer token.
+All strings are plain text. Ids are opaque, scoped to this server.
+Never construct file paths, send a device token elsewhere or follow
+redirects to fetch a cover or sound. Never log playback URLs.
+
+### 20.2 Catalogue and covers
+
+- `GET /artists`, `GET /albums`, `GET /tracks`, `GET /playlists`.
+- All four return `{"items":[], "total":0, "next":null, "walking":false}`.
+  Use `limit` (1–500, default 100), the opaque `cursor` from `next` or
+  start again on 410. While `walking` is true the index may be incomplete.
+  `q` matches words without case or accent distinctions. Search tracks
+  by title, artist or album. Search albums by title or artist.
+- `sort=name` or `sort=name_desc` everywhere. Artists and playlists default
+  to name. Albums also accept `artist` (default), `newest` and `oldest`
+  by year. Tracks also accept `artist` (default), `album`, `newest`,
+  `oldest`, `longest` and `track` (disc, then track number).
+- Filter albums or tracks by `artist=<artist id>`. Filter tracks by
+  `album=<album id>` (default disc and track order) or
+  `playlist=<playlist id>` (default saved order). One filter per request.
+  Unsupported sorts and filters return 422. Use the same query on every page.
+
+Each row has one of the following shapes. Empty strings or zero denote
+missing tag values. Duration is seconds as a number, possibly fractional.
+Cover is a relative path or null. Artist ids group albums by album artist,
+including compilations. A track's displayed artist can differ.
+
+```json
+{"id":"ar_…","name":"Example","albums":1,"tracks":9,"cover":"/api/v1/music/tracks/t_…/cover"}
+{"id":"al_…","title":"Example album","artist":"Example","artist_id":"ar_…","year":2026,"tracks":9,"duration":2112.5,"cover":null}
+{"id":"t_…","title":"Example song","artist":"Example","artist_id":"ar_…","album":"Example album","album_id":"al_…","disc":1,"track":1,"year":2026,"duration":210.5,"format":"flac","cover":"/api/v1/music/tracks/t_…/cover"}
+{"id":"ml_…","name":"Evening","tracks":9,"revision":"…","cover":null}
+```
+
+`GET` or `HEAD /tracks/<id>/cover` returns JPEG or 404. Use a placeholder
+on a miss. The server supplies the image from the shared folder or the
+track's tags. No Apple or TMDB key, image search or third-party URL
+is needed on the client.
+
+### 20.3 Sound and seeking
+
+- `GET` or `HEAD /tracks/<id>/file` serves the original, including FLAC,
+  with single byte ranges (206, 416 for an invalid range). No conversion
+  slot or play is needed. A client able to supply a bearer token on every
+  read can use this route directly.
+- For native players prefer `POST /tracks/<id>/play` with JSON
+  `{"can":["flac","mp3","m4a","aac","wav","aiff"],"start":0}`.
+  The list names file extensions the client can play directly, lowercase
+  without dots. The client must also accept AAC stereo in fragmented MP4
+  HLS. Send `"can":[]` to force AAC, including after a decoder refusal.
+  `start` is seconds, 0 to 172800. New selections start at zero.
+- 201 returns the library play of 19.3, for example
+  `{"play":"p_…","how":"file","url":"/api/v1/library/play/p_…/…/file","duration":210.5,"expires_idle":120}`.
+  Duration may be unknown. For `file` seek on the player with byte ranges.
+  For `how:"hls"`, use the returned playlist URL and `start` offset,
+  seek inside the available timeline or request another play with the
+  desired absolute `start`. The latter replaces the previous play.
+  Conversion uses the server's conversion quota. A missing converter or
+  an unreadable format may return 415. Respect 503 and Retry-After.
+- Use only the returned keyed path under `/api/v1/library/play/` on
+  the same pinned server. Its key authorizes media requests **without**
+  the bearer token. Keep that key in memory. Use the bearer token for
+  `GET /api/v1/library/play/<play>` to renew (every 60 seconds when paused)
+  and `DELETE` on stop. One library play per device. Do not start the next
+  keyed play ahead of the current song or write a video resume position.
+
+### 20.4 Personal playlists
+
+Use the paired device's selected server viewer (9.6). Without one, playlist
+requests return `409 no_profile`. Catalogue and audio remain usable. A
+playlist belongs to that profile on the server desktop. Refresh on opening,
+foregrounding and after edits. Keep the transient play queue, position and
+sorting local. A playlist may contain only shared tracks. Do not publish a
+desktop list with unshared or missing songs, even its name.
+
+- `GET /playlists` returns the page above. Read a playlist's ordered songs
+  with `GET /tracks?playlist=<id>`.
+- `POST /playlists` with `{"name":"Evening","tracks":["t_…"]}` creates
+  one (201). Use an empty array for an empty list.
+- `PUT /playlists/<id>` with
+  `{"name":"Evening","tracks":["t_…"],"revision":"…"}` replaces its name
+  and ordered contents (200). Send the full list, never a filtered page.
+  Both writes return the playlist row. Use its returned id after a rename.
+- `DELETE /playlists/<id>?revision=<revision>` returns 200 with
+  `{"deleted":"ml_…"}`. Removing a list never deletes its files.
+- Names have 1–100 characters, at most 2,000 distinct track ids per write,
+  subject to the 64 KiB body limit. Invalid input returns 422, unavailable
+  ids 404. On 409 for a duplicate name or stale revision, refresh before
+  asking the person how to continue. Never silently overwrite another edit.
