@@ -1763,7 +1763,7 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    is a picture of the app in the reader's language (render.jq fx), which
    zooms slowly to where the feature shows while a soft ring marks it; the
    scene drawn with CSS under it is what shows without the picture. */
-.fxp { --dur: 6s; display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 44px;
+.fxp { --fade: .55s; display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 44px;
   align-items: start; max-width: 1180px; margin: 8px auto 0; }
 .fxp[hidden] { display: none; }
 .fxp-tabs { display: flex; flex-direction: column; gap: 2px; }
@@ -1789,29 +1789,28 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 @keyframes fx-cap { from { opacity: 0; transform: translateY(6px); } }
 
 /* scenes */
-.sc { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .55s ease, visibility 0s .55s; }
-.sc.on { opacity: 1; visibility: visible; transition: opacity .55s ease; }
+.sc { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity var(--fade) ease, visibility 0s var(--fade); }
+.sc.on { opacity: 1; visibility: visible; transition: opacity var(--fade) ease; }
 .sc-music > .ic { position: absolute; inset: 30%; width: 40%; height: 40%; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .sc > .fx-pic { position: absolute; inset: 0; z-index: 1; background: #0b0b0e;
   transform-origin: var(--fx, 50%) var(--fy, 50%); }
 .sc > .fx-pic ~ * { display: none; }
 .fx-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.fxp.in-view .sc.on > .fx-pic { animation: fx-zoom var(--dur) cubic-bezier(.25, .6, .25, 1) both; }
-@keyframes fx-zoom { to { transform: scale(var(--fz, 1.1)); } }
+/* Hold the actual scale through the fade, even when a tab interrupts the
+   zoom. Reset only once invisible. Give the incoming text time to settle. */
+@media (prefers-reduced-motion: no-preference) {
+  .sc > .fx-pic { transition: transform 0s linear calc(var(--fade) + .1s); }
+  .fxp.in-view .sc.on > .fx-pic { transform: scale(var(--fz, 1.05)); will-change: transform;
+    transition: transform calc(var(--dur) - var(--fade)) cubic-bezier(.35, .1, .55, 1) var(--fade); }
+}
 .fx-spot { position: absolute; left: var(--fx, 50%); top: var(--fy, 50%); width: calc(var(--fw, 0%) + 18px);
   height: calc(var(--fh, 0%) + 14px); min-width: 48px; min-height: 34px; border-radius: 14px; pointer-events: none;
   transform: translate(-50%, -50%); opacity: 0;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 8px color-mix(in srgb, var(--accent) 26%, transparent); }
-.fxp.in-view .sc.on .fx-spot { animation: fx-ring 2.4s ease-out .8s infinite; }
-@keyframes fx-ring {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
-  22% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  70% { opacity: 1; }
-  100% { opacity: 0; }
-}
+.fxp.in-view .sc.on .fx-spot { animation: fx-ring var(--dur) ease; }
+@keyframes fx-ring { 8%, 100% { opacity: 0; } 18%, 82% { opacity: 1; } }
 .fxp-stage:has(.fx-pic) { cursor: zoom-in; }
 @media (prefers-reduced-motion: reduce) {
-  .fxp.in-view .sc.on > .fx-pic { animation: none; }
   .fxp.in-view .sc.on .fx-spot { animation: none; opacity: 1; }
 }
 .sc .h1 { background: linear-gradient(135deg, #3b6fd8, #17244a); }
@@ -1997,7 +1996,6 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
   .sc-play .r2 { display: none; }
   .sc-home .shelf i.new::before { transform: scale(2.4); animation-name: calm-ring !important; }
   .fxp-cap.swap { animation-name: calm-fade; }
-  .fxp { --dur: 8s; }                       /* app.js steps on more slowly too */
   .fxp-tab.playing .bar::after { transform: none; animation-name: calm-bar; }
   @keyframes calm-bar { from { opacity: 0; } }
   @keyframes calm-pulse { 50% { opacity: .35; } }

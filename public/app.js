@@ -174,7 +174,7 @@
 
 /* The feature explorer: the plain list becomes tabs, a small animated
    screen per feature and one line of text at a time. It steps on by itself
-   while it is on screen (more slowly, for reduced motion: the scenes only
+   while it is on screen (for reduced motion the scenes only
    fade); a tab the visitor picks stays a while (RESUME), then it goes on
    from there. A pointer on the picture, or the keyboard's focus in the
    tabs, holds it. Without script the list stays as it is. */
@@ -198,10 +198,11 @@
     p.style.setProperty("--fy", (y * 100).toFixed(2) + "%");
     p.style.setProperty("--fw", (w * 100).toFixed(2) + "%");
     p.style.setProperty("--fh", (h * 100).toFixed(2) + "%");
-    p.style.setProperty("--fz", (1.06 + 0.1 * (1 - Math.min(1, Math.max(w, h) * 2))).toFixed(3));
+    p.style.setProperty("--fz", (1.04 + 0.04 * (1 - Math.min(1, Math.max(w, h) * 2))).toFixed(3));
   });
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var DUR = reduce ? 8000 : 6000, cur = -1, timer = null, auto = true, inView = false;
+  var DUR = 8000, cur = -1, timer = null, auto = true, inView = false;
+  fxp.style.setProperty("--dur", DUR + "ms");
   // What holds it: the pointer on the picture, the keyboard in the tabs, a
   // tab in the background. Each its own, so one ending does not end another.
   var hover = false, focused = false, hidden = false;
