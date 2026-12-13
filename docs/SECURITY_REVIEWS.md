@@ -1895,3 +1895,16 @@ replay and repeated requests for a live session.
   Never retry the same local address without this option on a refusal.
 - Checked a covered Wayland player, byte ranges, negative matches for
   ordinary hosts and refusal of file options during a buffer seek.
+
+## 13 December 2026 – Music indexing status
+
+- Reviewed the window, authenticated administration page and paired music
+  routes. The scan reports counters and state flags only. No path, folder
+  name, filename, tag, access key or additional outbound request is needed.
+- The new status route uses the same adult watch and music opt-in checks
+  as the catalogue. It does not open files, reserve a tuner or require a
+  profile. A pending scan returns a page marked as in progress. Existing
+  item checks still guard access to files, covers and playlists.
+- Tested a blocked tag read during opt-in, unauthorized and child requests,
+  revocation, missing and empty folders, and the administration page on a
+  narrow display.

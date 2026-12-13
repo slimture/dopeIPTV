@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+from dataclasses import replace
 from typing import Any
 
 from ..core import audiotags, music, music_lists, palette_match, profiles
@@ -35,7 +36,9 @@ def mime(ext: str) -> str:
 
 def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Track, sl.Item]]:
     found = []
-    for path in state["audio_paths"]:
+    total = len(state["audio_paths"])
+    for read, path in enumerate(state["audio_paths"]):
+        shelf.music_step(read, total)
         if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
             break
         if not _inside(folder.path, path):
@@ -51,6 +54,7 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
         iid = shelf.ids.of("t_", sl.path_key(path))
         found.append((song, sl.Item(iid, path, folder.fid, "song", sl._words(song.title),
                                     picture=picture)))
+    shelf.music_step(total, total)
     return found
 
 
@@ -97,7 +101,9 @@ def _need(api: Any, dev: Any) -> tuple[sl.Shelf, sl.Snapshot]:
         raise ApiError(404, "not_found", "music is not shared")
     shelf, snap, _ = sl._need(api, dev)
     if snap.music is None:
-        raise ApiError(503, "starting", "reading the music folders", headers={"Retry-After": "2"})
+        # The settings switch is already visible to /info. The worker may
+        # still be finishing a video scan before it sees the new setting.
+        snap = replace(snap, walking=True, music=Index(shelf.ids, []))
     return shelf, snap
 
 
@@ -224,7 +230,9 @@ def listing(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, kind: str, q: dict[str
     version = version_of([snap.version, revision, kind, mode, wanted, order, *words])
     start = read_cursor(q.get("cursor"), version)
     end = start + page_limit(q)
-    return {"items": rows[start:end], "total": len(rows), "walking": snap.walking,
+    scan_state = shelf.music_status(snap)
+    return {"items": rows[start:end], "total": len(rows), "walking": scan_state["walking"],
+            "scan": scan_state,
             "next": make_cursor(version, end) if end < len(rows) else None}
 
 
@@ -251,7 +259,10 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
     h._need(dev, "watch")
     shelf, snap = _need(h.api, dev)
     bits = rest.split("/")
-    if rest in SORTS and method == "GET":
+    if rest == "status":
+        h._only(method, "GET")
+        h._send(200, shelf.music_status(snap))
+    elif rest in SORTS and method == "GET":
         h._send(200, listing(shelf, snap, dev, rest, q))
     elif bits[0] == "playlists" and len(bits) in (1, 2) and bits[-1]:
         if len(bits) == 1:

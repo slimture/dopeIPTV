@@ -47,7 +47,20 @@ const { chromium } = require('playwright');
         {device:"Mac", kind:"desktop", since:240, client:"2001:db8::1", bytes:100000000}]}],
       readers:[{device:"Tablet", kind:"tablet", type:"library", client:"192.0.2.3", since:1, bytes:1}]});
     const watch = document.getElementById("watch");
+    const lib = {walking:true, films:1, series:2, videos:0,
+      music:{walking:true, folder:2, folders:3, read:25, total:100}};
+    showLibrary(lib);
+    const bar = document.getElementById("musicProgress"), line = document.getElementById("musicCounts");
+    const scanning = !bar.hidden && bar.value === 25 && bar.max === 100 &&
+      line.textContent.includes("2/3") && line.textContent.includes("25/100") &&
+      document.getElementById("sLibrary").scrollWidth <= document.getElementById("sLibrary").clientWidth;
+    lib.walking = false;
+    lib.music = {walking:false, tracks:220, albums:10, artists:1};
+    showLibrary(lib);
+    const ready = bar.hidden && line.textContent.includes("220") && line.textContent.includes("10");
+    showLibrary(null);
     return {text:watch.textContent, count:watch.querySelectorAll(".viewer").length,
+      library:scanning && ready && document.getElementById("sLibrary").hidden,
       safe:!watch.querySelector("img"), total:document.getElementById("sentTotal").textContent,
       fits:watch.scrollWidth <= watch.clientWidth};
   });
@@ -91,6 +104,7 @@ def test_a_stacked_setting_keeps_its_words_as_tall_as_they_are(tmp_path):
     assert got["height"] < 80, got
     assert 0 <= got["gap"] < 30, got
     view = got["view"]
+    assert view["library"], view
     assert view["count"] == 3 and view["safe"] and view["fits"], view
     assert "My <img> phone" in view["text"] and "Mac" in view["text"]
     assert "GB" in view["text"] and "100 MB" in view["text"] and "TB" in view["total"]

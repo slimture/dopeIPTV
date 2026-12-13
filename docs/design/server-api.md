@@ -2963,6 +2963,29 @@ redirects to fetch a cover or sound. Never log playback URLs.
 
 ### 20.2 Catalogue and covers
 
+- `GET /status` returns the music scan, also available as the optional
+  `scan` object on catalogue pages. It has the same access checks as
+  albums and needs no viewer. Example while reading the second folder:
+
+  ```json
+  {"walking":true,"ready":false,"failed":false,"limited":false,"folder":2,"folders":3,
+   "read":25,"total":100,"artists":3,"albums":5,"tracks":51}
+  ```
+
+  `folder` is one-based within the folders being scanned this time.
+  `read` and `total` count files examined in the current folder and
+  files to examine there. Show a search message when the total is zero.
+  The three catalogue counts describe what can be browsed already.
+  A rescan can keep the previous catalogue available. No paths are sent.
+  When `walking` is true, keep visible results and refresh status every
+  2–3 seconds while the music screen is visible. Once it stops, reload
+  from the first page. `failed` means the scan was incomplete, for
+  example because a share was inaccessible. If `limited` is true the
+  file or directory cap cut the scan short. Suggest sharing smaller
+  folders separately and keep the available tracks. A complete empty catalogue
+  has `ready: true` and `tracks: 0`. On older servers without `scan` use
+  the page's `walking` flag. For a 503 with code `starting`, respect
+  `Retry-After` and retry the request while the screen remains visible.
 - `GET /artists`, `GET /albums`, `GET /tracks`, `GET /playlists`.
 - All four return `{"items":[], "total":0, "next":null, "walking":false}`.
   Use `limit` (1–500, default 100), the opaque `cursor` from `next` or

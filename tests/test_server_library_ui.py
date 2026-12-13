@@ -5,9 +5,10 @@ removed, and what the server found said in a line."""
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QLabel, QProgressBar
 
 from dopeiptv import i18n
 from dopeiptv.services import home_server as hs
@@ -109,6 +110,28 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     lib.rows.lines()[0].remove.click()
     app.processEvents()
     assert not lib.rows.isVisibleTo(page)
+    shell.close()
+
+
+def test_music_progress_and_totals_on_the_server_computer(app, tmp_path):
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true", sl.K_ON: "true",
+                                sl.K_FOLDERS: sl.folders_text([sl.Shared(str(tmp_path), False)]),
+                                sl.K_MUSIC: "true"})
+    scan = {"walking": True, "folder": 2, "folders": 3, "read": 25, "total": 100}
+    shelf = SimpleNamespace(summary=lambda: {"on": True, "walking": scan["walking"], "music": scan})
+    home = SimpleNamespace(api=SimpleNamespace(library=shelf, router_state=lambda: None))
+    page, commit, _, shell = _card(settings, win_extra={"_home": home})
+    shell.show()
+    app.processEvents()
+    bar = next(b for b in page.findChildren(QProgressBar) if b.accessibleName() == "Music")
+    label = bar.parentWidget().findChild(QLabel)
+    assert bar.isVisibleTo(page) and bar.value() == 25 and bar.maximum() == 100
+    assert "2/3" in label.text() and "25/100" in label.text()
+    scan.update(walking=False, failed=False, tracks=220, albums=10, artists=1)
+    commit.library.switch.setChecked(False)
+    commit.library.switch.setChecked(True)
+    assert not bar.isVisibleTo(page)
+    assert label.text() == "1 artist · 10 albums · 220 songs"
     shell.close()
 
 

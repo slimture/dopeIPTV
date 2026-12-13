@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 from urllib.parse import urljoin
 
 import pytest
@@ -15,6 +16,81 @@ from tests.test_server_library import PNG, _get, _share, _walked
 
 served = base.served
 ROOT = "/api/v1/music/"
+
+
+def test_enable_music_in_an_existing_share_while_reading_tags(served, tmp_path, monkeypatch):
+    """A phone can open Music as soon as the server advertises it."""
+    from dopeiptv.core import audiotags
+    home, api, host, settings = served
+    folder = tmp_path / "Already shared"
+    folder.mkdir()
+    (folder / "video.mkv").write_bytes(b"movie")
+    for i in range(3):
+        (folder / f"{i}.flac").write_bytes(b"fLaC")
+    _share(settings, (folder, False))
+    _walked(api)
+    phone = Client(api, _pair(api)[0])
+    reading = threading.Event()
+    release = threading.Event()
+
+    def probe(path):
+        if path.endswith("1.flac"):
+            reading.set()
+            assert release.wait(10)
+        return audiotags.Probe({"artist": "Test"})
+
+    monkeypatch.setattr(audiotags, "probe", probe)
+    settings.setValue(sl.K_MUSIC, "true")
+    api.library.look()
+    try:
+        assert reading.wait(5)
+        assert "music" in phone.call("GET", "/api/v1/info")[2]["capabilities"]
+        status, _, page = phone.call("GET", ROOT + "albums")
+        assert status == 200 and page["walking"], page
+        assert page["scan"]["read"] == 1 and page["scan"]["total"] == 3
+        assert page["scan"] == phone.call("GET", ROOT + "status")[2]
+        assert page["scan"] == home.status("http://127.0.0.1:3675")["library"]["music"]
+        assert str(tmp_path) not in str(page)
+    finally:
+        release.set()
+    _walked(api, lambda s: s.music and len(s.music.files) == 3)
+    page = phone.call("GET", ROOT + "tracks")[2]
+    assert not page["walking"] and page["total"] == 3
+    assert page["scan"]["ready"] and page["scan"]["albums"] == page["scan"]["artists"] == 1
+    assert page["scan"]["tracks"] == 3
+    before = api.library.snapshot().version
+    folder.rename(tmp_path / "Offline")
+    _walked(api, lambda s: s.version != before)
+    missing = phone.call("GET", ROOT + "status")[2]
+    assert missing["failed"] and not missing["walking"] and not missing["ready"]
+    assert not missing["tracks"]
+    folder.mkdir()
+    before = api.library.snapshot().version
+    _walked(api, lambda s: s.version != before)
+    empty = phone.call("GET", ROOT + "status")[2]
+    assert empty["ready"] and not empty["tracks"] and not empty["failed"]
+
+
+def test_music_scan_cut_short_is_not_an_empty_or_complete_library(served, tmp_path, monkeypatch):
+    from dopeiptv.core import library
+    _, api, _, settings = served
+    root = tmp_path / "Collection"
+    album = root / "Album"
+    album.mkdir(parents=True)
+    (root / "First.flac").write_bytes(b"fLaC")
+    (album / "Second.flac").write_bytes(b"fLaC")
+    monkeypatch.setattr(library, "FILES_MAX", 1)
+    settings.setValue(sl.K_MUSIC, "true")
+    _share(settings, (root, False))
+    _walked(api, lambda s: s.music and len(s.music.files) == 1)
+    phone = Client(api, _pair(api)[0])
+    scan = phone.call("GET", ROOT + "albums")[2]["scan"]
+    assert scan["failed"] and scan["limited"] and not scan["ready"] and not scan["walking"]
+    assert scan["tracks"] == 1
+    monkeypatch.setattr(library, "FILES_MAX", 10)
+    _walked(api, lambda s: s.music and len(s.music.files) == 2)
+    scan = phone.call("GET", ROOT + "status")[2]
+    assert scan["ready"] and not scan["limited"] and not scan["failed"]
 
 
 @pytest.fixture
@@ -46,6 +122,8 @@ def test_music_catalogue_and_private_folders(songs):
     kids = Client(api, _pair(api, kids=True)[0])
     assert "music" not in kids.call("GET", "/api/v1/info")[2]["capabilities"]
     assert kids.call("GET", ROOT + "tracks")[0] == 404
+    assert kids.call("GET", ROOT + "status")[0] == 404
+    assert c.call("GET", ROOT + "status", token="")[0] == 401
     one = c.call("GET", ROOT + "artists")[2]["items"][0]
     album = c.call("GET", ROOT + "albums?artist=" + one["id"])[2]["items"][0]
     assert album["tracks"] == 3 and album["title"] == "Record"
@@ -76,6 +154,7 @@ def test_music_catalogue_and_private_folders(songs):
     assert _get(api, c.token, play["url"])[0] == 404
     settings.setValue(sl.K_MUSIC, "false")
     assert c.call("GET", ROOT + "albums")[0] == 404
+    assert c.call("GET", ROOT + "status")[0] == 404
 
 
 def test_music_lists_belong_to_the_chosen_server_viewer(songs):

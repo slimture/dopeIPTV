@@ -1563,6 +1563,9 @@ class HomeServer:
         st = self.restream.status()
         st["sent_bytes"] = self.media_traffic.sent()
         st["readers"] = self.media_traffic.readers()
+        shelf = getattr(self.api, "library", None)
+        if shelf is not None and shelf.on:
+            st["library"] = shelf.summary()
         # A channel served from the player uses one tuner, however many
         # clients join it. The pool excludes it from its own connections.
         st["in_use"] += sum(1 for ch in st["channels"] if ch["shared"])

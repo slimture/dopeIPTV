@@ -49,6 +49,10 @@ from .phone_page import _js_literal, _sha, css_vars
 #: The words the page shows (i18n keys, as the server passes them).
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
          "srv_traffic", "srv_desktop", "srv_phone", "srv_tablet", "srv_join_media",
+         "srv_lib_card", "srv_lib_found", "srv_lib_walking", "music_walking", "set_card_folder",
+         "music_songs", "music_count_songs", "music_count_songs_one", "music_count_albums",
+         "music_count_albums_one", "music_count_artists", "music_count_artists_one",
+         "srv_music_empty", "srv_music_failed", "srv_music_limited",
          "nav_movies", "nav_series", "nav_local",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
@@ -159,6 +163,13 @@ _HTML = """<!doctype html>
     <div class="card" id="watch"></div>
   </section>
   <section id="sRec" hidden><h2 id="hRec"></h2><div class="card" id="recs"></div></section>
+  <section id="sLibrary" hidden><h2 id="hLibrary"></h2>
+    <div class="card"><div class="row col">
+      <small id="videoCounts"></small>
+      <span id="musicCounts" role="status" hidden></span>
+      <progress id="musicProgress" aria-labelledby="musicCounts" hidden></progress>
+    </div></div>
+  </section>
   <section id="sConnect"><h2 id="hAddr"></h2>
     <div class="tiles">
       <button class="tile" type="button" data-panel="pApp" aria-expanded="false" aria-controls="pApp"><span class="ic" data-icon="app"></span><span class="tt"><span class="head"><b id="lApp"></b><span class="badge" id="lRecommended"></span></span><small id="lAppSub"></small></span></button>
@@ -349,6 +360,7 @@ label.check input{accent-color:var(--accent);width:18px;height:18px}
 .prog{margin-top:4px;font-size:14px;color:var(--text2)}
 .bar{height:4px;border-radius:2px;background:var(--btn);margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
+#musicProgress{width:100%;height:6px;accent-color:var(--accent)}
 /* Connect a player: tiles, one panel open under them */
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
 .tile{font:inherit;color:var(--text);text-align:start;border:0;cursor:pointer;background:var(--pane);
@@ -581,7 +593,37 @@ function viewer(v, direct) {
   }
   return line;
 }
+function showLibrary(lib) {
+  $("sLibrary").hidden = !lib;
+  if (!lib) return;
+  $("hLibrary").textContent = W.srv_lib_card;
+  $("videoCounts").textContent = fill(lib.walking ? W.srv_lib_walking : W.srv_lib_found, lib);
+  const m = lib.music, line = $("musicCounts"), bar = $("musicProgress");
+  line.hidden = !m;
+  bar.hidden = !(m && m.walking && m.total);
+  if (!m) return;
+  const words = [];
+  if (m.walking) {
+    words.push(W.music_walking);
+    if (m.folders > 1) words.push(W.set_card_folder + " " + m.folder + "/" + m.folders);
+    if (m.total) {
+      words.push(W.music_songs + " " + m.read + "/" + m.total);
+      bar.max = m.total;
+      bar.value = m.read;
+    }
+  } else {
+    if (m.tracks) {
+      for (const [k, n] of [["artists", m.artists], ["albums", m.albums], ["songs", m.tracks]]) {
+        words.push(fill(W["music_count_" + k + (n === 1 ? "_one" : "")], {n}));
+      }
+    } else if (!m.failed) words.push(W.srv_music_empty);
+    if (m.failed) words.push(m.limited ? W.srv_music_limited : W.srv_music_failed);
+  }
+  const text = words.join(" · ");
+  if (line.textContent !== text) line.textContent = text;
+}
 function showStatus(st) {
+  showLibrary(st.library);
   const busy = st.in_use > 0;
   $("usage").textContent = fill(W.srv_in_use, {n: st.in_use, total: st.tuners});
   $("usage").classList.toggle("busy", busy);

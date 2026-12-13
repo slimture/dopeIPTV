@@ -16,7 +16,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFontMetrics, QPainter
 from PyQt6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QCheckBox, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ..i18n import tr
@@ -41,6 +41,23 @@ def state_text(st: dict[str, Any] | None, shared: int) -> str:
     if st.get("walking"):
         return tr("srv_lib_walking", **counts)
     return tr("srv_lib_found", **counts)
+
+
+def music_text(scan: dict[str, Any]) -> str:
+    if scan["walking"]:
+        steps = [tr("music_walking")]
+        if scan["folders"] > 1:
+            steps.append(f"{tr('set_card_folder')} {scan['folder']}/{scan['folders']}")
+        if scan["total"]:
+            steps.append(f"{tr('music_songs')} {scan['read']}/{scan['total']}")
+        return " · ".join(steps)
+    problem = tr("srv_music_limited" if scan.get("limited") else "srv_music_failed") if scan["failed"] else ""
+    if not scan["tracks"]:
+        return problem or tr("srv_music_empty")
+    counts = [tr("music_count_" + key + ("_one" if n == 1 else ""), n=n)
+              for key, n in (("artists", scan["artists"]), ("albums", scan["albums"]),
+                             ("songs", scan["tracks"]))]
+    return " · ".join(counts) + ("\n" + problem if problem else "")
 
 
 class _PathLabel(QLabel):
@@ -186,6 +203,14 @@ def card(ctx: SettingsContext, page: Any,
     music.toggled.connect(lambda _on: soon())
     c.shown_if(c.row(tr("srv_music"), music, tr("srv_music_hint"), search="music audio flac"),
                sharing)
+    counts = c.note("")
+    progress = QProgressBar(objectName="EpgBar")
+    progress.setAccessibleName(tr("nav_music"))
+    progress.setTextVisible(False)
+    progress.setFixedHeight(4)
+    counts.parentWidget().layout().addWidget(progress)
+    progress.hide()
+    c.shown_if(counts.parentWidget(), lambda: sharing() and music.isChecked() and bool(counts.text()))
     c.shown_if(said.parentWidget(), lambda: sharing() and bool(said.text()))
     c.shown_if(add_row, sharing)
     limits = {}
@@ -206,6 +231,7 @@ def card(ctx: SettingsContext, page: Any,
         if sip.isdeleted(state):
             return
         text = ""
+        scan = None
         if sharing():
             api = api_of()
             shelf = getattr(api, "library", None)
@@ -218,9 +244,20 @@ def card(ctx: SettingsContext, page: Any,
             if [(f.path, f.kids) for f in stored] != [(f.path, f.kids) for f in rows.folders]:
                 st = None
             text = state_text(st, len(rows.folders))
-        if state.text() != text:
+            if st and music.isChecked():
+                scan = st.get("music")
+        words = music_text(scan) if scan else ""
+        if scan and scan["walking"] and scan["total"]:
+            progress.setRange(0, scan["total"])
+            progress.setValue(scan["read"])
+            progress.show()
+        else:
+            progress.hide()
+        if state.text() != text or counts.text() != words:
             state.setText(text)
+            counts.setText(words)
             c.refresh()
+    music.toggled.connect(lambda _on: state_words())
     look = QTimer(state)
     look.setInterval(LOOK_MS)
     look.timeout.connect(state_words)

@@ -439,6 +439,12 @@ class Shelf:
         self._walked: dict[str, tuple[float, list[Item], list[Series], list[Item]]] = {}
         self._songs: dict[str, list[Any]] = {}
         self._share_music = False
+        # A scan can spend minutes inside one folder. Readers get counters
+        # without touching the disk or waiting on the indexing thread.
+        self._music_step = (0, 0, 0, 0)
+        self._unreadable: set[str] = set()
+        self._limited: set[str] = set()
+        self._walk_failed = False
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
         self.posters: OrderedDict[str, bytes | None] = OrderedDict()
@@ -478,9 +484,30 @@ class Shelf:
         """What Settings says of it: whether anything is shared, whether a
         walk goes on, how many folders, films, series and other videos."""
         snap = self._snap
-        return {"on": self.on, "walking": snap.walking, "folders": len(snap.folders),
-                "films": len(snap.films), "series": len(snap.series),
-                "videos": len(snap.videos)}
+        result: dict[str, Any] = {
+            "on": self.on, "walking": snap.walking and not self._walk_failed,
+            "folders": len(snap.folders), "films": len(snap.films),
+            "series": len(snap.series), "videos": len(snap.videos)}
+        if self._share_music:
+            result["music"] = self.music_status(snap)
+        return result
+
+    def music_status(self, snap: Snapshot) -> dict[str, Any]:
+        """Only numbers from the index. No paths or metadata on the admin page."""
+        folder, folders, read, total = self._music_step
+        walking = (snap.walking or snap.music is None) and not self._walk_failed
+        limited = bool(self._limited)
+        failed = self._walk_failed or bool(self._unreadable) or limited
+        rows = snap.music.rows if snap.music is not None else {}
+        return {"walking": walking, "ready": not walking and not failed, "failed": failed,
+                "limited": limited,
+                "folder": folder, "folders": folders, "read": read, "total": total,
+                "tracks": len(rows.get("tracks", ())), "artists": len(rows.get("artists", ())),
+                "albums": len(rows.get("albums", ()))}
+
+    def music_step(self, read: int, total: int) -> None:
+        folder, folders, _, _ = self._music_step
+        self._music_step = (folder, folders, read, total)
 
     # -- its thread ------------------------------------------------------------------------
     def wanted(self) -> list[Shared]:
@@ -508,6 +535,8 @@ class Shelf:
             try:
                 self._tick()
             except Exception as e:  # noqa: BLE001 - never takes the server down
+                self._walk_failed = True
+                self._rescan = True
                 log.warning("server: the library's walk stopped (%s)", type(e).__name__)
             self._wake.wait(LOOK_S)
             self._wake.clear()
@@ -526,27 +555,34 @@ class Shelf:
         if share_music != self._share_music:
             self._share_music = share_music
             self._songs.clear()
+            self._unreadable.clear()
+            self._limited.clear()
             rescan = True
         folders = [self._folder_of(sh) for sh in want]
         keep = {f.fid for f in folders}
+        self._unreadable.intersection_update(keep)
+        self._limited.intersection_update(keep)
         for fid in [k for k in self._walked if k not in keep]:
             del self._walked[fid]
             self._songs.pop(fid, None)
-        changed = [f.fid for f in folders] != [f.fid for f in self._snap.folders] \
-            or [f.kids for f in folders] != [f.kids for f in self._snap.folders]
         now = self._clock()
         due = [f for f in folders
                if rescan or f.fid not in self._walked
                or now - self._walked[f.fid][0] > REWALK_S]
-        if changed or not due:
-            self._publish(folders, walking=bool(due))
-        for f in due:
+        self._walk_failed = False
+        self._music_step = (1 if due else 0, len(due), 0, 0)
+        # Also announce a refresh of unchanged folders (e.g. enabling Music
+        # on an existing share) before the first potentially slow disk read.
+        self._publish(folders, walking=bool(due))
+        for i, f in enumerate(due, 1):
+            self._music_step = (i, len(due), 0, 0)
             if self._stop.is_set():
                 return
             got = self._walk(f)
             if got is not None:
                 self._walked[f.fid] = (self._clock(), *got)
             self._publish(folders, walking=f is not due[-1])
+        self._music_step = (0, 0, 0, 0)
         if due:
             log.info("server: the library walked - %d folder(s), %d film(s), %d series, "
                      "%d video(s)", len(folders), len(self._snap.films),
@@ -554,16 +590,22 @@ class Shelf:
 
     def _walk(self, folder: Folder) -> tuple[list[Item], list[Series], list[Item]] | None:
         self._songs.pop(folder.fid, None)
+        self._unreadable.discard(folder.fid)
+        self._limited.discard(folder.fid)
         if not os.path.isdir(folder.path):
+            self._unreadable.add(folder.fid)
             return [], [], []
         state = library.new_walk(folder.path)
         if self._share_music:
             state["audio_paths"] = []
+            state["walker"] = os.walk(folder.path, onerror=lambda _e: self._unreadable.add(folder.fid))
         audio = library.AUDIO_EXTS
         while not self._stop.is_set():
-            finished, _cut = library.walk_slice(state, seconds=1.0,
-                                                media_exts=library.VIDEO_EXTS + audio)
+            finished, cut = library.walk_slice(state, seconds=1.0,
+                                               media_exts=library.VIDEO_EXTS + audio)
             if finished:
+                if cut and self._share_music:
+                    self._limited.add(folder.fid)
                 break
         if self._stop.is_set():
             return None
