@@ -198,10 +198,13 @@
     p.style.setProperty("--fy", (y * 100).toFixed(2) + "%");
     p.style.setProperty("--fw", (w * 100).toFixed(2) + "%");
     p.style.setProperty("--fh", (h * 100).toFixed(2) + "%");
-    p.style.setProperty("--fz", (1.04 + 0.04 * (1 - Math.min(1, Math.max(w, h) * 2))).toFixed(3));
+    // Anchor near-edge controls to their side so the highlight stays in frame.
+    var anchor = function (v) { return Math.min(100, Math.max(0, (v - 0.25) * 200)) + "%"; };
+    p.style.setProperty("--origin", anchor(x) + " " + anchor(y));
+    p.style.setProperty("--fz", (1.04 + 0.10 * (1 - Math.min(1, Math.max(w, h)))).toFixed(3));
   });
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var DUR = 8000, cur = -1, timer = null, auto = true, inView = false;
+  var DUR = reduce ? 8000 : 12000, cur = -1, timer = null, auto = true, inView = false;
   fxp.style.setProperty("--dur", DUR + "ms");
   // What holds it: the pointer on the picture, the keyboard in the tabs, a
   // tab in the background. Each its own, so one ending does not end another.
@@ -271,7 +274,12 @@
       t.setAttribute("aria-selected", on ? "true" : "false");
       t.tabIndex = on ? 0 : -1;
     });
-    [].forEach.call(scenes, function (sc) { sc.classList.toggle("on", sc.getAttribute("data-k") === k); });
+    [].forEach.call(scenes, function (sc) {
+      var on = sc.getAttribute("data-k") === k;
+      // Pause the outgoing picture in place if a tab interrupts the zoom.
+      sc.classList.toggle("leaving", !on && sc.classList.contains("on"));
+      sc.classList.toggle("on", on);
+    });
     panel.setAttribute("aria-labelledby", tabs[i].id);
     // Read out what the visitor picked, not every step the slideshow takes.
     cap.setAttribute("aria-live", user ? "polite" : "off");

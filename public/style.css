@@ -1761,7 +1761,7 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    line of text at a time. It steps on by itself every few seconds (a thin
    bar fills under the current tab) until the visitor picks one. Each scene
    is a picture of the app in the reader's language (render.jq fx), which
-   holds a fixed crop while a soft ring marks the feature. The
+   starts and ends with the whole window in view. A soft ring marks the feature. The
    scene drawn with CSS under it is what shows without the picture. */
 .fxp { --fade: .55s; display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 44px;
   align-items: start; max-width: 1180px; margin: 8px auto 0; }
@@ -1792,24 +1792,31 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 .sc { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity var(--fade) ease, visibility 0s var(--fade); }
 .sc.on { opacity: 1; visibility: visible; transition: opacity var(--fade) ease; }
 .sc-music > .ic { position: absolute; inset: 30%; width: 40%; height: 40%; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
-.sc > .fx-pic { position: absolute; inset: 0; z-index: 1; background: #0b0b0e;
-  transform-origin: var(--fx, 50%) var(--fy, 50%); }
+.sc > .fx-pic { position: absolute; inset: 3%; z-index: 1; background: #0b0b0e;
+  transform-origin: var(--origin, 50% 50%); }
 .sc > .fx-pic ~ * { display: none; }
-.fx-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* Use one fixed crop per feature. Cross-fade only the parent scenes, so
-   even small text stays on the same pixels for the entire transition. */
+.fx-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Scale a single composited layer with the highlight and picture together.
+   The overview holds still throughout both fades. */
 @media (prefers-reduced-motion: no-preference) {
-  .sc > .fx-pic { transform: scale(var(--fz, 1.05)); }
+  .fxp.in-view .sc:is(.on, .leaving) > .fx-pic[data-x] {
+    will-change: transform;
+    animation: fx-zoom var(--dur) ease-in-out both;
+  }
+  @keyframes fx-zoom {
+    0%, 12%, 90%, 100% { transform: translateZ(0) scale(1); }
+    44%, 58% { transform: translateZ(0) scale(var(--fz)); }
+  }
 }
 .fx-spot { position: absolute; left: var(--fx, 50%); top: var(--fy, 50%); width: calc(var(--fw, 0%) + 18px);
   height: calc(var(--fh, 0%) + 14px); min-width: 48px; min-height: 34px; border-radius: 14px; pointer-events: none;
   transform: translate(-50%, -50%); opacity: 0;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 8px color-mix(in srgb, var(--accent) 26%, transparent); }
-.fxp.in-view .sc.on .fx-spot { animation: fx-ring var(--dur) ease; }
+.fxp.in-view .sc:is(.on, .leaving) .fx-spot { animation: fx-ring var(--dur) ease; }
 @keyframes fx-ring { 8%, 100% { opacity: 0; } 18%, 82% { opacity: 1; } }
 .fxp-stage:has(.fx-pic) { cursor: zoom-in; }
 @media (prefers-reduced-motion: reduce) {
-  .fxp.in-view .sc.on .fx-spot { animation: none; opacity: 1; }
+  .fxp.in-view .sc:is(.on, .leaving) .fx-spot { animation: none; opacity: 1; }
 }
 .sc .h1 { background: linear-gradient(135deg, #3b6fd8, #17244a); }
 .sc .h2 { background: linear-gradient(135deg, #d0573f, #43191a); }
