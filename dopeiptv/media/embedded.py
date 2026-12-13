@@ -2943,16 +2943,21 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         cur_style = self._vis_style_get()
         # Now playing - the cover, the song and its words - in the picture's
         # place (the window's choice, media/now_playing.py), or a visualiser.
-        cover_on = self._cover_on_get()
+        song = self.now_playing()
+        music = bool(song and song.music)
+        # Older settings can have both choices off. Music always has a
+        # player, with the cover as the fallback.
+        cover_on = self._cover_on_get() or (music and not self._vis_on_get())
         if callable(self.cover_choose):
             cover = vis.addAction(tr("np_cover_words"))
             cover.setCheckable(True)
             cover.setChecked(cover_on)
             cover.triggered.connect(lambda: self.cover_choose(True))
-        off = vis.addAction(tr("vis_off"))
-        off.setCheckable(True)
-        off.setChecked(not cover_on and not self._vis_on_get())
-        off.triggered.connect(lambda: self._vis_pick(None))
+        if not music:
+            off = vis.addAction(tr("vis_off"))
+            off.setCheckable(True)
+            off.setChecked(not cover_on and not self._vis_on_get())
+            off.triggered.connect(lambda: self._vis_pick(None))
         vis.addSeparator()
         for style in self.VIS_STYLES:
             a = vis.addAction(tr(f"vis_style_{style}"))

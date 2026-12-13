@@ -52,7 +52,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_lib_card", "srv_lib_found", "srv_lib_walking", "music_walking", "set_card_folder",
          "music_songs", "music_count_songs", "music_count_songs_one", "music_count_albums",
          "music_count_albums_one", "music_count_artists", "music_count_artists_one",
-         "srv_music_empty", "srv_music_failed", "srv_music_limited",
+         "srv_music_empty", "srv_music_failed", "srv_music_limited", "srv_video_limited",
          "nav_movies", "nav_series", "nav_local",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
@@ -598,6 +598,7 @@ function showLibrary(lib) {
   if (!lib) return;
   $("hLibrary").textContent = W.srv_lib_card;
   $("videoCounts").textContent = fill(lib.walking ? W.srv_lib_walking : W.srv_lib_found, lib);
+  if (!lib.walking && lib.video_limited) $("videoCounts").textContent += " · " + W.srv_video_limited;
   const m = lib.music, line = $("musicCounts"), bar = $("musicProgress");
   line.hidden = !m;
   bar.hidden = !(m && m.walking && m.total);

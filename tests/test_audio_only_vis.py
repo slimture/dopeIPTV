@@ -134,7 +134,7 @@ class _Core(dict):
         super().__setitem__(key, value)
 
 
-def _real_set_visualiser(on, style, playing, before=(False, "")):
+def _real_set_visualiser(on, style, playing, before=(False, ""), song=False):
     from dopeiptv.media.embedded import EmbeddedPlayer
 
     class _Video:
@@ -147,8 +147,21 @@ def _real_set_visualiser(on, style, playing, before=(False, "")):
         set_visualiser = EmbeddedPlayer.set_visualiser
 
     p = _P()
+    if song:
+        from types import SimpleNamespace
+        p._np_card = SimpleNamespace(showing=SimpleNamespace(music=True))
+        p._np_place = lambda: None
+        p.video.mpv.aid = False
     p.set_visualiser(on, style, playing=playing)
     return p.video.mpv.writes
+
+
+def test_returning_to_the_cover_gives_the_song_its_audio_track_back():
+    before = (True, "wave")
+    assert _real_set_visualiser(False, "wave", True, before, song=True) == [
+        ("lavfi-complex", ""), ("file-local-options/aid", "no"), ("file-local-options/aid", 1)]
+    # Moving on to a video must not select any of its tracks.
+    assert _real_set_visualiser(False, "wave", False, before, song=True) == [("lavfi-complex", "")]
 
 
 def test_put_up_while_playing_starts_the_sound_where_it_is_for_that_file():

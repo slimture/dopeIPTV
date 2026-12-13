@@ -467,6 +467,8 @@ SETTINGS_DENY = frozenset({
     "nerd_server_library",
     "nerd_server_library_folders",
     "nerd_server_library_music",
+    "nerd_server_library_video_limit",
+    "nerd_server_library_track_limit",
     "nerd_server_library_convert",
     "nerd_server_library_remux",
     # Whether the server starts with this computer: what the desktop's

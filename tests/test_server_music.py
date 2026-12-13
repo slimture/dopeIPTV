@@ -106,15 +106,17 @@ def test_enable_music_in_an_existing_share_while_reading_tags(served, tmp_path, 
     assert empty["ready"] and not empty["tracks"] and not empty["failed"]
 
 
-def test_music_scan_cut_short_is_not_an_empty_or_complete_library(served, tmp_path, monkeypatch):
-    from dopeiptv.core import library
+def test_music_scan_cut_short_is_not_an_empty_or_complete_library(served, tmp_path):
     _, api, _, settings = served
     root = tmp_path / "Collection"
     album = root / "Album"
     album.mkdir(parents=True)
     (root / "First.flac").write_bytes(b"fLaC")
     (album / "Second.flac").write_bytes(b"fLaC")
-    monkeypatch.setattr(library, "FILES_MAX", 1)
+    settings.setValue(sl.K_TRACK_LIMIT, "1")
+    settings.setValue(sl.K_VIDEO_LIMIT, "1")
+    (root / "First.mp4").write_bytes(b"movie")
+    (root / "Second.mp4").write_bytes(b"movie")
     settings.setValue(sl.K_MUSIC, "true")
     _share(settings, (root, False))
     _walked(api, lambda s: s.music and len(s.music.files) == 1)
@@ -122,10 +124,26 @@ def test_music_scan_cut_short_is_not_an_empty_or_complete_library(served, tmp_pa
     scan = phone.call("GET", ROOT + "albums")[2]["scan"]
     assert scan["failed"] and scan["limited"] and not scan["ready"] and not scan["walking"]
     assert scan["tracks"] == 1
-    monkeypatch.setattr(library, "FILES_MAX", 10)
+    assert api.library.summary()["video_limited"]
+    settings.setValue(sl.K_TRACK_LIMIT, "10")
     _walked(api, lambda s: s.music and len(s.music.files) == 2)
     scan = phone.call("GET", ROOT + "status")[2]
     assert scan["ready"] and not scan["limited"] and not scan["failed"]
+    assert api.library.summary()["video_limited"]
+    settings.setValue(sl.K_VIDEO_LIMIT, "2")
+    _walked(api, lambda s: s.music and not api.library.summary().get("video_limited"))
+    assert not api.library.summary().get("video_limited")
+
+
+def test_server_walk_counts_songs_and_videos_separately_even_in_one_large_folder(tmp_path):
+    from dopeiptv.core import library
+    state = library.new_walk(str(tmp_path))
+    state["audio_paths"] = []
+    names = [f"song{i}.flac" for i in range(100_001)] + ["video.mp4", "video2.mp4"]
+    state["walker"] = iter([(str(tmp_path), [], names)])
+    assert library.walk_slice(state, clock=lambda: 0, server_limits=(2, 100_000)) == (True, False)
+    assert state["files"] == 100_002 and len(state["audio_paths"]) == 100_000
+    assert state["music_limited"] and not state.get("video_limited")
 
 
 @pytest.fixture
@@ -259,6 +277,33 @@ def test_stars_share_only_visible_songs_with_the_chosen_profile(songs):
     assert json.loads(settings.value(key)) == [local, "f" * 32]
     settings.setValue(sl.K_MUSIC, "false")
     assert c.call("GET", path)[0] == 404
+
+
+def test_legacy_phone_stars_and_desktop_favorites_share_a_single_profile(songs):
+    _, c, settings, folder = songs
+    assert c.call("PUT", "/api/v1/viewer", {"profile": "me"})[0] == 200
+    stars = profiles.stored_key(music_lists.STARS, "me")
+    lists = profiles.stored_key(music_lists.LISTS, "me")
+    one = music_lists.song_id(str(folder / "01 One.flac"))
+    ids = {r["title"]: r["id"] for r in c.call("GET", ROOT + "tracks")[2]["items"]}
+    hidden = "f" * 32
+    settings.setValue(stars, json.dumps([hidden]))
+    path = ROOT + "playlists"
+    spec = {"name": "Star", "tracks": [ids["Two"]]}
+    status, _, row = c.call("POST", path, spec)
+    assert status == 201
+    assert c.call("GET", ROOT + "favorites")[2]["tracks"] == [ids["Two"]]
+    assert music_lists.set_star(settings, stars, one, True, lists)
+    assert c.call("GET", ROOT + "favorites")[2]["tracks"] == [ids["One"], ids["Two"]]
+    put = path + "/" + row["id"]
+    assert c.call("PUT", put, dict(spec, revision=row["revision"]))[0] == 409
+    row = c.call("GET", path)[2]["items"][0]
+    assert row["tracks"] == 2
+    assert c.call("PUT", put, dict(spec, revision=row["revision"]))[0] == 200
+    assert c.call("DELETE", ROOT + "favorites/" + ids["Two"])[0] == 200
+    assert c.call("GET", ROOT + "favorites")[2]["tracks"] == []
+    assert json.loads(settings.value(stars)) == [hidden]
+    assert json.loads(settings.value(lists)) == {"Star": []}
 
 
 def test_music_lists_belong_to_the_chosen_server_viewer(songs):

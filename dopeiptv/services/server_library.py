@@ -10,14 +10,13 @@ computer's alone - never synced, never in a backup: its own folders),
 and then only the folders they chose (``K_FOLDERS``: at most
 ``FOLDERS_MAX``, each an absolute path of a folder here - never a disk's or
 the system's root -, each with "also for kids", off), or for one run the
-folders ``dopeiptv --server --library DIR`` names. Of them only video files
-(core/library.VIDEO_EXTS) - music is the music player's (step 3) -, the
-pictures and NFO files beside them, nothing else of the folder.
+folders ``dopeiptv --server --library DIR`` names. Only videos, their
+pictures and NFO files, plus music if the owner enables sharing songs.
 
 **The walk.** Each folder walked on a thread of its own (``Shelf``) - never
 the host's or a request's -, a slice at a time (core/library.walk_slice):
 hidden folders and a NAS's housekeeping left out, links never followed, at
-most core/library.DIRS_MAX folders and FILES_MAX files a folder; walked
+most core/library.DIRS_MAX folders and separate video and song limits per root. Walked
 again every ``REWALK_S``, when the folders chosen change, or on an admin's
 rescan. While it walks, what it has found is listed (``walking``).
 
@@ -108,9 +107,13 @@ from . import server_art
 K_ON = "nerd_server_library"
 K_FOLDERS = "nerd_server_library_folders"
 K_MUSIC = "nerd_server_library_music"
+K_TRACK_LIMIT = "nerd_server_library_track_limit"
+K_VIDEO_LIMIT = "nerd_server_library_video_limit"
+DEFAULT_LIMITS = {K_TRACK_LIMIT: 100_000, K_VIDEO_LIMIT: 20_000}
+MAX_LIMITS = {K_TRACK_LIMIT: 200_000, K_VIDEO_LIMIT: 100_000}
 #: Every key of it: this computer's alone - never synced (core/sync.py),
 #: never in a backup (core/backup.py).
-KEYS = (K_ON, K_FOLDERS, K_MUSIC)
+KEYS = (K_ON, K_FOLDERS, K_MUSIC, K_TRACK_LIMIT, K_VIDEO_LIMIT)
 CAPABILITY = "library"
 #: ``info`` says resume points of files are kept (section 19.5).
 CAPABILITY_RESUME = "library_resume"
@@ -139,6 +142,15 @@ SORTS = ("", "name", "added")
 KINDS = ("films", "series", "videos")
 FILM, EPISODE, VIDEO = "film", "episode", "video"
 _PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tbn")
+
+
+def file_limit(settings: Any, key: str) -> int:
+    """Local per-root scan limit. Never let a malformed setting unbound the walk."""
+    try:
+        n = int(str(settings.value(key, "")))
+    except (ValueError, TypeError):
+        return DEFAULT_LIMITS[key]
+    return n if 1 <= n <= MAX_LIMITS[key] else DEFAULT_LIMITS[key]
 
 
 def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
@@ -444,6 +456,8 @@ class Shelf:
         self._music_step = (0, 0, 0, 0)
         self._unreadable: set[str] = set()
         self._limited: set[str] = set()
+        self._video_limited: set[str] = set()
+        self._limits = (DEFAULT_LIMITS[K_VIDEO_LIMIT], DEFAULT_LIMITS[K_TRACK_LIMIT])
         self._walk_failed = False
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
@@ -490,6 +504,8 @@ class Shelf:
             "series": len(snap.series), "videos": len(snap.videos)}
         if self._share_music:
             result["music"] = self.music_status(snap)
+        if self._video_limited:
+            result["video_limited"] = True
         return result
 
     def music_status(self, snap: Snapshot) -> dict[str, Any]:
@@ -552,6 +568,13 @@ class Shelf:
         self.on = bool(want)
         rescan, self._rescan = self._rescan, False
         share_music = self.on and server_music.enabled(self.api)
+        if self.on:
+            with self.api.store.lock:
+                settings = self.api.store.settings
+                limits = file_limit(settings, K_VIDEO_LIMIT), file_limit(settings, K_TRACK_LIMIT)
+            if limits != self._limits:
+                self._limits = limits
+                rescan = True
         if share_music != self._share_music:
             self._share_music = share_music
             self._songs.clear()
@@ -562,6 +585,7 @@ class Shelf:
         keep = {f.fid for f in folders}
         self._unreadable.intersection_update(keep)
         self._limited.intersection_update(keep)
+        self._video_limited.intersection_update(keep)
         for fid in [k for k in self._walked if k not in keep]:
             del self._walked[fid]
             self._songs.pop(fid, None)
@@ -592,6 +616,7 @@ class Shelf:
         self._songs.pop(folder.fid, None)
         self._unreadable.discard(folder.fid)
         self._limited.discard(folder.fid)
+        self._video_limited.discard(folder.fid)
         if not os.path.isdir(folder.path):
             self._unreadable.add(folder.fid)
             return [], [], []
@@ -599,13 +624,16 @@ class Shelf:
         if self._share_music:
             state["audio_paths"] = []
             state["walker"] = os.walk(folder.path, onerror=lambda _e: self._unreadable.add(folder.fid))
-        audio = library.AUDIO_EXTS
+        audio = library.AUDIO_EXTS if self._share_music else ()
         while not self._stop.is_set():
             finished, cut = library.walk_slice(state, seconds=1.0,
-                                               media_exts=library.VIDEO_EXTS + audio)
+                                               media_exts=library.VIDEO_EXTS + audio,
+                                               server_limits=self._limits)
             if finished:
-                if cut and self._share_music:
+                if (cut or state.get("music_limited")) and self._share_music:
                     self._limited.add(folder.fid)
+                if cut or state.get("video_limited"):
+                    self._video_limited.add(folder.fid)
                 break
         if self._stop.is_set():
             return None

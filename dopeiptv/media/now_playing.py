@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPixmap, QRegion
 from PyQt6.QtWidgets import QWidget
 
 from ..core.log import log
@@ -77,6 +77,7 @@ class NowPlayingCard(QWidget):
         self._tint: QColor | None = None
         self._tint_key = 0
         self.controls: SongControls | None = None
+        self.visual = QRect()
         self.hide()
 
     @property
@@ -131,6 +132,10 @@ class NowPlayingCard(QWidget):
     def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
         p = QPainter(self)
         try:
+            if not self.visual.isEmpty():
+                # The threaded overlay is rendered to an ARGB image, the
+                # ordinary surface through Qt. Leave the same opening on both.
+                p.setClipRegion(self.mask())
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             bg, top, text, muted = self._colours()
@@ -151,6 +156,8 @@ class NowPlayingCard(QWidget):
             p.end()
 
     def _art(self, p: QPainter, np: NowPlaying, box: QRectF) -> None:
+        if not self.visual.isEmpty():
+            return
         radius = max(6.0, box.width() * 0.04)
         path = QPainterPath()
         path.addRoundedRect(box, radius, radius)
@@ -181,12 +188,18 @@ class NowPlayingCard(QWidget):
             p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), letter)
         p.restore()
 
-    def _paint_side(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor) -> None:
+    def _side_art(self) -> QRectF:
         w, h = self.width(), self.height()
         pad = max(12, int(h * 0.09))
         side = h - 2 * pad
         rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        art = QRectF(w - pad - side if rtl else pad, pad, side, side)
+        return QRectF(w - pad - side if rtl else pad, pad, side, side)
+
+    def _paint_side(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor) -> None:
+        w, h = self.width(), self.height()
+        art = self._side_art()
+        pad = int(art.top())
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
         self._art(p, np, art)
         left = pad if rtl else art.right() + pad
         right = art.left() - pad if rtl else w - pad
@@ -246,13 +259,36 @@ class NowPlayingCard(QWidget):
                 top = h * 0.035
             art = QRectF((w - side) / 2, top, side, side)
         title_f = _font(min(36, max(18, h * 0.04)), True)
-        y = int(art.bottom() + h * 0.025)
+        bottom = self.visual.bottom() if not self.visual.isEmpty() else art.bottom()
+        y = int(bottom + h * 0.025)
         return art, title_f, y, QFontMetrics(title_f).height()
+
+    def place_visual(self, enabled: bool) -> None:
+        """Use the cover slot, widening it when the player is stacked."""
+        rect = QRect()
+        w, h = self.width(), self.height()
+        if enabled and self.showing and self.showing.music and w >= 140 and h > 125:
+            side = w > 1.6 * h or h < 260
+            box = self._side_art() if side else self._stack(self.showing)[0]
+            width = min(box.width() if side else w * .9, box.height() * 16 / 9)
+            rect = QRect(0, 0, int(width), int(width * 9 / 16))
+            rect.moveCenter(box.center().toPoint())
+            if not side and not (self.full_song() and self.controls and self.controls.compact(self.showing)):
+                rect.moveTop(round(box.top()))
+        if rect != self.visual:
+            self.visual = rect
+            self.update()
+        if rect.isEmpty():
+            if not self.mask().isEmpty():
+                self.clearMask()
+        else:
+            self.setMask(QRegion(self.rect()).subtracted(QRegion(rect)))
 
     def place_controls(self, player) -> None:
         np = self.showing
         w, h = self.width(), self.height()
         if not np or not np.music or h <= 125 or w < 140:
+            self.place_visual(False)
             if self.controls:
                 self.controls.hide()
             return
@@ -268,6 +304,7 @@ class NowPlayingCard(QWidget):
             self.controls.seek.set_tip_host(player._seek_tip_host)
         elif self.controls.parentWidget() is not self.parentWidget():
             self.controls.setParent(self.parentWidget())
+        self.place_visual(getattr(player, "_vis_now", (False,))[0])
         side = w > 1.6 * h or h < 260
         if side:
             pad = max(12, int(h * 0.09))
@@ -390,6 +427,8 @@ class NowPlayingMixin:
         song never comes here."""
         card = self._np_card
         if card is not None and card.showing is not None:
+            if card.showing.music and getattr(self, "_vis_now", (False,))[0]:
+                return
             card.show_for(None)
             self._song_bar(False)
             log.info("now playing: a picture after all - shown")
@@ -423,6 +462,7 @@ class NowPlayingMixin:
         except ValueError:
             after = []
         card.place_controls(self)
+        self._np_visual_margins()
         full = bool(card.showing.music and card.full_song())
         self._song_bar(full)
         if card.showing.music:
@@ -440,6 +480,34 @@ class NowPlayingMixin:
                 card.controls.raise_()
         if card.isHidden():
             card.show()
+
+    def _np_visual_margins(self, *, loaded: bool = False) -> None:
+        """Fit mpv's drawing in the cover opening, for this song alone.
+
+        A new file resets mpv's file-local options, even on gapless advance.
+        No filter rebuild on resize or when expanding the queue.
+        """
+        card = self._np_card
+        if loaded:
+            self._visual_fit = None
+        if not card or not card.showing or not card.showing.music:
+            return
+        r = card.visual
+        w, h = card.width(), card.height()
+        fit = None if r.isEmpty() else (r.x() / w, (w - r.x() - r.width()) / w,
+                                        r.y() / h, (h - r.y() - r.height()) / h)
+        if fit == getattr(self, "_visual_fit", None):
+            return
+        m = self.video.mpv
+        try:
+            if m is None or not self.current_url or m.path != self.current_url:
+                return
+            for edge, ratio in zip(("left", "right", "top", "bottom"), fit or (0, 0, 0, 0), strict=True):
+                m.file_local["video-margin-ratio-" + edge] = ratio
+            self._visual_fit = fit
+        except Exception as e:
+            log.debug("music visualiser layout: %s", e)
+            card.place_visual(False)
 
     def _song_bar(self, full: bool) -> None:
         card = self._np_card

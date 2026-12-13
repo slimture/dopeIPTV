@@ -135,7 +135,7 @@ class _DetailChannelMixin:
                          self._dc_fraction(current), current.get("desc") or "",
                          facts=current.get("facts") or "")
         else:
-            card.set_now(None)
+            card.set_now(None, no_guide=not (upcoming or past or dated))
         self._dc_actions()
         self._dc_render()
 
@@ -183,8 +183,6 @@ class _DetailChannelMixin:
             self.prog_list.set_groups(
                 [("", [self._dc_row(p, "old", with_date=True) for p in dated[-6:]])],
                 note=tr("detail_epg_times_wrong"))
-        elif current is None:
-            self.prog_list.set_note(tr("epg_no_guide_available"))
         else:
             self.prog_list.clear()
 

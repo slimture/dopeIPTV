@@ -39,7 +39,7 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
     # artwork, or authority to serve a file. Never publish from the cache.
     base = app_folders.cache()
     cache = os.path.join(base, "meta", f"music_{folder.fid}.json") if base else ""
-    previous = music.load(cache)[0] if cache else []
+    previous = music.load(cache, limit=sl.MAX_LIMITS[sl.K_TRACK_LIMIT])[0] if cache else []
     known = {t.path: t for t in previous}
     found = []
     total = len(state["audio_paths"])
@@ -67,7 +67,7 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
         found.append((song, sl.Item(iid, path, folder.fid, "song", sl._words(song.title),
                                     picture=picture)))
     shelf.music_step(total, total)
-    if cache and folder.fid not in shelf._limited and folder.fid not in shelf._unreadable:
+    if cache and folder.fid not in shelf._unreadable and not shelf._stop.is_set():
         tracks = [t for t, _ in found]
         if tracks != previous:
             music.save(cache, tracks)
@@ -157,21 +157,34 @@ def playlists(shelf: sl.Shelf, index: Index, dev: Any, method: str = "GET",
     api = shelf.api
     profile = _must_viewer(api, dev)
     key = profiles.stored_key(music_lists.LISTS, profile.id)
+    stars_key = profiles.stored_key(music_lists.STARS, profile.id)
+    legacy = music_lists.LEGACY_STARS
     with api.store.lock, music_lists.LOCK:
         settings = profiles.raw(api.store.settings)
         data = music_lists.read(settings.value(key, "{}"))
-        rows, songs = _lists(shelf.ids, index, profile.id, data)
+        stars = music_lists.favorites(settings.value(stars_key, "[]"), data)
+        # Older phones use Star as their favorites endpoint. Give them the
+        # same visible songs and revision, without rewriting anything on GET.
+        visible = dict(data)
+        if legacy in data:
+            visible[legacy] = [t for t in stars if t in index.by_local]
+        rows, songs = _lists(shelf.ids, index, profile.id, visible)
         if method == "GET":
             return rows, songs
         if not isinstance(body, dict):
             raise ApiError(422, "invalid", "a playlist is a JSON object")
+        old = ""
         if lid:
             if lid not in rows:
                 raise ApiError(404, "not_found", "no such playlist")
             if body.get("revision") != rows[lid]["revision"]:
                 raise ApiError(409, "changed", "read the playlist again")
-            del data[rows[lid]["name"]]
+            old = rows[lid]["name"]
+            del data[old]
         result: Row = {"deleted": lid}
+        # Deleting or renaming an old playlist leaves its favorites intact,
+        # including songs on disks that are no longer shared.
+        next_stars = stars if old == legacy else None
         if method != "DELETE":
             name = sl._words(body.get("name"), 101)
             tracks = body.get("tracks")
@@ -184,12 +197,22 @@ def playlists(shelf: sl.Shelf, index: Index, dev: Any, method: str = "GET",
             if any(k.casefold() == name.casefold() for k in data):
                 raise ApiError(409, "exists", "choose another name")
             data[name] = [music_lists.song_id(index.files[t].path) for t in tracks]
+            if name == legacy:
+                # Only a revision-checked replacement may remove a star.
+                # Never remove a song outside this phone's current library.
+                keep = [t for t in stars if old != legacy or t not in index.by_local]
+                next_stars = list(dict.fromkeys(data[name] + keep))
+                data[name] = [t for t in next_stars if t in index.by_local]
             new, _ = _lists(shelf.ids, index, profile.id, {name: data[name]})
             result = next(iter(new.values()))
+        if next_stars is not None and len(next_stars) > music_lists.STARS_MAX:
+            raise ApiError(413, "too_large", "too many favorites")
         raw = json.dumps(data, ensure_ascii=False)
         if method != "DELETE" and (len(data) > 500 or len(raw.encode()) > 4 << 20):
             raise ApiError(413, "too_large", "too many playlists")
         settings.setValue(key, raw)
+        if next_stars is not None:
+            settings.setValue(stars_key, json.dumps(next_stars))
         settings.sync()
         return result
 
@@ -257,14 +280,16 @@ def favorites(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, method: str, iid: st
     api = shelf.api
     viewer = _must_viewer(api, dev)
     key = profiles.stored_key(music_lists.STARS, viewer.id)
+    lists_key = profiles.stored_key(music_lists.LISTS, viewer.id)
     song = music_lists.song_id(_item(snap, iid).path) if iid else ""
     with api.store.lock, music_lists.LOCK:
         settings = profiles.raw(api.store.settings)
         if method == "GET":
-            ids = music_lists.stars(settings.value(key, "[]"))
+            ids = music_lists.favorites(settings.value(key, "[]"),
+                                        music_lists.read(settings.value(lists_key, "{}")))
             tracks = snap.music.by_local
             return {"tracks": [tracks[k] for k in ids if k in tracks]}
-        if not music_lists.set_star(settings, key, song, method == "PUT"):
+        if not music_lists.set_star(settings, key, song, method == "PUT", lists_key):
             raise ApiError(413, "too_large", "too many favorites")
         return {"id": iid, "favorite": method == "PUT"}
 

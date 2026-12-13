@@ -27,6 +27,7 @@ from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
 from ..core.xdg import open_folder
 from ..i18n import tr
+from ..media.audio_effects import AudioEffectsMixin
 from ..media.dvr_player import DVR_SPACE_GB, dvr_base
 from ..media.embedded import SUB_COLORS, SUB_SCALES
 from ..media.players import embedded_playback_reason
@@ -279,8 +280,16 @@ def build_audio(ctx: SettingsContext) -> None:
     c = audio.card(tr("nav_music"))
     level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true"),
                          tr("set_music_level_hint"))
-    cover_box = c.toggle(tr("set_music_cover"), is_on(np_keys.COVER_KEY, "true"),
-                         tr("set_music_cover_hint"))
+
+    def music_style():
+        if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true"):
+            return "cover"
+        return win.settings.value("vis_style", "bars")
+
+    style_box = win._combo([("cover", tr("np_cover_words")),
+                            *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES)],
+                           music_style())
+    c.row(tr("vis_title"), style_box)
     c = audio.card(tr("set_card_decoding"))
     # What decodes now, under the choice (mw_hwdec_hint): read once a
     # second while the page shows, so a choice is seen to take.
@@ -339,13 +348,20 @@ def build_audio(ctx: SettingsContext) -> None:
         # On and never set: no setting, as the switches above.
         if level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
             put(np_keys.LEVEL_KEY, flag(level_box))
-        if cover_box.isChecked() != is_on(np_keys.COVER_KEY, "true"):
-            put(np_keys.COVER_KEY, flag(cover_box))
+        style = style_box.currentData()
+        if style and style != music_style():
+            put(np_keys.COVER_KEY, "true" if style == "cover" else "false")
+            if style != "cover":
+                put("vis_on", "true")
+                put("vis_style", style)
+            if win.player:
+                if style == "cover":
+                    win._np_cover_choose()
+                else:
+                    win._vis_choose(True, style)
         if np_keys.LEVEL_KEY in changed and win.player:
             lp = getattr(win, "_last_playback", None) or {}
             win._np_level(lp.get("url"), False)
-        if np_keys.COVER_KEY in changed and win.player:
-            win._np_cover_choose(cover_box.isChecked())
         put("sub_mode", sub_box.currentData())
         put("sub_lang", slang_box.currentData())
         put("sub_lang2", slang2_box.currentData())

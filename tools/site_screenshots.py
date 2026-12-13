@@ -20,9 +20,8 @@ The pictures, in OUT/<lang>/:
   same layout in five themes (two light, three dark), a different channel
   in each - for a crossfade on the front page.
 * ``movies.webp`` - the whole window: the Movies place, a film picked.
-* ``feat-<key>.webp`` - 1600 x 1000, the part of the window that shows one
-  feature of the front page's list, zoomed so its text reads at the size
-  the site shows it: ``c1`` catch-up (a channel rewound, the timeshift
+* ``feat-<key>.webp`` - 1600 x 1000, the whole window or dialog. The site
+  zooms in on the highlighted control and back out: ``c1`` catch-up (a channel rewound, the timeshift
   timeline), ``mv`` multiview, ``c2`` live TV paused in the rewind buffer,
   ``c3`` the guide following a category, ``c4`` the Recordings place while
   one records, ``c5`` one search across five sources, ``c6`` the stream's
@@ -978,60 +977,27 @@ def grab(st: Stage):
     return st.w.grab().toImage()
 
 
-def feature(st: Stage, img, crop, spot, bounds: tuple[int, int] = SIZE) -> tuple:
-    """A feature picture: *crop* (x, y, w, h in the logical pixels of what
-    was grabbed - the window, else a window *bounds* big - made 16:10
-    around its centre and kept inside it) of the grabbed *img*, and *spot*
-    (a QRect there) as fractions of it."""
-    x, y, cw, ch = crop
-    if cw / ch > 1.6:
-        nh = cw / 1.6
-        y -= (nh - ch) / 2
-        ch = nh
-    else:
-        nw = ch * 1.6
-        x -= (nw - cw) / 2
-        cw = nw
-    cw, ch = min(cw, bounds[0]), min(ch, bounds[1])
-    if cw / ch > 1.6:
-        cw = ch * 1.6
-    else:
-        ch = cw / 1.6
-    x = max(0.0, min(x, bounds[0] - cw))
-    y = max(0.0, min(y, bounds[1] - ch))
-    st.crop = (x, y, cw, ch)
+def feature(st: Stage, img, spot):
+    """Keep the overview intact. The website zooms around this control."""
     if spot is not None:
-        sx = (spot.x() + spot.width() / 2 - x) / cw
-        sy = (spot.y() + spot.height() / 2 - y) / ch
+        size = img.deviceIndependentSize()
+        w, h = size.width(), size.height()
+        sx = (spot.x() + spot.width() / 2) / w
+        sy = (spot.y() + spot.height() / 2) / h
         st.spot = (round(min(max(sx, 0.0), 1.0), 4), round(min(max(sy, 0.0), 1.0), 4),
-                   round(min(spot.width() / cw, 1.0), 4), round(min(spot.height() / ch, 1.0), 4))
-    return img, (x, y, cw, ch)
-
-
-def span(st: Stage, *widgets, top: int | None = None) -> tuple:
-    """The crop over *widgets* side by side - whichever side each is on in
-    the language's direction - from *top* (else the highest of them) down,
-    as tall as 16:10 makes their width."""
-    rects = [rect_in_window(st, w) for w in widgets]
-    left = min(r.x() for r in rects)
-    right = max(r.x() + r.width() for r in rects)
-    y = min(r.y() for r in rects) if top is None else top
-    return (left, y, right - left, (right - left) / 1.6)
+                   round(min(spot.width() / w, 1.0), 4), round(min(spot.height() / h, 1.0), 4))
+    return img
 
 
 def _save(st: Stage, picture, kind: str) -> None:
-    from PyQt6.QtCore import QRect, Qt
+    from PyQt6.QtCore import Qt
     folder = os.path.join(st.out, st.lang)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, st.scene + ".webp")
     if kind == "feat":
-        img, (x, y, cw, ch) = picture
-        dpr = img.devicePixelRatio() or 1.0
-        part = img.copy(QRect(round(x * dpr), round(y * dpr), round(cw * dpr), round(ch * dpr)))
-        part.setDevicePixelRatio(1.0)
-        img = part.scaled(FEATURE_SIZE[0], FEATURE_SIZE[1],
-                          Qt.AspectRatioMode.IgnoreAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation)
+        img = picture.scaled(*FEATURE_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+        img.setDevicePixelRatio(1.0)
         spot_dir = os.path.join(folder, ".spots")
         os.makedirs(spot_dir, exist_ok=True)
         if st.spot is None:
@@ -1103,13 +1069,6 @@ def big_player(st: Stage) -> None:
     spin(st, 0.4)
 
 
-def player_crop(st: Stage, below: int = 56) -> tuple:
-    """The docked player's picture and its control bar."""
-    pl = st.w.player
-    v = rect_in_window(st, pl.video)
-    return (v.x(), v.y(), v.width(), v.height() + below)
-
-
 def feat_c1(st: Stage):
     """Catch-up: a live channel rewound 28 minutes, the timeline over it."""
     w = st.w
@@ -1128,7 +1087,7 @@ def feat_c1(st: Stage):
     spin(st, 0.3)
     img = grab(st)
     spot = _slider_handle(st, pl.ts_slider)
-    return feature(st, img, player_crop(st), spot)
+    return feature(st, img, spot)
 
 
 def _slider_handle(st: Stage, slider):
@@ -1181,7 +1140,6 @@ def feat_mv(st: Stage):
         c = cells[0]
         g = c.mapTo(mv, QPoint(0, 0))
         spot = QRect(at.x() + g.x(), at.y() + g.y(), c.width(), c.height())
-    mw, mh = mv.width(), mv.height()
     mv.close()
     spin(st, 0.5)
     dpr = base.devicePixelRatio() or 1.0
@@ -1189,7 +1147,7 @@ def feat_mv(st: Stage):
     p.drawImage(QRect(round(at.x()), round(at.y()), round(top.width() / dpr),
                       round(top.height() / dpr)), top)
     p.end()
-    return feature(st, base, (at.x() - 20, at.y() - 20, mw + 40, mh + 40), spot)
+    return feature(st, base, spot)
 
 
 def feat_c2(st: Stage):
@@ -1223,7 +1181,7 @@ def feat_c2(st: Stage):
     settle(st, 0.8)
     img = grab(st)
     spot = rect_in_window(st, pl.local_buffer_time).adjusted(-8, -6, 8, 6)
-    return feature(st, img, player_crop(st), spot)
+    return feature(st, img, spot)
 
 
 def feat_c6(st: Stage):
@@ -1239,7 +1197,7 @@ def feat_c6(st: Stage):
     settle(st, 0.8)
     img = grab(st)
     spot = rect_in_window(st, pl.stream_info_badge).adjusted(-6, -6, 6, 6)
-    return feature(st, img, player_crop(st), spot)
+    return feature(st, img, spot)
 
 
 def on_air_cell(st: Stage, grid, channel: str):
@@ -1282,7 +1240,7 @@ def feat_c3(st: Stage):
     img = grab(st)
     page = rect_in_window(st, w._guide_page)
     spot = on_air_cell(st, grid, "Cosmos") or page
-    return feature(st, img, span(st, w._guide_page, w._det), spot)
+    return feature(st, img, spot)
 
 
 def feat_room(st: Stage):
@@ -1293,7 +1251,7 @@ def feat_room(st: Stage):
     from PyQt6.QtCore import QRect
     box = getattr(w, "_places_box", None)
     spot = rect_in_window(st, box) if box is not None else QRect(10, 60, 220, 110)
-    return feature(st, img, span(st, w._side, w._mid), spot)
+    return feature(st, img, spot)
 
 
 def dialogs_stay_open(*classes) -> list:
@@ -1330,9 +1288,7 @@ def feat_c4(st: Stage):
     line = getattr(w, "_activity_line", None)
     spot = rect_in_window(st, line) if line is not None and line.isVisible() else \
         rect_in_window(st, w._rp_page.now)
-    x, _y, wide, _h = span(st, w._side, w._rp_page)
-    top = rect_in_window(st, w._rp_page).y()
-    return feature(st, img, (x, top, wide, SIZE[1] - top), spot)
+    return feature(st, img, spot)
 
 
 def feat_c5(st: Stage):
@@ -1351,11 +1307,11 @@ def feat_c5(st: Stage):
     view = page.view
     rows = [view.visualRect(view.model().index(i, 0)) for i in (1, 2)]
     spot = rect_in_window(st, view.viewport(), rows[0].united(rows[1]))
-    return feature(st, img, span(st, page, w._det), spot)
+    return feature(st, img, spot)
 
 
 def feat_music(st: Stage):
-    """Show an album playing, its playlists, star, transport and upcoming songs."""
+    """Show a playing album, its playlists, star, controls and next song."""
     from dopeiptv.core.music_lists import song_id
 
     w = st.w
@@ -1375,10 +1331,9 @@ def feat_music(st: Stage):
     panel.star.click()
     no_focus(st)
     spin(st, 1.5)
-    if not panel.pause.isVisible() or not panel.tracks.isVisible():
+    if not panel.pause.isVisible() or not panel.preview.isVisible():
         raise RuntimeError("The music panel is hidden")
-    return feature(st, grab(st), (0, 0, *SIZE),
-                   rect_in_window(st, panel.pause).adjusted(-10, -10, 10, 10))
+    return feature(st, grab(st), rect_in_window(st, panel.pause).adjusted(-10, -10, 10, 10))
 
 
 def feat_lf(st: Stage):
@@ -1402,7 +1357,7 @@ def feat_lf(st: Stage):
     spot = rect_in_window(st, strip.viewport(),
                           strip.visualRect(strip.model().index(0, 0))) if cards else \
         rect_in_window(st, page)
-    return feature(st, img, span(st, page, w._det), spot)
+    return feature(st, img, spot)
 
 
 class _PlayingTV:
@@ -1487,7 +1442,7 @@ def feat_cast(st: Stage):
     settle(st, 1)
     img = grab(st)
     spot = rect_in_window(st, w.cast_bar)
-    return feature(st, img, span(st, w._mid, w._det), spot)
+    return feature(st, img, spot)
 
 
 #: A dialog's size in its picture: 16:10, as its picture is.
@@ -1507,11 +1462,9 @@ def dialog_picture(st: Stage, dlg, part):
     no_focus(st)
     spin(st, 0.3)
     img = dlg.grab().toImage()
-    size = QWidget.size(dlg)
     g = part.mapTo(dlg, QPoint(0, 0))
     spot = QRect(g.x(), g.y(), QWidget.width(part), QWidget.height(part))
-    return feature(st, img, (0, 0, size.width(), size.height()), spot,
-                   bounds=(size.width(), size.height()))
+    return feature(st, img, spot)
 
 
 def feat_subs(st: Stage):
@@ -1573,10 +1526,8 @@ def feat_keys(st: Stage):
     spin(st, 2.5)
     settle(st, 0.5)
     img = grab(st)
-    box = getattr(pal, "card", None) or getattr(pal, "panel", None) or pal
-    r = rect_in_window(st, box)
     spot = rect_in_window(st, pal.field).adjusted(-6, -6, 6, 6)
-    return feature(st, img, (r.x() - 60, r.y() - 30, r.width() + 120, r.height() + 60), spot)
+    return feature(st, img, spot)
 
 
 #: What is typed into the palette: two letters of the channels' made-up
@@ -1598,7 +1549,7 @@ def feat_mine(st: Stage):
     page = w._mitt_page
     tiles = page.tiles
     spot = rect_in_window(st, tiles.viewport(), tiles.visualRect(tiles.model().index(0, 0)))
-    return feature(st, img, span(st, page, w._det), spot)
+    return feature(st, img, spot)
 
 
 def feat_tv(st: Stage):
@@ -1621,7 +1572,7 @@ def feat_tv(st: Stage):
     phone = phone_page(st)
     if phone is not None:
         spot = _put_phone(st, img, phone)
-    return feature(st, img, (0, 0, SIZE[0], SIZE[1]), spot)
+    return feature(st, img, spot)
 
 
 PHONE_JS = r"""

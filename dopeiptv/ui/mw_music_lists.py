@@ -82,12 +82,17 @@ class MusicLists:
             return {}
         with music_lists.LOCK:
             self._mu_seen_lists = self.settings.value(LISTS, "{}")
-            return music_lists.read(self._mu_seen_lists)
+            lists = music_lists.read(self._mu_seen_lists)
+            lists.pop(music_lists.LEGACY_STARS, None)
+            return lists
 
     def _mu_store(self, lists: dict[str, list[str]]) -> None:
         if not self._profile_kids():
             with music_lists.LOCK:
                 if self.settings.value(LISTS, "{}") == self._mu_seen_lists:
+                    old = music_lists.read(self._mu_seen_lists)
+                    if music_lists.LEGACY_STARS in old:
+                        lists[music_lists.LEGACY_STARS] = old[music_lists.LEGACY_STARS]
                     self.settings.setValue(LISTS, json.dumps(lists, ensure_ascii=False))
                 else:
                     self._show_toast(tr("music_list_changed"))
@@ -99,7 +104,8 @@ class MusicLists:
         if not showing and not (now and now.music):
             self._mu_list_timer.stop()
             return
-        changed = self.settings.value(music_lists.STARS, "[]") != getattr(self, "_mu_seen_stars", "")
+        changed = (self.settings.value(music_lists.STARS, "[]") != getattr(self, "_mu_seen_stars", "")
+                   or self.settings.value(LISTS, "{}") != getattr(self, "_mu_seen_star_lists", ""))
         if changed:
             stars = frozenset(self._mu_stars())
             if showing:
@@ -126,7 +132,7 @@ class MusicLists:
             return
         names = sorted(self._mu_lists(), key=music.sort_key,
                        reverse=self.settings.value("music_sort_lists") == "za")
-        title, add, stars = tr("menu_playlists"), tr("pl_dropped_title"), tr("nav_favorites")
+        title, add, stars = tr("menu_playlists"), tr("pl_dropped_title"), tr("music_favorite_songs")
         signature = (names, title, add, stars, P["text2"], P["accent"])
         if getattr(self, "_mu_side_signature", None) != signature:
             self._mu_side_signature = signature
@@ -156,7 +162,8 @@ class MusicLists:
             return []
         with music_lists.LOCK:
             self._mu_seen_stars = self.settings.value(music_lists.STARS, "[]")
-            return music_lists.stars(self._mu_seen_stars)
+            self._mu_seen_star_lists = self.settings.value(LISTS, "{}")
+            return music_lists.favorites(self._mu_seen_stars, music_lists.read(self._mu_seen_star_lists))
 
     def _mu_toggle_star(self, path: str) -> None:
         if not path or self._profile_kids():
@@ -180,11 +187,11 @@ class MusicLists:
         # Empty names are invalid for custom playlists. Reserve that key for
         # Favorites so neither a translation nor a user's list can collide.
         stars = self._mu_stars()
-        if stars:
+        if not self._profile_kids():
             lists[""] = stars
             names.insert(0, "")
         for name in names:
-            title = name or "★ " + tr("nav_favorites")
+            title = name or "★ " + tr("music_favorite_songs")
             if words.casefold() not in title.casefold():
                 continue
             songs = [self._mu_index[k] for k in lists[name] if k in self._mu_index]
@@ -203,7 +210,7 @@ class MusicLists:
         if not ok or not name or name == old:
             return
         lists = self._mu_lists()
-        if any(name.casefold() == k.casefold() for k in lists):
+        if name == music_lists.LEGACY_STARS or any(name.casefold() == k.casefold() for k in lists):
             message_box.warning(self, title, tr("music_list_exists"))
             return
         if old:

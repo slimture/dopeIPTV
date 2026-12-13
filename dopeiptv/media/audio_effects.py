@@ -153,6 +153,15 @@ class AudioEffectsMixin:
             else:
                 m["lavfi-complex"] = ""
             self._vis_now = want
+            card = getattr(self, "_np_card", None)
+            if card is not None:
+                # The graph owned aid1. Without it mpv can report EOF
+                # with no audio selected. Re-selecting an unchanged option
+                # is a no-op on a second toggle, so explicitly reset it first.
+                if not on and playing and card.showing and card.showing.music and not m.aid:
+                    m.file_local["aid"] = "no"
+                    m.file_local["aid"] = 1
+                self._np_place()
         except Exception as e:
             log.debug("visualiser %s failed: %s", "on" if on else "off", e)
 

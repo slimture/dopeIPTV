@@ -2715,8 +2715,11 @@ them in.
   else of the folder. Music requires separate opt-in (section 20).
 - Each folder is walked on a thread of its own, a slice at a time, hidden
   folders and a NAS's housekeeping left out, links never followed, at most
-  50 000 folders and 20 000 files a folder; again every half hour, when the
-  folders change, or on an admin's rescan. While it walks, what it has found
+  50,000 directories per shared root. Home server settings allow 1–100,000
+  videos (default 20,000) and 1–200,000 songs (default 100,000) per root.
+  Reaching one limit leaves the other budget intact. The server rescans
+  every half hour, on changes to folders or limits, or on an admin's rescan.
+  While it walks, what it has found
   is listed and the answers say `"walking": true`.
 - A file, a series and a folder are named by ids that say nothing of a path:
   `l_`, `s_`, `f_` and 20 hex of an HMAC-SHA256 under a key of the server's
@@ -2988,8 +2991,9 @@ redirects to fetch a cover or sound. Never log playback URLs.
   2–3 seconds while the music screen is visible. Once it stops, reload
   from the first page. `failed` means the scan was incomplete, for
   example because a share was inaccessible. If `limited` is true the
-  file or directory cap cut the scan short. Suggest sharing smaller
-  folders separately and keep the available tracks. A complete empty catalogue
+  song or directory cap cut the scan short. Keep the available tracks and
+  suggest checking the per-folder limits in Home server settings. Video
+  limits do not mark the music scan incomplete. A complete empty catalogue
   has `ready: true` and `tracks: 0`. On older servers without `scan` use
   the page's `walking` flag. For a 503 with code `starting`, respect
   `Retry-After` and retry the request while the screen remains visible.
@@ -3098,7 +3102,16 @@ music.
   shape with `favorite:false`. Both writes are idempotent. An unknown
   track gives 404. Adding beyond 20,000 stars gives 413 `too_large`.
 
-Refresh on viewer change, foreground and when opening Favorites. Apply
+Show one **★ Favorite songs** entry (**★ Favoritlåtar** in Swedish).
+Earlier phone builds used a playlist named exactly `Star`. The server
+merges its songs with the selected profile's stars, removing duplicates
+and keeping references to unavailable songs. When using `music_favorites`,
+omit this exact alias from playlist listings and use only the favorites
+routes for stars. Never create or delete a playlist to migrate favorites.
+For compatibility a pre-existing `Star` playlist mirrors shared favorites
+and its revision changes when they change. Ordinary playlists are separate.
+
+Refresh on viewer change, foreground and when opening Favorite songs. Apply
 individual writes, never replace the whole list from a stale client.
 The server desktop reads these changes while music or playlists are open.
 Favorites do not sync playheads or consume IPTV connections.

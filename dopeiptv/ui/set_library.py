@@ -40,7 +40,8 @@ def state_text(st: dict[str, Any] | None, shared: int) -> str:
     counts = {k: int(st.get(k) or 0) for k in ("films", "series", "videos")}
     if st.get("walking"):
         return tr("srv_lib_walking", **counts)
-    return tr("srv_lib_found", **counts)
+    text = tr("srv_lib_found", **counts)
+    return text + ("\n" + tr("srv_video_limited") if st.get("video_limited") else "")
 
 
 def music_text(scan: dict[str, Any]) -> str:
@@ -213,6 +214,16 @@ def card(ctx: SettingsContext, page: Any,
     c.shown_if(counts.parentWidget(), lambda: sharing() and music.isChecked() and bool(counts.text()))
     c.shown_if(said.parentWidget(), lambda: sharing() and bool(said.text()))
     c.shown_if(add_row, sharing)
+    file_limits = {}
+    for key, label in ((sl.K_TRACK_LIMIT, "srv_song_limit"), (sl.K_VIDEO_LIMIT, "srv_video_limit")):
+        step = Stepper(lo=1, hi=sl.MAX_LIMITS[key], value=sl.file_limit(settings, key), width=162)
+        step.spin.setSingleStep(1000)
+        step.spin.setKeyboardTracking(False)
+        step.spin.setAccessibleName(tr(label))
+        step.valueChanged.connect(lambda _n: soon())
+        visible = (lambda: sharing() and music.isChecked()) if key == sl.K_TRACK_LIMIT else sharing
+        c.shown_if(c.row(tr(label), step, search="library limit files"), visible)
+        file_limits[key] = step
     limits = {}
     for key, label in ((st.K_CONVERT, "srv_convert"), (st.K_REMUX, "srv_remux")):
         limit = Stepper(lo=1, hi=st.MAX_JOBS, value=st.job_limit(settings, key))
@@ -221,6 +232,7 @@ def card(ctx: SettingsContext, page: Any,
         c.shown_if(c.row(tr(label), limit, tr(label + "_hint"), search="cpu ffmpeg hls"), sharing)
         limits[key] = limit
     server_on.toggled.connect(lambda _v: c.refresh())
+    music.toggled.connect(lambda _v: c.refresh())
 
     def say(words: str) -> None:
         if not sip.isdeleted(said):
@@ -324,6 +336,13 @@ def card(ctx: SettingsContext, page: Any,
                 music.setChecked(music_on)
             else:
                 wrote = True
+        for key, step in file_limits.items():
+            number = step.spin.value()
+            if number != sl.file_limit(settings, key):
+                if put(key, str(number)) is False:
+                    step.spin.setValue(sl.file_limit(settings, key))
+                else:
+                    wrote = True
         folders_changed = wrote
         for key, step in limits.items():
             number = step.spin.value()
@@ -346,6 +365,7 @@ def card(ctx: SettingsContext, page: Any,
 
     commit.switch = switch  # type: ignore[attr-defined]
     commit.limits = limits  # type: ignore[attr-defined]
+    commit.file_limits = file_limits  # type: ignore[attr-defined]
     commit.rows = rows  # type: ignore[attr-defined]
     commit.add = add  # type: ignore[attr-defined]
     commit.state = state  # type: ignore[attr-defined]

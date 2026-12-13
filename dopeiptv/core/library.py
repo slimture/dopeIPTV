@@ -170,13 +170,14 @@ def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
                media_exts: tuple[str, ...] = MEDIA_EXTS,
                video_exts: tuple[str, ...] = VIDEO_EXTS,
                audio_exts: tuple[str, ...] = AUDIO_EXTS,
-               clock: Any = time.monotonic) -> tuple[bool, bool]:
+               clock: Any = time.monotonic,
+               server_limits: tuple[int, int] | None = None) -> tuple[bool, bool]:
     """One slice of the walk: (finished, cut short). Finished, the shows'
     and collections' covers are worked out (``dircover_map``, ``covers``)."""
     t0 = clock()
     walker = state["walker"]
     while clock() - t0 < seconds:
-        if state["dirs"] >= DIRS_MAX or state["files"] >= FILES_MAX:
+        if state["dirs"] >= DIRS_MAX or (server_limits is None and state["files"] >= FILES_MAX):
             return True, True          # done, and cut short
         try:
             dirpath, dirnames, names = next(walker)
@@ -205,6 +206,18 @@ def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
         for n in sorted(names, key=str.lower):
             if n.startswith(".") or not n.lower().endswith(media_exts):
                 continue
+            if server_limits is not None:
+                # Check each entry, including a single large directory.
+                # Continue looking for the other kind once one is full.
+                videos, songs = server_limits
+                audio = len(state.get("audio_paths", ()))
+                if n.lower().endswith(audio_exts):
+                    if audio >= songs:
+                        state["music_limited"] = True
+                        continue
+                elif state["files"] - audio >= videos:
+                    state["video_limited"] = True
+                    continue
             state["files"] += 1
             classify(state, os.path.join(dirpath, n), here,
                      video_exts=video_exts, audio_exts=audio_exts)

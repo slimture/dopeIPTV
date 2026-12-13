@@ -78,6 +78,8 @@ class AudioOnlyMixin:
             if not self._ao_path or path != self._ao_path:
                 return
             self._ao_loaded = True
+            if getattr(self, "_vis_now", (False,))[0]:
+                self._np_visual_margins(loaded=True)
         elif not self._ao_loaded:
             return
         m = self.video.mpv

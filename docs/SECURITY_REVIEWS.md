@@ -1960,3 +1960,22 @@ are unchanged. A restart test removes one song, changes another and
 counts the reads. Desktop tests cover re-entering Music while the index
 loads and toggling a star without playing or changing the selected track.
 The buttons use the same local profile and paired favorites store.
+
+## December 2026 - Music visualisers, shared favorites and folder limits
+
+Reviewed changes to the authenticated music endpoints, profile storage,
+shared file walking and playback. The legacy Star projection uses the
+selected server profile under the same lock as desktop edits. Only current
+shared song IDs appear on the wire. Checked replacement retains unshared
+references, rejects stale revisions and enforces the favorites limit.
+Reads leave stored playlists untouched. Child access stays disabled.
+
+Only the local host sets scan limits. Invalid values fall back to bounded
+defaults. Limits are excluded from sync and backups. Tests cover a single
+large directory and mixed folders, including a rescan after raising a limit.
+The metadata cache retains the 64 MiB bound and grants no access to files.
+Music uses the existing fixed filter choices and file-local video margins.
+Switching back to the cover restores the graph's audio track for that
+song only. The compact channel header keeps the existing plain text
+labels and action permissions. No new network source, permissions or
+playback commands from clients.

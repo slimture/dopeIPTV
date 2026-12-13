@@ -7,7 +7,8 @@ presentation (ui/mw_detail_channel.py fills it and acts on it).
   and the minutes left, its title, how far it got and its description in
   three lines with More; and the channel's actions: Record this programme,
   From the start (where the channel has an archive), Favorite and Show in
-  the guide.
+  the guide. Without a current programme the two small actions fit
+  beside the channel name when there is room.
 * The programmes after it under the days they air ("Later today",
   "Tomorrow", then the weekday), and earlier today's where the archive
   reaches them, each with Watch. A coming one shows Record and Remind me
@@ -81,6 +82,9 @@ class ChannelCard(QFrame):
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(12)
         top = QHBoxLayout()
+        self._header = top
+        self._inline = False
+        self._meta = ""
         top.setSpacing(14)
         self.art = QWidget()
         self.art.setFixedSize(LOGO, LOGO)
@@ -160,14 +164,18 @@ class ChannelCard(QFrame):
     def set_channel(self, name: str, line: str = "") -> None:
         self.name.setText(name)
         self.name.setAccessibleName(name)
+        self._meta = line
         self.line.setText(line)
         self.line.setVisible(bool(line))
 
     def set_now(self, when: str | None, title: str = "", fraction: float = 0.0,
-                desc: str = "", facts: str = "") -> None:
+                desc: str = "", facts: str = "", *, no_guide: bool = False) -> None:
         """What is on now: its times and minutes left, its title, how far it
         got, its description, what the guide says of it ("S2 E5 · New");
         None: nothing known."""
+        note = tr("epg_no_guide_available") if no_guide else ""
+        self.line.setText(" · ".join(filter(None, (self._meta, note))))
+        self.line.setVisible(bool(self.line.text()))
         if when is None:
             self.now.hide()
             return
@@ -196,6 +204,25 @@ class ChannelCard(QFrame):
             self.favorite.redraw()
         self.guide.setVisible(guide)
         self._acts.setVisible(record or start or favorite is not None or guide)
+        self._place_actions()
+
+    def _place_actions(self) -> None:
+        # Keep the same buttons, focus and signal connections at every width.
+        inline = (self.now.isHidden() and self.record.isHidden() and self.start.isHidden()
+                  and self.width() >= 400)
+        if inline == self._inline:
+            return
+        self._inline = inline
+        if inline:
+            self.layout().removeWidget(self._acts)
+            self._header.addWidget(self._acts, 0, Qt.AlignmentFlag.AlignVCenter)
+        else:
+            self._header.removeWidget(self._acts)
+            self.layout().addWidget(self._acts)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt hook
+        super().resizeEvent(event)
+        self._place_actions()
 
     def restyle(self) -> None:
         r = round(corner_radius(12))

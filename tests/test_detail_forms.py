@@ -198,6 +198,40 @@ def test_the_channel_card_hides_what_it_has_none_of(app):
     assert not card.record.isHidden() and card.start.isHidden() and card.favorite.isChecked()
 
 
+def test_channel_without_guide_keeps_its_actions_in_the_header_when_they_fit(app):
+    from PyQt6.QtCore import Qt
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.detail_channel import ChannelCard
+    card = ChannelCard()
+    card.set_channel("Curiosity Stream HD SE", "Sweden")
+    card.set_now(None, no_guide=True)
+    card.set_actions(False, False, False, True)
+    card.show()
+    hits = []
+    card.favorite_toggled.connect(hits.append)
+    for direction in (Qt.LayoutDirection.LeftToRight, Qt.LayoutDirection.RightToLeft):
+        card.setLayoutDirection(direction)
+        for width in (620, 320, 620):
+            card.resize(width, card.heightForWidth(width))
+            app.processEvents()
+            actions = card._acts.geometry()
+            assert not card.name.geometry().intersects(actions)
+            assert not card.line.geometry().intersects(actions)
+            assert card._acts.rect().contains(card.guide.geometry())
+            assert card._acts.rect().contains(card.favorite.geometry())
+            assert (actions.center().y() < card.art.geometry().bottom()) == (width >= 400)
+            assert tr("epg_no_guide_available") in card.line.text()
+    card.favorite.click()
+    assert hits == [True]
+    card.set_now("21:00 – 22:00", "News", 0.5)
+    card.set_actions(True, False, True, True)
+    app.processEvents()
+    assert card.line.text() == "Sweden" and card.favorite.isChecked()
+    assert card._acts.y() > card.now.y()
+    card.close()
+
+
 def test_the_channel_cards_buttons_are_one_height(app):
     """Record this programme and From the start as tall as Favorite and
     Show in the guide beside them - and the film form's buttons."""
@@ -459,6 +493,10 @@ assert tr("detail_tomorrow") in heads, heads
 rows = {r._full_title: r for r in w.prog_list.rows}
 assert rows["Next"].booked == "rec" and rows["Tomorrow's"].booked is None
 assert not card.record.isHidden()
+w._dc_show(None, [], [], [])
+assert not w.prog_list._parts and tr("epg_no_guide_available") in card.line.text()
+w._dc_show(None, [{"title": "Next", "start": later, "stop": tomorrow}], [], [])
+assert w.prog_list.rows and tr("epg_no_guide_available") not in card.line.text()
 w.rec.jobs.pop()
 print("ok", flush=True)
 os._exit(0)

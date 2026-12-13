@@ -9,6 +9,7 @@ from typing import Any
 
 LISTS = "music_lists"
 STARS = "music_stars"
+LEGACY_STARS = "Star"  # Earlier phone builds starred songs in this playlist.
 STARS_MAX = 20_000
 LOCK = threading.RLock()
 
@@ -30,18 +31,29 @@ def stars(raw: Any) -> list[str]:
     return list(dict.fromkeys(k for k in keys[:STARS_MAX] if isinstance(k, str) and len(k) == 32))
 
 
-def set_star(settings: Any, key: str, song: str, want: bool) -> bool:
+def favorites(raw: Any, lists: dict[str, list[str]]) -> list[str]:
+    """Keep both sources in order, even while a disk is disconnected."""
+    return list(dict.fromkeys([*stars(raw), *lists.get(LEGACY_STARS, [])]))
+
+
+def set_star(settings: Any, key: str, song: str, want: bool, lists_key: str = LISTS) -> bool:
     """Change one song under the same lock for desktop and paired writers."""
     with LOCK:
         ids = stars(settings.value(key, "[]"))
-        if (song in ids) == want:
+        lists = read(settings.value(lists_key, "{}"))
+        merged = favorites(settings.value(key, "[]"), lists)
+        if (song in merged) == want:
             return True
         if want:
-            if len(ids) >= STARS_MAX:
+            if len(merged) >= STARS_MAX:
                 return False
             ids.insert(0, song)
         else:
-            ids.remove(song)
+            if song in ids:
+                ids.remove(song)
+            if song in lists.get(LEGACY_STARS, []):
+                lists[LEGACY_STARS] = [ref for ref in lists[LEGACY_STARS] if ref != song]
+                settings.setValue(lists_key, json.dumps(lists, ensure_ascii=False))
         settings.setValue(key, json.dumps(ids))
         settings.sync()
         return True

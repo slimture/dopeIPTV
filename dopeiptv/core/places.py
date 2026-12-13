@@ -98,7 +98,7 @@ class Row:
     over TV, Movies, Series and Local files; what records now and the
     favourite stations stay) and whether it is on until the person says
     otherwise (*default*: the Favorites rows are off - ★ Favorites in the
-    category column lists them already)."""
+    category column lists them already. My stations starts on Radio alone)."""
     name: str
     place: str
     key: str
@@ -120,7 +120,7 @@ ROWS: dict[str, Row] = {r.name: r for r in (
     Row("series_continue", "series", "place_row_series_continue", "card_continue"),
     Row("local_continue", "local", "place_row_local_continue", "card_continue"),
     Row("music_stations", "music", "place_row_music_stations", "radio_cat_favorites",
-        plain=False),
+        plain=False, default=False),
     Row("radio_favs", "radio", "place_row_radio_favs", "radio_cat_favorites", plain=False),
     Row("rec_now", "rec", "place_row_rec_now", "rec_place_now", plain=False),
 )}

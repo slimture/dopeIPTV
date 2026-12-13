@@ -3,7 +3,8 @@ sound alone - one's own music, a radio station or a podcast episode, a
 stream mpv found to have no picture - shown in the picture's place instead
 of a black box (media/now_playing.py draws it; a station or an episode
 mpv finds a picture in shows it), unless the person chose a visualiser
-there (Settings' and the player's own menu: ``COVER_KEY``).
+there (Settings' and the player's own menu: ``COVER_KEY``). In Music
+that choice only changes the artwork above the transport.
 
 What it says comes from what the window holds already - the row played,
 the queue, the station - at once, then from the song's own file on a
@@ -63,7 +64,7 @@ class _NowPlayingMixin:
         if getattr(self, "_vis_active", False):
             self._vis_active = self._vis_tracks = False
             try:
-                pl.set_visualiser(False)
+                pl.set_visualiser(False, playing=True)
             except Exception as e:
                 log.debug("visualiser teardown failed: %s", e)
         lp = getattr(self, "_last_playback", None) or {}
@@ -71,10 +72,13 @@ class _NowPlayingMixin:
             self._np_follow(lp["url"], self._playing_audio_only())
 
     def _np_cover_off(self) -> None:
-        """A visualiser, or Off, chosen instead: the card gone."""
+        """Only radio and other audio-only streams give up the whole card."""
         self.settings.setValue(COVER_KEY, "false")
         pl = getattr(self, "player", None)
-        if pl is not None and pl.now_playing() is not None:
+        card = pl.now_playing() if pl is not None else None
+        if card is not None and card.music:
+            return
+        if card is not None:
             pl.set_now_playing(None)
         self._np_layout()
 
@@ -104,7 +108,9 @@ class _NowPlayingMixin:
         lp = getattr(self, "_last_playback", None) or {}
         kind = str(lp.get("kind") or "")
         sound = audio or self._np_kind_sound(url, kind)
-        if not sound or not self._np_cover_on() or lp.get("url") != url:
+        item = lp.get("item")
+        music = kind == "local" and isinstance(item, dict) and item.get("_music")
+        if not sound or not (music or self._np_cover_on()) or lp.get("url") != url:
             if pl.now_playing() is not None:
                 pl.set_now_playing(None)
             self._np_layout()

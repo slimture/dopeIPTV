@@ -291,7 +291,7 @@ def _from_row(r: Any) -> Track | None:
                  size=_whole(r[10], 1 << 50), mtime=_whole(r[11], (1 << 63) - 1))
 
 
-def parse(text: str | bytes) -> tuple[list[Track], dict[str, str]]:
+def parse(text: str | bytes, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
     """The index read back as from outside: ([], {}) for anything not one."""
     if len(text) > FILE_MAX:
         return [], {}
@@ -309,7 +309,7 @@ def parse(text: str | bytes) -> tuple[list[Track], dict[str, str]]:
         if t is not None and t.path not in seen:
             seen.add(t.path)
             tracks.append(t)
-            if len(tracks) >= TRACKS_MAX:
+            if len(tracks) >= limit:
                 break
     covers: dict[str, str] = {}
     raw = data.get("covers")
@@ -323,7 +323,7 @@ def parse(text: str | bytes) -> tuple[list[Track], dict[str, str]]:
     return tracks, covers
 
 
-def load(path: str) -> tuple[list[Track], dict[str, str]]:
+def load(path: str, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
     """The index kept at *path*, never a link, never more than FILE_MAX."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -331,7 +331,7 @@ def load(path: str) -> tuple[list[Track], dict[str, str]]:
         return [], {}
     with os.fdopen(fd, "rb") as fh:
         raw = fh.read(FILE_MAX + 1)
-    return parse(raw)
+    return parse(raw, limit=limit)
 
 
 def save(path: str, tracks: Iterable[Track], covers: dict[str, str] | None = None) -> bool:

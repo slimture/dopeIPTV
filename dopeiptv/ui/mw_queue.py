@@ -334,8 +334,7 @@ class _QueueMixin:
             getattr(self, "_np_follow", _none)(url, False)
             getattr(self, "_np_level", _none)(url, False)
             return
-        # Now playing - the cover and the words - instead of a visualiser
-        # unless one is chosen (mw_now_playing); even loudness for a song.
+        # Music keeps its controls with either artwork or a visualiser.
         getattr(self, "_np_follow", _none)(url, audio)
         getattr(self, "_np_level", _none)(url, audio)
         try:
@@ -351,9 +350,7 @@ class _QueueMixin:
 
     def _vis_choose(self, on: bool, style: str) -> None:
         """Remember the visualiser choice and apply it to what is playing:
-        music, a radio station, or a stream mpv found to be sound alone -
-        in Now playing's place (a visualiser, or Off, is chosen instead of
-        the cover and words)."""
+        the cover area in Music or the whole picture for a station."""
         self.settings.setValue("vis_on", "true" if on else "false")
         self.settings.setValue("vis_style", style)
         getattr(self, "_np_cover_off", _none)()

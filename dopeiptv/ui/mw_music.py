@@ -482,7 +482,7 @@ class _MusicMixin(MusicLists):
                 tracks = self._mu_list_tracks(key)
                 return ([self._mu_song_card(t, True) for t in tracks
                          if words.casefold() in " ".join((t.title, t.artist, t.album)).casefold()],
-                        key or tr("nav_favorites"), count("music_count_songs", len(tracks)))
+                        key or tr("music_favorite_songs"), count("music_count_songs", len(tracks)))
             if kind == "album" and key in lib.by_key:
                 return self._mu_album_cards(lib.by_key[key], words)
             if kind == "artist" and key in lib.artist_by_key:
@@ -595,6 +595,8 @@ class _MusicMixin(MusicLists):
         self._mu_render_head()
         if cards:
             page.set_note("")
+        elif opened == ("list", "") and not page.filter.text().strip():
+            page.set_note(tr("music_star_hint"))
         elif self._mu_scope() in ("lists", "list"):
             page.set_note(tr("music_no_match" if page.filter.text().strip() else "music_list_hint"))
         elif not self._mu_roots():
@@ -616,7 +618,7 @@ class _MusicMixin(MusicLists):
         kind, key = opened
         if kind == "list":
             tracks = self._mu_list_tracks(key)
-            page.head.show_for(tr("menu_playlists"), key or tr("nav_favorites"),
+            page.head.show_for(tr("menu_playlists"), key or tr("music_favorite_songs"),
                                line_of([count("music_count_songs", len(tracks)),
                                         total_text(sum(t.length or 0 for t in tracks))]))
             if tracks:

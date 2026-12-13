@@ -313,8 +313,9 @@ with patch.object(w, "_profile_kids", return_value=True):
     w._mu_render()
     assert w._music_panel.isHidden() and side.count() == 0
 w._mu_section_picked("lists")
-assert page.view.items()[0].title == "Trip & Home"
-w._mu_activate(page.view.items()[0])
+assert page.view.items()[0].title == "★ Favorite songs"
+assert page.view.items()[1].title == "Trip & Home"
+w._mu_activate(page.view.items()[1])
 assert [t.title for t in w._mu_open_tracks()] == out["add_end"]
 w._mu_edit_list("Trip & Home", ett.path, -1)
 assert w._mu_open_tracks()[-2].title == "Ett"
@@ -331,7 +332,15 @@ assert page.view.items()[0].title == "Ett"
 w._mu_back()
 with patch("dopeiptv.ui.message_box.confirm", return_value=True):
     w._mu_delete_list("Trip & Home")
-assert not page.view.items() and os.path.isfile(ett.path)
+assert [it.key for it in page.view.items()] == ["list:"] and os.path.isfile(ett.path)
+assert side.item(0).text() == "Favorite songs"
+phone_song = music_lists.song_id(dancing.path)
+s.setValue("music_lists", json.dumps({"Star": [phone_song]}))
+w._mu_reload_lists()
+assert [it.key for it in page.view.items()] == ["list:"] and side.count() == 1
+assert w._mu_list_tracks("") == [dancing] and phone_song in w.player.now_playing().favorites
+w._mu_toggle_star(dancing.path)
+assert not w._mu_list_tracks("") and phone_song not in w.player.now_playing().favorites
 w._mu_section_picked("songs")
 assert w._mu_order() == "za"
 
@@ -375,13 +384,37 @@ w._sidebar_logo.clicked.emit()
 pump(4)
 assert w._place == "music" and w.player.now_playing().music
 
-# Settings: even loudness and the cover off.
+# Choosing a visualiser leaves the music player and its navigation in place.
+from PyQt6.QtWidgets import QMenu
+from dopeiptv.i18n import tr
+menu = QMenu(w)
+w.player.populate_options_menu(menu)
+vis = next(a.menu() for a in menu.actions() if a.text() == tr("vis_title"))
+assert tr("vis_off") not in [a.text() for a in vis.actions()]
+with patch.object(w.player, "set_visualiser") as draw:
+    next(a for a in vis.actions() if a.text() == tr("vis_style_wave")).trigger()
+    draw.assert_called_with(True, "wave", playing=True)
+    w.player._vis_now = (True, "wave")
+    w.player._np_place()
+    w.player._np_picture_seen()
+    assert w.player.now_playing().music and not w.player._np_card.visual.isEmpty()
+    w._show_place("tv")
+    QTest.mouseClick(w._sidebar_logo, Qt.MouseButton.LeftButton)
+    pump(4)
+    assert w._place == "music" and controls.isVisible()
+    w.player._vis_now = (False, "")
+    w._np_cover_choose()
+    draw.assert_called_with(False, playing=True)
+    assert w.player._np_card.mask().isEmpty() and controls.isVisible()
+# Even with both artwork options disabled by a previous version, show Music.
 s.setValue(mw_now_playing.LEVEL_KEY, "false")
 w._np_level(w._last_playback.get("url"), False)
 out["level_off"] = levels[-1]
+s.setValue("vis_on", "false")
 w._np_cover_choose(False)
-assert w._info_scroll.isVisible() and w._player_resize.isVisible()
-out["cover_off"] = [s.value(mw_now_playing.COVER_KEY), w.player.now_playing() is None]
+w._np_follow(w._last_playback["url"], True)
+assert w._info_scroll.isHidden() and w._player_resize.isHidden()
+out["cover_off"] = [s.value(mw_now_playing.COVER_KEY), w.player.now_playing().music]
 # A radio station is never levelled.
 s.setValue(mw_now_playing.LEVEL_KEY, "true")
 w._last_playback = {"url": "http://radio.example/stream", "kind": "radio"}

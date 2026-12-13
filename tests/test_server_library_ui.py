@@ -74,9 +74,14 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     from dopeiptv.services import server_transcode as st
     assert all(step.isVisibleTo(page) for step in lib.limits.values())
     assert {k: step.spin.value() for k, step in lib.limits.items()} == st.DEFAULTS
+    assert {k: step.spin.value() for k, step in lib.file_limits.items()} == sl.DEFAULT_LIMITS
+    assert not lib.file_limits[sl.K_TRACK_LIMIT].isVisibleTo(page)
+    assert lib.file_limits[sl.K_VIDEO_LIMIT].isVisibleTo(page)
+    lib.file_limits[sl.K_VIDEO_LIMIT].spin.setValue(35000)
     lib.limits[st.K_CONVERT].spin.setValue(4)
     lib.limits[st.K_REMUX].spin.setValue(6)
     assert lib(put) and not lib(put)
+    assert sl.file_limit(settings, sl.K_VIDEO_LIMIT) == 35000
     assert st.job_limit(settings, st.K_CONVERT) == 4 and st.job_limit(settings, st.K_REMUX) == 6
     assert lib.state.text() == i18n.tr("srv_lib_none")
     assert not lib.rows.isVisibleTo(page)
@@ -118,12 +123,20 @@ def test_music_progress_and_totals_on_the_server_computer(app, tmp_path):
                                 sl.K_FOLDERS: sl.folders_text([sl.Shared(str(tmp_path), False)]),
                                 sl.K_MUSIC: "true"})
     scan = {"walking": True, "folder": 2, "folders": 3, "read": 25, "total": 100}
-    shelf = SimpleNamespace(summary=lambda: {"on": True, "walking": scan["walking"], "music": scan})
+    rescans = []
+    shelf = SimpleNamespace(summary=lambda: {"on": True, "walking": scan["walking"], "music": scan},
+                            look=lambda: rescans.append(True))
     home = SimpleNamespace(api=SimpleNamespace(library=shelf, router_state=lambda: None))
     page, commit, _, shell = _card(settings, win_extra={"_home": home})
     shell.show()
     app.processEvents()
     bar = next(b for b in page.findChildren(QProgressBar) if b.accessibleName() == "Music")
+    songs = commit.library.file_limits[sl.K_TRACK_LIMIT]
+    assert songs.isVisibleTo(page) and songs.spin.maximum() == 200000
+    songs.spin.setValue(150000)
+    commit.library(lambda k, v: settings.setValue(k, v))
+    assert sl.file_limit(settings, sl.K_TRACK_LIMIT) == 150000
+    assert rescans == [True]
     label = bar.parentWidget().findChild(QLabel)
     assert bar.isVisibleTo(page) and bar.value() == 25 and bar.maximum() == 100
     assert "2/3" in label.text() and "25/100" in label.text()
