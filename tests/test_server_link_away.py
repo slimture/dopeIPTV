@@ -18,6 +18,7 @@ import pytest
 from dopeiptv.core import home_gate, offline, remote_find
 from dopeiptv.core import server_link as sl
 from tests import test_server_api as base
+from tests.test_server_sessions import provider, watching  # noqa: F401 - the fixtures
 
 served = base.served
 NAME = "0123456789abcdef" + remote_find.NAME_SUFFIX
@@ -121,6 +122,32 @@ def _away_paired(api, p, *, port=None, name=None):
     away = sl.Away(name or remote_find.hidden_name(find),
                    (("ipv4", "127.0.0.1", port or api.port),))
     return dataclasses.replace(p, port=_free_port(), away=away)
+
+
+def test_desktop_stream_and_control_over_the_away_route(watching, monkeypatch):  # noqa: F811
+    from dopeiptv.core import server_watch as sw
+    from tests.test_server_host import _live, _window
+    _, api, host, prov = watching
+    box = _window(host, _live("1"))
+    p = _paired(api, "admin")
+    api.set_remote(True, remote_find.master(api.store.settings))
+    away = _away_paired(api, p)
+    _from_outside(monkeypatch)
+    playing = sl.host_channel(away)
+    assert playing.stream == "1" and playing.version
+    sl.stop_on_host(away, playing.version)
+    assert box["stopped"] == 1
+    opened = sw.open_session(away, "p1", "2")
+    status, headers, response, conn = sl.open_session_stream(away, opened.session)
+    try:
+        assert status == 200 and headers["content-type"] == "video/mp2t"
+        assert response.read(188 * 20)[:1] == b"\x47"
+        assert sl.play_on_host(away, "p1", "2", [], idle=True).stream == "2"
+        assert sl.where(away) == "away" and prov.connections == {"/live/2.ts": 1}
+    finally:
+        response.close()
+        conn.close()
+        sw.end(away, opened.session, at_once=True)
 
 
 def test_away_the_internet_s_way_answers_with_the_hidden_name(served, monkeypatch):

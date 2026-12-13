@@ -952,6 +952,7 @@ class Watching:
     follow: str = ""
     joinable: bool = True
     programme: str = ""
+    version: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1138,6 +1139,7 @@ def _host_channel(got: Any) -> Watching | None:
     if not row.name or not row.stream or not row.source:
         return None
     return replace(row, follow="host", joinable=item.get("shared") is True,
+                   version=_whole(got.get("version"), 1, 2 ** 53) or 0,
                    programme=text(_dict(item.get("now")).get("title")))
 
 
@@ -1161,14 +1163,27 @@ def watching(paired: Paired) -> Status:
     return replace(st, channels=(host, *rows))
 
 
-def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict]) -> Watching | None:
+def stop_on_host(paired: Paired, version: int) -> None:
+    """Stop only the hosting player's picture, leaving the server running."""
+    if paired.kids or not paired.may("control"):
+        raise LinkError(SCOPE)
+    if version <= 0:
+        raise LinkError(CONFLICT)
+    got = request(paired, "POST", f"/api/v1/host/stop?if_version={version}")
+    if not isinstance(got, dict) or got.get("window") is not True or got.get("playing") is not None:
+        raise LinkError(CONFLICT)
+
+
+def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict],
+                 *, version: int = 0, idle: bool = False) -> Watching | None:
     """Change the hosting window's channel. Questions return as 409 with their choices."""
     if paired.kids or not paired.may("control"):
         raise LinkError(SCOPE)
     body: dict[str, Any] = {"source": source, "stream": stream}
     if answers:
         body["answers"] = answers
-    return _host_channel(request(paired, "POST", "/api/v1/host/play", body))
+    guard = "?if_idle=1" if idle else (f"?if_version={version}" if version else "")
+    return _host_channel(request(paired, "POST", "/api/v1/host/play" + guard, body))
 
 
 def _pages(paired: Paired, path: str, read: Any) -> list[Any]:

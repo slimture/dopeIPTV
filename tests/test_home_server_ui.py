@@ -176,12 +176,15 @@ host = sl.Watching("Sports", source="p1", stream="8", shared=True, follow="host"
 activity(news, host)
 assert card.next.isVisible() and card.channel.text() == "News"
 card.next.click()
-assert card.channel.text() == "Sports" and card.join.isHidden()
+assert card.channel.text() == "Sports" and card.join.isHidden() and card.here.isHidden()
 assert card.note.isVisible() and card.note.text() == tr("hs_unshared")
 assert card.programme.text() == "<b>Final</b>" and card.programme.textFormat() == Qt.TextFormat.PlainText
 activity(host, news)
 assert card.channel.text() == "Sports" and card.number.text() == "1 / 2"
 if w.player is not None:
+    from dataclasses import replace
+    activity(replace(host, joinable=True))
+    assert card.join.isVisible() and card.here.isVisible() == p.may("control")
     w.player.show()
     assert card.isHidden() and not w._hs_activity_timer.isActive()
     w._hs_activity_sync()

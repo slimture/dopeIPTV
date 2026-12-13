@@ -317,7 +317,8 @@ class _RecordingMixin(_TimeshiftMixin):
     def _choice_dialog(self, title: str, message: str,
                        options: list[tuple[str, str]],
                        dont_ask_setting: str | None = None,
-                       until: float | None = None, stay=None) -> int | None:
+                       until: float | None = None, stay=None, *,
+                       session_check: tuple[str, Callable[[], None]] | None = None) -> int | None:
         """A compact, themed confirmation dialog (ui/message_box.py). *options*
         is a list of (label, kind) where kind is "primary"/"normal"/"danger";
         returns the index of the clicked option, or None if dismissed. Enter
@@ -342,6 +343,8 @@ class _RecordingMixin(_TimeshiftMixin):
             return ask(title, message, options, dont_ask_setting)
         tv_ask = getattr(self, "_tv_ask", None)
         if getattr(self, "_tv_on", False) and callable(tv_ask):
+            if session_check:
+                return tv_ask(title, message, options, until=until, stay=stay, session_check=session_check)
             if until is None and stay is None:
                 return tv_ask(title, message, options, dont_ask_setting)
             return tv_ask(title, message, options, dont_ask_setting, until=until, stay=stay)
@@ -349,11 +352,15 @@ class _RecordingMixin(_TimeshiftMixin):
                 else message_box.QUESTION)
         d = message_box.MessageDialog(self, title, message, kind=kind, options=options,
                                       default=message_box.enter_index(options), escape=None)
-        dont = d.add_check(tr("dont_show_again")) if dont_ask_setting else None
+        dont = d.add_check(session_check[0]) if session_check else (
+            d.add_check(tr("dont_show_again")) if dont_ask_setting else None)
         close_unanswered(d, until, stay)
         idx = message_box.run(d)
         if dont is not None and dont.isChecked() and idx is not None:
-            self.settings.setValue(dont_ask_setting, "true")
+            if session_check:
+                session_check[1]()   # the caller decides which answer can be remembered
+            else:
+                self.settings.setValue(dont_ask_setting, "true")
         return idx
 
     def _guard_stream_switch(self, url: str, title: str) -> bool:

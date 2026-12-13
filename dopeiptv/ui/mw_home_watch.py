@@ -167,6 +167,7 @@ class _Plan:
     live: bool          # through the server's session; else told as a direct hold
     join: bool = False      # an explicit join never falls back to a provider connection
     follow: str = ""
+    after_join: str = ""
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
 
@@ -204,6 +205,8 @@ class _Live:
     asking: Any = None      # its word's last ask (``.at``): one at a time
     follow: str = ""
     follow_retry: bool = False
+    control: bool = False   # this play's explicit consent to further shared changes
+    solo: bool = False      # the host player was stopped while this session kept playing
 
 
 @dataclass
@@ -364,6 +367,12 @@ class _HomeWatchMixin:
                 return True
             plan.join = True
             plan.follow = item.get("_hs_follow") or "live"
+            action = self._hs_next_action
+            if self._hsw_ready and action and action[0] is item:
+                self._hs_next_action = None
+                if (action[1:3] == (paired, self._hsw_stamp()[1:]) and paired.may("control")
+                        and plan.follow == "host" and not plan.private):
+                    plan.after_join = action[3]
         # A local copy of the server playlist may have an unrelated source
         # ID. Check the visible broadcast before starting a direct play.
         candidate = None
@@ -951,7 +960,8 @@ class _HomeWatchMixin:
                 parts.append(tr("hsw_h_direct_title", device=h.device, title=h.title)
                              if h.title and titles else tr("hsw_h_direct", device=h.device))
             elif h.channel and (shown is None or h.stream in shown):
-                parts.append(tr("hsw_h_channel", device=h.device, channel=h.channel))
+                device = tr("hsw_h_server") if h.device == _sw().THE_SERVER else h.device
+                parts.append(tr("hsw_h_channel", device=device, channel=h.channel))
             else:
                 parts.append(tr("hsw_h_taken"))
         return tr("onb_list_sep").join(parts) or tr("hsw_h_taken")
@@ -1691,6 +1701,7 @@ class _HomeWatchMixin:
             self._hsw_end_soon([opened.session])
             raise LiveHookRefused(f"no relay: {type(e).__name__}") from None
         old = self._hsw_cur
+        solo = bool(old and old.solo and old.source == plan.source and not plan.follow and not plan.private)
         if old is not None and old.sid == opened.session and old.alias:
             # The same session (the channel it plays asked for again): its
             # alias kept, nothing ended - or, one the relay let go of (past
@@ -1706,9 +1717,10 @@ class _HomeWatchMixin:
         address = relay.watch_url(alias)
         live = _Live(opened.session, alias, plan.source, plan.stream, key, url, plan.private,
                      time.monotonic(), shared=bool(getattr(opened, "shared", False)),
-                     shared_at=time.monotonic(), follow=plan.follow)
+                     shared_at=time.monotonic(), follow=plan.follow, solo=solo)
         self._hsw_cur = live
         self._hs_follow_start(live)
+        self._hs_player_controls(live, plan)
         self._hsw_timer_on()
         p = self.player
         if p._dvr_wanted(address) and p._live_rewind_minutes() > 0:
@@ -2178,6 +2190,8 @@ class _HomeWatchMixin:
         self._hsw_held = None
         self._hsw_wait_hide()
         self._hs_live_link = None
+        self._hs_next_action = None
+        self._hs_controls_clear()
         ready, self._hsw_ready = self._hsw_ready, None
         if ready is not None:
             self._hsw_end_soon([ready[2].session])

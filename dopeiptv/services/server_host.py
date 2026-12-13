@@ -104,6 +104,7 @@ class HostWatch:
         self.version = 1
         self._state: dict[str, Any] | None = None
         self._lock = threading.Lock()           # one look at the window at a time
+        self.command = threading.Lock()         # concurrent controllers cannot both act on one snapshot
         self._poked = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -221,12 +222,33 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     if dev.local or not dev.may(sd.CONTROL):
         raise _api_error(403, "scope", "this device may not change this computer's channel "
                          "(control is needed)")
+    if rest not in ("stop", "play"):
+        raise _api_error(404, "not_found", "no such thing")
+    body = h._read_body() if rest == "play" else None
+    # Read the request before taking the lock. Never hold it while waiting
+    # for the client to answer a question or read the response.
+    if not watch.command.acquire(blocking=False):
+        raise _api_error(409, "conflict", "another device is changing the channel")
+    try:
+        if "if_version" in q or "if_idle" in q:
+            state, version = watch.now()
+            if (not state["window"] or ("if_version" in q and q["if_version"] != str(version))
+                    or ("if_idle" in q and state["playing"] is not None)):
+                raise _api_error(409, "conflict", "the server player has changed")
+        _command(api, dev, rest, body)
+        state, version = watch.now()
+    finally:
+        watch.command.release()
+    h._send(200, view(api, dev, state, version))
+    return True
+
+
+def _command(api: Any, dev: sd.Device, rest: str, body: Any) -> None:
     if rest == "stop":
         if not api.home.host_stop():
             raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
         log.info("server: a device stopped what the window plays")
-    elif rest == "play":
-        body = h._read_body()
+    else:
         if not isinstance(body, dict):
             raise _api_error(400, "bad_request", "the body is a JSON object")
         source, stream = body.get("source"), body.get("stream")
@@ -240,12 +262,6 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
             raise _api_error(404, "not_found", "no such channel")
         _played(api.home.host_play(source, stream, body.get("answers")))
         log.info("server: a device changed the window's channel")
-    else:
-        raise _api_error(404, "not_found", "no such thing")
-    # The play ran on the window's thread before this answer: read it now.
-    state, version = watch.now()
-    h._send(200, view(api, dev, state, version))
-    return True
 
 
 def _played(got: Any) -> None:

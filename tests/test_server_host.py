@@ -166,6 +166,31 @@ def test_what_the_window_says_is_read_as_from_outside():
 
 # -- changing it -----------------------------------------------------------------------------------
 
+def test_multiple_controllers_cannot_undo_a_newer_play_or_take_over_a_private_one(served):  # noqa: F811
+    _, api, host, _s = served
+    box = _window(host, _live("1"))
+    token, dev = _device(api, ["watch", "control"])
+    a = Client(api, token)
+    b = Client(api, _device(api, ["admin"])[0])
+    root = "/api/v1/host"
+    v = a.call("GET", root)[2]["version"]
+    play = {"source": "p1", "stream": "2"}
+    status, _, got = b.call("POST", f"{root}/play?if_version={v}", play)
+    assert status == 200 and got["version"] != v
+    assert a.call("POST", f"{root}/stop?if_version={v}")[0] == 409
+    assert a.call("POST", f"{root}/play?if_version={v}", play)[0] == 409
+    assert len(box["played"]) == 1 and not box["stopped"]
+    assert a.call("POST", f"{root}/stop?if_version={got['version']}")[0] == 200
+    assert box["stopped"] == 1
+    assert a.call("POST", root + "/play?if_idle=1", play)[0] == 200
+    box["state"] = _live("1", private=True)
+    assert a.call("GET", root)[2]["playing"] is None
+    assert a.call("POST", root + "/play?if_idle=1", play)[0] == 409
+    api.store.set_control(dev.id, False)
+    assert a.call("POST", f"{root}/stop?if_version={v}")[0] == 403
+    assert len(box["played"]) == 2 and box["stopped"] == 1
+
+
 def test_only_a_device_that_may_changes_the_window_s_channel(served):  # noqa: F811
     _home, api, host, _s = served
     box = _window(host, _live("1"))

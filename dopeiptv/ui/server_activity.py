@@ -2,13 +2,40 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from ..i18n import tr
 from .cast_card import ElidedLabel
 from .theme import P, corner_radius, ink_on, tinted
 from .widgets import plain_text
+
+
+class ServerControls(QWidget):
+    """A compact action below the player, in the scrollable info column."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(2, 0, 0, 0)
+        row.setSpacing(8)
+        self.icon = QLabel()
+        self.state = ElidedLabel()
+        self.button = QPushButton()
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.addWidget(self.icon)
+        row.addWidget(self.state, 1)
+        row.addWidget(self.button)
+
+    def show_state(self, text: str, solo: bool, icon: QPixmap) -> None:
+        self.icon.setPixmap(icon)
+        self.state.setText(text)
+        self.state.setToolTip(text)
+        self.state.setStyleSheet(f"font-size:12px; font-weight:600; color:{P['text2']};")
+        self.button.setStyleSheet("font-size:12px; padding:7px 10px;")
+        self.button.setText(tr("hs_show" if solo else "hs_here"))
+        self.button.setToolTip(tr("hs_show" if solo else "hs_here_hint"))
+        self.show()
 
 
 class ServerActivity(QWidget):
@@ -45,10 +72,13 @@ class ServerActivity(QWidget):
         foot.setSpacing(8)
         self.screen = QLabel()
         self.devices = ElidedLabel()
+        self.here = QPushButton()
+        self.here.setCursor(Qt.CursorShape.PointingHandCursor)
         self.join = QPushButton()
         self.join.setCursor(Qt.CursorShape.PointingHandCursor)
         foot.addWidget(self.screen)
         foot.addWidget(self.devices, 1)
+        foot.addWidget(self.here)
         foot.addWidget(self.join)
         body.addLayout(foot)
         self.note = QLabel()
@@ -84,6 +114,10 @@ class ServerActivity(QWidget):
         self.programme.setStyleSheet(base + f"color:{sub};font-size:14px;")
         self.devices.setStyleSheet(base + f"color:{sub};font-size:13px;")
         self.note.setStyleSheet(base + f"color:{sub};font-size:12px;padding-top:5px;")
+        self.here.setStyleSheet(
+            f"QPushButton{{background:{P['btn']};color:{text};border-radius:8px;"
+            "font-size:13px;font-weight:600;padding:8px 11px;border:2px solid transparent;}"
+            f"QPushButton:hover, QPushButton:focus{{border-color:{accent};}}")
         self.join.setStyleSheet(
             f"QPushButton{{background:{accent};color:{ink_on(accent)};border-radius:8px;"
             "font-size:13px;font-weight:600;padding:8px 15px;border:2px solid transparent;}"
@@ -103,7 +137,8 @@ class ServerActivity(QWidget):
         self.join.setAccessibleName("")
 
     def show_channel(self, server: str, channel: str, programme: str, who: str,
-                     index: int, total: int, can_join: bool, icon, *, unshared: bool = False) -> None:
+                     index: int, total: int, can_join: bool, icon, *, unshared: bool = False,
+                     can_move: bool = False) -> None:
         self._style()
         self.live.setText("●  " + tr("mv_live"))
         self.server.setText(f"{tr('hs_title')} · {server}")
@@ -115,6 +150,9 @@ class ServerActivity(QWidget):
         self.join.setText(tr("together_join"))
         self.join.setAccessibleName(tr("hsw_join", channel=channel))
         self.join.setVisible(can_join)
+        self.here.setText(tr("hs_here"))
+        self.here.setToolTip(tr("hs_here_hint"))
+        self.here.setVisible(can_move)
         self.note.setText(tr("hs_unshared") if unshared else "")
         self.note.setVisible(unshared)
         self.number.setText(f"{index + 1} / {total}")

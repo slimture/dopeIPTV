@@ -780,6 +780,96 @@ os._exit(0)
     assert result == [["p1", "2"]]
 
 
+def test_control_is_per_play_and_the_server_picture_uses_the_same_session(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sl.host_channel = lambda p: host
+w._conn_cap = lambda account: 1
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+commands, sessions = [], []
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    sessions.append((stream, follow))
+    return opened(int(stream), replaces)
+
+def change(p, source, stream, answers, *, version=0, idle=False):
+    global host
+    assert p.may("control") and (idle if host is None else host.version == version)
+    commands.append(stream)
+    host = sl.Watching("C" + stream, source=source, stream=stream, shared=True, follow="host",
+                       version=version + 1)
+    return host
+
+def stop(p, version):
+    global host
+    assert p.may("control") and version == host.version
+    commands.append("stop")
+    host = None
+
+def checked(*args, **kw):
+    kw["session_check"][1]()
+    return choice(*args, **kw)
+
+w.play_live_channel = take
+sw.open_session = connect
+sl.play_on_host, sl.stop_on_host = change, stop
+w._choice_dialog = checked
+w._hs_activity_rows = (host,)
+answer[0] = 1
+start(2)
+run_jobs()
+w._hs_activity_rows = ()
+assert w._hsw_cur.control and len(said["choice"]) == 1, state()
+start(3)
+run_jobs()
+assert commands == ["2", "3"] and len(said["choice"]) == 1, state()
+# Someone else changes the channel. The next change here asks again.
+host = replace(host, stream="4", name="C4", version=4)
+w._hs_follow_check()
+run_jobs()
+assert not w._hsw_cur.control and w._hsw_cur.stream == "4"
+start(5)
+run_jobs()
+assert len(said["choice"]) == 2 and w._hsw_cur.control
+before = w._hsw_cur
+w._hs_screen_toggle()
+run_jobs()
+assert w._hsw_cur is before and before.solo and not before.control and not before.follow
+assert commands[-1] == "stop" and len(sessions) == 4
+start(6)
+run_jobs()
+assert w._hsw_cur.solo and sessions[-1] == ("6", "")
+w._hs_screen_toggle()
+run_jobs()
+assert not w._hsw_cur.solo and w._hsw_cur.follow == "host"
+assert commands[-1] == "6" and len(sessions) == 5
+previous, host = host, None
+w._hs_follow_check()
+run_jobs()
+assert w._hsw_cur.solo
+host = previous
+w._hs_follow_check()
+run_jobs()
+assert not w._hsw_cur.solo
+w._hs_screen_toggle()
+paired = replace(paired, scopes=("record",))
+run_jobs()
+w._hs_screen_toggle()
+run_jobs()
+assert not w._hs_controls_allowed(w._hsw_cur, paired) and commands[-1] == "6"
+w._hsw_moot()
+assert not w._hsw_cur and w._hs_controls.isHidden()
+print("RESULT" + json.dumps(commands), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result == ["2", "3", "5", "stop", "6"]
+
+
 def test_a_join_follows_the_host_or_the_paired_leader_until_stop(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

@@ -31,7 +31,7 @@ import time
 from functools import partial
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QMenu
 
@@ -93,6 +93,7 @@ class _MusicMixin:
         self._mu_inner: dict[str, str] = {}       # an album folder's embedded cover ("" none)
         self._mu_asked: set[str] = set()
         self._mu_open: tuple[str, str] | None = None
+        self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int]] = []
         self._mu_scan: music.Scan | None = None
         self._mu_walked = 0.0
         self._mu_loaded = False
@@ -196,6 +197,7 @@ class _MusicMixin:
     def _mu_section_picked(self, key: str) -> None:
         if key in SECTIONS:
             self.settings.setValue(SECTION_KEY, key)
+            self._mu_parents.clear()
             self._mu_open = None
             self._mu_render()
             page = self._mu_page
@@ -207,15 +209,82 @@ class _MusicMixin:
             self.settings.setValue(VIEW_KEY, layout)
             self._mu_render()
 
-    def _mu_back(self) -> None:
-        if self._mu_open is not None:
-            self._mu_open = None
+    def _mu_focus(self, key: str, top: int | None = None) -> None:
+        """Restore a row after the list or grid has its new geometry."""
+        page, opened, section = self._mu_page, self._mu_open, self._mu_section()
+
+        def reveal() -> None:
+            if (page is None or sip.isdeleted(self) or not self._mu_showing() or self._mu_page is not page
+                    or opened != self._mu_open or section != self._mu_section()):
+                return
+            view = page.queue if section == "queue" else page.view
+            view.doItemsLayout()
+            page.body.layout().activate()
+            view.focus_key(key)
+            if top is not None and page.area is not None:
+                page.area.verticalScrollBar().setValue(top)
+        QTimer.singleShot(0, reveal)
+
+    def _mu_enter(self, kind: str, key: str) -> None:
+        page = self._mu_page
+        if page is None:
+            return
+        top = page.area.verticalScrollBar().value() if page.area is not None else 0
+        self._mu_parents.append((self._mu_open, page.filter.text(), f"{kind}:{key}", top))
+        self._mu_open = (kind, key)
+        if page.filter.text():
+            page.filter.clear()  # textChanged renders the new page
+        else:
             self._mu_render()
+        page.scroll_to_top()
+
+    def _mu_back(self) -> None:
+        page = self._mu_page
+        if self._mu_open is None or page is None:
+            return
+        self._mu_open, words, focus, top = self._mu_parents.pop() if self._mu_parents else (None, "", "", 0)
+        if page.filter.text() != words:
+            page.filter.setText(words)
+        else:
+            self._mu_render()
+        self._mu_focus(focus, top)
+
+    def _mu_jump(self, path: str) -> None:
+        """A song started in Music belongs to its album, Songs or the queue."""
+        self._show_place("music")
+        page, lib = self._mu_page, self._mu_lib
+        if page is None or not self._mu_showing():
+            return
+        section = self._mu_section()
+        album = lib.album_of.get(path) if lib else None
+        if section == "queue" or album is None:
+            if section != "queue":
+                self._mu_section_picked("queue")
+            self._mu_focus(f"q{self._track_index}")
+            return
+        if section == "songs":
+            key = "song:" + path
+        else:
+            if self._mu_open != ("album", album.key):
+                if self._mu_open is not None and self._mu_open[0] == "album":
+                    self._mu_back()
+                if section == "artists" and lib:
+                    artist = next((a for a in lib.artists if album in a.albums), None)
+                    if artist and self._mu_open != ("artist", artist.key):
+                        if self._mu_open is not None:
+                            self._mu_back()
+                        self._mu_enter("artist", artist.key)
+                self._mu_enter("album", album.key)
+            key = "track:" + path
+        if page.view.row_of(key) < 0:
+            page.filter.clear()
+        self._mu_focus(key)
 
     def open_queue(self) -> None:
         """The queue: Music's own section (the queue window it replaces)."""
         self._mu_ready()
         self.settings.setValue(SECTION_KEY, "queue")
+        self._mu_parents.clear()
         self._mu_open = None
         self._show_place("music")
 
@@ -301,6 +370,7 @@ class _MusicMixin:
                     else key not in self._mu_lib.artist_by_key)
             if gone:
                 self._mu_open = None
+                self._mu_parents.clear()
         self._mu_render()
 
     def _mu_save(self) -> None:
@@ -427,7 +497,10 @@ class _MusicMixin:
         page.header.set_count(count)
         back = {"albums": "music_back_albums", "artists": "music_back_artists",
                 "songs": "music_back_songs"}.get(self._mu_section(), "music_back_albums")
-        page.set_back(tr(back) if opened is not None else None)
+        parent = self._mu_parents[-1][0] if self._mu_parents else None
+        artist = self._mu_lib.artist_by_key.get(parent[1]) if parent and self._mu_lib else None
+        page.set_back(tr("fp_back_to", name=self._mu_artist_name(artist.name)) if artist else
+                      tr(back) if opened is not None else None)
         page.set_switch_off(opened is not None)
         page.show_layout_switch(not album and not (opened is None
                                                    and self._mu_section() == "songs"),
@@ -700,11 +773,7 @@ class _MusicMixin:
             return
         kind, thing = data
         if kind in ("album", "artist"):
-            self._mu_open = (kind, thing.key)
-            self._mu_render()
-            page = self._mu_page
-            if page is not None and page.area is not None:
-                page.area.verticalScrollBar().setValue(0)
+            self._mu_enter(kind, thing.key)
             return
         songs = [c.data[1] for c in self._mu_page.view.items()
                  if isinstance(c.data, tuple) and c.data[0] == "song"] \

@@ -19,7 +19,7 @@ plays, reads a file or changes the queue - the window does.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -210,6 +210,15 @@ class MusicPlace(ListPlace):
         self.queue.moved.connect(lambda rect: self.reveal(self.queue, rect))
         self.retranslate()
         self.restyle()
+
+    def event(self, e) -> bool:
+        # Give ListPlace's Back key priority over the global Last channel
+        # shortcut while browsing an artist or album.
+        if (e.type() == QEvent.Type.ShortcutOverride and e.key() == Qt.Key.Key_Backspace
+                and not e.modifiers() and not self.back.isHidden() and not self.filter.hasFocus()):
+            e.accept()
+            return True
+        return super().event(e)
 
     def _make_rows(self, loader) -> None:
         self.stations = CardRow(tr("radio_cat_favorites"), loader, picture="poster")

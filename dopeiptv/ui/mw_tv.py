@@ -1469,7 +1469,7 @@ class _TvMixin:
 
     def _tv_ask(self, title: str, message: str, options: list,
                 dont_ask_setting: str | None = None,
-                until: float | None = None, stay=None) -> int | None:
+                until: float | None = None, stay=None, *, session_check=None) -> int | None:
         """A question while TV mode is on (_choice_dialog's, Record's), as
         TV mode shows it (tv_widgets.TvAsk): large, over its full screen in
         a window of its own, answered with the arrows, OK and Back - the
@@ -1478,7 +1478,8 @@ class _TvMixin:
         is; a "Don't show this again" turned on stores its key; *until* and
         *stay* as _choice_dialog's."""
         from .tv_widgets import TvAsk
-        d = TvAsk(self, title, message, list(options), dont=bool(dont_ask_setting))
+        d = TvAsk(self, title, message, list(options),
+                  dont=session_check[0] if session_check else bool(dont_ask_setting))
         # A question that waits for nobody closes by itself (_rec_win_ask).
         from .mw_recording import close_unanswered
         close_unanswered(d, until, stay)
@@ -1486,8 +1487,11 @@ class _TvMixin:
         try:
             d.exec()
             idx = d.chosen
-            if idx is not None and d.dont_on and dont_ask_setting:
-                self.settings.setValue(dont_ask_setting, "true")
+            if idx is not None and d.dont_on:
+                if session_check:
+                    session_check[1]()
+                elif dont_ask_setting:
+                    self.settings.setValue(dont_ask_setting, "true")
         finally:
             d.deleteLater()
         return idx

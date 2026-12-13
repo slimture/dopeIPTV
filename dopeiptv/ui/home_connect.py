@@ -196,6 +196,26 @@ class PairDialog(_Window):
         profiles = list(api.kids_profiles()) if api is not None else []
         # -- what it may do
         self.choose = QWidget()
+        # Native macOS radio buttons can stay white on a dark app palette.
+        # Keep the platform's keyboard behaviour and draw the dots in theme.
+        self.choose.setStyleSheet(f"""
+            QRadioButton {{ spacing: 8px; }}
+            QRadioButton::indicator {{
+                width: 14px; height: 14px; border-radius: 9px;
+                border: 2px solid {P['muted']}; background: {P['input']};
+            }}
+            QRadioButton::indicator:hover, QRadioButton::indicator:focus {{
+                border-color: {P['accent']};
+            }}
+            QRadioButton::indicator:checked {{
+                border-color: {P['accent']};
+                background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+                    stop:0.53 {P['accent']}, stop:0.67 {P['input']});
+            }}
+            QRadioButton::indicator:disabled {{
+                border-color: {P['border_in']}; background: {P['pane']};
+            }}
+        """)
         col = QVBoxLayout(self.choose)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)

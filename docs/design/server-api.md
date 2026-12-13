@@ -1213,6 +1213,14 @@ window: `window` is false and nothing can be changed.
   lists hide); `409 no_window`. `200`: `GET host`'s answer.
 - `POST /api/v1/host/stop` (`control`): the window stops what it plays,
   as its Stop does. `200`: `GET host`'s answer.
+- Both commands accept `?if_version=N` using the version returned by
+  `GET /api/v1/host`. To start the client's current channel on an idle
+  server screen, use `play?if_idle=1`. The server checks its window's
+  actual state, including playback hidden from the client. A failed
+  condition or an overlapping command from another controller returns
+  `409 conflict`. Each command ends before any follow-up question is
+  answered. The client must check the condition again with its reply.
+  Earlier servers may ignore these parameters.
 - `PATCH /api/v1/devices/<id>` `{"control": true|false}` (`admin`):
   whether a device may, changed after pairing (`dopeiptvctl devices
   control <ID> on|off`); `422` for a kids device or a login.

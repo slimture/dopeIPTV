@@ -336,6 +336,9 @@ class _PaneFollowMixin:
             self._show_toast(tr("toast_nothing_playing"))
             return
         key, group = now.key, now.group
+        if group == "local" and playing.get("_music") and now.path:
+            self._mu_jump(now.path)
+            return
         # Wherever it lands, its card is picked and on screen once the
         # place's rows are in (a folder is read in slices, a list loads).
         self._np_reveal_soon(key)

@@ -1695,3 +1695,33 @@ the commands sent over the existing pinned home server connection.
   test source counted as a provider, the old connection closed before
   the next channel opened. A change from the server also reached the
   joined client.
+
+## 13 December 2026 – desktop playback controls and Music navigation
+
+Codex reviewed the window, player, pairing, home server API and Music
+changes against the security and privacy rules.
+
+- The desktop sends playback commands only to its paired server over the
+  existing pinned connection. The server checks `control` on each request.
+  Admin includes it. A child, ordinary viewer or recorder cannot gain
+  control by joining. The pairing dialog changes how the radios look and
+  leaves the grants unchanged.
+- Multiple controllers could act on stale information. The server now
+  serializes their commands and rejects a conflicting version. The
+  idle-only request checks the actual player, including a private or
+  otherwise hidden play. Earlier servers may ignore those conditions.
+  A local action on the hosting computer can still occur between a check
+  and the command reaching the window.
+- A confirmed switch can skip the next shared channel question only
+  within that play. No setting, playlist field or replayed history entry
+  grants consent. Server questions about recordings still apply. The
+  transfer joins before stopping the host player and retains the session.
+- Music uses the current playback item's origin and the existing library.
+  Back history, selection and filter text stay in window memory. No new
+  folder access, network destination, logging of titles or credentials,
+  stored secret or dependency.
+- Tests covered competing controls, stale commands, revoked access, hidden
+  playback, session consent, and track selection. Two Linux desktop
+  windows also played a local test stream through the paired API over
+  both the home route and a simulated external route. Returning the
+  picture to the server reused the client's stream.

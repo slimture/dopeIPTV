@@ -951,7 +951,7 @@ class TvAsk(QDialog):
              | Qt.KeyboardModifier.MetaModifier)
 
     def __init__(self, parent: QWidget | None, title: str, message: str,
-                 options: list[tuple[str, str]], dont: bool = False) -> None:
+                 options: list[tuple[str, str]], dont: bool | str = False) -> None:
         super().__init__(parent)
         self.setObjectName("TvAsk")
         self.setWindowTitle(title)
@@ -993,7 +993,8 @@ class TvAsk(QDialog):
         self.dont: TvTile | None = None
         if dont:
             lay.addSpacing(px(8))
-            self.dont = TvTile(tr("dont_show_again"), tr("option_off"), w=self.WIDTH, h=72,
+            label = dont if isinstance(dont, str) else tr("dont_show_again")
+            self.dont = TvTile(label, tr("option_off"), w=self.WIDTH, h=72,
                                kind="option")
             self.dont.set_width(width)
             self.dont.clicked.connect(self._toggle_dont)

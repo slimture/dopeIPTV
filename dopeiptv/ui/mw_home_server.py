@@ -194,6 +194,7 @@ class _HomeServerMixin(_HomeActivityMixin):
         the relay told, the server's recordings asked again."""
         self._hs_follow_stop()
         self._hs_live_link = None
+        self._hs_next_action = None
         sl = _sl()
         if paired is None:
             sl.forget(self.settings)

@@ -22,7 +22,8 @@ import json, os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 tmp = tempfile.mkdtemp()
 os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "cache")
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtTest import QTest
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
 from PyQt6.QtWidgets import QApplication
 app = QApplication.instance() or QApplication([])
@@ -116,6 +117,19 @@ out["count"] = page.header.count_label.text() if hasattr(page.header, "count_lab
 
 w._mu_section_picked("artists")
 out["artists"] = [c.title for c in page.view.items()]
+page.filter.setText("Kent")
+w._mu_activate(next(c for c in page.view.items() if c.title == "Kent"))
+w._mu_activate(next(c for c in page.view.items() if c.title == "Isola"))
+assert "Kent" in page.back.accessibleName()
+page.back.click()
+pump(3)
+assert w._mu_open[0] == "artist"
+assert sorted(c.title for c in page.view.items()) == ["Box", "Isola"]
+assert page.view.items()[page.view.currentIndex().row()].title == "Isola"
+page.back.click()
+pump(3)
+assert page.filter.text() == "Kent" and w._mu_open is None
+page.filter.clear()
 w._mu_section_picked("songs")
 out["songs"] = [c.title for c in page.view.items()]
 w._mu_section_picked("albums")
@@ -139,6 +153,31 @@ out["now_playing"] = [np is not None, getattr(np, "title", ""), list(getattr(np,
 out["level"] = levels[-1] if levels else None
 out["from_pane_place"] = w._place
 
+def jump():
+    w._show_place("tv")
+    pump(3)
+    w._sidebar_logo.clicked.emit()
+    pump(5)
+    assert w._place == "music" and len(plays) == 1
+    view = page.queue if w._mu_section() == "queue" else page.view
+    assert view.currentIndex().isValid()
+    assert view.items()[view.currentIndex().row()].title == "Första"
+
+w._mu_back()
+jump()
+assert w._mu_open == ("album", isola.data[1].key)
+w._mu_section_picked("artists")
+jump()
+QTest.keyClick(page.view, Qt.Key.Key_Backspace)
+pump(3)
+assert w._mu_open[0] == "artist"
+QTest.mouseClick(page.view.viewport(), Qt.MouseButton.BackButton)
+assert w._mu_open is None
+w._mu_section_picked("songs")
+page.filter.setText("Dancing")
+jump()
+assert w._mu_section() == "songs"
+
 dancing = next(t for t in w._mu_tracks if t.title == "Dancing")
 w._mu_enqueue([dancing], True)
 out["play_next"] = [it["name"] for it in w._track_queue]
@@ -148,6 +187,7 @@ out["add_end"] = [it["name"] for it in w._track_queue]
 
 w._mu_section_picked("queue")
 pump(5)
+jump()
 qcards = page.queue.items()
 out["queue_cards"] = [c.title for c in qcards]
 w._mu_queue_move(qcards[3], 1)

@@ -12,6 +12,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
 from ..i18n import tr
+from .mw_home_controls import _HomeControlsMixin
 
 
 def _viewers(ch: Any, *, standalone: bool = False) -> str:
@@ -40,7 +41,7 @@ def _menu_text(text: str) -> str:
     return text.replace("&", "&&")
 
 
-class _HomeActivityMixin:
+class _HomeActivityMixin(_HomeControlsMixin):
     _hs_card: Any = None
     _hs_activity_timer: QTimer | None = None
     _hs_activity_rows: tuple = ()
@@ -99,7 +100,8 @@ class _HomeActivityMixin:
         return True
 
     def _hs_join_channel(self, p: Any, ch: Any, current: Callable[[], bool],
-                         before: Callable[[], None] | None = None, *, automatic: bool = False) -> None:
+                         before: Callable[[], None] | None = None, *, automatic: bool = False,
+                         after_join: str = "") -> None:
         """Resolve again through this profile's visible rows after every change."""
         if ch.private or not ch.joinable or not ch.source or not ch.stream:
             return
@@ -119,6 +121,9 @@ class _HomeActivityMixin:
             item = dict(row, _hs_join=(p.sid, ch.source, ch.stream))
             if ch.follow:
                 item["_hs_follow"] = ch.follow
+            # Match the exact local action. A playlist row, history entry
+            # or reconnect cannot grant permission to control the host.
+            self._hs_next_action = (item, p, self._hsw_stamp()[1:], after_join) if after_join else None
             self.play_live_channel(item)
         self._hsw_shown(self._conn_source(), found)
 
@@ -156,6 +161,7 @@ class _HomeActivityMixin:
             self._det.layout().insertWidget(1, card)   # immediately before the docked player
             card.step.connect(self._hs_activity_step)
             card.join.clicked.connect(self._hs_activity_join)
+            card.here.clicked.connect(lambda: self._hs_activity_join(only_here=True))
             timer = self._hs_activity_timer = QTimer(self)
             timer.setInterval(5000)
             timer.timeout.connect(self._hs_activity_refresh)
@@ -265,6 +271,7 @@ class _HomeActivityMixin:
         can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
+                          can_move=can_join and ch.follow == "host" and p.may("control"),
                           unshared=ch.follow == "host" and not ch.joinable)
 
     def _hs_activity_step(self, by: int) -> None:
@@ -272,7 +279,7 @@ class _HomeActivityMixin:
             self._hs_activity_index = (self._hs_activity_index + by) % len(self._hs_activity_rows)
             self._hs_activity_draw()
 
-    def _hs_activity_join(self) -> None:
+    def _hs_activity_join(self, *, only_here: bool = False) -> None:
         p = self._hs_paired()
         if not self._hs_activity_rows or not self._hs_activity_idle(p):
             return
@@ -283,7 +290,9 @@ class _HomeActivityMixin:
             return (self._hsw_same(stamp) and self._hs_activity_idle(p)
                     and bool(self._hs_activity_rows) and ch == self._hs_activity_rows[self._hs_activity_index])
 
-        self._hs_join_channel(p, ch, current)
+        if only_here and (ch.follow != "host" or not p.may("control")):
+            return
+        self._hs_join_channel(p, ch, current, after_join="solo" if only_here else "")
 
     def _hs_activity_menu(self, menu: Any) -> None:
         """One server entry in Me. Its submenu works during local playback too."""
@@ -340,6 +349,9 @@ class _HomeActivityMixin:
         sub.aboutToShow.connect(ask)
 
     def _hs_follow_stop(self) -> None:
+        if self._hsw_cur:
+            self._hsw_cur.control = False
+        self._hs_controls_clear()
         self._hs_follow_context = ()
         if self._hs_follow_timer is not None:
             self._hs_follow_timer.stop()
@@ -364,14 +376,14 @@ class _HomeActivityMixin:
                 or live.private or not self._hsw_owns_player()):
             self._hs_follow_stop()
             return
-        if self._hs_follow_busy or self._hsw_asking or self._hsw_read_by_recording(live):
+        if self._hs_follow_busy or self._hs_screen_busy or self._hsw_asking or self._hsw_read_by_recording(live):
             return
         stamp = self._hsw_stamp()
 
         def current() -> bool:
             return (self._hsw_same(stamp) and self._hs_follow_context == stamp[1:]
                     and live is self._hsw_cur and self._hsw_owns_player()
-                    and not self._hsw_asking and not self._hsw_read_by_recording(live))
+                    and not self._hs_screen_busy and not self._hsw_asking and not self._hsw_read_by_recording(live))
 
         def check() -> Any:
             if live.follow == "host":
@@ -381,12 +393,26 @@ class _HomeActivityMixin:
 
         def done(ch: Any) -> None:
             self._hs_follow_busy = False
-            if (ch and current() and p == self._hs_paired() and ch.source == live.source
+            if not current() or p != self._hs_paired():
+                return
+            if live.follow == "host" and p.may("control"):
+                # Another controller can turn the server picture off and
+                # back on. Keep following through the gap between channels.
+                before = live.solo, live.control
+                live.solo = ch is None
+                if not ch or (ch.source, ch.stream) != (live.source, live.stream):
+                    live.control = False
+                if before != (live.solo, live.control):
+                    self._hs_controls_draw(live)
+            if (ch and ch.source == live.source
                     and ch.stream != live.stream and ch.joinable):
                 self._hs_join_channel(p, ch, current, automatic=True)
 
+        def failed(_err: Any) -> None:
+            self._hs_follow_busy = False
+
         self._hs_follow_busy = True
-        self._hsw_job(check, done, lambda _e: done(None))
+        self._hsw_job(check, done, failed)
 
     def _hs_switch_offer(self, plan: Any, shown: dict, normal: Callable[[], None]) -> None:
         """Only offer to retune the actual hosting window on a one-slot account.
@@ -423,6 +449,12 @@ class _HomeActivityMixin:
                     return False, None
             return True, sl.host_channel(p)
 
+        remember = False
+
+        def remember_choice() -> None:
+            nonlocal remember
+            remember = True
+
         def offer(result: tuple[bool, Any]) -> None:
             if not current():
                 return
@@ -447,19 +479,27 @@ class _HomeActivityMixin:
                 if idx == 0 and current():
                     self._hs_join_channel(p, host, current)
                 return
-            idx = self._choice_dialog(tr("hsw_full_title"),
-                                      tr("hs_switch_body", channel=host.name, target=plan.title),
-                                      [(tr("common_cancel"), "normal"), (tr("hs_switch_server"), "primary")],
-                                      stay=current)
-            if idx == 1 and current():
-                self._hs_change_host(p, plan.source, plan.stream, current, changed, previous=host.stream)
+            live = self._hsw_cur
+            if (live and live.control and live.follow == "host" and live.source == host.source
+                    and live.stream == host.stream and self._hsw_owns_player()
+                    and self._hs_follow_context == stamp[1:]):
+                remember_choice()
+            else:
+                idx = self._choice_dialog(
+                    tr("hsw_full_title"), tr("hs_switch_body", channel=host.name, target=plan.title),
+                    [(tr("common_cancel"), "normal"), (tr("hs_switch_server"), "primary")],
+                    stay=current, session_check=(tr("hs_session"), remember_choice))
+                if idx != 1:
+                    return
+            if current():
+                self._hs_change_host(p, plan.source, plan.stream, current, changed, previous=host)
 
         def changed(ch: Any, remaining: int = 6) -> None:
             if not current():
                 return
             if (ch and ch.source == plan.source and ch.stream == plan.stream
                     and ch.follow == "host" and ch.joinable):
-                self._hs_join_channel(p, ch, current)
+                self._hs_join_channel(p, ch, current, after_join="control" if remember else "")
             elif remaining:
                 # The window may still be opening its shared rewind buffer.
                 def retry() -> None:
@@ -502,17 +542,22 @@ class _HomeActivityMixin:
         act.triggered.connect(lambda: self._hs_change_host(p, source, stream, valid, changed))
 
     def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],
-                        changed: Callable[[Any], None], previous: str = "") -> None:
+                        changed: Callable[[Any], None], previous: Any = None, *, idle: bool = False,
+                        cancelled: Callable[[], None] | None = None) -> None:
         """Send a confirmed command, relaying any further questions the
         host asks. A stale prompt cannot change a different broadcast."""
         from ..core import server_link as sl
 
         def send(answers: list[dict]) -> None:
             if not valid():
+                if cancelled:
+                    cancelled()
                 return
 
             def failed(e: Any) -> None:
                 if not valid():
+                    if cancelled:
+                        cancelled()
                     return
                 err = e.error if isinstance(e, sl.LinkError) else {}
                 q = err.get("question")
@@ -527,20 +572,28 @@ class _HomeActivityMixin:
                         i = self._choice_dialog(sl.text(q.get("title")), sl.text(q.get("text"), 1000), opts)
                         if i is not None and 0 <= i < len(opts):
                             send([*answers, {"q": q["q"], "i": i}])
+                        elif cancelled:
+                            cancelled()
                         return
-                self._show_toast(sl.text(err.get("message")) or tr("hsw_not_played"), 5000)
+                if cancelled:
+                    cancelled()
+                self._show_toast(sl.text(err.get("message")) or tr("hs_screen_failed"), 5000)
 
             def done(result: Any) -> None:
                 if valid():
                     changed(result)
+                elif cancelled:
+                    cancelled()
 
             def post(old: Any = None) -> None:
                 if not valid():
                     return
-                if previous and (not old or old.source != source or old.stream != previous or not old.joinable):
+                if previous and (not old or old.source != source or old.stream != previous.stream
+                                 or old.version != previous.version or not old.joinable):
                     failed(sl.LinkError(sl.CONFLICT))
                     return
-                self._hsw_job(lambda: sl.play_on_host(p, source, stream, answers), done, failed)
+                guard = {"version": old.version} if old and old.version else ({"idle": True} if idle else {})
+                self._hsw_job(lambda: sl.play_on_host(p, source, stream, answers, **guard), done, failed)
 
             if previous:
                 self._hsw_job(lambda: sl.host_channel(p), post, failed)
