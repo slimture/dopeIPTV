@@ -245,6 +245,8 @@ class _HomeServerMixin(_HomeActivityMixin):
         sl = _sl()
         self.settings.setValue(sl.K_SOURCES, json.dumps([sid for sid, _n in items[:200]]))
         self._hs_sources_at = time.monotonic()
+        if self._hs_activity_rows:
+            self._hs_activity_sync()
 
     def _hs_sources_soon(self, force: bool = False) -> None:
         """The server's sources asked again, off this thread, when what was

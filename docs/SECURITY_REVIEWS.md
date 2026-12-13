@@ -1639,3 +1639,28 @@ playback and the two Qt startup and settings fixes before pushing to testing.
   card. Linux tests covered concurrent first reads with PyQt 6.12 and
   window activation under headless Mutter. The macOS crash itself was
   not reproduced on a Mac.
+
+## 13 December 2026 – idle player and source selection in TV mode
+
+Codex reviewed the paired desktop's status requests, rendering, profile
+boundaries and the source picker for issue #76 before pushing to testing.
+
+- A visible idle player reads status and the hosting window over the
+  existing pinned connection every five seconds. This makes household
+  activity visible without opening a menu. No new destination, stream,
+  artwork request or viewing history is involved. Private rows are
+  excluded. The card clears on lock, offline mode and playback. A stale
+  reply cannot restore a previous profile's titles. Programme titles use
+  the bounded server text parser and plain text widgets.
+- Join goes through the existing channel visibility and broadcast checks.
+  TV mode lists saved source names and IDs, authenticates the chosen
+  source through the desktop flow and discards stale catalogue results.
+  No new credentials or permissions are stored.
+- Window tests cover pairing, private and child visibility, late replies,
+  selection after reordering, Join, clearing and restoring the player,
+  remote cancellation, successful source changes and failed authentication.
+- A local test on GNOME Wayland with PyQt 6.10.2 and 6.12.0 used two
+  paired clients, the server API, an embedded player and a test video
+  source. The source saw one request per channel. Join reused the first
+  stream, the desktop followed a change, and the card cleared after the
+  last viewer left and returned on the next broadcast.

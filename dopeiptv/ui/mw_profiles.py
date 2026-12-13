@@ -825,6 +825,8 @@ class _ProfilesMixin:
     def _profile_lock_changed(self) -> None:
         """The start-up lock set or lifted: Home Assistant's favourites list
         follows (the phone's page reads its lists again by itself)."""
+        if getattr(self, "_hs_card", None) is not None:
+            self._hs_activity_sync()
         fav = getattr(self, "_events_favorites", None)
         if callable(fav):
             try:

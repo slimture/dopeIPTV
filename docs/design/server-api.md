@@ -1042,6 +1042,11 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
 
 ### 9.2 When the account is full
 
+While the desktop video area is visible and idle, an adult client reads
+`GET /api/v1/status` and `GET /api/v1/host` every five seconds. It combines
+the two by source and stream. The host can supply `now.title` and can be
+visible before its buffer is shareable. Browsing opens no session.
+
 An explicit Join uses `POST /api/v1/sessions/join` even with a free tuner.
 An older server rejects this route. Never retry a join as an ordinary open.
 The value of `follow` is the broadcast identifier from status, `host` for the

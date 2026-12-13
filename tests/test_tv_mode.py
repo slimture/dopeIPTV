@@ -480,3 +480,87 @@ def test_tv_mode_on_a_real_window():
     if "TV_SKIP" in text:
         return
     assert "TV_OK" in text, text[-4000:]
+
+
+def test_tv_source_picker_from_the_remote():
+    code = _CHILD.split("# -- every element reached")[0] + r"""
+import threading
+page.show_screen("channels")
+channels = page.screen("channels")
+assert until(lambda: channels.chans.count() > 0)
+w._tv_lineup = channels.chans.items()
+store = w.playlist_store
+def source(name):
+    return store.add({"name": name, "server": "http://example.invalid",
+                      "username": "u", "password": "p"})["id"]
+
+first = source("Living room")
+store.set_active(first)
+page.show_screen("settings")
+options = page.screen("settings")
+tile = options.tiles["source"]
+assert tile.isHidden()
+second = source("Kitchen")
+w._update_playlist_btn()
+assert tile.isVisible() and tile.sub == "Living room"
+page.set_focus(tile)
+key(Qt.Key.Key_Return)
+assert page.focus_widget() is options.sources and options.sources.row() == 0
+assert all(set(row) == {"name", "id"} for row in options.sources.items())
+key(Qt.Key.Key_Down)
+key(Qt.Key.Key_Escape)
+assert options.sources.isHidden() and page.focus_widget() is tile and store.active_id == first
+assert page.current == "settings"
+page.handle("ok")
+page.handle("ok")
+assert store.active_id == first and options.sources.isHidden()
+called = []
+ready = threading.Event()
+class Next(Client):
+    def authenticate(self):
+        called.append(True)
+        ready.wait(8)
+        return {}
+    def live_streams(self, category_id=None):
+        return [dict(row, name="New channel") for row in super().live_streams(category_id)]
+
+mw.make_client = lambda pl: Next()
+page.handle("ok")
+page.handle("down")
+page.handle("ok")
+assert until(lambda: called)
+assert store.active_id == first and w._tv_on
+page.handle("ok")
+assert options.sources.isHidden()
+ready.set()
+assert until(lambda: store.active_id == second)
+assert not w._tv_lineup and not channels.chans.count()
+assert w._tv_on and w._center_stack.currentWidget() is page
+assert tile.sub == "Kitchen" and page.source_lbl.text() == "Kitchen" and called == [True]
+page.show_screen("channels")
+assert until(lambda: channels.chans.count() > 0)
+assert all(row["name"] == "New channel" for row in channels.chans.items())
+assert not played
+page.show_screen("settings")
+errors = []
+w._tv_tell = lambda title, text: errors.append(text)
+class Bad(Client):
+    def authenticate(self):
+        raise ValueError("unavailable")
+mw.make_client = lambda pl: Bad()
+page.set_focus(tile)
+page.handle("ok")
+assert options.sources.row() == 1
+page.handle("up")
+page.handle("ok")
+assert until(lambda: errors)
+assert store.active_id == second and tile.sub == "Kitchen" and w._tv_on
+print("TV_PICKER_OK", flush=True)
+os._exit(0)
+"""
+    out = subprocess.run([sys.executable, "-c", code], cwd=_REPO_ROOT, env=dict(
+        os.environ, QT_QPA_PLATFORM="offscreen"), capture_output=True, text=True, timeout=90)
+    if "TV_SKIP" in out.stdout:
+        import pytest
+        pytest.skip("No embedded player")
+    assert out.returncode == 0 and "TV_PICKER_OK" in out.stdout, out.stdout[-1000:] + out.stderr[-3000:]

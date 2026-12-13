@@ -292,6 +292,8 @@ class _OfflineMixin:
                 log.exception("offline mode: the window did not follow")
         self._off_show()
         if was != on:
+            if getattr(self, "_hs_card", None) is not None:
+                self._hs_activity_sync()
             self._off_say(on)
             rec = getattr(self, "rec", None)
             if rec is not None:

@@ -610,6 +610,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         pl = store.get(pid) if (store and pid) else None
         name = ((pl or {}).get("name") or (pl or {}).get("server") or "")
         paired = self._hs_paired() if not self._hs_kids_here() else None
+        self._hs_activity_sync()
         server = f"{tr('hs_title')} · {paired.name}" if paired else ""
         btn.server = bool(server)
         prof = self._profile() if self._profile_many() else None
@@ -650,6 +651,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._build_detail_header(il)
         self._build_detail_lists(il)
         self._build_columns(root, side, mid, det)
+        self._hs_activity_sync()
         self._build_timers()
         self._build_shortcuts()
         # The desktop's media controls and the keyboard's media keys.
@@ -1451,23 +1453,43 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._load_guide(force=False)
         self._update_provider_hint()
 
-    def switch_playlist(self, pid: str, then=None) -> None:
+    def switch_playlist(self, pid: str, then=None, *, from_tv: bool = False) -> None:
         """Use source *pid* from now on, once it answers; *then* runs after
         (the Search page plays a film of it, or opens a series)."""
         pl = self.playlist_store.get(pid) if self.playlist_store else None
         if not pl:
             return
+        tv = self._tv_page if from_tv else None
+        if tv is not None:
+            if self._profile_locked() or getattr(self, "_tv_switching", ""):
+                return
+            self._tv_switching = pl["name"] or "?"
+            tv.refresh_source()
+        previous = self.client
+        profile = self._profile_gen
         self._show_busy(tr("status_connecting", name=pl['name']))
         # Offline mode: its downloads as its lists, nothing asked of it.
         candidate = (self._offline_source_switched(pid) if self._offline()
                      else make_client(pl))
 
-        def done(_auth):
+        def finish():
             self._hide_busy()
+            if tv is not None:
+                self._tv_switching = ""
+                tv.refresh_source()
+                return (self.client is previous and self._profile_gen == profile
+                        and not self._profile_locked()
+                        and self.playlist_store.get(pid) == pl)
+            return True
+
+        def done(_auth):
+            if not finish():
+                return
             self._use_source(pid, candidate, _auth, then)
 
         def fail(msg):
-            self._hide_busy()
+            if not finish():
+                return
             self._set_status("")
             # No source in use yet (a first start's sync or backup brought
             # it): the strip says it could not be reached, with Try again
@@ -1478,9 +1500,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             from .cert_trust import offer_review
             if offer_review(self, self.playlist_store, pl, self.switch_playlist):
                 return
-            message_box.warning(
-                self, tr("playlist_msg_title"),
-                tr("msg_could_not_connect", name=pl['name'], msg=msg))
+            text = tr("msg_could_not_connect", name=pl['name'], msg=msg)
+            if from_tv and self._tv_on:
+                self._tv_tell(tr("playlist_msg_title"), text)
+            else:
+                message_box.warning(self, tr("playlist_msg_title"), text)
 
         run_async(self.pool, candidate.authenticate, done, fail)
 
@@ -1530,6 +1554,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # refresh by itself counts from here, not from the last source's.
         self._last_playlist_refresh = time.time()
         self.refresh_playlist(force=False)
+        if self._tv_page is not None:
+            self._tv_page.source_changed()
         # Its account running out: said from this login's answer.
         self._expiry_check(pl, auth)
         # A source with no favourites of its own offered another's, once.

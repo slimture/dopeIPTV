@@ -131,21 +131,71 @@ p = w._hs_paired()
 assert p is not None and p.may("record") and p.host == "127.0.0.1"
 assert p.may("admin") == (sys.argv[4] == "admin")
 assert w._playlist_btn.server and p.name in w._playlist_btn.toolTip()
+card = w._hs_card
+settle(lambda: card.isVisible() and card.channel.text() == "News", what="idle video area")
+assert w._det.layout().indexOf(card) == 1 and card.devices.text() == "Kitchen"
+assert len(w._hs_activity_rows) == 1 and card.next.isHidden()
+assert w._hs_activity_timer.isActive()
 menu = QMenu(w)
 w._fill_playlist_menu(menu)
-menu.popup(w.pos())
-settle(lambda: any("Kitchen" in a.text() and "News" in a.text() for a in menu.actions()),
-       what="the Me menu shows live channels")
-assert any(tr("hs_head_paired", name=p.name) == a.text() for a in menu.actions())
-assert not any("Secret" in a.text() or "Idle" in a.text() for a in menu.actions())
+entry = next(a for a in menu.actions() if p.name in a.text())
+assert entry.menu() and tr("hs_title") in entry.text()
+assert not any("Kitchen" in a.text() or tr("srv_watching") in a.text() for a in menu.actions())
+sub = entry.menu()
+sub.popup(w.pos())
+settle(lambda: any("Kitchen" in a.text() and "News" in a.text() for a in sub.actions()),
+       what="the Me server submenu shows live channels")
+assert not any("Secret" in a.text() or "Idle" in a.text() for a in sub.actions())
 if w.player is not None:
     joined = []
     w._hsw_shown = lambda source, then: then({"7": {"stream_id": 7, "name": "News"}})
     w.play_live_channel = joined.append
-    next(a for a in menu.actions() if "Kitchen" in a.text()).trigger()
+    next(a for a in sub.actions() if "Kitchen" in a.text()).trigger()
     assert joined[0]["_hs_join"] == (p.sid, "p1", "7")
+    assert card.join.isVisible()
+    card.join.click()
+    assert joined[1] == joined[0]
     del w.play_live_channel, w._hsw_shown
-menu.close()
+sub.close()
+# A fresh status can arrive in a different order or after the lock
+# closed. It must neither steal the current selection nor revive a title.
+settle(lambda: not w._hs_activity_busy)
+replies = []
+w._hsw_job = lambda work, done, failed: replies.append(done)
+def activity(*rows):
+    w._hs_activity_refresh()
+    replies.pop()(sl.Status(channels=rows))
+
+news = w._hs_activity_rows[0]
+host = sl.Watching("Sports", source="p1", stream="8", shared=True, follow="host",
+                   joinable=False, programme="<b>Final</b>")
+activity(news, host)
+assert card.next.isVisible() and card.channel.text() == "News"
+card.next.click()
+assert card.channel.text() == "Sports" and card.join.isHidden()
+assert card.programme.text() == "<b>Final</b>" and card.programme.textFormat() == Qt.TextFormat.PlainText
+activity(host, news)
+assert card.channel.text() == "Sports" and card.number.text() == "1 / 2"
+if w.player is not None:
+    w.player.show()
+    assert card.isHidden() and not w._hs_activity_timer.isActive()
+    w._hs_activity_sync()
+    activity(host)
+    assert card.isVisible() and w.player.isHidden()
+    activity()
+    assert card.isHidden() and not w.player.isHidden() and w._hs_activity_timer.isActive()
+    activity(news)
+    assert card.isVisible() and w.player.isHidden()
+w._hs_activity_refresh()
+w._profile_kids = lambda: True
+w._update_playlist_btn()
+replies.pop()(sl.Status(channels=(host,)))
+assert card.isHidden() and not w._hs_activity_timer.isActive() and not w._hs_activity_rows
+assert not card.channel.text() and not card.programme.toolTip()
+del w._hsw_job
+del w._profile_kids
+w._update_playlist_btn()
+settle(card.isVisible, what="adult profile again")
 del w._conn_source
 assert str(settings.value("home_server_token")).startswith("dpt1_")
 assert p.token not in str(settings.value("home_server"))
@@ -233,7 +283,7 @@ def forget_page(dlg):
 QDialog.exec = forget_page
 w.open_settings(at_page="home_server")
 assert settings.value("home_server_token") in (None, "")
-assert not w._playlist_btn.server
+assert not w._playlist_btn.server and w._hs_card.isHidden() and not w._hs_activity_timer.isActive()
 gone = None
 for _ in range(200):
     try:

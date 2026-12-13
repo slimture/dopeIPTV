@@ -332,7 +332,8 @@ def test_watching_now_keeps_names_and_channel_ids_but_nothing_private():
 def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
     paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
                        ("record", "control"), False)
-    ch = {"source": "p1", "stream": "7", "channel": {"name": "News"}, "shared": True}
+    ch = {"source": "p1", "stream": "7", "channel": {"name": "News"}, "shared": True,
+          "now": {"title": "Evening\n news"}}
     calls = []
 
     def request(p, method, path, body=None, **kw):
@@ -343,6 +344,7 @@ def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
     monkeypatch.setattr(sl, "status", lambda p: sl.Status())
     host, = sl.watching(paired).channels
     assert host.follow == "host" and host.joinable and host.name == "News"
+    assert host.programme == "Evening news"
     row = sl.Watching("News", 1, False, ("TV",), "p1", "7")
     monkeypatch.setattr(sl, "status", lambda p: sl.Status(channels=(row,)))
     combined, = sl.watching(paired).channels

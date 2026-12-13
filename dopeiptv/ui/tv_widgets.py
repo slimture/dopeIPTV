@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -241,12 +241,20 @@ class TvTile(QAbstractButton):
             if self.kind == "option":
                 inner = r.adjusted(px(28), 0, -px(28), 0)
                 p.setFont(font(28, bold=True))
+                title_w = p.fontMetrics().horizontalAdvance(self.title)
                 p.drawText(inner, Qt.AlignmentFlag.AlignVCenter
                            | Qt.AlignmentFlag.AlignLeft, self.title)
                 if self.sub:
                     p.setFont(font(26))
+                    room = max(0, int(inner.width()) - title_w - px(24))
+                    text = p.fontMetrics().elidedText(self.sub, Qt.TextElideMode.ElideRight, room)
                     p.drawText(inner, Qt.AlignmentFlag.AlignVCenter
-                               | Qt.AlignmentFlag.AlignRight, self.sub)
+                               | Qt.AlignmentFlag.AlignRight, text)
+                if self.payload == ("option", "source"):
+                    p.setPen(QPen(ink, px(3)))
+                    x, y = r.right() - px(14), r.center().y()
+                    p.drawLine(QPointF(x - px(6), y - px(3)), QPointF(x, y + px(3)))
+                    p.drawLine(QPointF(x, y + px(3)), QPointF(x + px(6), y - px(3)))
             else:
                 # Smaller until it fits: a word of some languages is long.
                 # Still too long (or a tile that takes the room it gets):

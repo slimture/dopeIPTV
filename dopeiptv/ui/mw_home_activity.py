@@ -1,4 +1,4 @@
-"""The paired server in the source menu, joining live TV and changing
+"""The paired server in the idle player and the source menu, joining live TV and changing
 the server window's channel. All requests go through the paired TLS link.
 Only Join follows changes, and only while that same play still owns the
 player. A follower never starts a new provider stream.
@@ -14,15 +14,25 @@ from PyQt6.QtCore import QTimer
 from ..i18n import tr
 
 
+def _viewers(ch: Any, *, standalone: bool = False) -> str:
+    names = list(ch.devices)
+    if ch.shared:
+        server = tr("hsw_h_server")
+        names.append(server.capitalize() if standalone and not names else server)
+    if ch.viewers > len(ch.devices):
+        names.append(tr("hsw_h_taken"))
+    return tr("onb_list_sep").join(names)
+
+
+def _broadcasts(st: Any) -> tuple:
+    return tuple(ch for ch in st.channels if ch.name and ch.stream and not ch.private
+                 and (ch.viewers or ch.shared)) if st else ()
+
+
 def watching_words(ch: Any) -> str:
     if ch.private:
         return tr("hs_status_private")
-    names = list(ch.devices)
-    if ch.shared:
-        names.append(tr("hsw_h_server"))
-    if ch.viewers > len(ch.devices):
-        names.append(tr("hsw_h_taken"))
-    who = tr("onb_list_sep").join(names)
+    who = _viewers(ch)
     return tr("hsw_h_channel", device=who, channel=ch.name) if ch.name else who
 
 
@@ -31,12 +41,22 @@ def _menu_text(text: str) -> str:
 
 
 class _HomeActivityMixin:
+    _hs_card: Any = None
+    _hs_activity_timer: QTimer | None = None
+    _hs_activity_rows: tuple = ()
+    _hs_activity_index = 0
+    _hs_activity_busy = False
+    _hs_activity_context: tuple = ()
+    _hs_hidden_player = False
+    _hs_changing_player = False
+
     _hs_follow_timer: QTimer | None = None
     _hs_follow_busy = False
     _hs_follow_context: tuple = ()
 
     def _hs_activity_allowed(self, p: Any) -> bool:
-        return bool(p and p.may("watch") and not p.kids and self._hsw_titles_ok())
+        return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
+                    and self._hsw_titles_ok())
 
     def _hs_join_source(self, p: Any) -> str:
         from ..core import server_link as sl
@@ -88,47 +108,192 @@ class _HomeActivityMixin:
         if self._hs_join_source(p) == source:
             self._hsw_job(lambda: sl.watching(p), done, lambda _e: done(None))
 
+    def _hs_activity_sync(self) -> None:
+        """Only an idle docked player needs automatic status requests."""
+        if self._hs_changing_player or not hasattr(self, "_det") or sip.isdeleted(self):
+            return
+        p = self._hs_paired()
+        if p is None and self._hs_card is None:
+            return
+        if self._hs_card is None:
+            from .mw_home_server import _HsShown
+            from .server_activity import ServerActivity
+            card = self._hs_card = ServerActivity(self._det)
+            self._det.layout().insertWidget(1, card)   # immediately before the docked player
+            card.step.connect(self._hs_activity_step)
+            card.join.clicked.connect(self._hs_activity_join)
+            timer = self._hs_activity_timer = QTimer(self)
+            timer.setInterval(5000)
+            timer.timeout.connect(self._hs_activity_refresh)
+            _HsShown(self._det, self._hs_activity_sync, self._hs_activity_clear)
+            _HsShown(self.cast_bar, self._hs_activity_clear, self._hs_activity_sync)
+            if self.player is not None:
+                _HsShown(self.player, self._hs_activity_clear, self._hs_activity_sync)
+                # stopped is emitted while current_url still names the old play.
+                self.player.stopped.connect(self._hs_activity_later)
+                self.player.finished.connect(self._hs_activity_later)
+        if not self._hs_activity_idle(p):
+            self._hs_activity_clear()
+            return
+        context = (p, self._hsw_stamp()[1:])
+        if self._hs_activity_context != context:
+            self._hs_activity_context = context
+            self._hs_activity_rows = ()
+            self._hs_activity_index = 0
+            self._hs_card.clear()
+            self._hs_activity_timer.start()
+            self._hs_activity_later()
+        else:
+            self._hs_activity_draw()
+
+    def _hs_activity_later(self) -> None:
+        QTimer.singleShot(0, self._hs_activity_refresh)
+
+    def _hs_activity_idle(self, p: Any) -> bool:
+        return bool(self._det.isVisible() and self.cast_bar.isHidden()
+                    and (self.player is None or (not self.player.current_url
+                         and self.player.parentWidget() is self._det
+                         and not self.player._fs_ui and not self.player._popout_mode))
+                    and self._hs_activity_allowed(p) and not self._offline())
+
+    def _hs_activity_clear(self) -> None:
+        if self._hs_card is None or self._hs_changing_player:
+            return
+        self._hs_activity_context = ()
+        self._hs_activity_timer.stop()
+        self._hs_activity_rows = ()
+        self._hs_activity_draw()
+
+    def _hs_activity_refresh(self) -> None:
+        from ..core import server_link as sl
+        p = self._hs_paired()
+        if not self._hs_activity_idle(p):
+            self._hs_activity_clear()
+            return
+        if self._hs_activity_context != (p, self._hsw_stamp()[1:]):
+            self._hs_activity_sync()
+            return
+        if self._hs_activity_busy or self.isMinimized():
+            return
+        context = self._hs_activity_context
+
+        def done(st: Any) -> None:
+            self._hs_activity_busy = False
+            if context is not self._hs_activity_context:
+                return
+            if (self._hs_paired() != p or context[1] != self._hsw_stamp()[1:]
+                    or not self._hs_activity_idle(p)):
+                self._hs_activity_sync()
+                return
+            rows = _broadcasts(st)
+            old = self._hs_activity_rows
+            if old:
+                selected = old[self._hs_activity_index]
+                self._hs_activity_index = next((i for i, row in enumerate(rows)
+                    if row.source == selected.source and (row.follow == selected.follow
+                    if selected.follow else row.stream == selected.stream)), 0)
+            else:
+                self._hs_activity_index = 0
+            self._hs_activity_rows = rows
+            if rows:
+                self._hs_sources_soon()
+            self._hs_activity_draw()
+
+        self._hs_activity_busy = True
+        self._hsw_job(lambda: sl.watching(p), done, lambda _e: done(None))
+
+    def _hs_player_visible(self, visible: bool) -> None:
+        """Our own Show/Hide events are not the start or end of playback."""
+        self._hs_changing_player = True
+        try:
+            self.player.setVisible(visible)
+        finally:
+            self._hs_changing_player = False
+
+    def _hs_activity_draw(self) -> None:
+        from .theme import P
+        card, rows = self._hs_card, self._hs_activity_rows
+        if not rows:
+            card.clear()
+            if self._hs_hidden_player:
+                self._hs_hidden_player = False
+                if (self.player is not None and self.player.isHidden()
+                        and self.cast_bar.isHidden() and self.player.parentWidget() is self._det
+                        and not self.player._fs_ui and not self.player._popout_mode):
+                    self._hs_player_visible(True)
+            return
+        p = self._hs_paired()
+        index = self._hs_activity_index
+        ch = rows[index]
+        if self.player is not None and not self.player.isHidden():
+            self._hs_hidden_player = True
+            self._hs_player_visible(False)
+        can_join = ch.joinable and bool(ch.source) and self._hs_join_source(p) == ch.source
+        card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
+                          index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]))
+
+    def _hs_activity_step(self, by: int) -> None:
+        if self._hs_activity_rows:
+            self._hs_activity_index = (self._hs_activity_index + by) % len(self._hs_activity_rows)
+            self._hs_activity_draw()
+
+    def _hs_activity_join(self) -> None:
+        p = self._hs_paired()
+        if not self._hs_activity_rows or not self._hs_activity_idle(p):
+            return
+        ch = self._hs_activity_rows[self._hs_activity_index]
+        stamp = self._hsw_stamp()
+
+        def current() -> bool:
+            return (self._hsw_same(stamp) and self._hs_activity_idle(p)
+                    and bool(self._hs_activity_rows) and ch == self._hs_activity_rows[self._hs_activity_index])
+
+        self._hs_join_channel(p, ch, current)
+
     def _hs_activity_menu(self, menu: Any) -> None:
-        """Show the paired server before the playlists. Ask only on opening."""
+        """One server entry in Me. Its submenu works during local playback too."""
         p = self._hs_paired()
         if p is None or self._hs_kids_here():
             return
         from ..core import server_link as sl
         name = _menu_text(p.name)
-        head = menu.addAction(f"{tr('hs_title')} · {name}")
-        head.triggered.connect(lambda: self.open_settings(at_page="home_server"))
-        note = menu.addAction(tr("hs_status_asking"))
-        note.setEnabled(False)
-        end = menu.addSeparator()
+        sub = menu.addMenu(self._nav_icon("tv", 16), f"{tr('hs_title')} · {name}")
+        menu.addSeparator()
 
-        def visible() -> bool:
-            return not sip.isdeleted(menu) and menu.isVisible() and self._hs_paired() == p
+        def settings() -> None:
+            self.open_settings(at_page="home_server")
 
-        def done(st: Any) -> None:
-            if not visible():
-                return
-            head.setText(tr("hs_head_paired", name=name))
-            rows = [ch for ch in st.channels if ch.private or ch.viewers or ch.shared] \
-                if self._hs_activity_allowed(p) else []
-            note.setText(tr("srv_watching") if rows else
-                         tr("hs_status_tuners", used=st.in_use, total=st.total))
+        def fill(rows: tuple) -> None:
+            sub.clear()
             source = self._hs_join_source(p)
             for ch in rows:
-                join = bool(source and ch.source == source and ch.stream and ch.name
-                            and ch.joinable and not ch.private)
-                words = _menu_text(watching_words(ch))
-                act = menu.addAction(f"{tr('together_join')} · {words}" if join else words)
-                menu.insertAction(end, act)
-                act.setEnabled(join)
+                join = bool(source and ch.source == source and ch.joinable)
+                words = _menu_text(f"{ch.name} · {_viewers(ch)}")
                 if join:
-                    act.triggered.connect(lambda _checked=False, ch=ch:
-                                          self._hs_join_channel(p, ch, lambda: True))
+                    sub.addAction(f"{tr('together_join')} · {words}",
+                                  lambda _checked=False, ch=ch: self._hs_join_channel(p, ch, lambda: True))
+                else:
+                    sub.addAction(words, settings)
+            if rows:
+                sub.addSeparator()
+            sub.addAction(tr("btn_settings"), settings)
 
-        def failed(_err: Any) -> None:
-            if visible():
-                note.setText(tr("hs_err_unreachable"))
+        def ask() -> None:
+            if not self._hs_activity_allowed(p) or self._offline():
+                fill(())
+                return
+            if self._hs_activity_rows:
+                fill(self._hs_activity_rows)
+                return
 
-        menu.aboutToShow.connect(lambda: self._hsw_job(lambda: sl.watching(p), done, failed))
+            def done(st: Any) -> None:
+                if (not sip.isdeleted(sub) and sub.isVisible() and self._hs_paired() == p
+                        and self._hs_activity_allowed(p) and not self._offline()):
+                    fill(_broadcasts(st))
+            self._hsw_job(lambda: sl.watching(p), done, lambda _e: None)
+
+        fill(())
+        sub.aboutToShow.connect(ask)
 
     def _hs_follow_stop(self) -> None:
         self._hs_follow_context = ()

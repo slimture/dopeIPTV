@@ -46,9 +46,9 @@ from .mw_fav_folders import FAV_CAT_PREFIX as FAV_PREFIX
 from .theme import P
 from .tv_widgets import (
     ColourLegend, TvGrid, TvList, TvShelf, TvTile, font,
-    px, set_unit,
+    px, reveal, set_unit,
 )
-from .widgets import WhileShown
+from .widgets import WhileShown, plain_text
 
 
 def now_next(window, it: dict) -> tuple[str, str, float | None]:
@@ -133,6 +133,18 @@ class TvScreen(QWidget):
 
     def enter(self) -> None:
         """Shown: fill or refresh what it shows."""
+
+    def read_source(self, work, done, failed) -> None:
+        """A reply for a source left meanwhile must not refill this screen."""
+        client = self.w.client
+        profile = getattr(self.w, "_profile_gen", 0)
+
+        def current():
+            return (not sip.isdeleted(self) and self.w.client is client
+                    and getattr(self.w, "_profile_gen", 0) == profile)
+
+        run_async(self.w.pool, work, lambda got: done(got) if current() else None,
+                  lambda err: failed(err) if current() else None)
 
     def focusables(self) -> list[QWidget]:
         return []
@@ -331,7 +343,7 @@ class HomeScreen(TvScreen):
             return [c for c in (client.live_streams(None) or [])[:400]
                     if c.get("stream_id") is not None and keep(c)][:self.LIVE_MAX]
 
-        run_async(w.pool, work, self._lineup_in, lambda _e: None)
+        self.read_source(work, self._lineup_in, lambda _e: None)
 
     def _lineup_in(self, chans) -> None:
         self._lineup = list(chans or [])
@@ -489,8 +501,7 @@ class ChannelsScreen(TvScreen):
         if not self._loaded:
             self._loaded = True
             self._reading = True
-            run_async(self.w.pool, self.w.client.live_categories,
-                      self._cats_in, self._failed)
+            self.read_source(self.w.client.live_categories, self._cats_in, self._failed)
         else:
             self.chans.viewport().update()
 
@@ -620,7 +631,7 @@ class ChannelsScreen(TvScreen):
                          if c.get("stream_id") is not None and keep(c)
                          and not hidden(c, "live") and not (kids and adult_item(c))]
 
-        run_async(w.pool, work, self._chans_in, self._failed)
+        self.read_source(work, self._chans_in, self._failed)
 
     def _chans_in(self, got) -> None:
         gen, rows = got
@@ -707,7 +718,8 @@ class OptionsScreen(TvScreen):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(px(6))
         self.tiles: dict[str, TvTile] = {}
-        for key, label in (("audio", tr("opt_audio_track")),
+        for key, label in (("source", tr("strm_source")),
+                           ("audio", tr("opt_audio_track")),
                            ("subtitles", tr("opt_subtitles")),
                            ("record", tr("rec_record")),
                            ("sleep", tr("opt_sleep_timer")),
@@ -723,6 +735,12 @@ class OptionsScreen(TvScreen):
             tile.clicked.connect(self._clicked)
             body.addWidget(tile)
             self.tiles[key] = tile
+        self.sources = TvList(logos=False, row_h=78)
+        self.sources.setAccessibleName(tr("strm_source"))
+        self.sources.setMaximumWidth(self.tiles["source"].maximumWidth())
+        self.sources.clicked.connect(lambda _index: self.activate(self.sources))
+        self.sources.hide()
+        body.insertWidget(1, self.sources)
         self.note = self._note("")
         body.addWidget(self.note)
         body.addStretch(1)
@@ -739,6 +757,7 @@ class OptionsScreen(TvScreen):
         self._rec_timer.start()
 
     def hideEvent(self, e) -> None:
+        self.sources.hide()
         super().hideEvent(e)
         self._rec_timer.stop()
 
@@ -760,6 +779,7 @@ class OptionsScreen(TvScreen):
 
     def refresh(self) -> None:
         w = self.w
+        self.refresh_source()
         playing = w._tv_has_picture()
         for key in ("audio", "subtitles"):
             tile = self.tiles[key]
@@ -786,6 +806,65 @@ class OptionsScreen(TvScreen):
         key = getattr(w, "_tv_leave_key_text", lambda: "")()
         self.tiles["exit"].set_text(self.tiles["exit"].title, key)
 
+    def refresh_source(self) -> None:
+        tile = self.tiles["source"]
+        store = getattr(self.w, "playlist_store", None)
+        tile.setVisible(bool(store and len(store.playlists()) > 1))
+        name = getattr(self.w, "_tv_source_name", lambda: "")()
+        pending = getattr(self.w, "_tv_switching", "")
+        tile.set_text(tile.title, tr("status_connecting", name=pending) if pending else name)
+        if tile.isHidden() or pending:
+            self.sources.hide()
+
+    def _choose_source(self) -> None:
+        if not self.sources.isHidden():
+            self.back(self.sources)
+            return
+        store = self.w.playlist_store
+        if not store or getattr(self.w, "_tv_switching", ""):
+            return
+        rows = []
+        at = 0
+        for pl in store.playlists():
+            active = pl["id"] == store.active_id
+            if active:
+                at = len(rows)
+            # Only the display name and opaque ID belong in the picker.
+            rows.append({"name": ("✓  " if active else "") + (pl.get("name") or "?"),
+                         "id": pl["id"]})
+        if len(rows) < 2:
+            self.refresh_source()
+            return
+        self.sources.setFixedHeight(px(self.sources.ROW_H) * min(4, len(rows)))
+        self.sources.show()
+        self.sources.set_items(rows, "cat", at)
+        self.page.set_focus(self.sources)
+        reveal(self.sources)
+
+    def move(self, cur: QWidget, direction: str) -> bool:
+        if cur is not self.sources:
+            return super().move(cur, direction)
+        if not self.sources.step(direction) and direction in ("up", "down"):
+            self.back(cur)
+        return True
+
+    def back(self, cur: QWidget | None) -> bool:
+        if self.sources.isHidden():
+            return False
+        self.sources.hide()
+        self.page.set_focus(self.tiles["source"])
+        return True
+
+    def activate(self, cur: QWidget) -> None:
+        if cur is not self.sources or self.sources.isHidden():
+            return
+        row = self.sources.current_item()
+        self.back(cur)
+        store = self.w.playlist_store
+        if (row and store and row["id"] != store.active_id and store.get(row["id"])
+                and not self.w._profile_locked()):
+            self.w.switch_playlist(row["id"], from_tv=True)
+
     def refresh_speed(self) -> None:
         """Speed's tile: only where a speed is offered (media/speed.py), the
         speed in force under it - or, greyed, why it cannot change now."""
@@ -801,6 +880,10 @@ class OptionsScreen(TvScreen):
         if not isinstance(tile, TvTile) or not isinstance(tile.payload, tuple):
             return
         key, w = tile.payload[1], self.w
+        if key == "source":
+            self._choose_source()
+            return
+        self.sources.hide()
         if key in ("audio", "subtitles"):
             w._tv_cycle_track(key)
         elif key == "speed":
@@ -830,6 +913,8 @@ class OptionsScreen(TvScreen):
         self.refresh()
 
     def focusables(self) -> list[QWidget]:
+        if not self.sources.isHidden():
+            return [self.sources]
         return [t for t in self.tiles.values() if t.isEnabled() and not t.isHidden()]
 
 
@@ -906,6 +991,9 @@ class TvPage(QWidget):
         for key, label in self.TABS:
             text = tr(label)
             tab = TvTile(text, w=150, h=64, kind="tab")
+            # Give up padding first on a narrow TV, before the tabs overlap
+            # the source name or clock.
+            tab.setMinimumWidth(px(80))
             tab.payload = ("tab", key)
             tab.clicked.connect(self._tab_clicked)
             head.addWidget(tab)
@@ -914,6 +1002,7 @@ class TvPage(QWidget):
         # The source the screens show, muted beside the clock - a household
         # with several sources sees which one it is on (cut when long).
         self.source_lbl = QLabel("")
+        self.source_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.source_lbl.setFont(font(24))
         self.source_lbl.setStyleSheet(f"color:{P['muted']};")
         self.source_lbl.hide()
@@ -1008,6 +1097,7 @@ class TvPage(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._place_margins()
+        self._size_source(self.source_lbl.accessibleName())
         self._place_flash()
 
     def _tick(self) -> None:
@@ -1050,13 +1140,32 @@ class TvPage(QWidget):
         """The source's name beside the clock, as it is now ("" hides it)."""
         get = getattr(self.window, "_tv_source_name", None)
         name = get() if callable(get) else ""
+        self.source_lbl.setAccessibleName(name)
+        self.source_lbl.setVisible(bool(name))
+        self._size_source(name)
+        options = self.screens.get("settings")
+        if isinstance(options, OptionsScreen):
+            options.refresh_source()
+
+    def _size_source(self, name: str) -> None:
         lbl = self.source_lbl
-        text = QFontMetrics(lbl.font()).elidedText(
-            name, Qt.TextElideMode.ElideRight, px(self.SOURCE_W))
+        room = min(px(self.SOURCE_W), max(px(190), self.width() // 5))
+        text = QFontMetrics(lbl.font()).elidedText(name, Qt.TextElideMode.ElideRight, room)
         lbl.setText(text)
-        lbl.setToolTip(name if text != name else "")
-        lbl.setAccessibleName(name)
-        lbl.setVisible(bool(name))
+        lbl.setToolTip(plain_text(name) if text != name else "")
+
+    def source_changed(self) -> None:
+        """Discard the old provider's rows even on tabs that are not open."""
+        self.window._tv_lineup = None
+        home = self.screens.get("home")
+        if isinstance(home, HomeScreen):
+            home._lineup = None
+        for scr in list(self.screens.values()):
+            if hasattr(scr, "rebuild"):
+                scr.rebuild()
+        self.refresh_source()
+        if self.isVisible() and self.current != "profiles":
+            self.focus_into()
 
     def _to_current_tab(self) -> None:
         tab = self.tab(self.current)

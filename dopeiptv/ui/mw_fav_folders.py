@@ -446,6 +446,8 @@ class _FavFoldersMixin:
         it (Lock now, a PIN given, a profile switched, the PIN set or
         cleared) - followed once that is done (``_lock_followed``)."""
         from PyQt6.QtCore import QTimer
+        if getattr(self, "_hs_card", None) is not None:
+            self._hs_activity_sync()
         t = getattr(self, "_lock_timer", None)
         if t is None:
             t = self._lock_timer = QTimer(self)

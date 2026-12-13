@@ -132,6 +132,8 @@ section of General, the phone remote only in the View menu
   LIRC), the remotes and controllers found; TV mode's posters' size
   (`tv_poster_size`: Smaller, Normal, Larger, the household's) is chosen on
   TV mode's own Options with the remote, beside Start in TV mode - not here
+- TV mode → Options → Source appears with two or more saved sources. The
+  remote changes the same active source as the desktop source menu.
 - Phone remote: its window (turned on there, the code, a new address - its
   own keys `phone_remote`, `phone_remote_token`, no row), `phone_rec_ask`
   (the phone asks before it records; its "Don't show this again" writes the
@@ -288,7 +290,8 @@ docs/design/server-api.md, steps 2 and 3)
   never synced or in a backup); `home_server_sources` (no row: the server's sources as last asked)
 - Status shows channels in use, what records and comes next and the server's disk.
   Watching now lists active live channels and device names for paired adults
-  while the page is open. Me shows the same list on opening. Join shares a
+  while the page is open. The idle video area shows current broadcasts,
+  also available from Me → Home server. Join shares a
   visible channel of the active source and follows changes on that broadcast.
   Allow channel changes on the server computer grants remote control of the
   hosting window when creating a pairing code. Admin includes this permission.

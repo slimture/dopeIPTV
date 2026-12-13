@@ -300,7 +300,10 @@ def test_the_options_screen_offers_record_beside_sound_and_subtitles(window, app
     scr = OptionsScreen(page)
     page.screens["settings"] = scr
     w._tv_page = page
-    assert list(scr.tiles)[:4] == ["audio", "subtitles", "record", "sleep"]
+    scr.refresh_source()
+    assert scr.tiles["source"].isHidden()  # no saved sources
+    visible = [key for key, option in scr.tiles.items() if not option.isHidden()]
+    assert visible[:4] == ["audio", "subtitles", "record", "sleep"]
     tile = scr.tiles["record"]
     w._last_playback = {"kind": "movie", "title": "Sintel", "item": {}}
     scr.refresh_rec()

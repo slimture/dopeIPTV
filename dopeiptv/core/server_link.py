@@ -951,6 +951,7 @@ class Watching:
     shared: bool = False
     follow: str = ""
     joinable: bool = True
+    programme: str = ""
 
 
 @dataclass(frozen=True)
@@ -1132,7 +1133,8 @@ def host_channel(paired: Paired) -> Watching | None:
                                      "shared": True}]}).channels
     if not row.name or not row.stream or not row.source:
         return None
-    return replace(row, follow="host", joinable=item.get("shared") is True)
+    return replace(row, follow="host", joinable=item.get("shared") is True,
+                   programme=text(_dict(item.get("now")).get("title")))
 
 
 def watching(paired: Paired) -> Status:

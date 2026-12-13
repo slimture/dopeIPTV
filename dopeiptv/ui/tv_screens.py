@@ -348,7 +348,7 @@ class MediaScreen(TvScreen):
         self._loaded = True
         fn = (self.w.client.vod_categories if self.kind == "vod"
               else self.w.client.series_categories)
-        run_async(self.w.pool, fn, self._cats_in, self._failed)
+        self.read_source(fn, self._cats_in, self._failed)
 
     def rebuild(self) -> None:
         """Another profile (mw_profiles): its categories and titles, read
@@ -415,7 +415,7 @@ class MediaScreen(TvScreen):
             return gen, [c for c in (fn(cid) or []) if c.get(id_key) is not None
                          and keep(c) and not hidden(c, kind) and not (kids and adult_item(c))]
 
-        run_async(w.pool, work, self._items_in, self._failed)
+        self.read_source(work, self._items_in, self._failed)
 
     def _items_in(self, got) -> None:
         gen, rows = got
@@ -443,7 +443,7 @@ class MediaScreen(TvScreen):
         def work():
             return gen, series, client.series_info(sid)
 
-        run_async(self.w.pool, work, self._episodes_in, self._failed)
+        self.read_source(work, self._episodes_in, self._failed)
 
     def _episodes_in(self, got) -> None:
         gen, series, info = got
@@ -717,7 +717,7 @@ class SearchScreen(TvScreen):
                              and not (kids and adult_item(r))]
             return gen, out
 
-        run_async(w.pool, work, self._index_in, self._index_failed)
+        self.read_source(work, self._index_in, self._index_failed)
 
     def _index_failed(self, _e=None) -> None:
         self._index_in((self._index_gen, {}))
