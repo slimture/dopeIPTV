@@ -3952,6 +3952,7 @@
   "hsw_h_server": "der Server",
   "hsw_h_server_title": "der Server nimmt {title} auf",
   "hsw_h_taken": "ein Gerät zu Hause",
+  "hs_play_on_server": "Auf dem Servercomputer abspielen",
   "hsw_join": "{channel} mitsehen",
   "hsw_stop": "Auf {device} beenden",
   "hsw_stop_body": "{device} zeigt {channel} nicht mehr, und dieser Computer spielt stattdessen {target} ab.",

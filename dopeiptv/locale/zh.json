@@ -3952,6 +3952,7 @@
   "hsw_h_server": "服务器",
   "hsw_h_server_title": "服务器正在录制 {title}",
   "hsw_h_taken": "家中的一台设备",
+  "hs_play_on_server": "在服务器电脑上播放",
   "hsw_join": "一起看 {channel}",
   "hsw_stop": "在 {device} 上停止",
   "hsw_stop_body": "{device} 将停止播放 {channel}，由这台电脑改为播放 {target}。",

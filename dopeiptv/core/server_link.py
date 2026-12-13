@@ -941,7 +941,7 @@ def watch_here(settings: Any) -> bool:
 
 @dataclass(frozen=True)
 class Watching:
-    """One line of the admin's status. Devices are display names, never addresses."""
+    """One active channel. Devices are display names, never addresses."""
     name: str = ""
     viewers: int = 0
     private: bool = False
@@ -949,6 +949,8 @@ class Watching:
     source: str = ""
     stream: str = ""
     shared: bool = False
+    follow: str = ""
+    joinable: bool = True
 
 
 @dataclass(frozen=True)
@@ -998,13 +1000,15 @@ def read_status(answer: Any) -> Status:
         devices = tuple(name for v in names[:min(viewers, 32)]
                         if (name := text(v, sd.NAME_MAX))) if isinstance(names, list) else ()
         source, stream = c.get("source"), c.get("stream")
+        follow = c.get("follow")
         if type(stream) is int:
             stream = str(stream)
         chans.append(Watching(
             text(c.get("name")), viewers, False, devices,
             source if isinstance(source, str) and _ID.fullmatch(source) else "",
             stream if isinstance(stream, str) and re.fullmatch(r"[0-9A-Za-z._:-]{1,64}", stream)
-            else "", c.get("shared") is True))
+            else "", c.get("shared") is True,
+            follow if isinstance(follow, str) and re.fullmatch(r"[a-f0-9]{24}", follow) else ""))
     disk = _dict(_dict(answer.get("disk")).get("recordings"))
     return Status(total=_whole(tuners.get("total"), 0, 10 ** 4) or 0,
                   in_use=_whole(tuners.get("in_use"), 0, 10 ** 4) or 0,
@@ -1113,6 +1117,52 @@ def read_job(answer: Any) -> Job:
 
 def status(paired: Paired) -> Status:
     return read_status(request(paired, "GET", "/api/v1/status"))
+
+
+def host_channel(paired: Paired) -> Watching | None:
+    """The hosting window may be playing before any device has joined it."""
+    got = request(paired, "GET", "/api/v1/host", timeout=5, connect_timeout=CONNECT_TIMEOUT)
+    if not isinstance(got, dict) or got.get("window") is not True:
+        return None
+    item = _dict(got.get("playing"))
+    if item.get("private"):
+        return None
+    row, = read_status({"channels": [{"name": _dict(item.get("channel")).get("name"),
+                                     "source": item.get("source"), "stream": item.get("stream"),
+                                     "shared": True}]}).channels
+    if not row.name or not row.stream or not row.source:
+        return None
+    return replace(row, follow="host", joinable=item.get("shared") is True)
+
+
+def watching(paired: Paired) -> Status:
+    """One row per broadcast, including the host's own player when available."""
+    st = status(paired)
+    if paired.kids:
+        return replace(st, channels=())
+    try:
+        host = host_channel(paired)
+    except LinkError:
+        host = None                 # older servers may lack /host
+    if host is None:
+        return st
+    rows = []
+    for row in st.channels:
+        if (row.source, row.stream) == (host.source, host.stream):
+            host = replace(host, devices=row.devices, viewers=row.viewers)
+        else:
+            rows.append(row)
+    return replace(st, channels=(host, *rows))
+
+
+def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict]) -> None:
+    """Change the hosting window's channel. Questions return as 409 with their choices."""
+    if paired.kids or not paired.may("control"):
+        raise LinkError(SCOPE)
+    body: dict[str, Any] = {"source": source, "stream": stream}
+    if answers:
+        body["answers"] = answers
+    request(paired, "POST", "/api/v1/host/play", body)
 
 
 def _pages(paired: Paired, path: str, read: Any) -> list[Any]:

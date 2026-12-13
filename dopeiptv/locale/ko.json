@@ -3952,6 +3952,7 @@
   "hsw_h_server": "서버",
   "hsw_h_server_title": "서버가 {title} 녹화 중",
   "hsw_h_taken": "집에 있는 기기",
+  "hs_play_on_server": "서버 컴퓨터에서 재생",
   "hsw_join": "{channel} 함께 보기",
   "hsw_stop": "{device}에서 중지",
   "hsw_stop_body": "{device}에서 {channel} 재생이 멈추고, 이 컴퓨터가 대신 {target}을(를) 재생합니다.",

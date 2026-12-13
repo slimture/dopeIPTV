@@ -266,6 +266,7 @@ class PairDialog(_Window):
         for btn in (self.end_btn, self.cancel_btn, self.go_btn):
             self.buttons.addWidget(btn)
         self.kids.box.toggled.connect(lambda _v: self._sync())
+        self.scopes.buttonClicked.connect(lambda _btn: self._sync())
         self._look = QTimer(self)
         self._look.setInterval(LOOK_MS)
         self._look.timeout.connect(self._tick)
@@ -282,7 +283,10 @@ class PairDialog(_Window):
         kids = self.kids.box.isChecked()
         for btn in self.scopes.buttons():
             btn.setEnabled(not kids)
-        self.control.setEnabled(not kids)
+        # Admin includes control. A separate checkbox would suggest it
+        # could be taken away without changing that role.
+        self.control.setVisible(not kids and self._scope() != "admin")
+        self.control_hint.setVisible(not kids and self._scope() != "admin")
         if kids:
             self.control.setChecked(False)
         offered = api is not None and bool(api.away_offered())
@@ -316,7 +320,7 @@ class PairDialog(_Window):
             return
         kids, profile = self.kids.chosen()
         scope = "watch" if kids else self._scope()
-        scopes = (scope, "control") if self.control.isChecked() and not kids else (scope,)
+        scopes = (scope, "control") if self.control.isChecked() and not kids and scope != "admin" else (scope,)
         away = self.away.isVisible() and self.away.isChecked()
         self._busy = True
         self.failed.setVisible(False)
@@ -358,7 +362,7 @@ class PairDialog(_Window):
         words = [tr("srv_pair_gives_kids" if offer.kids else "srv_pair_gives", scope=what)]
         if getattr(offer, "away", False):
             words.append(tr("srv_pair_away_gives"))
-        if "control" in scopes:
+        if "control" in scopes or "admin" in scopes:
             words.append(tr("srv_pair_control_gives"))
         return " ".join(words)
 

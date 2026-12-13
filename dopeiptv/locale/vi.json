@@ -3952,6 +3952,7 @@
   "hsw_h_server": "máy chủ",
   "hsw_h_server_title": "máy chủ đang ghi {title}",
   "hsw_h_taken": "một thiết bị trong nhà",
+  "hs_play_on_server": "Phát trên máy chủ",
   "hsw_join": "Xem cùng {channel}",
   "hsw_stop": "Dừng trên {device}",
   "hsw_stop_body": "{device} ngừng chiếu {channel}, và máy tính này phát {target} thay thế.",

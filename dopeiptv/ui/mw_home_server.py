@@ -7,8 +7,8 @@ SERVICES (the maintainer's decision 6): Find (core/server_find.py, only as
 the person presses it), an address, the code the server shows and a name
 for this computer there - Pair. **Once paired** that page says which
 server, its key and what this computer may there; its status - channels at
-once, what records and comes next, its disk - and, for a computer that may
-run the server, who watches what and its devices, asked every
+once, who watches what, what records and comes next, its disk - and, for a
+computer that may run the server, its devices, asked every
 ``STATUS_EVERY_MS`` only while the
 page is on screen (``_HsShown``: no timer runs while it is not); Pair again
 and Forget (the pairing taken away on the server too, where it answers).
@@ -59,6 +59,7 @@ from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
+from .mw_home_activity import _HomeActivityMixin, watching_words
 from .notices import hub_of
 from .qt_i18n import format_when
 
@@ -159,7 +160,7 @@ class _HsShown(QObject):
         return False
 
 
-class _HomeServerMixin:
+class _HomeServerMixin(_HomeActivityMixin):
     """MainWindow mixin: the home server's remote."""
 
     _hs_cache: tuple[str, str, Any] | None = None
@@ -191,6 +192,7 @@ class _HomeServerMixin:
     def _hs_set(self, paired: sl_types.Paired | None) -> None:
         """Paired with *paired* from now on, or with none: kept or forgotten,
         the relay told, the server's recordings asked again."""
+        self._hs_follow_stop()
         sl = _sl()
         if paired is None:
             sl.forget(self.settings)
@@ -199,6 +201,7 @@ class _HomeServerMixin:
             self.settings.remove(sl.K_SOURCES)
         self._hs_cache = None
         self._hs_rows, self._hs_rows_sid, self._hs_sources_at = None, "", 0.0
+        self._update_playlist_btn()
         relay = self._hs_relay
         if relay is not None:
             if paired is None:
@@ -721,7 +724,8 @@ class _HomeServerMixin:
                 head.set_state(OK if reached else WAIT if reached is None else BAD,
                                tr("hs_head_paired", name=p.name),
                                tr("hs_server_hint", address=p.address, pin=p.pin_text,
-                                  scopes=scopes_words(p)))
+                                  scopes=scopes_words(p)) +
+                               (" " + tr("srv_pair_control_gives") if p.may("control") else ""))
                 if not address.text().strip():
                     address.setText(p.address)
             if hooks is not None:
@@ -879,28 +883,16 @@ class _HomeServerMixin:
                                 total=format_size(st.disk_total)))
             return "\n".join(lines)
 
-        def can_watch(p: sl_types.Paired) -> bool:
-            return p.may("admin") and not p.kids and self._hsw_titles_ok()
-
         def join(p: sl_types.Paired, ch: sl_types.Watching) -> None:
-            # Resolve only on a click, through the same list (hidden and
-            # locked channels removed) as Join in the connection-limit box.
-            def found(rows: dict) -> None:
-                if not alive() or not page.isVisible() or paired_now() != p or not can_watch(p):
-                    return
-                row = rows.get(ch.stream)
-                if (not row or ch not in state.get("active", ()) or not watch.isChecked()
-                        or ch.source != self._conn_source() or ch.source not in self._hs_served()):
-                    message_box.information(d, tr("hs_title"), tr("hsw_not_played"))
-                    return
-                d.accept()
-                self.play_live_channel(dict(row, _hs_join=(p.sid, ch.source, ch.stream)))
-            self._hsw_shown(ch.source, found)
+            def current() -> bool:
+                return (alive() and page.isVisible() and watch.isChecked()
+                        and ch in state.get("active", ()))
+            self._hs_join_channel(p, ch, current, d.accept)
 
         def show_watching(st: sl_types.Status | None = None) -> None:
             p = paired_now()
             active = tuple(ch for ch in st.channels if ch.private or ch.viewers or ch.shared) \
-                if st is not None and p is not None and can_watch(p) else ()
+                if st is not None and self._hs_activity_allowed(p) else ()
             source = self._conn_source() if active and watch.isChecked() and self.player else ""
             if source and source not in self._hs_served():
                 source = ""
@@ -918,20 +910,10 @@ class _HomeServerMixin:
                 heading.setTextFormat(Qt.TextFormat.PlainText)
                 column.addWidget(heading)
             for ch in active:
-                if ch.private:
-                    words = tr("hs_status_private")
-                else:
-                    names = list(ch.devices)
-                    if ch.shared:
-                        names.append(tr("hsw_h_server"))
-                    if ch.viewers > len(ch.devices):
-                        names.append(tr("hsw_h_taken"))
-                    who = tr("onb_list_sep").join(names)
-                    words = tr("hsw_h_channel", device=who, channel=ch.name) if ch.name else who
-                line = QLabel(words)
+                line = QLabel(watching_words(ch))
                 line.setTextFormat(Qt.TextFormat.PlainText)
                 line.setWordWrap(True)
-                if source and ch.source == source and ch.stream and ch.name and not ch.private:
+                if source and ch.source == source and ch.stream and ch.name and ch.joinable and not ch.private:
                     button = QPushButton(tr("together_join"))
                     button.setAccessibleName(tr("hsw_join", channel=ch.name))
                     button.clicked.connect(lambda _checked, ch=ch: join(p, ch))
@@ -954,7 +936,7 @@ class _HomeServerMixin:
             state["asking"] = True
 
             def work() -> tuple[Any, Any, Any, Any]:
-                st = sl.status(p)
+                st = sl.watching(p)
                 devs = sl.devices(p) if p.may("admin") else None
                 try:
                     srcs = sl.sources(p)

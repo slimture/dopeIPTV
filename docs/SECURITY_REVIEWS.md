@@ -1611,3 +1611,31 @@ what was checked:
 - **Not yet, and written down:** the server's recordings are not offered;
   an episode outside the packed shape needs its series opened again after
   a restart.
+
+## 13 December 2026 – desktop live TV on the paired home server
+
+Codex reviewed the access changes, server session replacement, desktop
+playback and the two Qt startup and settings fixes before pushing to testing.
+
+- **Household visibility** expands to existing adult watch and record
+  pairings. Status gives active live channel and device display names.
+  Kids receive no activity list. Private entries expose no name, stream
+  or broadcast ID. Other devices' session IDs, addresses, files, direct
+  holds and administrative actions stay out of this new view. An adult
+  with access from away can also read activity. The pairing hints explain
+  the change. The desktop hides activity while the parental lock is shut.
+- **Joining and changing channels** use the existing pinned TLS connection.
+  Join checks the lineup and the current broadcast, even when a tuner is
+  free. The temporary ID grants no authority. A separate POST route lets
+  older servers refuse the request safely. Only explicit followers give
+  way with a paired leader. The host checks control permission separately.
+  Questions from the server use bounded text and choices. No new external
+  service, saved credential or viewing history was added.
+- **Checks** covered paired clients reading video over the relay before
+  and after a channel change, a refused change, independent viewers,
+  stale targets, private playback, child access, stopping while a reply is
+  pending, and control with and without permission. The Qt changes resolve
+  a flag before worker startup and keep a folder list inside its settings
+  card. Linux tests covered concurrent first reads with PyQt 6.12 and
+  window activation under headless Mutter. The macOS crash itself was
+  not reproduced on a Mac.

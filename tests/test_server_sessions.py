@@ -207,10 +207,59 @@ def test_devices_on_one_channel_share_its_one_connection(watching):
     channel, = server_link.read_status(status).channels
     assert (channel.source, channel.stream, channel.name) == ("p1", "1", "One")
     assert set(channel.devices) == {"TV", "MacBook"}
-    assert "channels" not in Client(api, a).call("GET", "/api/v1/status")[2]
+    assert server_link.read_status(Client(api, a).call("GET", "/api/v1/status")[2]).channels == (channel,)
     _read(api, f"/api/v1/sessions/{sa_['session']}/stream.ts", a)
     _read(api, f"/api/v1/sessions/{sb['session']}/stream.ts", b)
     assert prov.connections == {"/live/1.ts": 1} and home.restream.in_use() == 1
+
+
+def test_join_cannot_open_an_idle_tuner_or_move_an_independent_viewer(watching):
+    home, api, _host, prov = watching
+    leader, _ = _pair(api, "watch", name="TV", kind="desktop")
+    other, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    kid, _ = _pair(api, "watch", kids=True)
+    path = "/api/v1/sessions/join"
+    channel = {"source": "p1", "stream": "1"}
+    join = dict(channel, follow="live")
+    assert Client(api, other).call("POST", path, join)[0] == 503
+    assert Client(api, kid).call("POST", path, join)[0] == 403
+    assert not prov.connections and home.restream.in_use() == 0
+    first = _open(api, leader, channel)[2]
+    second = _open(api, other, channel)[2]
+    change = dict(channel, stream="2", replaces=first["session"])
+    assert _open(api, leader, change)[0] == 409
+    assert _read(api, f"/api/v1/sessions/{second['session']}/stream.ts", other)[0] == 200
+    assert prov.connections == {"/live/1.ts": 1}
+
+
+def test_join_tracks_the_first_desktop_on_one_connection_even_after_a_refused_zap(watching):
+    home, api, _host, prov = watching
+    leader, _ = _pair(api, "watch", name="TV", kind="desktop")
+    mac, _ = _pair(api, "record", name="MacBook", kind="desktop")
+    client = Client(api, mac)
+    first = _open(api, leader, {"source": "p1", "stream": "1"})[2]
+    row, = client.call("GET", "/api/v1/status")[2]["channels"]
+    assert row["devices"] == ["TV"] and first["session"] not in json.dumps(row)
+    join = {"source": "p1", "stream": "1", "follow": row["follow"]}
+    path = "/api/v1/sessions/join"
+    assert client.call("POST", path, dict(join, follow="bad"))[0] == 422
+    assert client.call("POST", path, dict(join, stream="2"))[0] != 201
+    assert prov.connections == {"/live/1.ts": 1}
+    status, _, shared = client.call("POST", path, join)
+    assert status == 201 and shared["shared"] and home.restream.in_use() == 1
+    change = {"source": "p1", "stream": "9", "replaces": first["session"]}
+    assert _open(api, leader, change)[0] == 503
+    assert _read(api, f"/api/v1/sessions/{shared['session']}/stream.ts", mac)[0] == 200
+    status, _, second = _open(api, leader, dict(change, stream="2"))
+    assert status == 201, second
+    now, = client.call("GET", "/api/v1/status")[2]["channels"]
+    assert now["stream"] == "2" and now["follow"] == row["follow"]
+    assert client.call("POST", path, join)[0] != 201
+    status, _, again = client.call("POST", path, dict(join, stream="2", replaces=shared["session"]))
+    if status == 404:
+        status, _, again = client.call("POST", path, dict(join, stream="2"))
+    assert status == 201 and again["shared"] and home.restream.in_use() == 1
+    assert prov.connections["/live/2.ts"] == 1
 
 
 def test_the_full_account_is_said_by_scope(watching):
@@ -330,6 +379,9 @@ def test_a_private_session_is_named_to_nobody(watching_private):
     assert home.restream.session_of("p1", "1").store.root.parent == memory
     st = Client(api, admin).call("GET", "/api/v1/status")[2]
     assert st["channels"] == [{"private": True}]
+    assert Client(api, tv).call("GET", "/api/v1/status")[2]["channels"] == [{"private": True}]
+    join = {"source": "p1", "stream": "1", "follow": "live"}
+    assert Client(api, tv).call("POST", "/api/v1/sessions/join", join)[0] == 503
     err = _open(api, admin, {"source": "p1", "stream": "2"})[2]
     assert err["error"]["holders"] == [{"device": "MacBook", "private": True}]
     err = _open(api, tv, {"source": "p1", "stream": "2"})[2]

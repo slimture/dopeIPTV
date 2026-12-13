@@ -3952,6 +3952,7 @@
   "hsw_h_server": "poslužitelj",
   "hsw_h_server_title": "poslužitelj snima {title}",
   "hsw_h_taken": "uređaj kod kuće",
+  "hs_play_on_server": "Reproduciraj na računalu poslužitelja",
   "hsw_join": "Pridruži se: {channel}",
   "hsw_stop": "Zaustavi na uređaju {device}",
   "hsw_stop_body": "{device} prestaje prikazivati {channel}, a ovo računalo umjesto toga reproducira {target}.",

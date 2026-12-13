@@ -411,11 +411,25 @@ class Sessions:
 
     # -- a session ---------------------------------------------------------------------------
     def open(self, dev: sd.Device, body: Any, who: str, host: str,
-             alive: Any = None) -> tuple[int, dict[str, Any]]:
+             alive: Any = None, join: bool = False) -> tuple[int, dict[str, Any]]:
         """A session asked for by *dev*. *alive*: whether its token still
         opens it - looked at again once the session is there, so a device
         revoked (or its token replaced) during its own POST keeps none."""
         asked = read_ask(body)
+        follow = ""
+        if join:
+            follow = body.get("follow")
+            if (not asked.stream or not isinstance(follow, str)
+                    or not re.fullmatch(r"host|live|[0-9a-f]{24}", follow)):
+                raise _api_error(422, "invalid", "a live broadcast is needed", field="follow")
+            if dev.kids:
+                raise _api_error(403, "kids", "a child's device cannot follow a broadcast")
+            if follow == "host":
+                from .server_host import clean
+                p = clean(self.api.home.host_now())["playing"]
+                if (not p or p["private"] or not p["shared"] or p["kind"] != "live"
+                        or (p["source"], p["stream"]) != (asked.source, asked.stream)):
+                    raise _api_error(409, "conflict", "the window is not sharing that channel")
         home = self.api.home
         if home.source(asked.source) is None or not any(
                 str(p.get("id")) == asked.source for p in home.served()):
@@ -458,7 +472,7 @@ class Sessions:
         try:
             if playing_file:
                 return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
-            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host), alive)
+            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow), alive)
         finally:
             with self._lock:
                 n = self._asking.get(dev.id, 0) - 1
@@ -486,7 +500,7 @@ class Sessions:
         raise _api_error(401, "unauthorized", "this token opens nothing")
 
     def _open_channel(self, dev: sd.Device, ch: Any, asked: Asked, old: Session | None,
-                      who: str, host: str) -> tuple[int, dict[str, Any]]:
+                      who: str, host: str, follow: str = "") -> tuple[int, dict[str, Any]]:
         home = self.api.home
         url = home.stream_url(ch)
         if not url:
@@ -495,7 +509,7 @@ class Sessions:
         try:
             v = r.watch(ch.source, ch.stream, url, who, ch.name, private=asked.private,
                         kept=True, device=dev.name, device_id=dev.id,
-                        replacing=old.viewer if old is not None else None)
+                        replacing=old.viewer if old is not None else None, follow=follow)
         except PrivateUnavailable as e:
             err = _api_error(409, "private_unavailable",
                              "the server has no memory out of a disk's reach for a private "
@@ -1264,8 +1278,13 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     api = h.api
     sessions = sessions_of(api)
     h._need(dev, "watch")
-    if not rest:
-        h._only(method, "GET", "POST")
+    if not rest or rest == "join":
+        # A separate route makes an older server refuse a join instead of
+        # ignoring a new field and opening a fresh provider connection.
+        if rest:
+            h._only(method, "POST")
+        else:
+            h._only(method, "GET", "POST")
         if method == "GET":
             h._send(200, {"items": sessions.listing(dev)})
             return True
@@ -1274,7 +1293,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         body = h._read_body()
         token, who = h._token_now, str(h.client_address[0])
         status, out = sessions.open(dev, body, who, str(h.headers.get("Host") or ""),
-                                    alive=lambda: api.holds(dev, token, who))
+                                    alive=lambda: api.holds(dev, token, who), join=bool(rest))
         h._send(status, out)
         return True
     sid, _, what = rest.partition("/")

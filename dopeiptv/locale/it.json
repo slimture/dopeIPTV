@@ -3952,6 +3952,7 @@
   "hsw_h_server": "il server",
   "hsw_h_server_title": "il server sta registrando {title}",
   "hsw_h_taken": "un dispositivo di casa",
+  "hs_play_on_server": "Riproduci sul computer server",
   "hsw_join": "Unisciti a {channel}",
   "hsw_stop": "Interrompi su {device}",
   "hsw_stop_body": "{device} smette di mostrare {channel} e questo computer riproduce {target} al suo posto.",

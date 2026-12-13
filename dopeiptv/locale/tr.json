@@ -3952,6 +3952,7 @@
   "hsw_h_server": "sunucu",
   "hsw_h_server_title": "sunucu {title} kaydediyor",
   "hsw_h_taken": "evdeki bir cihaz",
+  "hs_play_on_server": "Sunucu bilgisayarında oynat",
   "hsw_join": "{channel} kanalına katıl",
   "hsw_stop": "{device} üzerinde durdur",
   "hsw_stop_body": "{device} {channel} göstermeyi bırakır ve bu bilgisayar onun yerine {target} oynatır.",

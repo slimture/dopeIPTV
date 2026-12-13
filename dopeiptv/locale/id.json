@@ -3952,6 +3952,7 @@
   "hsw_h_server": "server",
   "hsw_h_server_title": "server sedang merekam {title}",
   "hsw_h_taken": "perangkat di rumah",
+  "hs_play_on_server": "Putar di komputer server",
   "hsw_join": "Ikut menonton {channel}",
   "hsw_stop": "Hentikan di {device}",
   "hsw_stop_body": "{device} berhenti menampilkan {channel}, dan komputer ini memutar {target} sebagai gantinya.",

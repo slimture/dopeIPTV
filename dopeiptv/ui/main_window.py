@@ -557,6 +557,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         menu.clear()
         # The household's profiles first (two or more; mw_profiles).
         self._fill_profile_menu(menu)
+        self._hs_activity_menu(menu)
         store = self.playlist_store
         if not store or not store.playlists():
             act = menu.addAction(tr("pl_mgmt_unavailable"))
@@ -608,16 +609,20 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         pid = self._own_source_id()
         pl = store.get(pid) if (store and pid) else None
         name = ((pl or {}).get("name") or (pl or {}).get("server") or "")
+        paired = self._hs_paired() if not self._hs_kids_here() else None
+        server = f"{tr('hs_title')} · {paired.name}" if paired else ""
+        btn.server = bool(server)
         prof = self._profile() if self._profile_many() else None
         if prof is not None:
             # Two people or more: the avatar is the one watching (mw_profiles).
             from .profiles_ui import avatar_text, profile_fill
-            btn.set_profile(prof.name, profile_fill(prof), avatar_text(prof), name,
+            btn.set_profile(prof.name, profile_fill(prof), avatar_text(prof),
+                            "\n".join(filter(None, (server, name))),
                             tr("profile_menu_hint"))
             btn.setVisible(True)
             return
-        btn.set_source(name, tr("menu_playlists"))
-        btn.setVisible(pl is not None)
+        btn.set_source(name, "\n".join(filter(None, (server, tr("menu_playlists")))))
+        btn.setVisible(pl is not None or bool(paired))
 
     def _build_ui(self) -> None:
         # Dropping a video file anywhere on the window plays it (see

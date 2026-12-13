@@ -75,6 +75,7 @@ It counts, decides and moves bytes; the HTTP side only asks.
 from __future__ import annotations
 
 import itertools
+import secrets
 import threading
 import time
 import traceback
@@ -157,6 +158,10 @@ class Viewer:
     #: answer; "" for a tuner client.
     device: str = ""
     device_id: str = ""
+    # A public, temporary id for this run of channels, never a credential.
+    # Only viewers that explicitly joined it give way when it changes.
+    broadcast: str = ""
+    follow: str = ""
 
 
 @dataclass(eq=False)
@@ -194,6 +199,7 @@ class Channel:
     private: bool = False
     #: Where its viewers went: moved into memory, or opened again.
     moved: "Channel | None" = None
+    waiting: list[Viewer] = field(default_factory=list, repr=False)
 
 
 @dataclass(eq=False)
@@ -522,7 +528,7 @@ class Restreamer:
     def watch(self, source: str, stream: str, url: str, client: str,
               name: str = "", private: bool = False, kept: bool = False,
               device: str = "", device_id: str = "",
-              replacing: Viewer | None = None) -> Viewer:
+              replacing: Viewer | None = None, follow: str = "") -> Viewer:
         """A viewer for channel *stream* of *source* (provider address
         *url*): on its channel's connection when it has one, else on a new
         one - Busy when that would be one too many (``account``), and
@@ -531,7 +537,8 @@ class Restreamer:
         *device_id*: who. *replacing*: the viewer of the same device it
         takes the place of - left by the caller once this one is there;
         where its connection had to go first it is off its channel already,
-        or - the new one refused - on its channel again."""
+        or - the new one refused - on its channel again. With *follow*,
+        join only what is already streaming, never open a connection."""
         key = channel_key(source, stream)
         # Offline mode: a channel on the internet is not opened at all - no
         # connection tried and retried for every device that asks.
@@ -554,7 +561,7 @@ class Restreamer:
             if need_new and not alive:
                 app, alive = self._await_app(source, stream, app)
             checked = False
-            if need_new and not alive and self._check is not None:
+            if need_new and not alive and not follow and self._check is not None:
                 refused = self._check(source, stream, url, urls)
                 if refused is not None:
                     raise refused
@@ -564,7 +571,7 @@ class Restreamer:
                     continue            # the app took a connection meanwhile: counted again
                 v = self._join(key, source, stream, url, client, name, others, app,
                                private, kept, device, device_id, replacing,
-                               checked=checked or self._check is None)
+                               checked=checked or self._check is None, follow=follow)
                 if isinstance(v, _WouldOpen):
                     # What it was to join went between the locks (its device
                     # let go at once, its grace ran out, a change took its
@@ -613,7 +620,7 @@ class Restreamer:
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,
               kept: bool = False, device: str = "", device_id: str = "",
-              replacing: Viewer | None = None, checked: bool = True
+              replacing: Viewer | None = None, checked: bool = True, follow: str = ""
               ) -> Viewer | _WouldOpen | None:
         """(under the lock) A viewer of *key*. *checked*: the box and the
         guards were asked - else a connection of its own is not opened here
@@ -622,9 +629,22 @@ class Restreamer:
         if ch is not None and _ended(ch):
             self._drop(ch, "its connection ended")
             ch = None
+        if follow:
+            # Recheck under the same lock as the join. A channel can end
+            # between the status request and the click, even with room left.
+            if follow == "host":
+                available = (self._app_uses(ch) if ch is not None
+                             else _alive(app) and not _private(stream))
+            else:
+                available = ch is not None and any(
+                    follow == "live" or v.broadcast == follow for v in ch.viewers)
+            if not available or (ch is not None and self._hidden(ch)):
+                raise Busy(NO_DATA, "that broadcast has ended")
         if ch is None and _alive(app):
             ch = self._app_channel(key, source, stream, name, url, app, private)
         if ch is None:
+            if follow:
+                raise Busy(NO_DATA, "that broadcast has ended")
             if not checked:
                 return WOULD_OPEN
             pool = self._pool()
@@ -634,19 +654,21 @@ class Restreamer:
                 # again for nobody - nor the channel this device leaves let
                 # go of for it, only to be opened again.
                 raise Busy(NO_DATA, f"the provider sent {said}, not a stream")
-            spare: Channel | None = None
-            if not self._room_for(source, others):
-                spare = self._spare(replacing)
+            spare = self._spare(replacing)
+            if (spare is not None and len(spare.viewers) > 1) or not self._room_for(source, others):
                 if spare is None:
                     return None
                 # The connection the device leaves goes first: the only way
                 # there is room. Opened again should the new one fail.
                 assert replacing is not None
                 spare.viewers.remove(replacing)
+                spare.waiting, spare.viewers = spare.viewers, []
                 self._drop(spare, "its device changed channel")
                 if not self._room_for(source, others):
                     self._reopen(spare, replacing)
                     return None
+            else:
+                spare = None
             pool.shared = True
             self._pools.add(pool)
             try:
@@ -678,7 +700,10 @@ class Restreamer:
             ch.private = True
             self._mark_private(ch)
         v = Viewer(next(self._ids), client, ch, self._clock(), private=private, kept=kept,
-                   device=device, device_id=device_id)
+                   device=device, device_id=device_id, follow=follow)
+        if kept and device_id and not follow and not private:
+            v.broadcast = (replacing.broadcast if replacing is not None and not replacing.gone
+                           and replacing.channel.source == source else "") or secrets.token_hex(12)
         ch.viewers.append(v)
         ch.idle_since = None
         self._tell("viewer.joined", ch)
@@ -717,6 +742,7 @@ class Restreamer:
         ch.viewers.append(v)
         ch.idle_since = None
         old.moved = ch
+        self._restore_followers(old, ch)
         if v.private and not ch.private:
             # Private to its end - set before anything more is said of it.
             ch.private = True
@@ -736,16 +762,27 @@ class Restreamer:
             s.mark_device_private()
 
     def _spare(self, replacing: Viewer | None) -> Channel | None:
-        """(under the lock) The channel *replacing* watches when letting go
-        of it frees a connection of the server's own: nobody else watches
-        it and the app does not read it."""
+        """A replaceable connection. An independent viewer never gives way."""
         if replacing is None or replacing.gone:
             return None
         ch = replacing.channel
-        if ch.closed or ch.viewers != [replacing] or self._app_uses(ch) \
+        if ch.closed or replacing not in ch.viewers or self._app_uses(ch) \
                 or ch not in self._own():
             return None
+        if any(v is not replacing and (not replacing.broadcast or v.follow != replacing.broadcast)
+               for v in ch.viewers):
+            return None
         return ch
+
+    @staticmethod
+    def _restore_followers(old: Channel, ch: Channel) -> None:
+        # Refused zap. Resume only on the original channel. On success
+        # followers must resolve and approve the new row on their own device.
+        for follower in old.waiting:
+            if not follower.gone:
+                follower.channel = ch
+                ch.viewers.append(follower)
+        old.waiting.clear()
 
     def _reopen(self, old: Channel, v: Viewer) -> None:
         """(under the lock) *old*, let go so another channel could be
@@ -771,6 +808,7 @@ class Restreamer:
         ch.viewers.append(v)
         v.channel = ch
         old.moved = ch
+        self._restore_followers(old, ch)
         log.info("restream: %s opened again - the channel asked for instead was refused",
                  _label(ch))
         self._tell("channel.started", ch)
@@ -1088,6 +1126,10 @@ class Restreamer:
         with self._lock:
             v.gone = True
             ch = v.channel
+            if ch.closed and v.broadcast:
+                for follower in ch.waiting:
+                    follower.gone = True
+                ch.waiting.clear()
             if v in ch.viewers:
                 ch.viewers.remove(v)
                 log.info("restream: a viewer left %s after %.0f s, %.1f MB%s",
@@ -1335,7 +1377,9 @@ class Restreamer:
                 # the page, In use now and the Nerd line read this - nor
                 # one a device watches privately, to anyone.
                 hidden = self._hidden(ch)
+                leader = next((v.broadcast for v in ch.viewers if v.broadcast), "")
                 chans.append({
+                    **({"broadcast": leader} if leader and not hidden else {}),
                     "source": ch.source, "stream": "" if hidden else ch.stream,
                     "name": "" if hidden else ch.name, "private": hidden,
                     "state": s.state, "connections": s.connections + getattr(s.ingest, "connections", 0),

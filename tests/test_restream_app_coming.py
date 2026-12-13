@@ -59,6 +59,20 @@ def test_a_join_waits_for_the_window_s_buffer_and_shares_it(tmp_path):
         _close(r, pool)
 
 
+def test_a_strict_host_join_never_opens_a_channel_of_its_own(tmp_path):
+    app: list = [None]
+    r, pool, _asked = _restream(tmp_path, app, [False], limit=4)
+    try:
+        with pytest.raises(rs.Busy):
+            r.watch("p1", "1", URL.format(1), "Mac", follow="host")
+        assert _open() == 0
+        app[0] = pool.open(URL.format(1), "live:1", source="p1")
+        v = r.watch("p1", "1", URL.format(1), "Mac", follow="host")
+        assert v.channel.joined_app and v.channel.session is app[0] and _open() == 1
+    finally:
+        _close(r, pool)
+
+
 def test_nothing_coming_is_answered_at_once_as_before(tmp_path):
     app: list = [None]
     coming = [False]

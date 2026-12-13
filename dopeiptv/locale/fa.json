@@ -3952,6 +3952,7 @@
   "hsw_h_server": "سرور",
   "hsw_h_server_title": "سرور در حال ضبط {title} است",
   "hsw_h_taken": "دستگاهی در خانه",
+  "hs_play_on_server": "پخش در رایانهٔ سرور",
   "hsw_join": "پیوستن به {channel}",
   "hsw_stop": "متوقف کردن آن روی {device}",
   "hsw_stop_body": "{device} دیگر {channel} را نشان نمی‌دهد و این رایانه به‌جای آن {target} را پخش می‌کند.",

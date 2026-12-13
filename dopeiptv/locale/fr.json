@@ -3952,6 +3952,7 @@
   "hsw_h_server": "le serveur",
   "hsw_h_server_title": "le serveur enregistre {title}",
   "hsw_h_taken": "un appareil de la maison",
+  "hs_play_on_server": "Lire sur l’ordinateur serveur",
   "hsw_join": "Rejoindre {channel}",
   "hsw_stop": "L'arrêter sur {device}",
   "hsw_stop_body": "{device} cesse d'afficher {channel}, et cet ordinateur lit {target} à sa place.",

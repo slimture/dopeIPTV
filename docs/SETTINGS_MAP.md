@@ -286,8 +286,12 @@ docs/design/server-api.md, steps 2 and 3)
   for a pairing that may watch; off, channels play here directly too and
   the counts and direct holds go on, as its hint says; this computer's,
   never synced or in a backup); `home_server_sources` (no row: the server's sources as last asked)
-- Status: channels at once, what records and comes next, its disk - asked
-  only while the page is on screen
+- Status shows channels in use, what records and comes next and the server's disk.
+  Watching now lists active live channels and device names for paired adults
+  while the page is open. Me shows the same list on opening. Join shares a
+  visible channel of the active source and follows changes on that broadcast.
+  Allow channel changes on the server computer grants remote control of the
+  hosting window when creating a pairing code. Admin includes this permission.
 - Paired devices: the server's devices (only for a pairing that may run the
   server), each with Revoke… (an action: asked first, No the default; never
   this computer's own device - Forget is the way to leave; ui/mw_home_admin.py,

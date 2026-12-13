@@ -3952,6 +3952,7 @@
   "hsw_h_server": "serwer",
   "hsw_h_server_title": "serwer nagrywa {title}",
   "hsw_h_taken": "urządzenie w domu",
+  "hs_play_on_server": "Odtwórz na komputerze serwera",
   "hsw_join": "Dołącz do {channel}",
   "hsw_stop": "Zatrzymaj na {device}",
   "hsw_stop_body": "{device} przestaje pokazywać {channel}, a ten komputer odtwarza w zamian {target}.",

@@ -96,6 +96,8 @@ class _ContextMenuMixin:
 
         # -- Play, and the row off the list it is in
         m.addAction(tr("btn_play"), lambda: self.play_item(orig, "mpv"))
+        if live and not orig.get("_xs"):
+            self._hs_host_action(m, it)
         if orig.get("_resume_pos") is not None:
             m.addAction(tr("ctx_continue_remove"),
                         lambda it=orig: self._remove_continue(it))

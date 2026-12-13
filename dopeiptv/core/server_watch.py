@@ -64,8 +64,8 @@ _ID = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 class Holder:
     """One connection of a full account, as the server may tell this
     device: the server's own (``server``, with the title of what it
-    records only to a device that may record), a device's channel (with
-    ``admin``: its source and stream to join, its sessions to stop), a
+    records only to a device that may record), a device's channel (its
+    source and stream to join, with admin its sessions to stop), a
     device's direct hold, a private playback (who, never what), or only
     that it is taken."""
     device: str = ""
@@ -89,8 +89,13 @@ def read_holders(error: Any) -> list[Holder]:
     for h in rows[:HOLDERS_MAX] if isinstance(rows, list) else []:
         if not isinstance(h, dict):
             continue
+        source, stream = h.get("source"), h.get("stream")
+        src = source if isinstance(source, str) and _ID.fullmatch(source) else ""
+        key = str(stream) if type(stream) in (str, int) and _ID.fullmatch(str(stream)) else ""
         if h.get("taken") is True:
-            out.append(Holder(taken=True))
+            channel = sl.text(h.get("channel"), 120) if src and key and not h.get("private") else ""
+            out.append(Holder(taken=True, channel=channel, source=src, stream=key)
+                       if channel else Holder(taken=True))
             continue
         device = sl.text(h.get("device"), 120)
         if not device:
@@ -106,13 +111,10 @@ def read_holders(error: Any) -> list[Holder]:
         sessions = tuple(s for s in (h.get("sessions") or [])[:8]
                          if isinstance(s, str) and _SESSION.fullmatch(s)) \
             if isinstance(h.get("sessions"), list) else ()
-        source, stream = h.get("source"), h.get("stream")
         session = h.get("session")
         out.append(Holder(
             device=device, channel=sl.text(h.get("channel"), 120),
-            source=source if isinstance(source, str) and _ID.fullmatch(source) else "",
-            stream=str(stream) if isinstance(stream, (str, int)) and not isinstance(stream, bool)
-            and _ID.fullmatch(str(stream)) else "",
+            source=src, stream=key,
             sessions=sessions, direct=h.get("direct") is True,
             title=sl.text(h.get("title"), 120),
             session=session if isinstance(session, str) and _SESSION.fullmatch(session) else ""))
@@ -234,7 +236,7 @@ class Reach:
 # -- what the window asks -------------------------------------------------------------------
 
 def open_session(paired: sl.Paired, source: str, stream: str, private: bool = False,
-                 replaces: str = "") -> Opened:
+                 replaces: str = "", follow: str = "") -> Opened:
     """A session on channel *stream* of *source* (``replaces``: the one it
     takes the place of). LinkError: FULL (``read_holders`` of its
     ``error``), PRIVATE, NO_DATA, CONFLICT (a box's tuner; this device's
@@ -242,7 +244,11 @@ def open_session(paired: sl.Paired, source: str, stream: str, private: bool = Fa
     body: dict[str, Any] = {"source": source, "stream": str(stream), "private": bool(private)}
     if replaces and _SESSION.fullmatch(replaces):
         body["replaces"] = replaces
-    return read_opened(sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
+    path = "/api/v1/sessions"
+    if follow:
+        path += "/join"
+        body["follow"] = follow
+    return read_opened(sl.request(paired, "POST", path, body, expected=(200, 201),
                                   timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT))
 
 

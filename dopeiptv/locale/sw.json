@@ -3952,6 +3952,7 @@
   "hsw_h_server": "seva",
   "hsw_h_server_title": "seva inarekodi {title}",
   "hsw_h_taken": "kifaa cha nyumbani",
+  "hs_play_on_server": "Cheza kwenye kompyuta ya seva",
   "hsw_join": "Jiunge na {channel}",
   "hsw_stop": "Isimamishe kwenye {device}",
   "hsw_stop_body": "{device} itaacha kuonyesha {channel}, na kompyuta hii itacheza {target} badala yake.",

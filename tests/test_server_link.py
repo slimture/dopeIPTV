@@ -327,3 +327,29 @@ def test_watching_now_keeps_names_and_channel_ids_but_nothing_private():
     assert st.channels == (
         sl.Watching("News", 2, False, ("TV", "Phone"), "p1", "42", True),
         sl.Watching(private=True), sl.Watching("News", 2, shared=True))
+
+
+def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
+    paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                       ("record", "control"), False)
+    ch = {"source": "p1", "stream": "7", "channel": {"name": "News"}, "shared": True}
+    calls = []
+
+    def request(p, method, path, body=None, **kw):
+        calls.append((method, path, body))
+        return {"window": True, "playing": ch}
+
+    monkeypatch.setattr(sl, "request", request)
+    monkeypatch.setattr(sl, "status", lambda p: sl.Status())
+    host, = sl.watching(paired).channels
+    assert host.follow == "host" and host.joinable and host.name == "News"
+    row = sl.Watching("News", 1, False, ("TV",), "p1", "7")
+    monkeypatch.setattr(sl, "status", lambda p: sl.Status(channels=(row,)))
+    combined, = sl.watching(paired).channels
+    assert combined.follow == "host" and combined.devices == ("TV",)
+    ch.update(shared=False)
+    assert not sl.host_channel(paired).joinable
+    ch.update(private=True)
+    assert sl.host_channel(paired) is None
+    sl.play_on_host(paired, "p1", "7", [])
+    assert calls[-1] == ("POST", "/api/v1/host/play", {"source": "p1", "stream": "7"})

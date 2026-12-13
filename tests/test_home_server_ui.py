@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from tests import test_server_api as base
 from tests import test_server_link as link
 from tests.test_server_api_rec import _old
@@ -24,7 +26,7 @@ _CHILD = r"""
 import json, os, sys, tempfile, time, urllib.request
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings, Qt, QTimer
-from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QMenu, QPushButton
 
 port, code, data_len = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 _tmp = tempfile.mkdtemp()
@@ -98,7 +100,7 @@ def pair_page(dlg):
     assert not use.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
     timer = page.findChild(QTimer, "hs_status_timer")
     assert timer.isActive(), "asked on after pairing while the page shows"
-    # The admin sees device names, never a private or idle title.
+    # A standard record pairing and an admin both see device names.
     def watching():
         return [l.text() for l in page.findChildren(QLabel) if l.isVisibleTo(page)]
     settle(lambda: tr("hsw_h_channel", device="Kitchen", channel="News") in watching(),
@@ -125,9 +127,26 @@ def pairing(dlg):
 QDialog.exec = pairing
 w._conn_source = lambda: "p1"
 w.open_settings(at_page="home_server")
-del w._conn_source
 p = w._hs_paired()
-assert p is not None and p.may("admin") and p.host == "127.0.0.1"
+assert p is not None and p.may("record") and p.host == "127.0.0.1"
+assert p.may("admin") == (sys.argv[4] == "admin")
+assert w._playlist_btn.server and p.name in w._playlist_btn.toolTip()
+menu = QMenu(w)
+w._fill_playlist_menu(menu)
+menu.popup(w.pos())
+settle(lambda: any("Kitchen" in a.text() and "News" in a.text() for a in menu.actions()),
+       what="the Me menu shows live channels")
+assert any(tr("hs_head_paired", name=p.name) == a.text() for a in menu.actions())
+assert not any("Secret" in a.text() or "Idle" in a.text() for a in menu.actions())
+if w.player is not None:
+    joined = []
+    w._hsw_shown = lambda source, then: then({"7": {"stream_id": 7, "name": "News"}})
+    w.play_live_channel = joined.append
+    next(a for a in menu.actions() if "Kitchen" in a.text()).trigger()
+    assert joined[0]["_hs_join"] == (p.sid, "p1", "7")
+    del w.play_live_channel, w._hsw_shown
+menu.close()
+del w._conn_source
 assert str(settings.value("home_server_token")).startswith("dpt1_")
 assert p.token not in str(settings.value("home_server"))
 
@@ -214,6 +233,7 @@ def forget_page(dlg):
 QDialog.exec = forget_page
 w.open_settings(at_page="home_server")
 assert settings.value("home_server_token") in (None, "")
+assert not w._playlist_btn.server
 gone = None
 for _ in range(200):
     try:
@@ -229,7 +249,8 @@ os._exit(0)
 """
 
 
-def test_the_window_pairs_lists_plays_records_and_forgets(server, monkeypatch):
+@pytest.mark.parametrize("scope", ["record", "admin"])
+def test_the_window_pairs_lists_plays_records_and_forgets(server, monkeypatch, scope):
     api, _fake, root = server
     monkeypatch.setattr(api.home.restream, "status", lambda: {
         "tuners": 2, "in_use": 1,
@@ -240,10 +261,10 @@ def test_the_window_pairs_lists_plays_records_and_forgets(server, monkeypatch):
     data = bytes(range(256)) * 40
     _old(root / "news.mp4", data, info={"title": "News", "channel": "One",
                                         "start": int(time.time()) - 7200})
-    offer = api.new_pairing(("admin",), False, by="a test")
+    offer = api.new_pairing((scope,), False, by="a test")
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     out = subprocess.run([sys.executable, "-c", _CHILD, str(api.port), offer.code,
-                          str(len(data))], cwd=_REPO_ROOT, env=env, capture_output=True,
+                          str(len(data)), scope], cwd=_REPO_ROOT, env=env, capture_output=True,
                          text=True, timeout=240)
     assert "HOME_SERVER_UI_OK" in out.stdout, out.stdout[-2000:] + out.stderr[-4000:]
     assert offer.code not in out.stdout + out.stderr

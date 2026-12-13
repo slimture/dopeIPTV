@@ -166,6 +166,7 @@ class _Plan:
     private: bool
     live: bool          # through the server's session; else told as a direct hold
     join: bool = False      # an explicit join never falls back to a provider connection
+    follow: str = ""
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
 
@@ -201,6 +202,8 @@ class _Live:
     shared_at: float = 0.0  # when the server was asked for its word last, that came
     shared_need: float = 0.0    # when a question last needed that word fresh
     asking: Any = None      # its word's last ask (``.at``): one at a time
+    follow: str = ""
+    follow_retry: bool = False
 
 
 @dataclass
@@ -358,6 +361,7 @@ class _HomeWatchMixin:
                 self._hsw_say(tr("hsw_not_played"), reconnect)
                 return True
             plan.join = True
+            plan.follow = item.get("_hs_follow") or "live"
         if plan is None:
             self._hsw_not_ours()
             return False
@@ -567,14 +571,15 @@ class _HomeWatchMixin:
         sw, sl = _sw(), _sl()
 
         def open_it() -> Any:
+            kw = {"follow": plan.follow} if plan.join else {}
             try:
-                return sw.open_session(paired, plan.source, plan.stream, plan.private, replaces)
+                return sw.open_session(paired, plan.source, plan.stream, plan.private, replaces, **kw)
             except sl.LinkError as e:
                 if not (replaces and e.code == sl.NOT_FOUND):
                     raise
             # What it was to replace is gone there: asked once without it -
             # a 404 then is the channel's own.
-            return sw.open_session(paired, plan.source, plan.stream, plan.private, "")
+            return sw.open_session(paired, plan.source, plan.stream, plan.private, "", **kw)
 
         def work() -> Any:
             if own_direct and not keep:
@@ -979,7 +984,7 @@ class _HomeWatchMixin:
             if row is not None and h.stream not in joined and h.stream != plan.stream:
                 joined.add(h.stream)
                 options.append((tr("hsw_join", channel=h.channel), "primary"))
-                acts.append(lambda row=row: self.play_live_channel(row))
+                acts.append(lambda h=h: self._hs_join_holder(paired, h.source, h.stream))
         if paired is not None and paired.may("admin") and not self._hsw_kids():
             for h in chans:
                 if h.sessions and h.stream in shown:
@@ -1650,8 +1655,9 @@ class _HomeWatchMixin:
         address = relay.watch_url(alias)
         live = _Live(opened.session, alias, plan.source, plan.stream, key, url, plan.private,
                      time.monotonic(), shared=bool(getattr(opened, "shared", False)),
-                     shared_at=time.monotonic())
+                     shared_at=time.monotonic(), follow=plan.follow)
         self._hsw_cur = live
+        self._hs_follow_start(live)
         self._hsw_timer_on()
         p = self.player
         if p._dvr_wanted(address) and p._live_rewind_minutes() > 0:
@@ -1689,6 +1695,7 @@ class _HomeWatchMixin:
         it is ended once nothing does (the tick)."""
         if self._hsw_cur is live:
             self._hsw_cur = None
+            self._hs_follow_stop()
         if not replaced and self._hsw_read_by_recording(live):
             kept = self._hsw_kept if self._hsw_kept is not None else []
             if live not in kept:
@@ -1968,8 +1975,9 @@ class _HomeWatchMixin:
                         # Not while a play is asked for meanwhile: its own
                         # ask decides (the gate waits for this tick).
                         if not self._hsw_asking:
+                            kw = {"follow": live.follow} if live.follow else {}
                             out["again"] = sw.open_session(paired, live.source, live.stream,
-                                                           live.private)
+                                                           live.private, **kw)
                 except sl.LinkError as e:
                     if out.get("lost"):
                         out["again_err"] = e
@@ -2064,6 +2072,7 @@ class _HomeWatchMixin:
                 # A session of its own from now: counts asked before this
                 # never count it (``opened``), and those held are asked again.
                 live.sid = again.session
+                live.follow_retry = False
                 live.opened = time.monotonic()
                 live.shared = bool(getattr(again, "shared", False))
                 live.shared_at = time.monotonic()
@@ -2078,6 +2087,12 @@ class _HomeWatchMixin:
                 self._hsw_sweep = True          # it may have opened it after all
             return                              # tried again at the next tick
         if self._hsw_cur is not live or not self._hsw_same(stamp):
+            return
+        # A zap can retire the old session just before its renewal. Give
+        # the follower a turn to resolve the new channel before stopping.
+        if self._hs_follow_context and not live.follow_retry and err.code in (sl.NO_DATA, sl.CONFLICT):
+            live.follow_retry = True
+            self._hs_follow_check()
             return
         holders = []
         if getattr(err, "code", "") == sl.FULL:
@@ -2129,6 +2144,7 @@ class _HomeWatchMixin:
     def _hsw_close(self) -> None:
         """The window closes: every session of this computer's on the server
         ended, best effort, on a thread of its own - never waited for."""
+        self._hs_follow_stop()
         paired = self._hs_paired()
         sids = [x.sid for x in [self._hsw_cur, *(self._hsw_kept or [])] if x is not None]
         for d in (self._hsw_direct, self._hsw_ext, *(self._hsw_ext_others or [])):

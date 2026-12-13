@@ -186,6 +186,21 @@ def test_a_code_taken_is_said_and_never_ended_afterwards(app):
     assert api.pairing.ended == 0
 
 
+def test_change_channel_is_separate_for_record_and_included_for_admin(app):
+    from dopeiptv.ui.home_connect import PairDialog
+    api = _Api()
+    d = PairDialog(None, lambda: api, None)
+    assert d.control.isVisibleTo(d) and not d.control.isChecked()
+    d.control.setChecked(True)
+    d.scopes.button(2).click()
+    assert not d.control.isVisibleTo(d)
+    d.scopes.button(1).click()
+    assert d.control.isVisibleTo(d) and d.control.isChecked()
+    d.go_btn.click()
+    assert api.asked == [(("record", "control"), False, "", False)]
+    d.reject()
+
+
 def test_a_child_s_device_watches_alone_and_controls_nothing(app):
     from dopeiptv.ui.home_connect import PairDialog
     api = _Api()

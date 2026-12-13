@@ -3952,6 +3952,7 @@
   "hsw_h_server": "השרת",
   "hsw_h_server_title": "השרת מקליט את {title}",
   "hsw_h_taken": "מכשיר בבית",
+  "hs_play_on_server": "הפעלה במחשב השרת",
   "hsw_join": "להצטרף ל-{channel}",
   "hsw_stop": "לעצור ב-{device}",
   "hsw_stop_body": "{device} מפסיק להציג את {channel}, והמחשב הזה מנגן את {target} במקומו.",

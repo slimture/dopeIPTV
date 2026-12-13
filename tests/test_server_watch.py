@@ -93,6 +93,32 @@ def test_the_relay_keeps_at_most_watch_max_aliases_and_close_forgets_them():
     assert not relay.watching(), "a channel read through it ends with it"
 
 
+def test_desktops_join_and_read_after_a_zap_over_the_paired_link(watching):  # noqa: F811
+    home, api, _host, prov = watching
+    desk = _paired(api, "watch", name="Desk")
+    mac = _paired(api, "record", name="MacBook")
+    first = sw.open_session(desk, "p1", "1")
+    row, = sl.watching(mac).channels
+    assert row.devices == ("Desk",) and row.follow
+    joined = sw.open_session(mac, row.source, row.stream, follow=row.follow)
+    relay = Relay(mac)
+    try:
+        assert _first(relay.watch_url(relay.watch(joined.session)))[:1] == b"\x47"
+        sw.open_session(desk, "p1", "2", replaces=first.session)
+        new, = sl.watching(mac).channels
+        assert new.follow == row.follow and new.stream == "2"
+        try:
+            more = sw.open_session(mac, new.source, new.stream, replaces=joined.session, follow=new.follow)
+        except sl.LinkError as err:
+            assert err.code == sl.NOT_FOUND
+            more = sw.open_session(mac, new.source, new.stream, follow=new.follow)
+        assert _first(relay.watch_url(relay.watch(more.session)))[:1] == b"\x47"
+        assert home.restream.in_use() == 1
+        assert prov.connections == {"/live/1.ts": 1, "/live/2.ts": 1}
+    finally:
+        relay.close()
+
+
 def test_a_full_account_s_holders_and_the_counts(watching):  # noqa: F811
     home, api, _host, _prov = watching
     tv = _paired(api, "watch", name="Living room TV")
@@ -107,7 +133,8 @@ def test_a_full_account_s_holders_and_the_counts(watching):  # noqa: F811
     assert (h.source, h.stream, h.sessions) == ("p1", "1", (held.session,))
     with pytest.raises(sl.LinkError) as e:
         sw.open_session(watcher, "p1", "2")
-    assert sw.read_holders(e.value.error) == [sw.Holder(taken=True)]
+    assert sw.read_holders(e.value.error) == [
+        sw.Holder(taken=True, channel="One", source="p1", stream="1")]
     c = sw.counts(me)
     one = c.of("p1")
     assert c.fresh() and one == sw.SourceCount("p1", 1, 1, 0)

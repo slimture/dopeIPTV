@@ -107,7 +107,7 @@ w._hs_relay_for = lambda p: relay
 calls, answers = [], {"open": [], "counts": None, "renew": {}}
 
 
-def _open(p, source, stream, private=False, replaces=""):
+def _open(p, source, stream, private=False, replaces="", follow=""):
     calls.append(["open", source, str(stream), bool(private), replaces])
     r = answers["open"].pop(0)
     if isinstance(r, BaseException):
@@ -302,7 +302,11 @@ w._chno_rows = real_rows
 reset()
 answers["open"] = [full(3)]
 answer[0] = 0
+sl.watching = lambda p: sl.Status(channels=(sl.Watching("C3", 1, source="p1", stream="3",
+                                                       follow="a" * 24),))
 start(2)
+run_jobs()
+wait_for(lambda: jobs)
 run_jobs()
 wait_for(lambda: joined)
 r["join"] = state()
@@ -657,6 +661,76 @@ def _child(code: str, tmp_path_factory) -> dict:
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
     assert line, out.stdout[-2000:] + out.stderr[-4000:]
     return json.loads(line[6:])
+
+
+def test_a_join_follows_the_host_or_the_paired_leader_until_stop(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+paired = replace(paired, scopes=("record",))
+assert not paired.may("admin")
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+w.play_live_channel = take
+following = []
+def follow_open(p, source, stream, private=False, replaces="", follow=""):
+    following.append((stream, follow))
+    return opened(int(stream), replaces)
+sw.open_session = follow_open
+for target in ("host", "a" * 24):
+    reset()
+    play = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow=target)
+    w._hs_join_channel(paired, play, lambda: True)
+    run_jobs()
+    assert w._hsw_cur.follow == target and w._hs_follow_timer.isActive(), state()
+    new = replace(play, name="C2", stream="2")
+    sl.host_channel = lambda p: new
+    sl.status = lambda p: sl.Status(channels=(replace(play, follow="b" * 24), new))
+    if target == "host":
+        w._hs_follow_check()
+    else:
+        # A renewal can race the leader's channel change.
+        w._hsw_lost(w._hsw_cur, None, sl.LinkError(sl.NO_DATA, 503), w._hsw_stamp())
+    run_jobs()
+    assert following[-2:] == [("1", target), ("2", target)], (following, state())
+    assert w._hsw_cur.stream == "2" and len(plays) == 2 and not launched
+    w._hs_follow_check()
+    run_jobs()
+    assert len(plays) == 2, "the same channel stays put"
+    new = replace(play, name="C3", stream="3")
+    w._hs_follow_check()
+    w._hsw_moot()
+    run_jobs()
+    assert not w._hs_follow_timer.isActive()
+    assert len(plays) == 2 and w._hsw_cur is None, "a late answer after Stop"
+
+menu = QMenu(w)
+w._hs_host_action(menu, ROW[2])
+assert not menu.actions(), "record alone gives no control"
+paired = replace(paired, scopes=("record", "control"))
+sent = []
+def change(p, source, stream, answers):
+    sent.append((source, stream, answers))
+    if not answers:
+        raise sl.LinkError(sl.CONFLICT, 409, error={"code": "question", "question": {
+            "q": "a" * 16, "title": "Stop recording?", "text": "Test",
+            "choices": [{"label": "Keep"}, {"label": "Stop", "kind": "danger"}]}})
+sl.play_on_host = change
+w._hs_host_action(menu, ROW[2])
+assert menu.actions()[0].text() == tr("hs_play_on_server")
+answer[0] = 1
+menu.actions()[0].trigger()
+run_jobs()
+assert sent == [("p1", "2", []), ("p1", "2", [{"q": "a"*16, "i": 1}])], sent
+assert len(plays) == 2 and not launched
+print("RESULT" + json.dumps(following), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert len(result) == 4
 
 
 def test_join_from_status_only_plays_through_the_server(tmp_path_factory):

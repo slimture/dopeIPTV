@@ -3952,6 +3952,7 @@
   "hsw_h_server": "เซิร์ฟเวอร์",
   "hsw_h_server_title": "เซิร์ฟเวอร์กำลังบันทึก {title}",
   "hsw_h_taken": "อุปกรณ์ในบ้าน",
+  "hs_play_on_server": "เล่นบนคอมพิวเตอร์เซิร์ฟเวอร์",
   "hsw_join": "ดู {channel} ด้วย",
   "hsw_stop": "หยุดบน {device}",
   "hsw_stop_body": "{device} จะหยุดแสดง {channel} และคอมพิวเตอร์เครื่องนี้จะเล่น {target} แทน",

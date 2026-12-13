@@ -3952,6 +3952,7 @@
   "hsw_h_server": "سرور",
   "hsw_h_server_title": "سرور {title} ریکارڈ کر رہا ہے",
   "hsw_h_taken": "گھر کا ایک آلہ",
+  "hs_play_on_server": "سرور کمپیوٹر پر چلائیں",
   "hsw_join": "{channel} میں شامل ہوں",
   "hsw_stop": "{device} پر روکیں",
   "hsw_stop_body": "{device} پر {channel} دکھانا بند ہو جائے گا، اور یہ کمپیوٹر اس کی جگہ {target} چلائے گا۔",

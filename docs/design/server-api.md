@@ -322,7 +322,7 @@ synced: sync denies `nerd_`; never in a backup):
 
 | Scope | Opens |
 |---|---|
-| `watch` | the server's info; sources (names and kinds), categories, channels, guide; watching (its own sessions); the recordings' list and playing them; its own status |
+| `watch` | the server's info; sources (names and kinds), categories, channels, guide; watching (its own sessions); the recordings' list and playing them; status including current live channels for adult pairings |
 | `record` | `watch`, and scheduled recordings and series rules (make, change, cancel), deleting recordings, the event stream |
 | `admin` | `record`, and the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
 | `metrics` | `/metrics` alone |
@@ -893,6 +893,7 @@ looked at. (`logo` is `null` when there is none.)
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
+| `POST /api/v1/sessions/join` `{"source", "stream", "follow", "private"?, "replaces"?}` | adult `watch` | Only an existing live broadcast (9.2). Same session response, refuses a stale or private target. |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
@@ -1040,6 +1041,21 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   whole server.
 
 ### 9.2 When the account is full
+
+An explicit Join uses `POST /api/v1/sessions/join` even with a free tuner.
+An older server rejects this route. Never retry a join as an ordinary open.
+The value of `follow` is the broadcast identifier from status, `host` for the
+hosting window's shared live channel, or `live` for a channel without a leader.
+The server checks the device's lineup and rechecks the broadcast under the
+restream lock. This operation cannot open a new provider stream.
+
+The first device's identifier survives a channel replacement on the same
+source. If all other viewers explicitly follow it, the old connection can
+give way before the next opens. A refused change restores those viewers
+when the old channel can be reopened. An independent viewer keeps its
+channel. A following desktop checks status (or the hosting window) every
+two seconds and joins the changed channel only after local profile and
+source checks. Stopping playback cancels following.
 
 The server knows every connection it holds and what each paired device told
 it (9.3). A session that would need one more answers:
@@ -1432,11 +1448,12 @@ As a device with `admin` hears it:
 - `watch` sees the counts - each source's `in_use` with the server's own
   connections (its recordings, the hosting window's player and casts, a
   `--server` recording over a connection of its own) and `idle`, the
-  channels nobody watches, which give way - and its own sessions. Other
-  devices' channels are counted, not named (open question 4). The
-  recordings and the disk only with `record`: a `watch` device hears no
-  word of recording.
-- `admin` sees each channel and the devices watching it, by name.
+  channels nobody watches, which give way - and its own sessions.
+  Adult pairings see active live channels and device display names. An
+  optional `follow` field identifies the current broadcast with 24 random
+  hex digits. It grants no access. Kids receive no `channels` array.
+  Recording and disk details require `record`.
+- `admin` can also see idle channels, files and direct holds.
 - A private playback is `{"private": true}` with no stream, name or channel
   - for every scope, `admin` too.
 
@@ -1719,8 +1736,8 @@ From the app:
   - a device's private viewing never makes the hosting window's own
     reading of that channel private: its picture is not opened again, its
     history stays its player's - whichever came first.
-- **Between household members:** a `watch` device sees what records and the
-  counts, not what another device watches (open question 4).
+- **Between household members** adult pairings share current live TV
+  activity through status (11.1). Private plays stay anonymous.
 - **Nothing leaves:** no new host; the transparency page's list stays as it
   is. `docs/FEATURES.md` and `docs/SECURITY.md` gain the new port, pairing
   and the honest limits of section 16 in the same change.
@@ -1752,7 +1769,7 @@ gains this in the change that builds it.
 | Someone who can change that traffic (ARP or DHCP spoofing) | Put their own key in at pairing, then read or change everything | Both proofs are bound to the key the device sees; the code is never sent; the QR carries the pin itself | Trying codes offline against a proof seen, within 10 minutes, at 600 000 PBKDF2 rounds a try; and pairing by request, if the admin approves without comparing the digits |
 | A fake server announcing itself | Get a device to pair with it - then its recordings, what it watches, its sources | The code is read from the real server's page; the device trusts an answer only once the server's proof checks out; pairing never from a link | A person who reads a code off the fake server's own page |
 | A web page in a browser at home | Drive the API from the page, rebind a name to the server, open a pairing | The token only in a header a page cannot set; a Host that is not the home's refused (`421`); a cross-site request refused before it is counted; no URL scheme for pairing | - |
-| A household member's device (`watch`, kids) | Change settings, pair devices, stop another's stream, see what others watch, delete recordings | Scopes on every endpoint; another device's stream never stopped by a request; others' channels counted, not named; private ones named nowhere; kids devices never see adult or locked categories | What the admin grants |
+| A household member's device (`watch`, kids) | Change settings, pair devices, stop another's stream, see private activity, delete recordings | Scopes on every endpoint; independent viewers keep their streams. Only paired adults see live activity in status. Private streams stay anonymous; kids devices never see adult or locked categories | What the admin grants |
 | A lost or stolen paired device | Use its token | The token in the platform's keychain; home only; revoked alone on the page, from an app or the CLI; every session it holds ends | Until it is revoked |
 | A player given an Xtream login, and its cloud backup | The login leaving the home | Watch only, home only, no provider address or login in anything it gets, revoked alone | Readable on the home network and in the player's own backups |
 | Someone on the internet | Reach the server | Public addresses refused before anything is read unless Reach from away is on - then only under a paired device's hidden name, a device's own routes, budgets of their own (`docs/design/remote-access.md`); the router asked to open the port only after the person's yes, taken away when turned off; a request through a reverse proxy refused | A VPN or proxy the person sets up that hands on requests from a private address; with Reach from away, the open port's TLS handshake |
@@ -2483,9 +2500,9 @@ The maintainer's answers to the questions this proposal left open:
 3. **Recordings:** a `watch` device sees and plays the household's
    recordings, a kids device by the kids profile's rules; deleting needs
    `admin`.
-4. **Household members' privacy:** only an `admin` device sees what others
-   watch; a `watch` device is told only that a connection is taken. A
-   private playback is named to nobody.
+4. **Household privacy** was updated on 13 December 2026. All paired
+   adults see active live channels and device names in status. Private
+   viewing stays anonymous, and kids receive no activity list.
 5. **The window as a host** offers the API and pairing too - the same code,
    off until server mode is on.
 6. **Its place in Settings:** a page of its own, *Home server*, under

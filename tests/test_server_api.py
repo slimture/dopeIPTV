@@ -544,8 +544,7 @@ def test_sources_say_no_address_or_login(served):
     assert Client(api, token).call("GET", "/api/v1/categories?source=zz")[0] == 404
 
 
-def test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody(served,
-                                                                                 monkeypatch):
+def test_paired_adults_see_live_channels_but_never_private_viewing(served, monkeypatch):
     home, api, host, _s = served
     # The server's own channel, and one the hosting window's player reads
     # too: counted once, in the app's own (its app_use).
@@ -565,12 +564,17 @@ def test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody
     record, _r = _pair(api, "record")
     admin, _a = _pair(api, "admin")
     st = Client(api, watch).call("GET", "/api/v1/status")[2]
-    assert "channels" not in st, "a watch device is told only that a connection is taken"
+    expected = [{"source": "p1", "stream": "1", "name": "One", "viewers": 1,
+                 "since": 60, "private": False, "shared": False}, {"private": True}]
+    assert st["channels"] == expected
+    kid, _k = _pair(api, "watch", kids=True)
+    assert "channels" not in Client(api, kid).call("GET", "/api/v1/status")[2]
     assert st["tuners"] == {"total": 3, "in_use": 2,
                             "sources": [{"source": "p1", "limit": 2, "in_use": 2, "idle": 0}]}
     assert st["server"]["id"] == SID and st["server"]["uptime"] >= 0
     assert "recordings" not in st and "disk" not in st, "a watch device hears no word of them"
     st = Client(api, record).call("GET", "/api/v1/status")[2]
+    assert st["channels"] == expected
     rec = st["recordings"]["now"][0]
     assert rec["title"] == "" and rec["channel"] == "" and "path" not in rec
     assert st["recordings"]["more"] == 0

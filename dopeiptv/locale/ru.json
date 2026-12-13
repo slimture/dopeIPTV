@@ -3952,6 +3952,7 @@
   "hsw_h_server": "сервер",
   "hsw_h_server_title": "сервер записывает {title}",
   "hsw_h_taken": "устройство дома",
+  "hs_play_on_server": "Воспроизвести на компьютере-сервере",
   "hsw_join": "Присоединиться к {channel}",
   "hsw_stop": "Остановить на {device}",
   "hsw_stop_body": "{device} перестанет показывать {channel}, а этот компьютер воспроизведёт вместо него {target}.",

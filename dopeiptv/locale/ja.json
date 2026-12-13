@@ -3952,6 +3952,7 @@
   "hsw_h_server": "サーバー",
   "hsw_h_server_title": "サーバーが {title} を録画中",
   "hsw_h_taken": "家のデバイス",
+  "hs_play_on_server": "サーバー側のパソコンで再生",
   "hsw_join": "{channel} に参加",
   "hsw_stop": "{device} で停止",
   "hsw_stop_body": "{device} での {channel} の表示が止まり、このコンピューターが代わりに {target} を再生します。",

@@ -49,8 +49,8 @@ a kids device gets that and less - never a channel for adults, whatever
 source does not list (``kids_lineup``), and no recordings (decision 3: by
 the kids profile's rules). A channel's logo is
 ``null`` until the server serves logos from its own cache (a later step):
-a client never contacts a logo's host. Only an ``admin`` device sees what
-others watch (decision 4); a private playback is named to nobody.
+a client never contacts a logo's host. Paired adults see active live
+channels and device names. Private playback is named to nobody.
 
 **dopeiptvctl on this computer** (dopeiptv/ctl.py): the API writes a
 credential of this run into its folder (``LOCAL_FILE``, 0600 in the 0700
@@ -1388,9 +1388,11 @@ class ApiServer:
                        "uptime": int(time.monotonic() - self.started) if self.started else 0},
             "tuners": {"total": int(st.get("tuners") or 0), "in_use": int(st.get("in_use") or 0),
                        "sources": sources}}
-        if dev.may("admin"):
+        if dev.may("watch") and not dev.kids:
             chans: list[dict[str, Any]] = []
             for ch in st.get("channels") or []:
+                if not dev.may("admin") and (ch.get("idle") or ch.get("state") in ("direct", "file")):
+                    continue
                 if ch.get("private"):
                     chans.append({"private": True})
                     continue
@@ -1400,6 +1402,7 @@ class ApiServer:
                               "name": ch.get("name"), "viewers": len(ch.get("viewers") or []),
                               "since": ch.get("since"), "private": False,
                               "shared": bool(ch.get("shared")),
+                              **({"follow": ch["broadcast"]} if ch.get("broadcast") else {}),
                               **({"devices": devices} if devices else {})})
             out["channels"] = chans
         if not dev.may("record"):

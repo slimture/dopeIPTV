@@ -3952,6 +3952,7 @@
   "hsw_h_server": "सर्वर",
   "hsw_h_server_title": "सर्वर {title} रिकॉर्ड कर रहा है",
   "hsw_h_taken": "घर का एक डिवाइस",
+  "hs_play_on_server": "सर्वर कंप्यूटर पर चलाएँ",
   "hsw_join": "{channel} से जुड़ें",
   "hsw_stop": "{device} पर रोकें",
   "hsw_stop_body": "{device} पर {channel} दिखना बंद हो जाएगा, और यह कंप्यूटर उसकी जगह {target} चलाएगा।",

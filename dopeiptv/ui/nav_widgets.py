@@ -419,6 +419,7 @@ class SourceAvatar(QPushButton):
     time, so a new theme or accent shows at once."""
 
     SIZE = 32
+    server = False
 
     def __init__(self) -> None:
         super().__init__()
@@ -485,6 +486,10 @@ class SourceAvatar(QPushButton):
         pr.setFont(f)
         pr.setPen(QColor(ink))
         pr.drawText(box, int(Qt.AlignmentFlag.AlignCenter), self._initials)
+        if self.server:
+            pr.setPen(QPen(QColor(P["bg"]), 1.5))
+            pr.setBrush(QColor(P["ok"]))
+            pr.drawEllipse(QRectF(22, 22, 9, 9))
         pr.end()
 
 
