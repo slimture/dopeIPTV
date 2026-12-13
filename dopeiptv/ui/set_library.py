@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from ..i18n import tr
 from . import file_pick
-from .settings_ui import ToggleSwitch, hbox
+from .settings_ui import Stepper, ToggleSwitch, hbox
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -142,6 +142,7 @@ def card(ctx: SettingsContext, page: Any,
     """The card on *page*, its rows shown while *server_on* is; its commit
     (put) -> whether anything was written."""
     from ..services import server_library as sl
+    from ..services import server_transcode as st
     win = ctx.win
     settings = win.settings
     c = page.card(tr("srv_lib_card"))
@@ -180,8 +181,20 @@ def card(ctx: SettingsContext, page: Any,
     # The card alone shows the list. During construction FolderRows has
     # no parent yet, so showing it there would create a separate window.
     c.shown_if(rows_row, lambda: sharing() and bool(rows.folders))
+    music = ToggleSwitch(str(settings.value(sl.K_MUSIC, "false")) == "true")
+    music.setAccessibleName(tr("srv_music"))
+    music.toggled.connect(lambda _on: soon())
+    c.shown_if(c.row(tr("srv_music"), music, tr("srv_music_hint"), search="music audio flac"),
+               sharing)
     c.shown_if(said.parentWidget(), lambda: sharing() and bool(said.text()))
     c.shown_if(add_row, sharing)
+    limits = {}
+    for key, label in ((st.K_CONVERT, "srv_convert"), (st.K_REMUX, "srv_remux")):
+        limit = Stepper(lo=1, hi=st.MAX_JOBS, value=st.job_limit(settings, key))
+        limit.spin.setAccessibleName(tr(label))
+        limit.valueChanged.connect(lambda _n: soon())
+        c.shown_if(c.row(tr(label), limit, tr(label + "_hint"), search="cpu ffmpeg hls"), sharing)
+        limits[key] = limit
     server_on.toggled.connect(lambda _v: c.refresh())
 
     def say(words: str) -> None:
@@ -268,11 +281,26 @@ def card(ctx: SettingsContext, page: Any,
                 [(f.path, f.kids) for f in sl.shared_of(settings)]:
             if put(sl.K_FOLDERS, text) is not False:
                 wrote = True
+        music_on = str(settings.value(sl.K_MUSIC, "false")) == "true"
+        if music.isChecked() != music_on:
+            if put(sl.K_MUSIC, "true" if music.isChecked() else "false") is False:
+                music.setChecked(music_on)
+            else:
+                wrote = True
+        folders_changed = wrote
+        for key, step in limits.items():
+            number = step.spin.value()
+            if number != st.job_limit(settings, key):
+                if put(key, str(number)) is False:
+                    step.spin.setValue(st.job_limit(settings, key))
+                else:
+                    wrote = True
         if wrote:
             try:
                 settings.sync()             # the server's own thread reads it
             except Exception:  # noqa: BLE001
                 pass
+        if folders_changed:
             shelf = getattr(api_of(), "library", None)
             if shelf is not None:
                 shelf.look()
@@ -280,6 +308,7 @@ def card(ctx: SettingsContext, page: Any,
         return wrote
 
     commit.switch = switch  # type: ignore[attr-defined]
+    commit.limits = limits  # type: ignore[attr-defined]
     commit.rows = rows  # type: ignore[attr-defined]
     commit.add = add  # type: ignore[attr-defined]
     commit.state = state  # type: ignore[attr-defined]

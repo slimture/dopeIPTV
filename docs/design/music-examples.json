@@ -1,0 +1,166 @@
+{
+  "artists": {
+    "items": [
+      {
+        "id": "ar_753fd56afbd5d7f18fc1",
+        "name": "Solna",
+        "albums": 1,
+        "tracks": 4,
+        "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
+      }
+    ],
+    "total": 1,
+    "walking": false,
+    "next": null
+  },
+  "albums": {
+    "items": [
+      {
+        "id": "al_74efed3d4484e1f9e2f7",
+        "title": "Northern Lights",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "tracks": 4,
+        "year": 2026,
+        "duration": 16.0,
+        "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
+      }
+    ],
+    "total": 1,
+    "walking": false,
+    "next": null
+  },
+  "tracks": {
+    "items": [
+      {
+        "id": "t_deeaedb6e54909c683ff",
+        "title": "Starlight",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 1,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
+      },
+      {
+        "id": "t_7607b90e54cd96be61a7",
+        "title": "Night Walk",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 2,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_7607b90e54cd96be61a7/cover"
+      },
+      {
+        "id": "t_588a3cd670e3d0312c83",
+        "title": "Blue Hour",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 3,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_588a3cd670e3d0312c83/cover"
+      },
+      {
+        "id": "t_752b3b5aa81275ac3361",
+        "title": "Island",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 4,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_752b3b5aa81275ac3361/cover"
+      }
+    ],
+    "total": 4,
+    "walking": false,
+    "next": null
+  },
+  "playlists": {
+    "items": [
+      {
+        "id": "ml_9423e442364e7a689d1b",
+        "name": "Evening",
+        "tracks": 2,
+        "revision": "5633731bda074046",
+        "cover": "/api/v1/music/tracks/t_588a3cd670e3d0312c83/cover"
+      }
+    ],
+    "total": 1,
+    "walking": false,
+    "next": null
+  },
+  "playlistTracks": {
+    "items": [
+      {
+        "id": "t_588a3cd670e3d0312c83",
+        "title": "Blue Hour",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 3,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_588a3cd670e3d0312c83/cover"
+      },
+      {
+        "id": "t_deeaedb6e54909c683ff",
+        "title": "Starlight",
+        "artist": "Solna",
+        "artist_id": "ar_753fd56afbd5d7f18fc1",
+        "album": "Northern Lights",
+        "album_id": "al_74efed3d4484e1f9e2f7",
+        "disc": 1,
+        "track": 1,
+        "year": 2026,
+        "duration": 4.0,
+        "format": "flac",
+        "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
+      }
+    ],
+    "total": 2,
+    "walking": false,
+    "next": null
+  },
+  "original": {
+    "play": "p_0123456789abcdef0123",
+    "how": "file",
+    "duration": 4.0,
+    "expires_idle": 120,
+    "subtitles": [],
+    "url": "/api/v1/library/play/p_0123456789abcdef0123/EXAMPLE_KEY_ONLY/file"
+  },
+  "converted": {
+    "play": "p_0123456789abcdef0123",
+    "how": "hls",
+    "duration": 4.0,
+    "expires_idle": 120,
+    "subtitles": [],
+    "work": "convert",
+    "start": 1.0,
+    "making": true,
+    "done": false,
+    "failed": null,
+    "url": "/api/v1/library/play/p_0123456789abcdef0123/EXAMPLE_KEY_ONLY/index.m3u8"
+  }
+}

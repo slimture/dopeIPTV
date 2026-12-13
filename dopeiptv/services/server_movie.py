@@ -17,6 +17,8 @@ from itertools import chain
 from typing import Any
 
 from ..core import server_relay
+from ..core.log import log
+from ..core.restream import write_media
 
 CHUNK = server_relay.CHUNK
 BLOCKS = 2048                         # 128 MiB at most, including the index
@@ -111,6 +113,9 @@ class Movie:
         try:
             status = resp.status_code
             if status not in (200, 206):
+                log.info("server: movie upstream HTTP %d%s", status,
+                         " (proxy authentication requested)" if status == 407
+                         and resp.headers.get("Proxy-Authenticate") else "")
                 handler._plain(status if status in (401, 403, 404, 416, 429) else 502)
                 return
             raw = str(resp.headers.get("Content-Length", ""))
@@ -216,7 +221,10 @@ def visible(api: Any, dev: Any, p: dict) -> dict:
             out["episode"] = title.episode_title
         movie = getattr(getattr(api.home.host, "win", None), "_server_movie", None)
         if movie is not None and p.get("buffer") == movie.ident and movie.size:
-            out.update(id=movie.ident, format=movie.fmt)
+            # The buffer id expires on each change. These catalogue ids let
+            # a viewer keep their own place without storing a relay URL.
+            out.update(id=movie.ident, format=movie.fmt, source=title.source,
+                       stream=title.ident, series=title.series)
             if movie.fmt == "mkv" and movie.read(movie.size - 1):
                 out["indexed"] = True
         return out
@@ -260,7 +268,7 @@ def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
             checked = time.monotonic()
         part = part[:last - first + 1]
         h._idle_limit(ANSWER_S)
-        h.wfile.write(part)
+        write_media(h, part)
         first += len(part)
         if first <= last:
             part = movie.read(first, wait=25)

@@ -19,13 +19,13 @@ plays, reads a file or changes the queue - the window does.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from ..i18n import tr
-from .list_place import ListPlace, PlaceCardView
-from .media_cards import CardRow, initials_of
+from .list_place import ListPlace, PlaceCardView, _Delegate
+from .media_cards import CardRow, initials_of, list_row_h, paint_row_surface
 from .mitt_page import QueueView
 from .series_page import drawn_icon
 from .theme import P, corner_radius
@@ -33,17 +33,64 @@ from .theme import P, corner_radius
 __all__ = ["COVER", "MusicCardView", "MusicHead", "MusicPlace", "SECTIONS"]
 
 #: The header's switch.
-SECTIONS = ("albums", "artists", "songs", "queue")
+SECTIONS = ("albums", "artists", "songs", "lists", "queue")
 _SECTION_WORDS = {"albums": "music_albums", "artists": "music_artists",
-                  "songs": "music_songs", "queue": "music_queue"}
+                  "songs": "music_songs", "lists": "menu_playlists", "queue": "music_queue"}
 #: An album's cover in its head.
 COVER = 168
+
+
+class _Tracks(_Delegate):
+    """Track number, title and right-aligned duration on an album."""
+
+    def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected):
+        if not card.key.startswith("track:"):
+            return super()._paint_row(p, rect, row, card, rtl, playing, hover, selected)
+        paint_row_surface(p, rect, row, self._view.model_.rowCount(), rtl, playing, hover, selected)
+        middle = Qt.AlignmentFlag.AlignCenter
+        edge = Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight
+        lead = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
+        box = QRect(rect.right() - 42 if rtl else rect.left() + 6, rect.top(), 36, rect.height())
+        title_font, small = self._view.fonts()
+        p.setFont(small)
+        p.setPen(QColor(P["muted"]))
+        if playing:
+            for dx, h in ((-6, 8), (-1, 16), (4, 11)):
+                p.fillRect(box.center().x() + dx, box.center().y() - h // 2, 3, h,
+                           QColor(P["accent"]))
+        else:
+            p.drawText(box, int(middle), card.initials)
+        length = card.line.split(" · ")[-1] if card.data[1].length else ""
+        gap = p.fontMetrics().horizontalAdvance(length) + 32 if length else 12
+        p.drawText(rect.adjusted(16, 0, -16, 0), int(edge | Qt.AlignmentFlag.AlignVCenter), length)
+        area = rect.adjusted(gap if rtl else 46, 0, -46 if rtl else -gap, 0)
+        artist = card.line.rsplit(" · ", 1)[0] if " · " in card.line else (
+            card.line if not length else "")
+        flags = int(lead | Qt.AlignmentFlag.AlignVCenter)
+        if artist:
+            p.drawText(area.adjusted(0, 17, 0, 0), flags, p.fontMetrics().elidedText(
+                artist, Qt.TextElideMode.ElideRight, max(0, area.width())))
+            area.adjust(0, 0, 0, -15)
+        p.setPen(QColor(P["accent" if playing else "text"]))
+        p.setFont(title_font)
+        self._shown = p.fontMetrics().elidedText(card.title, Qt.TextElideMode.ElideRight,
+                                                 max(0, area.width()))
+        p.drawText(area, flags, self._shown)
 
 
 class MusicCardView(PlaceCardView):
     """The albums and artists as square covers or rows; songs as rows."""
 
     OBJECT_NAME = "MusicPlaceView"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setItemDelegate(_Tracks(self))
+
+    def set_items(self, items):
+        compact = any(c.key.startswith("track:") for c in items)
+        self.list_row_h = max(44, round(48 * self.list_scale)) if compact else list_row_h(self.list_scale)
+        super().set_items(items)
 
 
 class MusicHead(QWidget):
@@ -174,6 +221,9 @@ class _QueueBar(QWidget):
         self.words = QLabel()
         self.words.setTextFormat(Qt.TextFormat.PlainText)
         lay.addWidget(self.words, 1)
+        self.save_btn = QPushButton(tr("music_save_list"))
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay.addWidget(self.save_btn)
         self.clear_btn = QPushButton(tr("queue_clear"))
         self.clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_btn.clicked.connect(self.clear)
@@ -185,6 +235,7 @@ class _QueueBar(QWidget):
 
     def retranslate(self) -> None:
         self.clear_btn.setText(tr("queue_clear"))
+        self.save_btn.setText(tr("music_save_list"))
 
 
 class MusicPlace(ListPlace):
@@ -219,6 +270,12 @@ class MusicPlace(ListPlace):
             e.accept()
             return True
         return super().event(e)
+
+    def _make_tools(self):
+        self.new_list = self.tool_button("MusicNewList")
+        self.new_list.setText("+")
+        self.new_list.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        return (self.new_list,)
 
     def _make_rows(self, loader) -> None:
         self.stations = CardRow(tr("radio_cat_favorites"), loader, picture="poster")
@@ -273,5 +330,7 @@ class MusicPlace(ListPlace):
         self.stations.set_title(tr("radio_cat_favorites"))
         self.head.retranslate()
         self.queue_bar.retranslate()
+        self.new_list.setAccessibleName(tr("pl_dropped_title"))
+        self.new_list.setToolTip(tr("pl_dropped_title"))
         self.queue.setAccessibleName(tr("music_queue"))
         self.queue.setAccessibleDescription(tr("music_queue_keys"))

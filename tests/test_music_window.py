@@ -155,6 +155,14 @@ out["from_pane_place"] = w._place
 assert np.following == ("Tredje",)
 assert w._info_scroll.isHidden() and w._player_resize.isHidden()
 assert not w.play_mpv.isVisible()
+from unittest.mock import patch
+with patch("dopeiptv.ui.mw_cast.CastDialog") as dialog, patch.object(w, "_ask_resume") as ask:
+    with patch.object(w, "_playing_position", return_value=86.0):
+        QTest.mouseClick(w.player.cast_btn, Qt.MouseButton.LeftButton)
+    assert dialog.call_count == 1, dialog.call_args
+    assert dialog.call_args.args[1:3] == (plays[-1][0], "Första")
+    assert dialog.call_args.kwargs["source"] == plays[-1][0]
+    assert not ask.called and dialog.return_value.exec.called
 music_height = w.player.height()
 preferred = w._player_resize._preferred
 
@@ -197,6 +205,39 @@ out["play_next"] = [it["name"] for it in w._track_queue]
 ett = next(t for t in w._mu_tracks if t.title == "Ett")
 w._mu_enqueue([ett], False)
 out["add_end"] = [it["name"] for it in w._track_queue]
+controls = w.player._np_card.controls
+assert controls.names.stringList() == ["Dancing", "Andra", "Tredje", "Ett"]
+QTest.mouseClick(controls.artist, Qt.MouseButton.LeftButton)
+assert w._mu_open[0] == "artist" and page.head.title.text() == "Kent"
+w._mu_section_picked("songs")
+page.header.sort_changed.emit("za")
+assert w._mu_order() == "za" and page.view.items()[0].title == "Två"
+QTest.mouseClick(controls.queue, Qt.MouseButton.LeftButton)
+assert w._mu_section() == "queue"
+with patch("dopeiptv.ui.message_box.get_text", return_value=("Trip & Home", True)):
+    page.queue_bar.save_btn.click()
+w._mu_section_picked("lists")
+assert page.view.items()[0].title == "Trip & Home"
+w._mu_activate(page.view.items()[0])
+assert [t.title for t in w._mu_open_tracks()] == out["add_end"]
+w._mu_edit_list("Trip & Home", ett.path, -1)
+assert w._mu_open_tracks()[-2].title == "Ett"
+w._mu_edit_list("Trip & Home", ett.path, 0)
+w._mu_add_list("Trip & Home", [dancing, ett])
+assert [t.title for t in w._mu_open_tracks()] == out["add_end"]
+assert [it["name"] for it in w._track_queue] == out["add_end"]
+# A phone editing the same profile changes the list, never this play queue.
+saved_lists = json.loads(s.value("music_lists"))
+saved_lists["Trip & Home"].reverse()
+s.setValue("music_lists", json.dumps(saved_lists))
+w._mu_reload_lists()
+assert page.view.items()[0].title == "Ett"
+w._mu_back()
+with patch("dopeiptv.ui.message_box.confirm", return_value=True):
+    w._mu_delete_list("Trip & Home")
+assert not page.view.items() and os.path.isfile(ett.path)
+w._mu_section_picked("songs")
+assert w._mu_order() == "za"
 
 w._mu_section_picked("queue")
 pump(5)
@@ -224,6 +265,7 @@ assert w._place == "music" and w._info_scroll.isHidden()
 out["after_removed"] = os.path.basename(plays[-1][0])
 w._mu_queue_clear()
 out["cleared"] = [len(w._track_queue), page.queue.isVisible() is False or not page.queue.items()]
+assert controls.names.rowCount() == 0
 
 # Settings: even loudness and the cover off.
 s.setValue(mw_now_playing.LEVEL_KEY, "false")

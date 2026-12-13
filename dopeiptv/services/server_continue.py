@@ -308,6 +308,23 @@ def report(api: Any, dev: Any, s: Any, body: Any) -> dict[str, Any]:
     p = _must_viewer(api, dev)
     if s.private:
         return {"kept": False}
+    return _keep_title(api, p, t, pos, length)
+
+
+def report_buffer(api: Any, dev: Any, media: dict, body: Any) -> dict[str, Any]:
+    """The host checked this buffer. Only its catalogue entry is writable."""
+    from . import server_vod
+    pos, length = position_of(body)
+    profile = _must_viewer(api, dev)
+    episode = media["kind"] == "episode"
+    title = server_vod.playable(api, dev, media["source"],
+                                film_id="" if episode else media["stream"],
+                                series_id=media["series"] if episode else "",
+                                episode_id=media["stream"] if episode else "")
+    return _keep_title(api, profile, title, pos, length)
+
+
+def _keep_title(api: Any, p: Any, t: Any, pos: float, length: float) -> dict[str, Any]:
     group = "vod" if t.kind == "film" else "episode"
     key = t.key or t.ident
     item = dict(t.item) if isinstance(t.item, dict) else {"name": t.name}

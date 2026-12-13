@@ -78,6 +78,7 @@ EMOJI = ("🦊", "🐼", "🐯", "🐸", "🦄", "🐙", "🚀", "⚽", "🎮", 
 
 #: A profile's own keys, by their whole name.
 OWN_KEYS = frozenset({
+    "music_lists",
     # Your statistics.
     "viewing_stats",
     # Watched marks and Watch later (the cache file).

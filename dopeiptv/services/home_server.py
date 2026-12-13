@@ -64,8 +64,8 @@ from ..core.log import log, redact_url
 from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
-from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, Restreamer,
-                             channel_for_log, ffmpeg_opener, is_hls)
+from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, MediaTraffic,
+                             Restreamer, channel_for_log, ffmpeg_opener, is_hls, write_media)
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
 
@@ -816,6 +816,7 @@ class HomeServer:
         self._asked_no: set[str] = set()
         #: Told (address, name) of each new one - the window's card.
         self.on_tuner_ask: Any = None
+        self.media_traffic = MediaTraffic()
         self.restream = Restreamer(host.pool, self.limit, self.total, others=self._others,
                                    app_session=host.app_session,
                                    app_coming=getattr(host, "app_coming", None),
@@ -1560,6 +1561,11 @@ class HomeServer:
 
     def status(self, base: str) -> dict[str, Any]:
         st = self.restream.status()
+        st["sent_bytes"] = self.media_traffic.sent()
+        st["readers"] = self.media_traffic.readers()
+        # A channel served from the player uses one tuner, however many
+        # clients join it. The pool excludes it from its own connections.
+        st["in_use"] += sum(1 for ch in st["channels"] if ch["shared"])
         names = {str(p["id"]): str(p.get("name") or "") for p in self.served()}
         for ch in st["channels"]:
             ch["source_name"] = names.get(ch["source"], "")
@@ -1709,6 +1715,7 @@ class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
 
 def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
     class Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
+        media_traffic = server.media_traffic
         server_version = "dopeIPTV"
         sys_version = ""
         protocol_version = "HTTP/1.0"
@@ -2265,6 +2272,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             who = str(self.client_address[0])
             try:
                 v = server.restream.watch(ch.source, ch.stream, url, who, ch.name)
+                v.kind = "hdhr" if hdhomerun else "xtream" if alive is not None else "m3u"
             except Busy as b:
                 extra = {"Retry-After": "10"}
                 if hdhomerun:
@@ -2298,10 +2306,10 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     self.connection.settimeout(STREAM_WRITE_TIMEOUT)
                 except OSError:
                     pass
-                self.wfile.write(first)
+                write_media(self, first)
                 looked = time.monotonic()
                 for chunk in gen:
-                    self.wfile.write(chunk)
+                    write_media(self, chunk)
                     if alive is not None and time.monotonic() - looked >= ALIVE_S:
                         # A login revoked, or replaced: its stream ends.
                         looked = time.monotonic()

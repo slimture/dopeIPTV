@@ -22,6 +22,22 @@ def test_key_is_playlist_scoped():
     assert ResumeStore(FakeSettings(), None)._key == "resume_positions"
 
 
+def test_songs_ignore_old_resume_points_and_never_ask_the_next_track_to_resume():
+    old = {"local:/Music/Song.FLAC": {"pos": 105, "dur": 210, "ts": 59}}
+    settings = FakeSettings({"resume_positions": json.dumps(old)})
+    store = ResumeStore(settings, None)
+    for path in ("/Music/Song.FLAC", "/Music/Next.mp3", "/Music/Third.m4a"):
+        store.record("local", path, 90, 225)
+        assert store.saved_position(path, "local") == 0
+        assert store.saved_at(path, "local") == 0
+        assert store.progress(path, "local") == (0, 0, 0)
+    assert store.positions("local") == [] and json.loads(settings.value("resume_positions")) == old
+    for path in ("/Videos/Film.mkv", "/Books/Book.m4b"):
+        store.record("local", path, 90, 3600)
+        assert store.saved_position(path, "local") == 90
+    assert len(store.positions("local")) == 2
+
+
 def test_record_and_resume_roundtrip():
     s = FakeSettings()
     r = ResumeStore(s, "p")

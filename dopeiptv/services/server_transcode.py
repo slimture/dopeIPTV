@@ -31,8 +31,8 @@ removed with the play. The playlist is waited for up to ``FIRST_WAIT_S``
 while ffmpeg starts, and past that - ffmpeg still at work - its device is
 told to ask again (``STARTS``: a 503 ``starting`` with Retry-After
 ``STARTING_RETRY_S``), so a slow computer is not taken for a missing file;
-a segment not made yet is not waited for. At most ``CONVERT_MAX`` conversions and
-``REMUX_MAX`` remuxes at once (a 503 with Retry-After beyond); one stopped
+a segment not made yet is not waited for. The server limits simultaneous
+conversions and remuxes separately (a 503 with Retry-After beyond). One stopped
 when the disk there has less than ``DISK_FLOOR`` free. ``start`` begins it
 that many seconds in (a resume point, a seek past what is made); a device
 seeks within what is made.
@@ -80,8 +80,10 @@ FIRST_WAIT_S = 5.0
 #: What a device is told to ask for again while ffmpeg starts, and in how long.
 STARTS = ("index.m3u8", "init.mp4")
 STARTING_RETRY_S = 2
-CONVERT_MAX = 1
-REMUX_MAX = 2
+K_CONVERT = "nerd_server_library_convert"
+K_REMUX = "nerd_server_library_remux"
+DEFAULTS = {K_CONVERT: 1, K_REMUX: 2}
+MAX_JOBS = 16
 DISK_FLOOR = 2 * 1024 ** 3
 LOOK_S = 2.0
 START_MAX = 48 * 3600.0
@@ -391,6 +393,15 @@ def _own_folder(path: str) -> bool:
     return True
 
 
+def job_limit(settings: Any, key: str) -> int:
+    """Local to this machine. A missing or corrupt value never raises the limit."""
+    try:
+        n = int(str(settings.value(key, DEFAULTS[key])))
+    except (AttributeError, ValueError, TypeError, RuntimeError):
+        return DEFAULTS[key]
+    return n if 1 <= n <= MAX_JOBS else DEFAULTS[key]
+
+
 class Plays:
     """Every device's play of a file of the library (the module's
     docstring): made, found by its key, watched on a thread of its own,
@@ -409,6 +420,7 @@ class Plays:
         self._encoder = encoder
         self._keyframe = keyframe
         self._lock = threading.Lock()
+        self._launch = threading.Lock()
         self._by_id: dict[str, Play] = {}
         self._probes: OrderedDict[tuple[str, int, int], Media] = OrderedDict()
         self._stop = threading.Event()
@@ -465,12 +477,18 @@ class Plays:
         return media
 
     def begin(self, dev: Any, iid: str, path: str, can: frozenset[str],
-              start: float = 0.0) -> tuple[Play, str]:
+              start: float = 0.0, *, audio_only: bool = False,
+              duration: float | None = None) -> tuple[Play, str]:
         """A play of *path* for *dev*: (it, its key). The device's play
         before ended; a 503 when as many as may run are making HLS."""
-        media = self.media_of(path) if can else Media()
+        media = self.media_of(path) if can else Media(duration=duration)
         try:
-            p = plan(media, can)
+            if audio_only and can:
+                if not media.audio:
+                    raise CannotPlay("no audio")
+                p = Plan(CONVERT, "", "aac")
+            else:
+                p = plan(media, can)
         except CannotPlay as e:
             raise _api_error(415, "cannot_play",
                              "nothing this device plays can be made of the file") from e
@@ -479,16 +497,23 @@ class Plays:
                     self._clock(), start=start if p.how != FILE else 0.0,
                     duration=media.duration)
         play.begins = play.start
-        self._subtitles(play, p, media)
+        if not audio_only:
+            self._subtitles(play, p, media)
         with self._lock:
             old = [x for x in self._by_id.values() if x.device_id == dev.id]
         for x in old:
             self.end(x)
-        if p.how != FILE:
-            self._make(play, p, media)
-            self._extract(play, media)
-        with self._lock:
-            self._by_id[play.id] = play
+        if p.how == FILE:
+            with self._lock:
+                self._by_id[play.id] = play
+        else:
+            # Two simultaneous requests cannot both take the last place.
+            # No socket, file read or existing play waits on this lock.
+            with self._launch:
+                self._make(play, p, media)
+                self._extract(play, media)
+                with self._lock:
+                    self._by_id[play.id] = play
         self._watch()
         return play, key
 
@@ -496,9 +521,15 @@ class Plays:
         ffmpeg = self._ffmpeg()
         if not ffmpeg:
             raise _api_error(501, "no_converter", "this server has no ffmpeg to convert with")
+        key = K_CONVERT if p.how == CONVERT else K_REMUX
+        store = getattr(self.api, "store", None)
+        limit = DEFAULTS[key]
+        if store is not None and hasattr(store, "lock"):
+            with store.lock:
+                limit = job_limit(store.settings, key)
         with self._lock:
             busy = sum(1 for x in self._by_id.values() if x.how == p.how and x.making)
-        if busy >= (CONVERT_MAX if p.how == CONVERT else REMUX_MAX):
+        if busy >= limit:
             raise _api_error(503, "busy", "the server is converting as much as it can",
                              headers={"Retry-After": "30"})
         self._sweep()
@@ -687,13 +718,17 @@ class Plays:
             self.end(play)
 
 
+_plays_lock = threading.Lock()
+
+
 def plays_of(api: Any) -> Plays:
     """The API's plays, made the first time they are needed."""
-    plays = getattr(api, "library_plays", None)
-    if not isinstance(plays, Plays):
-        plays = Plays(api)
-        api.library_plays = plays
-    return plays
+    with _plays_lock:
+        plays = getattr(api, "library_plays", None)
+        if not isinstance(plays, Plays):
+            plays = Plays(api)
+            api.library_plays = plays
+        return plays
 
 
 def view(play: Play) -> dict[str, Any]:

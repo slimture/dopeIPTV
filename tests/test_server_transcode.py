@@ -116,6 +116,63 @@ def test_a_play_ends_when_idle_or_its_device_is_gone(tmp_path):
     plays.stop()
 
 
+def test_independent_job_limits_are_live_and_atomic_and_direct_files_never_wait(tmp_path, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from dopeiptv.services.server_api import ApiError
+
+    settings = base.FakeSettings()
+    store = SimpleNamespace(settings=settings, lock=threading.Lock(), get=lambda _id: True)
+    plays = st.Plays(SimpleNamespace(store=store), base=str(tmp_path), ffmpeg=lambda: "ffmpeg",
+                     encoder=lambda: "libx264")
+    monkeypatch.setattr(plays, "media_of", lambda path: st.parse_probe(
+        MKV_HEVC_DTS if path.endswith("mux") else MKV_MPEG2))
+    monkeypatch.setattr(st, "DISK_FLOOR", 0)
+
+    class Process:
+        code = None
+
+        def __init__(self, *a, **k):
+            time.sleep(0.02)  # let the other requests reach admission while this starts
+
+        def poll(self):
+            return self.code
+
+        def kill(self):
+            self.code = 0
+
+        def wait(self, _timeout):
+            return self.code
+
+    monkeypatch.setattr(st.subprocess, "Popen", Process)
+
+    def open_one(name):
+        try:
+            return plays.begin(SimpleNamespace(id=name), name, str(tmp_path / name), APPLE)[0].how
+        except ApiError as e:
+            assert e.status == 503 and e.code == "busy"
+            return "busy"
+
+    try:
+        assert open_one("a") == st.CONVERT and open_one("b") == "busy"
+        assert open_one("a-mux") == open_one("b-mux") == st.REMUX
+        assert open_one("c-mux") == "busy"
+        assert plays.begin(SimpleNamespace(id="direct"), "f", "movie", frozenset())[0].how == st.FILE
+        settings.values.update({st.K_CONVERT: "3", st.K_REMUX: "4"})
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            answers = list(pool.map(open_one, [str(i) for i in range(8)]))
+        assert answers.count(st.CONVERT) == 2 and answers.count("busy") == 6
+        assert open_one("c-mux") == open_one("d-mux") == st.REMUX
+        settings.values.update({st.K_CONVERT: "-1", st.K_REMUX: str(st.MAX_JOBS + 1)})
+        assert st.job_limit(settings, st.K_CONVERT) == 1
+        assert st.job_limit(settings, st.K_REMUX) == 2
+        assert open_one("another") == "busy" and sum(p.making for p in plays.all()) == 7
+    finally:
+        plays.stop()
+
+
 def test_what_a_crash_left_is_swept_and_nothing_else(tmp_path):
     left = tmp_path / ("p_" + "0" * 20)
     left.mkdir()

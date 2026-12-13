@@ -42,7 +42,7 @@ from urllib.parse import unquote, urlsplit
 
 from ..core.log import log
 from ..core.num import digits
-from ..core.restream import Busy
+from ..core.restream import Busy, write_media
 
 #: A title's id and extension in an address: what a provider's ids are.
 _ID = re.compile(r"[0-9A-Za-z_-]{1,40}")
@@ -355,7 +355,7 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
                 if held.gone:
                     break
                 if chunk:
-                    handler.wfile.write(chunk)
+                    write_media(handler, chunk)
                     held.sent += len(chunk)
         except Exception as e:          # the device or the provider went away
             log.debug("server: a title's read ended (%s)", type(e).__name__)

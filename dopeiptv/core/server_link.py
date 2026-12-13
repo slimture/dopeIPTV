@@ -957,6 +957,9 @@ class Watching:
     fmt: str = ""
     position: float = field(default=0, compare=False)
     indexed: bool = field(default=False, compare=False)
+    media_source: str = ""
+    media_id: str = ""
+    series_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -1166,7 +1169,13 @@ def _host_item(got: Any) -> Watching | None:
     position = item.get("position")
     if not isinstance(position, (int, float)) or isinstance(position, bool) or not 0 <= position <= 604800:
         position = 0
+    source, ident, series = (str(item.get(k) or "") for k in ("source", "stream", "series"))
+    if not (allowed and _MOVIE.fullmatch(key) and _ID.fullmatch(source)
+            and re.fullmatch("[0-9]{1,18}", ident)
+            and (kind == "film" or re.fullmatch("[0-9]{1,18}", series))):
+        source = ident = series = ""
     return Watching(name=title, stream=key if allowed else "media", shared=True,
+                    media_source=source, media_id=ident, series_id=series if kind == "episode" else "",
                     media=kind, fmt=fmt if allowed else "", position=float(position),
                     joinable=bool(allowed), programme=text(item.get("episode")),
                     indexed=item.get("indexed") is True)

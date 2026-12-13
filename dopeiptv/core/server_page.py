@@ -48,6 +48,8 @@ from .phone_page import _js_literal, _sha, css_vars
 
 #: The words the page shows (i18n keys, as the server passes them).
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
+         "srv_traffic", "srv_desktop", "srv_phone", "srv_tablet", "srv_join_media",
+         "nav_movies", "nav_series", "nav_local",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
          "problem_copy", "problem_copied", "settings_title",
@@ -150,7 +152,12 @@ _HTML = """<!doctype html>
     <div class="card"><div class="row col"><small id="lHeld"></small><code class="block" id="cHeld" dir="ltr"></code></div></div>
   </section>
   <section id="sAsking" hidden><div class="card" id="askingBox"></div></section>
-  <section><h2 id="hWatch"></h2><div class="card" id="watch"></div></section>
+  <section>
+    <div class="watchHead"><h2 id="hWatch"></h2>
+      <div class="traffic"><span id="sentLabel"></span> <b id="sentTotal" dir="ltr"></b></div>
+    </div>
+    <div class="card" id="watch"></div>
+  </section>
   <section id="sRec" hidden><h2 id="hRec"></h2><div class="card" id="recs"></div></section>
   <section id="sConnect"><h2 id="hAddr"></h2>
     <div class="tiles">
@@ -315,7 +322,18 @@ label.check input{accent-color:var(--accent);width:18px;height:18px}
 .chan+.chan{box-shadow:inset 0 1px 0 var(--border)}
 .chan .body > b{display:block}
 .chan .meta{color:var(--muted);font-size:13px}
-.viewer{font-size:13px;color:var(--text2);padding-top:4px;font-variant-numeric:tabular-nums}
+.watchHead{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin:24px 4px 8px}
+.watchHead h2{flex:auto;margin:0}
+.traffic,.viewer{font-size:13px;color:var(--text2);font-variant-numeric:tabular-nums}
+.traffic b{font-size:16px;color:var(--text);margin-inline-start:6px;white-space:nowrap}
+.viewer{display:flex;align-items:center;gap:10px;padding-top:10px;margin-top:10px;
+  border-top:1px solid var(--border)}
+.viewer .ic{width:32px;height:32px}
+.viewer .ic svg{width:18px;height:18px}
+.viewer .who{min-width:0;flex:auto;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.viewer b{color:var(--text)}
+.viewer small{display:block;font-size:12px}
+.viewer strong{white-space:nowrap}
 .empty{padding:14px;color:var(--muted)}
 .note{color:var(--ok);font-size:13px}
 /* What it is doing: a dot that says it runs */
@@ -541,13 +559,37 @@ function tick() {
     i.style.width = share(Number(i.dataset.a), Number(i.dataset.b)).toFixed(1) + "%";
   }
 }
+function dataSize(n) {
+  const [scale, unit] = n >= 1e12 ? [1e12, "TB"] : n >= 1e9 ? [1e9, "GB"] : [1e6, "MB"];
+  return (n / scale).toLocaleString(document.documentElement.lang || undefined,
+    {maximumFractionDigits: 2}) + " " + unit;
+}
+function viewer(v, direct) {
+  const labels = new Map([["phone", W.srv_phone], ["desktop", W.srv_desktop], ["tablet", W.srv_tablet],
+    ["apple-tv", "Apple TV"], ["android-tv", "Android TV"], ["xtream", "Xtream"],
+    ["hdhr", "HDHomeRun"], ["m3u", "M3U"], ["web", "Web"], ["cli", "CLI"]]);
+  const kind = labels.get(v.kind), line = el("div", "viewer"), who = el("div", "who");
+  const badge = el("span", "ic");
+  badge.appendChild(icon(v.kind === "phone" ? "app" : v.kind === "tablet" ? "tablet" : "tv"));
+  who.appendChild(el("b", "", v.device || kind || W.srv_a_device));
+  const details = [v.device && kind, v.client, mins(v.since)].filter(Boolean);
+  who.appendChild(el("small", "", details.join(" · ")));
+  line.append(badge, who);
+  if (!direct) {
+    const sent = el("strong", "", dataSize(v.bytes ?? (v.mb || 0) * 1e6));
+    sent.dir = "ltr"; line.appendChild(sent);
+  }
+  return line;
+}
 function showStatus(st) {
   const busy = st.in_use > 0;
   $("usage").textContent = fill(W.srv_in_use, {n: st.in_use, total: st.tuners});
   $("usage").classList.toggle("busy", busy);
   const box = $("watch");
   box.textContent = "";
-  if (!st.channels.length) { box.appendChild(el("div", "empty", W.srv_nobody)); }
+  $("sentTotal").textContent = dataSize(st.sent_bytes || 0);
+  const readers = st.readers || [];
+  if (!st.channels.length && !readers.length) { box.appendChild(el("div", "empty", W.srv_nobody)); }
   for (const ch of st.channels) {
     const d = el("div", "chan");
     const name = ch.private ? W.private_menu : (ch.name || ch.stream);
@@ -567,9 +609,18 @@ function showStatus(st) {
     const meta = [ch.source_name || ch.source, state, mins(ch.since)];
     if (ch.shared) meta.push(W.srv_shared);
     body.appendChild(el("div", "meta", meta.join(" · ")));
-    for (const v of ch.viewers) body.appendChild(el("div", "viewer", v.client + " · " + mins(v.since) + " · " + v.mb + " MB"));
+    for (const v of ch.viewers) body.appendChild(viewer(v, ch.state === "direct"));
     d.appendChild(body);
     box.appendChild(d);
+  }
+  for (const [type, name] of [["library", W.nav_local], ["recording", W.nav_recordings],
+                              ["movie", W.nav_movies + " · " + W.nav_series]]) {
+    const active = readers.filter(v => v.type === type);
+    if (!active.length) continue;
+    const d = el("div", "chan"), body = el("div", "body");
+    body.appendChild(el("b", "", name));
+    for (const v of active) body.appendChild(viewer(v, false));
+    d.appendChild(body); box.appendChild(d);
   }
   tick();
   $("aTuner").textContent = st.addresses.tuner;
@@ -612,6 +663,7 @@ async function letIn(address, allow) {
 
 // The players' tiles: one panel open under them at a time.
 const ICONS = {
+  tablet: ["M3 5h18v14H3z", "M12 16h.01"],
   app: ["M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 18h2"],
   plex: ["M8 5l11 7-11 7z"],
   server: ["M4 5h16v5H4z", "M4 14h16v5H4z", "M8 7.5h.01", "M8 16.5h.01"],
@@ -1045,6 +1097,7 @@ async function poll() {
 function init() {
   $("title").textContent = W.srv_page_title; document.title = W.srv_page_title;
   $("hWatch").textContent = W.srv_watching;
+  $("sentLabel").textContent = W.srv_traffic;
   $("hRec").textContent = W.nav_recordings;
   $("hSet").textContent = W.settings_title; $("hStart").textContent = W.srv_start;
   $("hAdd").textContent = W.srv_add_title; $("lAddHint").textContent = W.srv_add_hint;
@@ -1089,8 +1142,9 @@ function init() {
   segmented($("pairScope"), $("pairSeg"));
   $("pairSeg").setAttribute("aria-label", W.srv_pair_scope);
   $("hAddr").textContent = W.srv_connect;
-  $("lApp").textContent = W.srv_app; $("lAppSub").textContent = W.srv_app_sub;
-  $("lRecommended").textContent = W.srv_recommended; $("lAppHint").textContent = W.srv_app_hint;
+  $("lApp").textContent = W.srv_app; $("lAppSub").textContent = ["TV", W.nav_movies, W.nav_series].join(" · ");
+  $("lRecommended").textContent = W.srv_recommended;
+  $("lAppHint").textContent = W.srv_app_hint + " " + W.srv_join_media;
   $("lIptv").textContent = W.srv_iptv; $("lIptvSub").textContent = W.srv_iptv_sub;
   $("lMediaSub").textContent = W.srv_media_sub;
   $("lPlexSteps").textContent = W.srv_plex_steps; $("lPlexThen").textContent = W.srv_plex_then;

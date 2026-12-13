@@ -219,7 +219,7 @@ class PairDialog(_Window):
         col = QVBoxLayout(self.choose)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
-        col.addWidget(_label(tr("srv_app_hint"), 13, P["text2"]))
+        col.addWidget(_label(tr("srv_app_hint") + " " + tr("srv_join_media"), 13, P["text2"]))
         col.addWidget(_label(tr("srv_pair_scope"), 13, P["text"], bold=True))
         self.scopes = QButtonGroup(self)
         for i, (scope, key) in enumerate(zip(SCOPES, ("srv_pair_watch", "srv_pair_record",

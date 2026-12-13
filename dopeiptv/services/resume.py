@@ -14,8 +14,18 @@ import time
 from typing import Any
 
 from ..core import privacy
+from ..core.library import AUDIO_EXTS
 from ..core.names import collapse_repeats
 from ..core.series_view import without_series
+
+# Local songs start at the beginning, including in an album queue.
+# Keep audiobook positions and leave old song positions untouched on disk.
+_SONGS = tuple(ext for ext in AUDIO_EXTS if ext != ".m4b")
+
+
+def is_song(group: str | None, key: object) -> bool:
+    return group == "local" and isinstance(key, str) and key.lower().endswith(_SONGS)
+
 
 # Fields worth keeping in a resume snapshot so the "Continue watching" list
 # can render a row (and replay it) without re-fetching the provider.
@@ -97,7 +107,7 @@ class ResumeStore:
         user is effectively at the start or the end. For movies and episodes an
         *item* snapshot is kept (plus the episode's *series_ctx*) so the
         'Continue watching' list can render and replay it."""
-        if privacy.private_key(key):
+        if is_song(group, key) or privacy.private_key(key):
             # Private viewing, or the private playback of this title going
             # on after it ended: where it stopped is not kept - the store's
             # own check, whoever calls.
@@ -205,13 +215,19 @@ class ResumeStore:
                          lambda d: {k: v for k, v in d.items() if k != rkey}
                          if isinstance(d, dict) else d)
 
+    def _point(self, key: Any, kind: str) -> dict | None:
+        group = self._KIND_TO_GROUP.get(kind)
+        if not group or is_song(group, key):
+            return None
+        self._fresh()
+        saved = self._data.get(f"{group}:{key}")
+        return saved if isinstance(saved, dict) else None
+
     def saved_position(self, key, kind: str) -> float:
         """The saved start offset in seconds for a title, or 0.0 when there
         is nothing worth resuming (unknown kind, no saved point, or a point
         too near the start)."""
-        self._fresh()
-        group = self._KIND_TO_GROUP.get(kind)
-        saved = self._data.get(f"{group}:{key}") if group else None
+        saved = self._point(key, kind)
         if not saved:
             return 0.0
         pos = float(saved.get("pos") or 0)
@@ -221,9 +237,7 @@ class ResumeStore:
         """(position, length, when kept) of a title's resume point in
         seconds and Unix time; zeros when there is none (a series' page
         draws its episodes' bars from it)."""
-        self._fresh()
-        group = self._KIND_TO_GROUP.get(kind)
-        saved = self._data.get(f"{group}:{key}") if group else None
+        saved = self._point(key, kind)
         if not isinstance(saved, dict):
             return 0.0, 0.0, 0
         try:
@@ -240,7 +254,7 @@ class ResumeStore:
         out: list[tuple[str, float, float, int]] = []
         head = f"{group}:"
         for rkey, v in self._data.items():
-            if not str(rkey).startswith(head) or not isinstance(v, dict):
+            if not str(rkey).startswith(head) or not isinstance(v, dict) or is_song(group, rkey):
                 continue
             try:
                 out.append((str(rkey)[len(head):], float(v.get("pos") or 0),
@@ -252,9 +266,7 @@ class ResumeStore:
     def saved_at(self, key, kind: str) -> int:
         """When a title's resume point was kept here (Unix time), 0 for none:
         a media server's own point wins when it is newer."""
-        self._fresh()
-        group = self._KIND_TO_GROUP.get(kind)
-        saved = self._data.get(f"{group}:{key}") if group else None
+        saved = self._point(key, kind)
         try:
             return int((saved or {}).get("ts") or 0)
         except (TypeError, ValueError):

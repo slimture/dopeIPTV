@@ -380,8 +380,9 @@ def play(handler: Any, server: Any, out: Any, login: Any, path_kind: str, n: int
     if method != "HEAD":
         log.info("server: an Xtream login plays a shared file")
     try:
-        server_rec.serve_file(handler, it, method == "HEAD", mark=str(server.mark),
-                              alive=alive)
+        with server.media_traffic.reading(handler, dev, "library"):
+            server_rec.serve_file(handler, it, method == "HEAD", mark=str(server.mark),
+                                  alive=alive)
     except ApiError:
         raise Refused(404, "no such title") from None
     return True

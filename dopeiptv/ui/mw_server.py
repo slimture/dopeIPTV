@@ -851,8 +851,11 @@ class _ServerMixin:
                 if home_gate.this_computer(ask.who) and any(
                         a.code != ask.code and home_gate.this_computer(a.who) for a in waiting):
                     text += "\n\n" + tr("srv_allow_second")
+                # The local browser is in front. Making our question transient
+                # for Settings raises the player behind it and gives Settings
+                # focus when the question closes. Keep manual reviews attached.
                 allow = message_box.confirm(
-                    self, tr("srv_allow_title", code=ask.code), text, default_yes=False,
+                    None if here else self, tr("srv_allow_title", code=ask.code), text, default_yes=False,
                     yes=tr("srv_allow"), no=tr("srv_deny"))
                 if srv.page_keys.decide(ask.code, allow):
                     log.info("server: a browser at %s %s on its page", ask.who,

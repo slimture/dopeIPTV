@@ -133,6 +133,7 @@ class _BuildDetailMixin:
             # The bar's cast button: the cast window on what plays, the TV
             # used last ready in it (mw_cast).
             self.player.cast_requested.connect(self.cast_playing)
+            self.player.music_requested.connect(self._mu_player_action)
             self.player.popout_context_menu.connect(self._popout_context_menu)
             self.player.docked_context_menu.connect(self._docked_context_menu)
             self.player.stop_btn.clicked.connect(self._exit_popout_if_active)

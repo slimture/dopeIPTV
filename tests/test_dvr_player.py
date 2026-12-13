@@ -82,6 +82,41 @@ class Player(DvrPlayerMixin):
         return self.video.mpv.playback_time
 
 
+def test_only_keyed_local_player_urls_skip_the_environment_proxy(monkeypatch):
+    from dopeiptv.media.embedded import buffer_options
+    loop = "http://127.0.0.1:41870/"
+    live = loop + "a" * 24 + "/live.ts"
+    relay = loop + "b" * 32 + "/"
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:8080")
+    for url in (live, relay + "w_" + "1" * 20 + ".ts", relay + "m_" + "2" * 24 + ".mkv?indexed=1",
+                relay + "l_" + "3" * 20 + ".mp4", relay + "r_" + "4" * 20 + ".ts"):
+        assert buffer_options(url) == {"stream-lavf-o": "http_proxy="}
+    for url in (loop + "live.ts", live + "?next=1", live.replace("127.0.0.1", "provider.invalid"),
+                live.replace("127.0.0.1", "127.0.0.1.example.org")):
+        assert buffer_options(url) == {}
+    monkeypatch.delenv("http_proxy")
+    assert buffer_options(live) == {}
+
+
+def test_reopening_a_segment_keeps_its_token_local_even_when_options_are_refused(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:8080")
+    session, core = Session(), Mpv()
+    session.url_for = lambda seg: "http://127.0.0.1:41120/" + "a" * 24 + f"/s/{seg.seq}.ts"
+    player = Player(core, session)
+    player._user_paused = True
+    player._dvr_open(session.segs[4])
+    assert player._own_file_options
+    assert core.commands == [("loadfile", session.url_for(session.segs[4]), "replace", "-1",
+                              "stream-lavf-o=%11%http_proxy=")]
+
+    def refuse(*args):
+        raise RuntimeError("unsupported")
+
+    core.command = refuse
+    player._dvr_open(session.segs[5])
+    assert not core.played
+
+
 def test_everyone_s_unless_nerd_chose_the_player_s_way_and_not_for_hls():
     p = Player(Mpv())
     assert p._dvr_wanted("http://p.invalid/live/u/p/1.ts")

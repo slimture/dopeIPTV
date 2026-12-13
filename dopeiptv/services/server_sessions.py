@@ -100,7 +100,7 @@ from typing import Any
 from ..core import home_gate
 from ..core import server_devices as sd
 from ..core.log import log
-from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable
+from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable, write_media
 
 #: Seconds a session's stream may go unread before the session ends.
 SESSION_IDLE_S = 30.0
@@ -603,6 +603,7 @@ class Sessions:
             v = r.watch(ch.source, ch.stream, url, who, ch.name, private=asked.private,
                         kept=True, device=dev.name, device_id=dev.id,
                         replacing=old.viewer if old is not None else None, follow=follow)
+            v.kind = dev.kind
         except PrivateUnavailable as e:
             err = _api_error(409, "private_unavailable",
                              "the server has no memory out of a disk's reach for a private "
@@ -675,6 +676,7 @@ class Sessions:
             held = r.hold(title.source, title.name, who, lambda: self._close_read(s),
                           device=dev.name, device_id=dev.id, private=asked.private,
                           replacing=old.held if old is not None else None)
+            held.kind = dev.kind
         except Busy as b:
             raise self._refusal(dev, title.source, b) from b
         key = secrets.token_urlsafe(16)
@@ -766,6 +768,7 @@ class Sessions:
             try:
                 h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private,
                                   if_room=asked.if_room, replacing=prev[-1] if prev else None)
+                h.kind = dev.kind
             except Busy as b:
                 if asked.if_room and b.account:
                     raise self._refusal(dev, asked.source, b) from b
@@ -1162,7 +1165,7 @@ class Sessions:
                             s.end = sent[0]
                             if s.flow_gen != gen:
                                 s.flow_gen, s.flowing = gen, time.monotonic()
-                    h.wfile.write(chunk)
+                    write_media(h, chunk)
         except (OSError, TimeoutError):
             pass                        # the reader went away
         finally:
@@ -1310,7 +1313,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
                     if not alive():
                         break
                 if chunk:
-                    h.wfile.write(chunk)
+                    write_media(h, chunk)
                     held.sent += len(chunk)
         except (OSError, TimeoutError):
             pass                        # the reader, or the provider, went away

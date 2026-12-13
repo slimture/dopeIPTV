@@ -1835,3 +1835,63 @@ replay and repeated requests for a live session.
   evicted data, the shared library, concurrent artwork requests, offline
   use and the music player. Synthetic video was also played in two
   desktop windows over pinned TLS in a virtual Wayland session.
+
+## 13 December 2026 – following provider movies and server administration
+
+- Reviewed the window, paired API, loopback player, file conversion and
+  admin page. A process with a system HTTP proxy could send a loopback
+  movie request to the proxy (medium). The player now disables that route
+  on the local movie file only. Upstream requests keep the source route.
+  The diagnostic logs a status and whether a proxy challenge was present,
+  without headers, address or credentials.
+- Join follows only authorised provider buffers. The client checks player,
+  pairing and profile before using a reply. Resume stores only catalogue
+  fields for a matching login and observes private viewing. No joined
+  viewer opens the provider. Children and private titles remain excluded.
+- File work limits are local, bounded and excluded from sync and backups.
+  HLS launch and registration are serialised. Direct reads stay independent.
+  The desktop approval dialog retains the one-use code and default denial.
+  Only the first armed loopback request gets an independent dialog.
+- The admin page shows active transfers and a volatile byte count. Names
+  are rendered as text. No file paths or viewing history are added.
+  Checked concurrent direct reads, a failed socket, private sessions,
+  simultaneous admissions, stale callbacks and narrow browser layouts.
+- A joined device can report progress for a current, visible buffer only.
+  The server resolves the catalogue title and the authenticated device's
+  selected profile. The request names neither. Checked missing viewer,
+  children, private viewing, stale buffer and invalid positions.
+- Local songs no longer write resume points. Existing music positions
+  are ignored without rewriting the library. Audiobooks keep their place.
+
+## 13 December 2026 – Music and local file casting
+
+- Reviewed the shared-folder boundary, authenticated TLS API, playlist
+  writes, media keys, album rows, cast source and player controls. Music
+  sharing is off on upgrade. Only adult watch devices see it after the
+  owner enables it. A playlist edit requires the selected server viewer.
+  Lists with unavailable tracks are excluded, including their names.
+  Local list keys and the share switch stay out of sync and backups.
+- Files come only from the server's own bounded library walk. Check the
+  shared root again before tags, covers, original audio and conversion.
+  A device supplies opaque ids, never an input path, converter option
+  or external image URL. Metadata is plain text. The server does no
+  online music lookup. The server's existing TLS, playback keys, media
+  byte accounting and conversion limits apply to these reads.
+- A cast of a local song uses the player's current path, without provider
+  options. A song list resolves only files in the local music index.
+  The overlay moves with the player's surface even after a stop.
+- Checked link swaps, disabled sharing, unauthenticated and child reads,
+  missing viewer, stale edits, profile storage, seek ranges, keyed HLS
+  revocation, actual AAC conversion, casting and eleven simultaneous
+  file responses beside a live viewer on one IPTV connection. Physical
+  receivers and the native iOS player still require device verification.
+
+## 13 December 2026 – Local playback through libmpv
+
+- With a lowercase HTTP proxy set, libavformat tried to send the local
+  live buffer's address to that proxy. Bind the empty proxy option to each
+  keyed player URL on 127.0.0.1, including a DVR reopen and library relay.
+  Keep the upstream route, playlist guard and global proxy settings intact.
+  Never retry the same local address without this option on a refusal.
+- Checked a covered Wayland player, byte ranges, negative matches for
+  ordinary hosts and refusal of file options during a buffer seek.

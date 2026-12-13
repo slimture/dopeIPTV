@@ -14,6 +14,21 @@ from tests.test_server_link import _paired
 served = vod.served
 
 
+def test_upstream_rejection_is_identified_without_logging_proxy_credentials(monkeypatch):
+    movie = server_movie.Movie({}, "http://invalid.invalid/secret", "mkv")
+    statuses, logs = [], []
+    try:
+        response = SimpleNamespace(status_code=407, headers={"Proxy-Authenticate": "secret"},
+                                   close=lambda: None)
+        monkeypatch.setattr(movie, "_open", lambda want: response)
+        monkeypatch.setattr(server_movie.log, "info", lambda text, *a: logs.append(text % a))
+        movie.play(SimpleNamespace(_plain=statuses.append), "GET", "")
+        assert statuses == [502]
+        assert logs == ["server: movie upstream HTTP 407 (proxy authentication requested)"]
+    finally:
+        movie.close()
+
+
 def _read(url, start, end="", *, origin=None):
     target = urlsplit(url)
     c = http.client.HTTPConnection(target.hostname, target.port, timeout=5)
@@ -78,6 +93,7 @@ def test_two_viewers_seek_without_any_provider_read(served, monkeypatch):
         row, = sl.activity(first).channels
         assert row.stream == movie.ident and row.position == 42.5 and row.fmt == "mp4"
         assert row.joinable and row.media == "film"
+        assert (row.media_source, row.media_id, row.series_id) == ("p1", "1", "")
         a, b = relay.url(row.stream, row.fmt), other.url(row.stream, row.fmt)
         with ThreadPoolExecutor(2) as pool:
             jobs = [pool.submit(_read, url, i, i+4000) for url, i in

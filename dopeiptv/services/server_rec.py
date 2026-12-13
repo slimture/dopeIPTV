@@ -74,6 +74,7 @@ from typing import Any, Callable, Protocol
 from ..core import num
 from ..core.log import log
 from ..core.privacy import for_log
+from ..core.restream import write_media
 
 #: What info's capabilities gain with this.
 CAPABILITIES = ("recordings", "rules")
@@ -402,7 +403,7 @@ def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
             if not chunk:
                 break
             h._idle_limit(ANSWER_S)
-            h.wfile.write(chunk)
+            write_media(h, chunk)
             left -= len(chunk)
         if left > 0:
             h.close_connection = True       # the file shrank under it: the length was a lie
@@ -756,7 +757,8 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
                 item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
             if item is None or not Seen(api, dev).recording(item):
                 raise _api_error(404, "not_found", "no such recording")
-            serve_file(h, item, head=method == "HEAD")
+            with api.home.media_traffic.reading(h, dev, "recording"):
+                serve_file(h, item, head=method == "HEAD")
             return True
         h._only(method, "DELETE")
         h._need(dev, "admin")

@@ -41,6 +41,7 @@ from ..core.workers import default_image_cache_dir, run_async
 from ..i18n import tr
 from .list_place import PlaceCard, line_of
 from .music_place import SECTIONS, MusicPlace
+from .mw_music_lists import MusicLists, ordered, song_id
 
 #: The section shown, and the albums' and artists' Grid / List.
 SECTION_KEY = "music_section"
@@ -81,7 +82,7 @@ def track_row(t: music.Track, cover: str = "") -> dict:
             "stream_icon": cover, "_music": True}
 
 
-class _MusicMixin:
+class _MusicMixin(MusicLists):
     _mu_page: MusicPlace | None = None
     _mu_lib: music.Library | None = None
 
@@ -89,6 +90,7 @@ class _MusicMixin:
 
     def _mu_init(self) -> None:
         self._mu_tracks: list[music.Track] = []
+        self._mu_index: dict[str, music.Track] = {}
         self._mu_covers: dict[str, str] = {}
         self._mu_inner: dict[str, str] = {}       # an album folder's embedded cover ("" none)
         self._mu_asked: set[str] = set()
@@ -126,6 +128,12 @@ class _MusicMixin:
         page.note_action.connect(self._mu_add_folder)
         page.filter.textChanged.connect(lambda _t: self._mu_render())
         page.header.view_changed.connect(self._mu_section_picked)
+        page.header.sort_changed.connect(self._mu_sort)
+        page.new_list.clicked.connect(lambda: self._mu_name_list())
+        page.queue_bar.save_btn.clicked.connect(self._mu_save_queue)
+        self._mu_list_timer = QTimer(page)
+        self._mu_list_timer.timeout.connect(self._mu_reload_lists)
+        self._mu_list_timer.setInterval(2000)
         page.layout_changed.connect(self._mu_layout_picked)
         page.head.play.connect(lambda: self._mu_play_open(False))
         page.head.shuffle.connect(lambda: self._mu_play_open(True))
@@ -178,6 +186,7 @@ class _MusicMixin:
 
     def _close_music_page(self) -> None:
         if self._mu_showing():
+            self._mu_list_timer.stop()
             self._mid_stack.setCurrentIndex(0)
 
     def _mu_category_clicked(self, _item=None) -> None:
@@ -262,9 +271,14 @@ class _MusicMixin:
                 self._mu_section_picked("queue")
             self._mu_focus(f"q{self._track_index}")
             return
-        if section == "songs":
+        if section == "lists" and self._mu_open and self._mu_open[0] == "list" and any(
+                t.path == path for t in self._mu_open_tracks()):
+            key = "song:" + path
+        elif section == "songs":
             key = "song:" + path
         else:
+            if section == "lists":
+                self._mu_section_picked("albums")
             if self._mu_open != ("album", album.key):
                 if self._mu_open is not None and self._mu_open[0] == "album":
                     self._mu_back()
@@ -279,6 +293,39 @@ class _MusicMixin:
         if page.view.row_of(key) < 0:
             page.filter.clear()
         self._mu_focus(key)
+
+    def _mu_player_action(self, action: str, offset: int) -> None:
+        """Only act on the currently playing Music row, even after browsing away."""
+        lp = getattr(self, "_last_playback", None) or {}
+        path = lp.get("url")
+        if (not path or self._profile_kids() or lp.get("kind") != "local"
+                or not (lp.get("item") or {}).get("_music") or self.player.current_url != path):
+            return
+        if action == "play":
+            index = getattr(self, "_track_index", -1) + 1 + offset
+            if offset >= 0:
+                with self._from_pane():
+                    self._play_queued(index)
+            return
+        if action == "queue":
+            self.open_queue()
+            return
+        lib = self._mu_lib
+        album = lib.album_of.get(path) if lib else None
+        if album is None or lib is None:
+            return
+        if action == "artist":
+            self._exit_popout_if_active()
+            self._show_place("music")
+            self._mu_section_picked("artists")
+            person = next((p for p in lib.artists if album in p.albums), None)
+            if person is not None:
+                self._mu_enter("artist", person.key)
+        if action == "add":
+            from PyQt6.QtGui import QCursor
+            menu = QMenu(self)
+            self._mu_list_choices(menu, [t for t in album.tracks if t.path == path])
+            menu.exec(QCursor.pos())
 
     def open_queue(self) -> None:
         """The queue: Music's own section (the queue window it replaces)."""
@@ -361,12 +408,14 @@ class _MusicMixin:
 
     def _mu_take(self, tracks, covers) -> None:
         self._mu_tracks = list(tracks)
+        self._mu_index = {song_id(t.path): t for t in self._mu_tracks}
         self._mu_covers = dict(covers)
         self._mu_lib = music.Library(self._mu_tracks, self._mu_covers)
         self._mu_gen += 1
         if self._mu_open is not None:
             kind, key = self._mu_open
-            gone = (key not in self._mu_lib.by_key if kind == "album"
+            gone = (key not in self._mu_lists() if kind == "list" else
+                    key not in self._mu_lib.by_key if kind == "album"
                     else key not in self._mu_lib.artist_by_key)
             if gone:
                 self._mu_open = None
@@ -398,28 +447,37 @@ class _MusicMixin:
         lib = self._mu_lib
         page = self._mu_page
         words = page.filter.text().strip() if page is not None else ""
+        if self._mu_scope() == "lists":
+            return self._mu_list_cards(words), tr("menu_playlists"), ""
         if lib is None:
             return [], tr("nav_music"), ""
+        order = self._mu_order()
         if self._mu_open is not None:
             kind, key = self._mu_open
+            if kind == "list":
+                tracks = self._mu_list_tracks(key)
+                return ([self._mu_song_card(t, True) for t in tracks
+                         if words.casefold() in " ".join((t.title, t.artist, t.album)).casefold()],
+                        key, count("music_count_songs", len(tracks)))
             if kind == "album" and key in lib.by_key:
                 return self._mu_album_cards(lib.by_key[key], words)
             if kind == "artist" and key in lib.artist_by_key:
                 person = lib.artist_by_key[key]
-                albums = [a for a in person.albums
-                          if not words or a in lib.matching(words)[1]]
+                matches = {a.key for a in lib.matching(words)[1]} if words else None
+                albums = ordered([a for a in person.albums if matches is None or a.key in matches],
+                                 order)
                 return ([self._mu_album_card(a, with_artist=person.name == music.VARIOUS)
                          for a in albums], self._mu_artist_name(person.name),
                         count("music_count_albums", len(person.albums)))
         artists, albums, songs = lib.matching(words)
         section = self._mu_section()
         if section == "artists":
-            return ([self._mu_artist_card(p) for p in artists], tr("nav_music"),
+            return ([self._mu_artist_card(p) for p in ordered(artists, order)], tr("nav_music"),
                     count("music_count_artists", len(artists)))
         if section == "songs":
-            return ([self._mu_song_card(t, True) for t in songs], tr("nav_music"),
+            return ([self._mu_song_card(t, True) for t in ordered(songs, order)], tr("nav_music"),
                     count("music_count_songs", len(songs)))
-        return ([self._mu_album_card(a) for a in albums], tr("nav_music"),
+        return ([self._mu_album_card(a) for a in ordered(albums, order)], tr("nav_music"),
                 count("music_count_albums", len(albums)))
 
     def _mu_album_card(self, a: music.Album, with_artist: bool = True) -> PlaceCard:
@@ -443,8 +501,7 @@ class _MusicMixin:
             other = t.artist and album is not None and t.artist != album.artist
             line = line_of([t.artist if other else "", length_text(t.length)])
         if not whole:
-            # On its album's page: its number in a calm square, not the
-            # album's cover again on every row.
+            # A compact track number beside the title on the album page.
             return PlaceCard(key="track:" + t.path, title=t.title, line=line,
                              initials=str(t.track) if t.track else "·", data=("song", t))
         return PlaceCard(key="song:" + t.path, title=t.title, line=line, image=cover,
@@ -471,8 +528,13 @@ class _MusicMixin:
             return
         try:
             section = self._mu_section()
+            if section == "lists" and self._mu_showing():
+                self._mu_list_timer.start()
+            else:
+                self._mu_list_timer.stop()
             queue = section == "queue" and self._mu_open is None
             page.set_sections(section)
+            self._mu_tools(page)
             page.show_queue(queue)
             if queue:
                 self._mu_render_queue()
@@ -488,7 +550,7 @@ class _MusicMixin:
         assert page is not None
         cards, title, count = self._mu_cards()
         opened = self._mu_open
-        album = opened is not None and opened[0] == "album"
+        album = opened is not None and opened[0] in ("album", "list")
         layout = "list" if album or (opened is None and self._mu_section() == "songs") \
             else self._mu_layout()
         page.set_layout(layout, "square")
@@ -496,6 +558,7 @@ class _MusicMixin:
         page.header.set_title(title)
         page.header.set_count(count)
         back = {"albums": "music_back_albums", "artists": "music_back_artists",
+                "lists": "menu_playlists",
                 "songs": "music_back_songs"}.get(self._mu_section(), "music_back_albums")
         parent = self._mu_parents[-1][0] if self._mu_parents else None
         artist = self._mu_lib.artist_by_key.get(parent[1]) if parent and self._mu_lib else None
@@ -508,6 +571,8 @@ class _MusicMixin:
         self._mu_render_head()
         if cards:
             page.set_note("")
+        elif self._mu_scope() in ("lists", "list"):
+            page.set_note(tr("music_no_match" if page.filter.text().strip() else "music_list_hint"))
         elif not self._mu_roots():
             page.set_note(tr("music_no_folder"), action=True)
         elif self._mu_scan is not None and not self._mu_scan.done and not self._mu_tracks:
@@ -525,7 +590,17 @@ class _MusicMixin:
             page.head.hide()
             return
         kind, key = opened
-        if kind == "album" and key in lib.by_key:
+        if kind == "list":
+            tracks = self._mu_list_tracks(key)
+            page.head.show_for(tr("menu_playlists"), key,
+                               line_of([count("music_count_songs", len(tracks)),
+                                        total_text(sum(t.length or 0 for t in tracks))]))
+            if tracks:
+                first = lib.album_of[tracks[0].path]
+                self._mu_head_cover(self._mu_cover(first), first)
+            page.head.play_btn.setEnabled(bool(tracks))
+            page.head.shuffle_btn.setEnabled(bool(tracks))
+        elif kind == "album" and key in lib.by_key:
             a = lib.by_key[key]
             meta = line_of([self._mu_artist_name(a.artist), a.year,
                             count("music_count_songs", len(a.tracks)), total_text(a.length)])
@@ -542,6 +617,9 @@ class _MusicMixin:
         else:
             page.head.hide()
             return
+        if kind != "list":
+            page.head.play_btn.setEnabled(True)
+            page.head.shuffle_btn.setEnabled(True)
         page.head.show()
 
     def _mu_head_cover(self, cover: str, album: music.Album | None) -> None:
@@ -582,6 +660,8 @@ class _MusicMixin:
 
     def _mu_album_for(self, data) -> music.Album | None:
         kind, thing = data
+        if kind == "list":
+            return None
         if kind == "album":
             return thing
         if kind == "artist":
@@ -662,6 +742,7 @@ class _MusicMixin:
         page.queue_bar.words.setText(line_of([count("music_count_songs", len(q)),
                                               total_text(total) if total else ""]))
         page.queue_bar.clear_btn.setEnabled(bool(q))
+        page.queue_bar.save_btn.setEnabled(bool(self._mu_queued_tracks()))
         page.set_note("" if q else tr("music_queue_empty"))
 
     def _mu_render_stations(self) -> None:
@@ -755,10 +836,13 @@ class _MusicMixin:
         if lib is None or opened is None:
             return []
         kind, key = opened
+        if kind == "list":
+            return self._mu_list_tracks(key)
         if kind == "album" and key in lib.by_key:
             return list(lib.by_key[key].tracks)
         if kind == "artist" and key in lib.artist_by_key:
-            return [t for a in lib.artist_by_key[key].albums for t in a.tracks]
+            return [t for a in ordered(lib.artist_by_key[key].albums, self._mu_order())
+                    for t in a.tracks]
         return []
 
     def _mu_play_open(self, shuffle: bool) -> None:
@@ -774,6 +858,9 @@ class _MusicMixin:
         if not isinstance(data, tuple):
             return
         kind, thing = data
+        if kind == "list":
+            self._mu_enter(kind, thing)
+            return
         if kind in ("album", "artist"):
             self._mu_enter(kind, thing.key)
             return
@@ -785,6 +872,8 @@ class _MusicMixin:
 
     def _mu_tracks_of(self, data) -> list[music.Track]:
         kind, thing = data
+        if kind == "list":
+            return self._mu_list_tracks(thing)
         if kind == "album":
             return list(thing.tracks)
         if kind == "artist":
@@ -797,7 +886,7 @@ class _MusicMixin:
             return
         tracks = self._mu_tracks_of(data)
         m = QMenu(self)
-        if data[0] in ("album", "artist"):
+        if data[0] in ("album", "artist", "list"):
             m.addAction(tr("btn_play"), lambda: self._mu_play(tracks))
             m.addAction(tr("music_shuffle"), lambda: self._mu_play(random.sample(tracks,
                                                                                   len(tracks))))
@@ -806,6 +895,17 @@ class _MusicMixin:
         m.addSeparator()
         m.addAction(tr("queue_play_next"), lambda: self._mu_enqueue(tracks, True))
         m.addAction(tr("queue_add"), lambda: self._mu_enqueue(tracks, False))
+        m.addSeparator()
+        if data[0] == "list":
+            m.addAction(tr("ctx_rename"), partial(self._mu_name_list, old=data[1]))
+            m.addAction(tr("btn_remove"), partial(self._mu_delete_list, data[1]))
+        else:
+            self._mu_list_choices(m.addMenu(tr("music_to_list")), tracks)
+            if self._mu_open and self._mu_open[0] == "list" and data[0] == "song":
+                edit = partial(self._mu_edit_list, self._mu_open[1], data[1].path)
+                m.addAction(tr("mitt_move_up_menu"), partial(edit, -1))
+                m.addAction(tr("mitt_move_down_menu"), partial(edit, 1))
+                m.addAction(tr("music_from_list"), partial(edit, 0))
         m.exec(pos)
 
     def _mu_enqueue(self, tracks, play_next: bool) -> None:

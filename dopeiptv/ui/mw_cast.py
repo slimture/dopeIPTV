@@ -209,7 +209,11 @@ class _CastMixin(_CastMomentMixin):
         # whether to carry on from 23 minutes in before casting the news was
         # a question about nothing.
         start = 0.0
-        if rkind:
+        from ..services.resume import is_song
+        if is_song(rkind, key):
+            # A handover continues the song without a resume question.
+            start = self._playing_position(it)
+        elif rkind:
             here = self._playing_position(it)
             start = (self._ask_resume(here) if here > 60
                      else self._resume_offset(key, rkind))
@@ -235,7 +239,7 @@ class _CastMixin(_CastMomentMixin):
         # never by itself.
         buffer, hold = (self._cast_keep_buffer(it, feed, source, src) if live
                         else (None, None))
-        play_kind = "radio" if radio else self._play_kind_for(it)
+        play_kind = row_kind if row_kind in ("radio", "local") else self._play_kind_for(it)
         self._cast_ctx = {
             # Whose account the TV's connection is on (mw_connections).
             "source_id": src,
@@ -464,6 +468,18 @@ class _CastMixin(_CastMomentMixin):
             leave()
         it = getattr(self, "_playing_item", None)
         last = getattr(self, "_last_playback", None) or {}
+        if last.get("kind") == "local" and last.get("url") == p.current_url:
+            # Music queue rows have _path, not a provider id or _url.
+            # Only hand over the file actually playing, never a path from
+            # a selected row or the active provider's request headers.
+            import os
+            path = p.current_url
+            if os.path.isabs(path) and os.path.isfile(path):
+                row = last.get("item") or {}
+                self._open_cast_dialog(dict(row, _kind="local", _key=path,
+                                            _url=path, _cast_url=path, _outside=True,
+                                            name=last.get("title") or os.path.basename(path)))
+                return
         # An episode's address is built with its series, which a series'
         # page sets only for the moment it starts the episode: the series
         # it plays with comes along here, or the cast window never opened.

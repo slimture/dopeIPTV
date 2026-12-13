@@ -219,6 +219,8 @@ def classify(state: dict[str, Any], p: str, here: local_art.Names | None = None,
     carries it, an episode's or a collection's is kept by its path
     (``fileart``), a series takes its show folder's (#67)."""
     if p.lower().endswith(audio_exts):
+        if "audio_paths" in state:
+            state["audio_paths"].append(p)
         # Music is shelved by ALBUM - the folder that directly holds the
         # tracks - not as thousands of loose files.
         d = os.path.dirname(p)

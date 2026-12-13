@@ -70,6 +70,12 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.1" date="2026-12-13">
+      <description>
+        <p>Follow the home server's live channel, film or episode on another desktop. See connected players and the amount of media sent on the server page.</p>
+        <p>Create music playlists, browse an artist from Now playing and choose the next song from the queue. Share local music with compatible paired players.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-09">
       <description>
         <p>dopeIPTV becomes the server for your whole home: your other computers, TVs and phones watch through it, away from home too. And Music gets a place of its own.</p>

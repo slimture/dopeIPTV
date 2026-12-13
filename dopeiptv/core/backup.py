@@ -175,6 +175,9 @@ _LEFT_OUT = frozenset({
     # (services/server_library.KEYS) - its own paths, its own yes.
     "nerd_server_library",
     "nerd_server_library_folders",
+    "nerd_server_library_music",
+    "nerd_server_library_convert",
+    "nerd_server_library_remux",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.
@@ -201,6 +204,8 @@ _LEFT_OUT = frozenset({
     # Caches the app fills again by itself.
     "local_tmdb_posters", "local_tmdb_posters_v2", "local_tmdb_posters_v3",
     "music_art_v1",
+    # Music lists refer to this computer's own library.
+    "music_lists",
     "cast_devices", "cast_last_device", "subtitle_files", "nerd_health_data",
     "channel_stream_info",
     # Recordings of this computer still to be saved as MP4 (its own paths).

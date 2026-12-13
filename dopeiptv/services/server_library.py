@@ -107,9 +107,10 @@ from . import server_art
 
 K_ON = "nerd_server_library"
 K_FOLDERS = "nerd_server_library_folders"
+K_MUSIC = "nerd_server_library_music"
 #: Every key of it: this computer's alone - never synced (core/sync.py),
 #: never in a backup (core/backup.py).
-KEYS = (K_ON, K_FOLDERS)
+KEYS = (K_ON, K_FOLDERS, K_MUSIC)
 CAPABILITY = "library"
 #: ``info`` says resume points of files are kept (section 19.5).
 CAPABILITY_RESUME = "library_resume"
@@ -335,6 +336,7 @@ class Snapshot:
     walking: bool = False
     version: str = ""
     folded: dict[str, str] = field(default_factory=dict)
+    music: Any = None
     #: Every file by its path as compared (``path_key``): a resume point's key.
     by_path: dict[str, Item] = field(default_factory=dict)
 
@@ -435,6 +437,8 @@ class Shelf:
         self._want: list[Shared] = []
         self._rescan = False
         self._walked: dict[str, tuple[float, list[Item], list[Series], list[Item]]] = {}
+        self._songs: dict[str, list[Any]] = {}
+        self._share_music = False
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
         self.posters: OrderedDict[str, bytes | None] = OrderedDict()
@@ -514,13 +518,20 @@ class Shelf:
         return Folder(fid, sh.path, name, sh.kids)
 
     def _tick(self) -> None:
+        from . import server_music
         want = self.wanted()
         self.on = bool(want)
         rescan, self._rescan = self._rescan, False
+        share_music = self.on and server_music.enabled(self.api)
+        if share_music != self._share_music:
+            self._share_music = share_music
+            self._songs.clear()
+            rescan = True
         folders = [self._folder_of(sh) for sh in want]
         keep = {f.fid for f in folders}
         for fid in [k for k in self._walked if k not in keep]:
             del self._walked[fid]
+            self._songs.pop(fid, None)
         changed = [f.fid for f in folders] != [f.fid for f in self._snap.folders] \
             or [f.kids for f in folders] != [f.kids for f in self._snap.folders]
         now = self._clock()
@@ -542,9 +553,12 @@ class Shelf:
                      len(self._snap.series), len(self._snap.videos))
 
     def _walk(self, folder: Folder) -> tuple[list[Item], list[Series], list[Item]] | None:
+        self._songs.pop(folder.fid, None)
         if not os.path.isdir(folder.path):
             return [], [], []
         state = library.new_walk(folder.path)
+        if self._share_music:
+            state["audio_paths"] = []
         audio = library.AUDIO_EXTS
         while not self._stop.is_set():
             finished, _cut = library.walk_slice(state, seconds=1.0,
@@ -554,6 +568,9 @@ class Shelf:
         if self._stop.is_set():
             return None
         films, shows, videos = found_in(folder, state, self.ids)
+        if self._share_music:
+            from . import server_music
+            self._songs[folder.fid] = server_music.scan(self, folder, state)
         for show in shows:
             show.episodes = _plain(show.episodes)
         return _plain(films), [x for x in shows if x.episodes], _plain(videos)
@@ -578,6 +595,11 @@ class Shelf:
                         snap.by_path.setdefault(path_key(e.path), e)
             snap.folders.append(f)
         snap.version = version_of([f"{f.fid}:{f.walked}:{int(f.kids)}" for f in folders])
+        if self._share_music:
+            from . import server_music
+            snap.music = (self._snap.music if self._snap.version == snap.version
+                          and self._snap.music is not None else server_music.Index(
+                              self.ids, [t for f in folders for t in self._songs.get(f.fid, [])]))
         self._snap = snap
 
 
@@ -798,7 +820,11 @@ def serve(h: Any, it: Item, head: bool) -> None:
     folder = snap.snapshot().folder(it.fid) if snap is not None else None
     if folder is None or not _inside(folder.path, it.path):
         raise _api_error(404, "not_found", "no such file")
-    server_rec.serve_file(h, it, head)
+    if it.kind == "song":
+        from .server_music import mime
+        server_rec.serve_file(h, it, head, ctype=mime(it.ext))
+    else:
+        server_rec.serve_file(h, it, head)
 
 
 def _picture_ok(folder: Folder | None, path: str) -> bool:
@@ -934,7 +960,11 @@ def by_key(h: Any, route: str, method: str) -> bool:
         raise _api_error(401, "unauthorized", "this key opens nothing")
     owner = api.store.get(play.device_id)
     try:
-        _shelf, it = _item(api, owner, play.iid)
+        if play.iid.startswith("t_"):
+            from . import server_music
+            it = server_music.item(api, owner, play.iid)
+        else:
+            _shelf, it = _item(api, owner, play.iid)
     except Exception:
         plays.end(play)                 # no longer shared with it
         raise
@@ -942,7 +972,8 @@ def by_key(h: Any, route: str, method: str) -> bool:
     head = method == "HEAD"
     if play.how == st.FILE:
         if name == "file":
-            serve(h, it, head)
+            with api.home.media_traffic.reading(h, owner, "library"):
+                serve(h, it, head)
         else:
             _file_subtitles(h, play, name, head)
         return True
@@ -959,8 +990,9 @@ def by_key(h: Any, route: str, method: str) -> bool:
                              headers={"Retry-After": str(st.STARTING_RETRY_S)})
         raise _api_error(404, "not_found", "not made yet")
     from . import server_rec
-    server_rec.serve_file(h, _HlsFile(path), head,
-                          ctype=st.TYPES.get(name, st.SEGMENT_TYPE))
+    with api.home.media_traffic.reading(h, owner, "library"):
+        server_rec.serve_file(h, _HlsFile(path), head,
+                              ctype=st.TYPES.get(name, st.SEGMENT_TYPE))
     return True
 
 
@@ -1250,6 +1282,9 @@ def drop_point(api: Any, dev: Any, iid: str) -> None:
 def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
     """The library's routes for handler *h*."""
     first, _, rest = route.partition("/")
+    if first == "music":
+        from . import server_music
+        return server_music.answer(h, rest, method, dev, q)
     if first != "library":
         return False
     api = h.api
@@ -1281,7 +1316,8 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     elif len(bits) == 3 and bits[0] == "items" and bits[2] == "file":
         h._only(method, "GET", "HEAD")
         _shelf, it = _item(api, dev, bits[1])
-        serve(h, it, method == "HEAD")
+        with api.home.media_traffic.reading(h, dev, "library"):
+            serve(h, it, method == "HEAD")
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
         h._only(method, "GET", "HEAD")
         poster(h, bits[0], bits[1], method, dev)

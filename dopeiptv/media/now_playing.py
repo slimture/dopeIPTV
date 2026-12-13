@@ -26,6 +26,7 @@ from ..core.log import log
 from ..core.lyrics import Lyrics
 from ..i18n import tr
 from ..ui.theme import P, tinted
+from .song_controls import SongControls
 
 
 @dataclass
@@ -41,6 +42,7 @@ class NowPlaying:
     coming: str = ""
     words: Lyrics | None = None
     following: tuple[str, ...] = ()
+    music: bool = False
 
 
 def _font(size: float, bold: bool = False) -> QFont:
@@ -68,6 +70,9 @@ class NowPlayingCard(QWidget):
         self._np: NowPlaying | None = None
         self._line = -1
         self._scaled: tuple | None = None
+        self._tint: QColor | None = None
+        self._tint_key = 0
+        self.controls: SongControls | None = None
         self.hide()
 
     @property
@@ -76,15 +81,23 @@ class NowPlayingCard(QWidget):
 
     def show_for(self, np: NowPlaying | None) -> None:
         self._np = np
+        pm = np.art if np and np.music else None
+        key = pm.cacheKey() if pm and not pm.isNull() else 0
+        if key != self._tint_key:
+            self._tint_key = key
+            self._tint = (pm.scaled(1, 1, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                   Qt.TransformationMode.SmoothTransformation)
+                          .toImage().pixelColor(0, 0) if key and pm else None)
         self._line = -1
         self._scaled = None
+        if self.controls is not None:
+            self.controls.hide()
         if np is None:
             self.hide()
             return
         words = [np.title, *np.lines]
         if np.coming:
             words.append(tr("np_next", title=np.coming))
-            words.extend(np.following)
         self.setAccessibleName(" - ".join(w for w in words if w))
         self.update()
 
@@ -104,6 +117,8 @@ class NowPlayingCard(QWidget):
         bg = QColor(P.get("pane") or P.get("bg") or "#101014")
         top = QColor(tinted(P.get("accent") or "#4C8DFF", P.get("pane") or "#101014", 0.10,
                             P.get("text") or "#ffffff")[0])
+        if self._tint is not None:
+            top = QColor(tinted(self._tint.name(), bg.name(), 0.28, P["text"])[0])
         return bg, top, QColor(P.get("text") or "#ffffff"), QColor(P.get("text2") or "#aaaaaa")
 
     def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
@@ -186,7 +201,9 @@ class NowPlayingCard(QWidget):
         p.setPen(muted)
         p.setFont(line_f)
         lh = QFontMetrics(line_f).height()
-        for line in np.lines[:2]:
+        if np.music and h > 125:
+            y += 33
+        for line in (np.lines[1:2] if np.music and h > 125 else np.lines[:2]):
             if not line:
                 continue
             p.drawText(QRect(int(left), int(y), width, lh),
@@ -205,33 +222,66 @@ class NowPlayingCard(QWidget):
             self._paint_words(p, words, QRectF(left, y + 8, width, max(0.0, bottom - y - 8)),
                               line_f, text, muted, align)
 
+    def _stack(self, np):
+        w, h = self.width(), self.height()
+        frac = (0.34 if np.words else 0.43) if np.music else (0.42 if np.words else 0.52)
+        side = min(w * (0.42 if np.logo else 0.72), h * frac)
+        art = QRectF((w - side) / 2, h * (0.10 if np.logo else 0.06), side, side)
+        title_f = _font(min(36, max(18, h * 0.04)), True)
+        y = int(art.bottom() + h * 0.025)
+        return art, title_f, y, QFontMetrics(title_f).height()
+
+    def place_controls(self, player) -> None:
+        np = self.showing
+        w, h = self.width(), self.height()
+        if not np or not np.music or h <= 125 or w < 140:
+            if self.controls:
+                self.controls.hide()
+            return
+        if self.controls is None:
+            self.controls = SongControls(self.parentWidget())
+            self.controls.requested.connect(player.music_requested)
+        elif self.controls.parentWidget() is not self.parentWidget():
+            self.controls.setParent(self.parentWidget())
+        side = w > 1.6 * h or h < 260
+        if side:
+            pad = max(12, int(h * 0.09))
+            y = pad + QFontMetrics(_font(min(26, max(15, h * 0.11)), True)).height() + 4
+            rect = QRect(h, y, w - h - pad, 30)
+        else:
+            _, _, y, th = self._stack(np)
+            margin = max(14, int(w * 0.09))
+            rect = QRect(margin, y + th + 6, w - 2 * margin, h - y - th - 24)
+        self.controls.place(self, rect, not np.words, side, P)
+
     def _paint_stacked(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor) -> None:
         w, h = self.width(), self.height()
         words = np.words if np.words else None
-        side = min(w * (0.42 if np.logo else 0.72), h * (0.42 if words else 0.52))
-        art = QRectF((w - side) / 2, h * (0.10 if np.logo else 0.06), side, side)
+        art, title_f, y, th = self._stack(np)
         self._art(p, np, art)
         width = int(w * 0.8)
         left = (w - width) // 2
         center = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter
-        title_f = _font(min(40, max(18, h * 0.045)), True)
-        line_f = _font(min(26, max(14, h * 0.028)))
-        y = art.bottom() + h * 0.03
+        line_f = _font(min(18 if np.music else 26, max(14, h * 0.028)))
         p.setPen(text)
         p.setFont(title_f)
-        th = QFontMetrics(title_f).height()
         p.drawText(QRect(left, int(y), width, th), int(center), _elided(np.title, title_f, width))
         y += th + 6
         p.setPen(muted)
         p.setFont(line_f)
         lh = QFontMetrics(line_f).height()
-        shown = " · ".join(x for x in np.lines[:2] if x)
+        if np.music:
+            y += 32
+        shown = " · ".join(x for x in (np.lines[1:2] if np.music else np.lines[:2]) if x)
         if shown:
             p.drawText(QRect(left, int(y), width, lh), int(center), _elided(shown, line_f, width))
             y += lh + 4
         bottom = h - h * 0.05
-        if np.following and not words and bottom - y >= 128:
-            self._paint_queue(p, np, text, muted, art, y, bottom)
+        if np.music:
+            if words:
+                y += 45
+                self._paint_words(p, words, QRectF(left, y, width, max(0, bottom - y)),
+                                  line_f, text, muted, Qt.AlignmentFlag.AlignHCenter)
             return
         if np.coming and bottom - y >= lh:
             p.drawText(QRect(left, int(bottom - lh), width, lh), int(center),
@@ -241,32 +291,6 @@ class NowPlayingCard(QWidget):
             self._paint_words(p, words, QRectF(left, y + h * 0.02, width,
                                                max(0.0, bottom - y - h * 0.02)),
                               line_f, text, muted, Qt.AlignmentFlag.AlignHCenter)
-
-    def _paint_queue(self, p: QPainter, np: NowPlaying, text: QColor, muted: QColor,
-                     art: QRectF, top: float, bottom: float) -> None:
-        """A short preview. The full, editable queue stays in Music."""
-        left, width = int(art.left()), int(art.width())
-        font = _font(min(19, max(14, self.height() * 0.022)))
-        row = min(int((bottom - top - 12) / 4), QFontMetrics(font).height() + 12)
-        names = (np.coming, *np.following)
-        y = int((top + bottom - (1 + len(names)) * row) / 2)
-        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        align = Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft
-        flags = int(align | Qt.AlignmentFlag.AlignVCenter)
-        colour = QColor(muted)
-        colour.setAlpha(55)
-        p.fillRect(left, y, width, 1, colour)
-        p.setPen(muted)
-        p.setFont(_font(font.pixelSize() * 0.8, True))
-        p.drawText(QRect(left, y + 3, width, row), flags, tr("music_queue").upper())
-        p.setFont(font)
-        for i, name in enumerate(names, 1):
-            y += row
-            p.setPen(muted)
-            p.drawText(QRect(left, y, width, row), flags, str(i))
-            p.setPen(text if i == 1 else muted)
-            p.drawText(QRect(left if rtl else left + row, y, width - row, row), flags,
-                       _elided(name, font, width - row))
 
     def _paint_words(self, p: QPainter, words: Lyrics, box: QRectF, font: QFont,
                      text: QColor, muted: QColor, align) -> None:
@@ -326,6 +350,9 @@ class NowPlayingMixin:
         if card is None:
             return
         card.setParent(host or self)         # hidden by the move
+        if card.controls is not None:
+            # Even a stopped song must leave the pop-out before it closes.
+            card.controls.setParent(host or self)
         self._np_place()
 
     def _np_picture_seen(self) -> None:
@@ -365,11 +392,16 @@ class NowPlayingMixin:
             after = kids[kids.index(holder) + 1:]
         except ValueError:
             after = []
-        above = next((w for w in after if w is not card), None)
+        card.place_controls(self)
+        above = next((w for w in after if w is not card and w is not card.controls), None)
         if above is not None:
             card.stackUnder(above)
+            if card.controls is not None:
+                card.controls.stackUnder(above)
         else:
             card.raise_()
+            if card.controls is not None:
+                card.controls.raise_()
         if card.isHidden():
             card.show()
 

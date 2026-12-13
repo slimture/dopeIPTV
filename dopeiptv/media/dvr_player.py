@@ -455,7 +455,14 @@ class DvrPlayerMixin:
         except Exception as e:
             log.debug("DVR: the open guard not told: %s", e)
         try:
-            m.play(url)
+            from .embedded import buffer_options, load_with_options
+            options = buffer_options(url)
+            if options:
+                if not load_with_options(m, url, options, plain=False):
+                    raise RuntimeError("this libmpv could not reopen the local buffer privately")
+                self._own_file_options = True
+            else:
+                m.play(url)
         except Exception as e:
             log.warning("DVR: reopening the buffer failed: %s", e)
             return

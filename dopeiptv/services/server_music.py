@@ -1,0 +1,287 @@
+"""Opt-in Music on the paired server (server-api.md §20).
+
+Use the shared folder walk, scoped ids and existing file/HLS delivery.
+No player control, IPTV session, artwork search or viewing history.
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+from typing import Any
+
+from ..core import audiotags, music, music_lists, palette_match, profiles
+from ..core.recording import _inside
+from . import server_library as sl
+from .server_api import ApiError, make_cursor, page_limit, read_cursor, version_of
+
+SORTS = {"artists": ("name", "name_desc"), "playlists": ("name", "name_desc"),
+         "albums": ("artist", "name", "name_desc", "newest", "oldest"),
+         "tracks": ("artist", "name", "name_desc", "newest", "oldest", "album", "longest", "track")}
+Row = dict[str, Any]
+
+
+def enabled(api: Any) -> bool:
+    with api.store.lock:
+        return str(api.store.settings.value(sl.K_MUSIC, "false")) == "true"
+
+
+def mime(ext: str) -> str:
+    types = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+             ".aac": "audio/aac", ".aiff": "audio/aiff", ".wav": "audio/wav",
+             ".opus": "audio/ogg", ".ogg": "audio/ogg"}
+    return types.get(ext) or mimetypes.types_map.get(ext) or "application/octet-stream"
+
+
+def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Track, sl.Item]]:
+    found = []
+    for path in state["audio_paths"]:
+        if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
+            break
+        if not _inside(folder.path, path):
+            continue
+        data = audiotags.probe(path)
+        tags = dict(data.tags)
+        # A disc folder at the root of a share must not disclose its parent.
+        if not tags.get("album") and os.path.normcase(music.album_folder(path)) == os.path.normcase(
+                os.path.dirname(folder.path)):
+            tags["album"] = folder.name
+        song = music.track_of(path, tags, data.length)
+        picture = state.get("dircover", {}).get(os.path.dirname(path), "")
+        iid = shelf.ids.of("t_", sl.path_key(path))
+        found.append((song, sl.Item(iid, path, folder.fid, "song", sl._words(song.title),
+                                    picture=picture)))
+    return found
+
+
+def _cover(iid: str) -> str:
+    return f"/api/v1/music/tracks/{iid}/cover"
+
+
+class Index:
+    """One immutable catalogue per library snapshot. No file names in ids."""
+
+    def __init__(self, ids: sl.LibIds, songs: list[tuple[music.Track, sl.Item]]) -> None:
+        self.files = {it.iid: it for _, it in songs}
+        self.by_local = {music_lists.song_id(it.path): it.iid for it in self.files.values()}
+        self.rows: dict[str, dict[str, Row]] = {k: {} for k in SORTS}
+        tracks = {it.iid: t for t, it in songs}
+        library = music.Library(tracks.values())
+        for person in library.artists:
+            artist = ids.of("ar_", person.key)
+            name = "" if person.name == music.VARIOUS else sl._words(person.name)
+            cover = ""
+            for album in person.albums:
+                aid = ids.of("al_", album.key)
+                album_cover = ""
+                for t in album.tracks:
+                    iid = self.by_local[music_lists.song_id(t.path)]
+                    it = self.files[iid]
+                    album_cover = album_cover or _cover(iid)
+                    self.rows["tracks"][iid] = {
+                        "id": iid, "title": it.title, "artist": sl._words(t.artist) or name,
+                        "artist_id": artist, "album": sl._words(album.title), "album_id": aid,
+                        "disc": t.disc or 1, "track": t.track, "year": int(t.year or 0),
+                        "duration": t.length or 0, "format": it.ext[1:], "cover": _cover(iid)}
+                cover = cover or album_cover
+                self.rows["albums"][aid] = {
+                    "id": aid, "title": sl._words(album.title), "artist": name, "artist_id": artist,
+                    "tracks": len(album.tracks), "year": int(album.year or 0),
+                    "duration": album.length, "cover": album_cover}
+            self.rows["artists"][artist] = {
+                "id": artist, "name": name, "albums": len(person.albums), "tracks": person.tracks, "cover": cover}
+
+
+def _need(api: Any, dev: Any) -> tuple[sl.Shelf, sl.Snapshot]:
+    if not dev or dev.kids or not dev.may("watch") or not enabled(api):
+        raise ApiError(404, "not_found", "music is not shared")
+    shelf, snap, _ = sl._need(api, dev)
+    if snap.music is None:
+        raise ApiError(503, "starting", "reading the music folders", headers={"Retry-After": "2"})
+    return shelf, snap
+
+
+def item(api: Any, dev: Any, iid: str) -> sl.Item:
+    _, snap = _need(api, dev)
+    return _item(snap, iid)
+
+
+def _item(snap: sl.Snapshot, iid: str) -> sl.Item:
+    it = snap.music.files.get(iid)
+    folder = snap.folder(it.fid) if it else None
+    if not it or not folder or not _inside(folder.path, it.path):
+        raise ApiError(404, "not_found", "no such song")
+    return it
+
+
+def _lists(ids: sl.LibIds, index: Index, pid: str,
+           data: dict[str, list[str]]) -> tuple[dict[str, Row], dict[str, list[str]]]:
+    rows: dict[str, Row] = {}
+    tracks: dict[str, list[str]] = {}
+    for name, keys in data.items():
+        if not all(key in index.by_local for key in keys):
+            continue
+        lid = ids.of("ml_", pid + "\0" + name)
+        songs = [index.by_local[k] for k in keys]
+        rows[lid] = {"id": lid, "name": name, "tracks": len(keys), "revision": version_of([lid, *songs]),
+                     "cover": _cover(songs[0]) if songs else None}
+        tracks[lid] = songs
+    return rows, tracks
+
+
+def playlists(shelf: sl.Shelf, index: Index, dev: Any, method: str = "GET",
+              lid: str = "", body: Any = None) -> Any:
+    from .server_continue import _must_viewer
+    api = shelf.api
+    profile = _must_viewer(api, dev)
+    key = profiles.stored_key(music_lists.LISTS, profile.id)
+    with api.store.lock, music_lists.LOCK:
+        settings = profiles.raw(api.store.settings)
+        data = music_lists.read(settings.value(key, "{}"))
+        rows, songs = _lists(shelf.ids, index, profile.id, data)
+        if method == "GET":
+            return rows, songs
+        if not isinstance(body, dict):
+            raise ApiError(422, "invalid", "a playlist is a JSON object")
+        if lid:
+            if lid not in rows:
+                raise ApiError(404, "not_found", "no such playlist")
+            if body.get("revision") != rows[lid]["revision"]:
+                raise ApiError(409, "changed", "read the playlist again")
+            del data[rows[lid]["name"]]
+        result: Row = {"deleted": lid}
+        if method != "DELETE":
+            name = sl._words(body.get("name"), 101)
+            tracks = body.get("tracks")
+            if (not name or len(name) > 100 or not isinstance(tracks, list)
+                    or len(tracks) > 2000 or not all(isinstance(t, str) for t in tracks)
+                    or len(set(tracks)) != len(tracks)):
+                raise ApiError(422, "invalid", "a name and up to 2000 distinct tracks")
+            if not all(t in index.files for t in tracks):
+                raise ApiError(404, "not_found", "no such song")
+            if any(k.casefold() == name.casefold() for k in data):
+                raise ApiError(409, "exists", "choose another name")
+            data[name] = [music_lists.song_id(index.files[t].path) for t in tracks]
+            new, _ = _lists(shelf.ids, index, profile.id, {name: data[name]})
+            result = next(iter(new.values()))
+        raw = json.dumps(data, ensure_ascii=False)
+        if method != "DELETE" and (len(data) > 500 or len(raw.encode()) > 4 << 20):
+            raise ApiError(413, "too_large", "too many playlists")
+        settings.setValue(key, raw)
+        settings.sync()
+        return result
+
+
+def listing(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, kind: str, q: dict[str, str]) -> Row:
+    index: Index = snap.music
+    allowed = {"artist"} if kind == "albums" else (
+        {"artist", "album", "playlist"} if kind == "tracks" else set())
+    filters = set(q) - {"q", "sort", "limit", "cursor"}
+    if not filters <= allowed or len(filters) > 1:
+        raise ApiError(422, "invalid", "choose one filter")
+    mode = next(iter(filters), "")
+    wanted = q.get(mode, "")
+    order = q.get("sort", "" if mode == "playlist" else (
+        "track" if mode == "album" else SORTS[kind][0]))
+    rows = list(index.rows[kind].values())
+    revision = ""
+    if kind == "playlists" or mode == "playlist":
+        lists, songs = playlists(shelf, index, dev)
+        if mode:
+            if wanted not in songs:
+                raise ApiError(404, "not_found", "no such playlist")
+            rows = [index.rows[kind][iid] for iid in songs[wanted]]
+            revision = lists[wanted]["revision"]
+        else:
+            rows = list(lists.values())
+            revision = version_of([r["revision"] for r in rows])
+    elif mode:
+        if wanted not in index.rows[mode + "s"]:
+            raise ApiError(404, "not_found", "no such album or artist")
+        rows = [r for r in rows if r[mode + "_id"] == wanted]
+    words = palette_match.words(q.get("q", ""))
+    if words:
+        def matches(row: Row) -> bool:
+            text = palette_match.fold(" ".join(row.get(k, "") for k in
+                                                ("title", "name", "artist", "album")))
+            return all(w in text for w in words)
+        rows = [r for r in rows if matches(r)]
+    if order not in SORTS[kind] and not (mode == "playlist" and not order):
+        raise ApiError(422, "invalid", "unknown music order")
+    if order in ("name", "name_desc"):
+        rows.sort(key=lambda r: music.sort_key(r.get("name", r.get("title", ""))),
+                  reverse=order == "name_desc")
+    elif order in ("newest", "oldest"):
+        rows.sort(key=lambda r: (not r["year"], -r["year"] if order == "newest" else r["year"]))
+    elif order == "artist" and kind == "tracks":
+        rows.sort(key=lambda r: music.Library.artist_sort(r["artist"]))
+    elif order == "album":
+        rows.sort(key=lambda r: music.sort_key(r["album"]))
+    elif order == "longest":
+        rows.sort(key=lambda r: -r["duration"])
+    elif order == "track":
+        rows.sort(key=lambda r: (r["disc"], r["track"] or 99999))
+    version = version_of([snap.version, revision, kind, mode, wanted, order, *words])
+    start = read_cursor(q.get("cursor"), version)
+    end = start + page_limit(q)
+    return {"items": rows[start:end], "total": len(rows), "walking": snap.walking,
+            "next": make_cursor(version, end) if end < len(rows) else None}
+
+
+def _play(h: Any, dev: Any, it: sl.Item, index: Index) -> None:
+    from ..core.num import number
+    from . import server_transcode as st
+    from .server_api import PREFIX
+    body = h._read_body()
+    can = body.get("can") if isinstance(body, dict) else None
+    if not isinstance(can, list) or len(can) > st.CAN_MAX or not all(isinstance(x, str) for x in can):
+        raise ApiError(422, "invalid", "can is a list of supported extensions")
+    start = number(body.get("start"), 0.0, lo=0.0, hi=st.START_MAX)
+    direct = it.ext[1:] in can
+    play, key = st.plays_of(h.api).begin(
+        dev, it.iid, it.path, frozenset() if direct else frozenset({"aac"}),
+        float(start or 0), audio_only=True, duration=index.rows["tracks"][it.iid]["duration"])
+    out = st.view(play)
+    tail = "file" if direct else "index.m3u8"
+    out["url"] = f"{PREFIX}library/play/{play.id}/{key}/{tail}"
+    h._send(201, out)
+
+
+def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
+    h._need(dev, "watch")
+    shelf, snap = _need(h.api, dev)
+    bits = rest.split("/")
+    if rest in SORTS and method == "GET":
+        h._send(200, listing(shelf, snap, dev, rest, q))
+    elif bits[0] == "playlists" and len(bits) in (1, 2) and bits[-1]:
+        if len(bits) == 1:
+            h._only(method, "POST")
+        else:
+            h._only(method, "PUT", "DELETE")
+        out = playlists(shelf, snap.music, dev, method, bits[-1] if len(bits) == 2 else "",
+                        q if method == "DELETE" else h._read_body())
+        h._send(201 if method == "POST" else 200, out)
+    elif len(bits) == 3 and bits[0] == "tracks":
+        it = _item(snap, bits[1])
+        if bits[2] == "play":
+            h._only(method, "POST")
+            _play(h, dev, it, snap.music)
+        elif bits[2] == "file":
+            h._only(method, "GET", "HEAD")
+            with h.api.home.media_traffic.reading(h, dev, "library"):
+                sl.serve(h, it, method == "HEAD")
+        elif bits[2] == "cover":
+            from . import server_lineup
+            h._only(method, "GET", "HEAD")
+            data = sl.poster_bytes(shelf, snap.folder(it.fid), it.picture) if it.picture else None
+            if data is None:
+                raw = audiotags.cover_bytes(it.path)
+                data = server_lineup.to_picture(raw, sl.POSTER_SIDE, "JPEG") if raw else None
+            if not data:
+                raise ApiError(404, "not_found", "no cover")
+            server_lineup.serve_png(h, data, method, "image/jpeg")
+        else:
+            return False
+    else:
+        return False
+    return True

@@ -2359,6 +2359,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         resumed later. Positions near the very start or end are dropped."""
         # A podcast episode keeps its place in the podcasts' own store.
         self._podcast_save_position()
+        if getattr(self, "_hs_movie_follow", ()):
+            self._hs_movie_save()
         if not (self.player and self.player.current_url and self._playing_key
                 and self._playing_group in ("vod", "episode", "rec",
                                             "local")):

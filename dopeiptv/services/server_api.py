@@ -1197,6 +1197,10 @@ class ApiServer:
             out["server"].update(version=__version__, kind=self.home.mark)
             from .server_rec import CAPABILITIES as REC_CAPABILITIES
             caps = [*self.capabilities(), *REC_CAPABILITIES]
+            if "library" in caps and not dev.kids:
+                from . import server_music
+                if server_music.enabled(self):
+                    caps.append("music")
             if not dev.may("record"):
                 # A watch-only device hears no word of recording (the
                 # events carry the recordings' too).
@@ -1757,6 +1761,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
     @property
     def api(self) -> ApiServer:
         return self.server.api
+
+    @property
+    def media_traffic(self) -> Any:
+        return self.api.home.media_traffic
 
     # -- answers -----------------------------------------------------------------------------
     def _send(self, status: int, obj: Any, headers: dict[str, str] | None = None,

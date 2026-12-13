@@ -427,7 +427,7 @@ SETTINGS_ALLOW_PREFIX = ("nav_color_", "nav_bg_")
 SETTINGS_DENY = frozenset({
     "window_geometry", "splitter_state", "docked_video_height",
     "mv_geometry", "popout_geometry", "recordings_dir", "local_dirs",
-    "local_open_dir", "playlists", "active_playlist", "server", "username",
+    "local_open_dir", "music_lists", "playlists", "active_playlist", "server", "username",
     "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "volume",
     "live_rewind_space_gb", "cast_pause_gb", "recording_jobs", "cast_devices",
     "cast_last_device",
@@ -466,6 +466,9 @@ SETTINGS_DENY = frozenset({
     # (services/server_library.KEYS) - its own paths, its own yes.
     "nerd_server_library",
     "nerd_server_library_folders",
+    "nerd_server_library_music",
+    "nerd_server_library_convert",
+    "nerd_server_library_remux",
     # Whether the server starts with this computer: what the desktop's
     # Background portal said here (core/server_autostart.py) - another
     # computer's desktop never said it.

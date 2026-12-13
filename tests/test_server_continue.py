@@ -162,6 +162,36 @@ def test_a_kids_device_watches_as_its_own_profile_alone(kept):
     assert _call(api, token, "DELETE", "/api/v1/viewer")[0] == 403
 
 
+def test_joined_buffer_saves_only_the_visible_title_for_the_chosen_profile(kept):
+    from types import SimpleNamespace
+
+    api, resume = kept
+    host = api.home.host
+    key = "m_" + "a" * 24
+    path = "/api/v1/host/media/" + key + "/position"
+    host.win = SimpleNamespace(_server_movie=SimpleNamespace(ident=key, size=8192, fmt="mp4"))
+    state = {"kind": "film", "source": "p1", "stream": "1", "private": False,
+             "position": 321, "buffer": key}
+    host.host_now = lambda: {"window": True, "playing": state}
+    token, _ = _pair(api, "watch")
+    kid, _ = _pair(api, "watch", kids=True)
+    body = {"position": 145, "length": 1900}
+    assert _call(api, kid, "PUT", path, body)[0] == 404
+    assert _call(api, token, "PUT", path, body)[0] == 409
+    assert _call(api, token, "PUT", "/api/v1/viewer", {"profile": "me"})[0] == 200
+    assert _call(api, token, "PUT", path, dict(body, position=-1))[0] == 422
+    assert _call(api, token, "PUT", path, body)[2] == {"kept": True}
+    assert ResumeStore(PinnedSettings(resume, "me"), "p1").saved_position("1", "movie") == 145
+    assert state["position"] == 321
+    state.update(kind="episode", stream="100", series="10")
+    assert _call(api, token, "PUT", path, body)[2] == {"kept": True}
+    assert ResumeStore(PinnedSettings(resume, "me"), "p1").saved_position("100", "episode") == 145
+    state["private"] = True
+    assert _call(api, token, "PUT", path, body)[0] == 404
+    state.update(private=False, buffer="m_" + "b" * 24)
+    assert _call(api, token, "PUT", path, body)[0] == 404
+
+
 def test_a_stored_choice_is_read_as_from_outside():
     base = {"id": "d_" + "a" * 16, "name": "TV", "kind": "apple-tv", "scopes": ["watch"],
             "kids": False, "token_sha256": "b" * 64, "created": 1, "seen": ""}

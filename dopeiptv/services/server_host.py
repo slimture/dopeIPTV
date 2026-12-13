@@ -265,10 +265,22 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     watch = watch_of(api)
     if rest.startswith("media/"):
         from . import server_movie
-        h._only(method, "GET", "HEAD")
         h._need(dev, "watch")
-        ident = rest[6:]
+        ident, _, part = rest[6:].partition("/")
         movie = getattr(getattr(api.home.host, "win", None), "_server_movie", None)
+        if part == "position":
+            from . import server_continue
+            h._only(method, "PUT")
+            body = h._read_body()
+            media = view(api, dev, *watch.now()).get("media") or {}
+            if (movie is None or movie.ident != ident or not server_movie.FILE_ID.fullmatch(ident)
+                    or media.get("id") != ident):
+                raise _api_error(404, "not_found", "no such playback")
+            h._send(200, server_continue.report_buffer(api, dev, media, body))
+            return True
+        if rest[6:] != ident:
+            raise _api_error(404, "not_found", "no such playback")
+        h._only(method, "GET", "HEAD")
 
         def current(device: Any) -> bool:
             if not api.running or movie is None or movie.ident != ident:
@@ -281,7 +293,8 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
 
         if movie is None or not server_movie.FILE_ID.fullmatch(ident) or not current(dev):
             raise _api_error(404, "not_found", "no such playback")
-        server_movie.serve(h, dev, movie, method, current)
+        with api.home.media_traffic.reading(h, dev, "movie"):
+            server_movie.serve(h, dev, movie, method, current)
         return True
     if not rest:
         h._only(method, "GET")

@@ -80,6 +80,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
@@ -162,6 +163,7 @@ class Viewer:
     # Only viewers that explicitly joined it give way when it changes.
     broadcast: str = ""
     follow: str = ""
+    kind: str = ""
 
 
 @dataclass(eq=False)
@@ -223,6 +225,59 @@ class Held:
     device: str = ""
     device_id: str = ""
     private: bool = False
+    kind: str = ""
+
+
+class MediaTraffic:
+    """Media payload sent to clients since this server started. A single
+    counter, with no address, title or device history. Never hold a lock
+    across a socket write, or take the pool lock on the streaming path."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._sent = 0
+        self._active: dict[int, dict[str, Any]] = {}
+
+    def add(self, handler: Any, n: int) -> None:
+        with self._lock:
+            self._sent += n
+            row = self._active.get(id(handler))
+            if row is not None:
+                row["bytes"] += n
+
+    def sent(self) -> int:
+        with self._lock:
+            return self._sent
+
+    @contextmanager
+    def reading(self, handler: Any, dev: Any, kind: str) -> Iterator[None]:
+        """File responses outside the tuner pool. No title, path or credentials."""
+        key = id(handler)
+        row = {"type": kind, "client": str(handler.client_address[0]),
+               "device": dev.name, "kind": dev.kind, "bytes": 0, "start": time.monotonic()}
+        with self._lock:
+            self._active[key] = row
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active.pop(key, None)
+
+    def readers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            result = [dict(row) for row in self._active.values()]
+        now = time.monotonic()
+        for row in result:
+            row["since"] = round(now - row.pop("start"))
+        return result
+
+
+def write_media(handler: Any, data: bytes) -> None:
+    """Both the paired API and the tuner write complete chunks or raise."""
+    handler.wfile.write(data)
+    counter = getattr(handler, "media_traffic", None)
+    if counter is not None:
+        counter.add(handler, len(data))
 
 
 def channel_key(source: str, stream: str) -> str:
@@ -1386,8 +1441,9 @@ class Restreamer:
                     "shared": shared, "since": round(now - ch.opened),
                     "idle": not ch.viewers and not shared,
                     "viewers": [{"client": v.client, "since": round(now - v.since),
-                                 "mb": round(v.sent / 1e6, 1),
-                                 **({"device": v.device} if v.device else {})}
+                                 "mb": round(v.sent / 1e6, 1), "bytes": v.sent,
+                                 "kind": v.kind if not hidden else "",
+                                 **({"device": v.device} if v.device and not hidden else {})}
                                 for v in ch.viewers]})
             for h in self._helds():
                 chans.append({
@@ -1396,8 +1452,9 @@ class Restreamer:
                     "connections": 1, "shared": False, "idle": False,
                     "since": round(now - h.opened),
                     "viewers": [{"client": h.client, "since": round(now - h.opened),
-                                 "mb": round(h.sent / 1e6, 1),
-                                 **({"device": h.device} if h.device else {})}]})
+                                 "mb": round(h.sent / 1e6, 1), "bytes": h.sent,
+                                 "kind": h.kind if not h.private else "",
+                                 **({"device": h.device} if h.device and not h.private else {})}]})
             return {"in_use": self._count(), "tuners": self._total(), "channels": chans}
 
     def holders(self, source: str | None) -> list[dict[str, Any]]:

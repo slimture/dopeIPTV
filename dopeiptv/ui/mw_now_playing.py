@@ -161,7 +161,8 @@ class _NowPlayingMixin:
             self._np_fetch(icon, self._np_gen)
         coming = self._np_upcoming()
         return NowPlaying(str(item.get("_title") or title), [artist, album], art=art,
-                          coming=coming[0] if coming else "", following=coming[1:])
+                          coming=coming[0] if coming else "", following=coming[1:],
+                          music=bool(kind == "local" and item.get("_music")))
 
     def _np_cached(self, icon) -> QPixmap | None:
         if not isinstance(icon, str) or not icon:
@@ -195,8 +196,7 @@ class _NowPlayingMixin:
         i = getattr(self, "_track_index", -1)
         if not -1 <= i < len(q):
             return ()
-        return tuple(str(name) for it in q[i + 1:i + 4]
-                     if (name := it.get("_title") or it.get("name")))
+        return tuple(str(it.get("_title") or it.get("name") or "♪") for it in q[i + 1:])
 
     def _np_read_song(self, path: str, gen: int) -> None:
         """The song's own tags, cover and words, read on the pool."""

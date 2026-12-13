@@ -1226,6 +1226,22 @@ stale id returns 404. Restrict seeking to contiguous cached data. For MKV,
 `indexed: true` means the tail is available for a cue lookup. Otherwise
 build the index while reading.
 
+For a playable provider buffer the optional `media.source`, `media.stream`
+and `media.series` are catalogue identifiers (the series is empty for a
+film). Use these for the viewer's own resume point only in the matching
+source and profile. Never persist the temporary buffer id or its URL.
+Desktop checks activity once a second after an explicit join. A new
+authorised `m_` id starts the new film or episode at the host's position.
+Position changes on the same id leave the viewer's own controls alone.
+A short gap while loading another title is normal. Stop, changing profile,
+or choosing another play cancels the follow.
+
+`PUT /api/v1/host/media/<id>/position` accepts the same position and
+length in seconds as a file session. It requires a chosen viewer and
+the current visible provider buffer. It updates that profile's Continue
+watching without opening a session or seeking the host. A stale buffer
+is a 404. The client never supplies the source, title or profile here.
+
 #### Live channels
 
 - `GET /api/v1/host` (`watch`):
@@ -1262,6 +1278,13 @@ build the index while reading.
   busy, the observer skips that reading. A direct request receives a
   temporary 503. Only a server running without a window reports
   `window: false` on a successful read.
+
+  After an explicit Join, remember the last shared channel by server,
+  source and stream. A change can arrive with `shared: false` followed
+  by `shared: true` for the same new channel. Keep the switch pending
+  until the channel can be shared. Re-read `GET /api/v1/host` on
+  reconnect. A temporary 503 does not mean the host has stopped.
+  Cancel following on local Stop, changing profile or a different play.
 - `POST /api/v1/host/play` `{"source", "stream", "answers"?}` (`control`):
   the window plays that channel through its own path, as the phone remote
   plays one - the lists' hidden and locked categories, a kids profile's
@@ -2682,7 +2705,7 @@ them in.
   (`core/library.py`: a file with an episode tag in its show's series, one
   with a year or a release tag a film, the rest a video in a collection
   under its top folder), the pictures and NFO files beside them, nothing
-  else of the folder. Music is the music player's (step 3).
+  else of the folder. Music requires separate opt-in (section 20).
 - Each folder is walked on a thread of its own, a slice at a time, hidden
   folders and a NAS's housekeeping left out, links never followed, at most
   50 000 folders and 20 000 files a folder; again every half hour, when the
@@ -2785,8 +2808,10 @@ TV - asks for a play:
   made yet is not waited for (`404`; the EVENT playlist lists only what is
   made). `404` otherwise means the play is gone; a play whose conversion
   failed answers `502 convert_failed` (`disk_full` when the disk filled
-  meanwhile). At most one conversion and
-  two remuxes run at once (`503` with `Retry-After: 30` beyond); none starts,
+  meanwhile). The server defaults to one conversion and two remuxes at
+  once. Each limit is adjustable from 1 to 16 on the server computer.
+  Excess jobs receive `503` with `Retry-After: 30`. Existing jobs finish
+  when a limit is lowered. Direct reads use no slots. No conversion starts,
   and a running one stops, when the cache's disk has less than 2 GB free
   (`507`).
 - ffmpeg is the app's own, started with an argument list, reading the file
@@ -2914,6 +2939,11 @@ Client contract for the optional v1 extension. A client must discover it
 at runtime. A nightly number, the presence of video files and a server
 with a window do not imply music support.
 
+[Example responses](music-examples.json) from a four-track test album
+include artist, album, track and playlist pages, the ordered songs of
+one playlist, and both forms of the play response. The play ids and keys
+are placeholders.
+
 ### 20.1 Discovery and access
 
 Look for the exact string `music` in the authenticated
@@ -2983,8 +3013,8 @@ is needed on the client.
   For `how:"hls"`, use the returned playlist URL and `start` offset,
   seek inside the available timeline or request another play with the
   desired absolute `start`. The latter replaces the previous play.
-  Conversion uses the server's conversion quota. A missing converter or
-  an unreadable format may return 415. Respect 503 and Retry-After.
+  Conversion uses the server's conversion quota. A missing converter returns
+  501, an unreadable format may return 415. Respect 503 and Retry-After.
 - Use only the returned keyed path under `/api/v1/library/play/` on
   the same pinned server. Its key authorizes media requests **without**
   the bearer token. Keep that key in memory. Use the bearer token for

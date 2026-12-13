@@ -447,6 +447,17 @@ def _option_value(value: str) -> str:
     return f"%{len(text.encode('utf-8', 'surrogatepass'))}%{text}"
 
 
+def buffer_options(url: str) -> dict[str, str]:
+    """Keep the player's own keyed loopback reads off FFmpeg's environment
+    proxy. Never change the proxy of the upstream or a web playlist."""
+    if os.environ.get("http_proxy") and re.fullmatch(
+            r"http://127\.0\.0\.1:\d+/(?:[A-Za-z0-9_-]{24}/(?:live|s/\d+)\.ts"
+            r"|[A-Za-z0-9_-]{32}/(?:w_[0-9a-f]{20}\.ts|[rl]_[0-9a-f]{20}\.[a-z0-9]{2,4}"
+            r"|m_[0-9a-f]{24}\.(?:mp4|mkv)(?:\?indexed=1)?))", url):
+        return {"stream-lavf-o": "http_proxy="}
+    return {}
+
+
 def load_with_options(m, url: str, options: dict[str, str], plain: bool = True) -> bool:
     """loadfile with options for this file alone. mpv 0.38 put an index
     before the options, and python-mpv's loadfile follows the libmpv only in
@@ -562,6 +573,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     #: The bar's cast button: what plays, to a TV (the window opens its cast
     #: window).
     cast_requested = pyqtSignal()
+    music_requested = pyqtSignal(str, int)
     popout_context_menu = pyqtSignal(object)
     docked_context_menu = pyqtSignal(object)   # right-click on the docked video
     stopped = pyqtSignal()
@@ -2546,12 +2558,20 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_hook(m)
         self._ld_begin(title, loading_art)
         rtsp_opts = {} if web or source else rtsp_file_options(url)
-        self._joined_movie = bool(not source and not web and re.fullmatch(
-            r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{32}/m_[0-9a-f]{24}\.(mp4|mkv)(?:\?indexed=1)?", url))
+        local_movie = not web and bool(re.fullmatch(
+            r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{32}/m_[0-9a-f]{24}\.(mp4|mkv)(?:\?indexed=1)?",
+            opened))
+        self._joined_movie = not source and local_movie
+        local_opts = {} if web else buffer_options(opened)
         if self._joined_movie and url.endswith(".mkv"):
             # The file's final cues may be outside the host's read window.
             # Build the index as clusters arrive, for this file alone.
-            self._own_file_options = load_with_options(m, opened, {"index": "recreate"})
+            local_opts["index"] = "recreate"
+        if local_opts:
+            private = "stream-lavf-o" in local_opts
+            self._own_file_options = load_with_options(m, opened, local_opts, plain=not private)
+            if private and not self._own_file_options:
+                raise RuntimeError("this libmpv could not open the local buffer privately")
         elif web:
             # A picture with its sound apart is never played alone: a libmpv
             # that takes no options for a file opens neither, and the window

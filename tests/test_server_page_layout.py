@@ -20,7 +20,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 900, height: 900 } });
-  await p.goto('file://' + process.argv[2]);
+  await p.setContent(require("node:fs").readFileSync(process.argv[2], "utf8"));
   const got = await p.evaluate(() => {
     const box = document.getElementById('sources');
     for (const n of ['Pirat', 'Pappa', 'Jellyfin test']) {
@@ -36,6 +36,20 @@ const { chromium } = require('playwright');
     const what = box.parentElement.querySelector('.what');
     const w = what.getBoundingClientRect(), s = box.getBoundingClientRect();
     return {height: w.height, gap: s.top - w.bottom};
+  });
+  await p.setViewportSize({width: 350, height: 800});
+  got.view = await p.evaluate(() => {
+    const app = document.getElementById('app');
+    app.hidden = false;
+    showStatus({in_use: 1, tuners: 1, sent_bytes: 2400000000000, addresses: {},
+      channels: [{name:"SVT2", source:"Home", state:"streaming", since:240, shared:true, viewers:[
+        {device:"My <img> phone", kind:"phone", since:240, client:"192.0.2.2", bytes:1200000000},
+        {device:"Mac", kind:"desktop", since:240, client:"2001:db8::1", bytes:100000000}]}],
+      readers:[{device:"Tablet", kind:"tablet", type:"library", client:"192.0.2.3", since:1, bytes:1}]});
+    const watch = document.getElementById("watch");
+    return {text:watch.textContent, count:watch.querySelectorAll(".viewer").length,
+      safe:!watch.querySelector("img"), total:document.getElementById("sentTotal").textContent,
+      fits:watch.scrollWidth <= watch.clientWidth};
   });
   process.stdout.write(JSON.stringify(got));
   await b.close();
@@ -76,3 +90,7 @@ def test_a_stacked_setting_keeps_its_words_as_tall_as_they_are(tmp_path):
     got = json.loads(r.stdout)
     assert got["height"] < 80, got
     assert 0 <= got["gap"] < 30, got
+    view = got["view"]
+    assert view["count"] == 3 and view["safe"] and view["fits"], view
+    assert "My <img> phone" in view["text"] and "Mac" in view["text"]
+    assert "GB" in view["text"] and "100 MB" in view["text"] and "TB" in view["total"]

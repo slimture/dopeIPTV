@@ -39,6 +39,7 @@ def test_the_card_only_while_the_server_runs_and_never_for_kids(app, tmp_path, m
     app.processEvents()
     assert lib.switch.isVisibleTo(page)
     assert not lib.add.isVisibleTo(page), "its folders once it is on"
+    assert not any(step.isVisibleTo(page) for step in lib.limits.values())
     shell.close()
     _page, kids, _l, shell = _card(_ini(tmp_path, "k.ini", **{hs.K_ON: "true"}), kids=True)
     assert kids is None, "a kids profile shares nothing"
@@ -69,6 +70,13 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     assert wrote[sl.K_ON] == "true"
     app.processEvents()
     assert lib.add.isVisibleTo(page)
+    from dopeiptv.services import server_transcode as st
+    assert all(step.isVisibleTo(page) for step in lib.limits.values())
+    assert {k: step.spin.value() for k, step in lib.limits.items()} == st.DEFAULTS
+    lib.limits[st.K_CONVERT].spin.setValue(4)
+    lib.limits[st.K_REMUX].spin.setValue(6)
+    assert lib(put) and not lib(put)
+    assert st.job_limit(settings, st.K_CONVERT) == 4 and st.job_limit(settings, st.K_REMUX) == 6
     assert lib.state.text() == i18n.tr("srv_lib_none")
     assert not lib.rows.isVisibleTo(page)
 

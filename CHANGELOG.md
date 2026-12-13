@@ -7,7 +7,27 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ## [Unreleased]
 
+## [2.0.1]
+
+### Fixed
+
+- The desktop follows a joined provider film or episode when the server
+  switches titles and keeps a separate resume point for a matching source.
+  The shared player reads its loopback relay directly even with a proxy.
+- The window's live status remains available while the player is covered.
+  Approving a local browser session no longer activates Settings as its parent.
+- Music starts songs from the beginning and hands the actual playing file
+  to the cast dialog. Returning to Now playing closes unrelated details.
+
 ### Added
+
+- See active clients and media traffic since startup on the server page.
+  Set separate limits for local file conversions and remuxes.
+- Join a compatible provider film or episode in its shared buffer. A paired
+  client can also read library posters from the server.
+- Music has per-profile playlists, sort options and a scrollable upcoming
+  queue. Opt in to music on the paired server for direct files, AAC HLS,
+  local covers and shared playlist edits (server API section 20).
 
 - Your files on the home server keep where each file got to for the
   profile a device watches as - the app's own Local files point, so a film

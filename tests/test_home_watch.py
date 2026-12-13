@@ -919,6 +919,54 @@ os._exit(0)
     assert result
 
 
+def test_movie_follows_only_a_new_provider_buffer_and_keeps_the_viewers_own_place(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                  position=100, fmt="mkv", media_source="host", media_id="42")
+sl.activity = lambda p: sl.Status(channels=(row,) if row else ())
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+def take(url, name, *args, **kw):
+    player.current_url = url
+    started.append((name, kw["start_at"]))
+started = []
+w._start_playback = take
+w._hs_join_channel(paired, row, lambda: True)
+run_jobs()
+assert started == [("The Film", 100)] and w._hs_follow_timer.isActive()
+player.playback_position = lambda: 83
+player.playback_duration = lambda: 3600
+w._hs_account_sources = lambda local: ({"host"}, set())
+w._hs_movie_save()
+assert not w.resume.saved_position("42", "movie")
+w._hs_account_sources = lambda local: ({"host"}, {"host"})
+w._hs_movie_save()
+assert w.resume.saved_position("42", "movie") == 83
+old = row
+for row in (replace(old, position=191), None, replace(old, stream="media", joinable=False),
+            replace(old, stream="l_" + "c"*20)):
+    w._hs_follow_check()
+    run_jobs()
+assert len(started) == 1
+row = replace(old, stream="m_"+"b"*24, media="episode", media_id="72", series_id="5",
+              name="Show", programme="Pilot", position=27)
+w._hs_follow_check()
+run_jobs()
+assert started == [("The Film", 100), ("Show · Pilot", 27)]
+w._hs_movie_save()
+assert w.resume.saved_position("72", "episode") == 83
+row = old
+w._hs_follow_check()
+w._hsw_moot()
+run_jobs()
+assert len(started) == 2 and not w._hs_follow_timer.isActive() and not calls and not joined
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_failed_follow_returns_to_the_visible_card_and_does_not_probe_the_provider(tmp_path_factory):
     result = _child(_PRE + r"""
 def take(item):

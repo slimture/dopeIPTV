@@ -2247,7 +2247,7 @@ class _HomeWatchMixin:
         # the playlist. The next click may precede the idle card refresh.
         self._hs_switch_stamp = None
         self._hs_next_action = None
-        self._hs_controls_clear()
+        self._hs_follow_stop()
         ready, self._hsw_ready = self._hsw_ready, None
         if ready is not None:
             self._hsw_end_soon([ready[2].session])

@@ -101,6 +101,21 @@ def test_open_in_the_browser_asks_at_once_only_about_this_computer_s_browser(win
     assert len(asked) == 2 and theirs in asked[1][0] and "192.168.1.66" in asked[1][1]
 
 
+def test_local_approval_is_independent_of_settings_but_network_review_stays_attached(window, monkeypatch):
+    w, _ = window
+    parents = []
+    monkeypatch.setattr(message_box, "confirm",
+                        lambda parent, *a, **k: parents.append((parent, k["default_yes"])) or False)
+    keys = w._home.page_keys
+    _pressed(w)
+    request, _code = keys.ask("127.0.0.1", here=True)
+    w._server_page_asked()
+    assert keys.wait(request) is None
+    keys.ask("192.168.1.66")
+    w._server_page_review()
+    assert parents == [(None, False), (w, False)]
+
+
 def test_a_device_s_ask_alone_never_pops_a_question(window):
     w, asked = window
     w._home.page_keys.ask("192.168.1.66")

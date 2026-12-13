@@ -59,6 +59,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_follow_timer: QTimer | None = None
     _hs_follow_busy = False
     _hs_follow_context: tuple = ()
+    _hs_movie_follow: tuple = ()
+    _hs_movie_gap = 0.0
 
     def _hs_activity_allowed(self, p: Any) -> bool:
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
@@ -220,21 +222,87 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if row is None or not self._hs_can_join(p, row):
                 self._show_toast(tr("hsw_not_played"), 5000)
                 return
-            try:
-                relay = self._hs_relay_for(p)
-                url = (relay.library_url if row.stream.startswith("l_") else relay.url)(row.stream, row.fmt)
-                if row.fmt == "mkv" and row.stream.startswith("m_") and row.indexed:
-                    url += "?indexed=1"
-            except OSError:
-                self._show_toast(tr("hsw_not_played"), 5000)
-                return
-            if before is not None:
-                before()
-            name = " · ".join(filter(None, (row.name, row.programme)))
-            self._start_playback(url, name, None, None, "recording", record=False,
-                                 start_at=row.position, to_cast=False)
-            self._hs_hold_relay()
+            self._hs_play_media(p, row, before)
 
+        self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
+
+    def _hs_play_media(self, p: Any, row: Any, before: Callable[[], None] | None = None) -> None:
+        """A fresh, authorised snapshot. Never open a provider URL here."""
+        try:
+            relay = self._hs_relay_for(p)
+            url = (relay.library_url if row.stream.startswith("l_") else relay.url)(row.stream, row.fmt)
+            if row.fmt == "mkv" and row.stream.startswith("m_") and row.indexed:
+                url += "?indexed=1"
+        except OSError:
+            self._hs_follow_stop()
+            self._show_toast(tr("hsw_not_played"), 5000)
+            return
+        if before is not None:
+            before()
+        name = " · ".join(filter(None, (row.name, row.programme)))
+        self._start_playback(url, name, None, None, "recording", record=False,
+                             start_at=row.position, to_cast=False)
+        self._hs_hold_relay()
+        if row.stream.startswith("m_") and self.player and self.player.current_url == url:
+            self._hs_follow_stop()
+            self._hs_movie_follow = (p, self._hsw_stamp(), url, row)
+            self._hs_check_account(p)
+            self._hs_follow_poll()
+
+    def _hs_movie_save(self) -> None:
+        """Only a matching Xtream account owns these catalogue ids. Never
+        store the short-lived relay URL or change the server's playhead."""
+        from ..core import privacy
+        p, stamp, url, row = self._hs_movie_follow
+        if (not row.media_id or not self.player or self.player.current_url != url
+                or stamp[1:] != self._hsw_stamp()[1:] or self._hs_paired() != p
+                or privacy.playback_private("recording", None)
+                or row.media_source not in self._hs_account_sources(self._conn_source())[1]):
+            return
+        pos, duration = self.player.playback_position(), self.player.playback_duration()
+        if not (duration > 0 and 0 < pos <= duration):
+            return
+        episode = row.media == "episode"
+        item = {"id" if episode else "stream_id": row.media_id,
+                "container_extension": row.fmt, "name": row.programme or row.name}
+        ctx = {"name": row.name, "series_id": row.series_id} if episode else None
+        self.resume.record("episode" if episode else "vod", row.media_id,
+                           pos, duration, item=item, series_ctx=ctx)
+
+    def _hs_movie_check(self) -> None:
+        """Follow a change of provider buffer, never the host's playhead.
+        A late answer must not take over a different play, even of the same URL."""
+        from ..core import server_link as sl
+        follow = self._hs_movie_follow
+        p, stamp, url, previous = follow
+
+        def current() -> bool:
+            return bool(self._hsw_same(stamp) and follow is self._hs_movie_follow
+                        and self.player and self.player.current_url == url
+                        and self._hs_paired() == p and self._hs_activity_allowed(p))
+
+        if not current():
+            self._hs_follow_stop()
+            return
+        if self._hs_follow_busy or self._offline():
+            return
+
+        def done(st: Any) -> None:
+            self._hs_follow_busy = False
+            if not current() or st is None:
+                return
+            row = next((r for r in st.channels if r.media and r.stream.startswith("m_")), None)
+            if row is None:
+                # The old relay closes before the next file has headers.
+                self._hs_movie_gap = self._hs_movie_gap or time.monotonic()
+                if time.monotonic() - self._hs_movie_gap >= 30:
+                    self._hs_follow_stop()
+                return
+            self._hs_movie_gap = 0.0
+            if row.stream != previous.stream and self._hs_can_join(p, row):
+                self._hs_play_media(p, row)
+
+        self._hs_follow_busy = True
         self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
 
     def _hs_join_holder(self, p: Any, source: str, stream: str) -> None:
@@ -485,6 +553,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hsw_cur.control = False
         self._hs_controls_clear()
         self._hs_follow_context = ()
+        self._hs_movie_follow = ()
+        self._hs_movie_gap = 0.0
         if self._hs_follow_timer is not None:
             self._hs_follow_timer.stop()
 
@@ -493,6 +563,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if live.follow in ("", "live") or live.private:
             return
         self._hs_follow_context = self._hsw_stamp()[1:]  # source client and profile
+        self._hs_follow_poll()
+
+    def _hs_follow_poll(self) -> None:
         if self._hs_follow_timer is None:
             timer = self._hs_follow_timer = QTimer(self)
             timer.setInterval(1000)
@@ -502,6 +575,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_follow_check(self) -> None:
         """Only the chosen broadcast, never a guess based on a device name."""
         from ..core import server_link as sl
+        if self._hs_movie_follow:
+            self._hs_movie_check()
+            return
         live, p = self._hsw_cur, self._hs_paired()
         if (not live or not live.follow or self._hs_follow_context != self._hsw_stamp()[1:]
                 or not p or self._hs_join_source(p) != live.source
