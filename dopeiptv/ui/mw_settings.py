@@ -1164,6 +1164,12 @@ class _SettingsMixin:
         if not index_only and not self._kids_settings_unlock():
             return
         d = QDialog(self)
+        # Mutter can focus this modal child of the active window itself.
+        # A separate xdg-activation request from Qt on show can leave
+        # GNOME's launch spinner running until the token expires.
+        if (QApplication.platformName().startswith("wayland")
+                and "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")):
+            d.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         d.setWindowTitle(tr("settings_title"))
         d.setMinimumSize(860, 600)
         # Sized from the main window, never past it: wide enough for the

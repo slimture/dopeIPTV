@@ -324,6 +324,26 @@ assert s.value("mv_cells") is None, s.value("mv_cells")
 assert not stray, stray
 # Closed: freed a while later.
 assert wait(lambda: sip.isdeleted(kept[0]), 5.0), "a closed Settings window stays"
+
+# Only the GNOME Wayland dialog should skip Qt's activation request.
+# It remains a transient of the main window and can still take focus.
+from unittest.mock import patch
+
+def check_activation(self):
+    self.show()
+    assert self.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating) == skip
+    assert self.windowHandle().transientParent() == w.windowHandle()
+    assert not self.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+    self.hide()
+    return 0
+
+QDialog.exec = check_activation
+for backend, desktop, skip in (("wayland", "ubuntu:GNOME", True),
+                               ("xcb", "GNOME", False), ("wayland", "KDE", False)):
+    with patch.object(QApplication, "platformName", return_value=backend), \
+            patch.dict(os.environ, XDG_CURRENT_DESKTOP=desktop):
+        w.open_settings()
+assert not stray, stray
 print("LAZY_OK", flush=True)
 """
 
