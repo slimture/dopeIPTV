@@ -22,6 +22,13 @@ class _HomeControlsMixin:
         if self.player and self.player.current_url == url:
             self._hs_media_context = (paired, self._hsw_stamp()[1:], url, title, row)
             self._hs_media_sync()
+            # Reconcile a visible Join card immediately. Starting a new
+            # status poll here could race the next playback request.
+            if self._hs_card is not None and self._hs_activity_rows:
+                if self._hs_activity_wanted(paired):
+                    self._hs_activity_draw()
+                else:
+                    self._hs_activity_clear()
 
     def _hs_media_current(self) -> bool:
         if not self._hs_media_context or not self.player:

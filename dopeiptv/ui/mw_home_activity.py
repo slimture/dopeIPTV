@@ -441,9 +441,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
             old = self._hs_activity_rows
             if old:
                 selected = old[self._hs_activity_index]
+                # "live" is shared by every unlabelled broadcast.
+                by_id = selected.follow not in ("", "live")
                 self._hs_activity_index = next((i for i, row in enumerate(rows)
                     if row.source == selected.source and (row.follow == selected.follow
-                    if selected.follow else row.stream == selected.stream)), 0)
+                    if by_id else row.stream == selected.stream)), 0)
             else:
                 self._hs_activity_index = 0
             self._hs_activity_rows = rows
@@ -468,6 +470,16 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_draw(self) -> None:
         from .theme import P
         card, rows = self._hs_card, self._hs_activity_rows
+        # Activity includes our own relay session, even when the server
+        # window is idle. Filter on every draw, including cached replies
+        # from before Play or Join. Other accounts can reuse a channel ID.
+        live = self._hsw_cur
+        if rows and live and self._hsw_owns_player():
+            selected = rows[self._hs_activity_index]
+            rows = tuple(ch for ch in rows if ch.media or
+                         (ch.source, ch.stream) != (live.source, live.stream))
+            self._hs_activity_rows = rows
+            self._hs_activity_index = rows.index(selected) if selected in rows else 0
         if not rows and (not self._hs_activity_online or (self.player and self.player.current_url)):
             card.clear()
             if self._hs_hidden_player:

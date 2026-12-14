@@ -1031,6 +1031,70 @@ os._exit(0)
     assert result
 
 
+def test_join_card_excludes_our_live_stream_on_play_join_and_refresh(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+w.play_live_channel = take
+w._hsw_shown = lambda source, cb: cb({str(k): v for k,v in ROW.items()})
+w._place_entered("tv")
+row = sl.Watching("C1", source="p1", stream="1", viewers=1, follow="live")
+rows = ()
+sl.host_channel = lambda p: None
+sl.activity = lambda p: sl.Status(channels=rows, window_idle=True)
+w._hs_activity_sync()
+card = w._hs_card
+def pump():
+    for _ in range(3):
+        app.processEvents()
+        run_jobs()
+def refresh():
+    w._hs_activity_refresh()
+    pump()
+pump()
+answers["open"] = [opened(1), opened(1), opened(1)]
+start(1)
+pump()
+# The server lists our new session even when nobody else is watching.
+rows = (row,)
+refresh()
+assert w._hsw_owns_player() and card.isHidden() and w._hs_media_bar.isVisible()
+for place in ("films", "series", "tv"):
+    w._place_entered(place)
+    refresh()
+    assert card.isHidden() and w._hs_media_bar.isVisible()
+# Other broadcasts, including the same number on another source, remain.
+rows = (row, replace(row, name="Other", source="p2"), replace(row, name="C2",stream="2"))
+refresh()
+assert card.isVisible() and card.channel.text()=="Other"
+w._hs_activity_step(1)
+assert card.channel.text()=="C2"
+refresh()
+assert card.channel.text()=="C2"
+rows = (row,)
+refresh()
+assert card.isHidden()
+for follow in ("live", "host"):
+    rows = (replace(row, follow=follow, shared=True, version=4),)
+    sl.host_channel = lambda p: rows[0] if rows[0].follow=="host" else None
+    w._hs_media_bar.here.click()
+    refresh()
+    assert not player.current_url and card.isVisible() and card.join.isVisible()
+    card.join.click()
+    pump()
+    assert w._hsw_owns_player() and w._hsw_cur.follow==follow
+    assert card.isHidden() and w._hs_media_bar.isVisible()
+    refresh()
+    assert card.isHidden() and not card.join.isVisible()
+assert len(plays)==3 and not launched
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_join_movie_uses_current_server_position_never_live_or_provider(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

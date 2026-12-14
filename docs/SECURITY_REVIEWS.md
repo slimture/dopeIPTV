@@ -2056,3 +2056,12 @@ protects that playback and the released file session stays closed.
 Tests exercise a delayed movie after a menu command, TV double-click,
 film and episode switches, stale responses, previews, cancellation,
 lost replies, viewer restrictions and the independent file handover.
+
+## December 2026 - desktop Join card during playback
+
+Reviewed the activity card and stream strip. The desktop excludes its
+own active relay by both source and channel ID while it owns the player.
+The filter uses the existing permitted activity response and changes
+neither server admission nor playback rights. No new requests for data,
+credentials, destinations or stored fields. Tests cover Play, Join, Stop
+here, refreshed activity and identical channel IDs on different sources.
