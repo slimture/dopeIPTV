@@ -559,6 +559,78 @@ def _window_mixin():
     return W()
 
 
+def _ended_film(w, ended=True):
+    """The window's player holding a film on its last frame (mpv's
+    keep-open): its address still loaded, its end seen."""
+    w.player.current_url = "http://provider.example/movie/42.mkv"
+    w.player._paused = True
+    w.player._eof_seen = ended
+    w.player.playback_position = lambda: 5400.0
+    w._server_movie = None                  # closed as the film ended
+    w._last_playback = {"kind": "movie", "url": w.player.current_url, "key": "42",
+                        "item": {"stream_id": 42, "name": "The Film"}}
+
+
+def test_a_film_that_played_to_its_end_is_no_longer_what_the_window_plays():
+    """Held on its last frame the film kept the account: every device was
+    told it played, a viewer was refused (409 host_playing) with nothing to
+    join, and an idle start was refused - until someone pressed Stop at the
+    server."""
+    w = _window_mixin()
+    _ended_film(w, ended=False)
+    playing = sh.clean(w._server_do("host_now", {}))["playing"]
+    assert playing["kind"] == "film" and playing["source"] == "p1", "while it plays, it is said"
+    _ended_film(w)
+    assert w._server_do("host_now", {}) == {"window": True, "playing": None}
+    for kind in ("episode", "local", "recording"):
+        w._last_playback["kind"] = kind
+        assert w._server_do("host_now", {})["playing"] is None, kind
+    # A live channel's end is the app's reconnect, never an idle window.
+    w.player._eof_seen = True
+    w._last_playback = {"kind": "live", "item": {"stream_id": 7}}
+    assert sh.clean(w._server_do("host_now", {}))["playing"]["kind"] == "live"
+
+
+def test_an_ended_film_holds_none_of_the_account_s_connections():
+    from dopeiptv.core import connections
+    w = _window_mixin()
+    asked = []
+
+    def uses(free_player=False, free_cell=None):
+        asked.append(free_player)
+        return [] if free_player else [connections.Use("player", "p1", w.player.current_url)]
+    w._conn_uses = uses
+    w._conn_by_account = lambda listed, pid: (listed, pid)
+    _ended_film(w, ended=False)
+    assert w._server_do("app_use", {"pid": "p1"})[0] == 1 and asked == [False]
+    _ended_film(w)
+    assert w._server_do("app_use", {"pid": "p1"}) == (0, []) and asked == [False, True]
+
+
+def test_after_a_film_s_end_a_viewer_is_admitted_and_an_idle_start_is_taken(served):  # noqa: F811
+    from dopeiptv.services import server_sessions
+    _home, api, host, _s = served
+    w = _window_mixin()
+    _ended_film(w, ended=False)
+    box = _window(host, None)
+    host.host_now = lambda: w._server_do("host_now", {})
+    viewer, dev = _device(api, ["watch"])
+    asked = server_sessions.read_ask({"source": "p1", "stream": "1"})
+    sessions = server_sessions.sessions_of(api)
+    with pytest.raises(Exception) as refused:
+        sessions._check_host(dev, asked)
+    assert getattr(refused.value, "code", "") == "host_playing", repr(refused.value)
+    control = Client(api, _device(api, ["watch", "control"])[0])
+    play = {"source": "p1", "stream": "1"}
+    assert control.call("POST", "/api/v1/host/play?if_idle=1", play)[2]["error"]["code"] == "conflict"
+    _ended_film(w)
+    sessions._check_host(dev, asked)            # no longer refused
+    got = Client(api, viewer).call("GET", "/api/v1/host")[2]
+    assert got["window"] is True and got["playing"] is None and "media" not in got
+    assert control.call("POST", "/api/v1/host/play?if_idle=1", play)[0] == 200
+    assert box["played"] == [("p1", "1", None)]
+
+
 def test_the_window_says_what_its_player_plays_and_whether_it_is_private(monkeypatch):
     from dopeiptv.core import privacy
     w = _window_mixin()

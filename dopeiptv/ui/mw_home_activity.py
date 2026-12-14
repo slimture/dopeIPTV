@@ -26,6 +26,9 @@ WINDOW_AGAIN_S = 120.0
 #: Play on the server computer the change it made is not said again there.
 SWITCHED_MS = 4000
 OWN_SAID_S = 10.0
+#: A joined film's own last seconds: the server's window idle within
+#: them reached the end a moment before this computer, it was not stopped.
+ENDING_S = 30.0
 
 
 def _same_title(a: Any, b: Any) -> bool:
@@ -351,6 +354,23 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self.resume.record("episode" if episode else "vod", row.media_id,
                            pos, duration, item=item, series_ctx=ctx)
 
+    def _hs_movie_ending(self) -> bool:
+        """The joined film or episode is in its own last ``ENDING_S``, or
+        held on its last frame: the server's window reaching the end a
+        moment before this computer does is no Stop. The picture is left to
+        end by itself - its watched mark with it - and the follow is kept
+        for what the server plays next."""
+        p = self.player
+        if p is None:
+            return False
+        if getattr(p, "_eof_seen", False):
+            return True
+        try:
+            pos, length = float(p.playback_position()), float(p.playback_duration())
+        except (TypeError, ValueError):
+            return False
+        return length > 0 and 0 <= length - pos <= ENDING_S
+
     def _hs_movie_check(self) -> None:
         """Follow a change of provider buffer or an explicit seek, never clock drift.
         A late answer must not take over a different play, even of the same URL."""
@@ -374,6 +394,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if not current() or self._hs_screen_busy:
                 return
             if row is None:
+                if self._hs_movie_ending():
+                    return      # its own last seconds: left to end by itself
                 self._hs_wait_after_stop(p)
                 return
             if self._hs_movie_failed and row.stream == previous.stream:

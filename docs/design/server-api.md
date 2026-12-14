@@ -1328,6 +1328,13 @@ A successful response with `window: true`, `playing: null` and no
 visible `media` can be a gap while changing titles. Leave the old session,
 close the local reader and wait for the next visible play. Do not retry
 the last URL. A timeout or HTTP 503 leaves the last verified state intact.
+A film, an episode or a file that played to its end is no play either:
+the window holds its last frame, the server says `playing: null` from
+that moment and counts none of the account's connections for it - a
+viewer is admitted and an idle start (`if_idle`) is taken as for an
+empty window. A follower reaches the same end a moment after the window
+does: one in the last 30 seconds of its own title, or at its end, lets
+it end by itself and keeps following what the server plays next.
 Local Stop, changing profile or choosing another play ends the follow
 and cancels pending joins. Use `DELETE /api/v1/sessions/<id>?at_once=1`
 to release a live session on Stop. Other viewers and recordings retain
@@ -1352,7 +1359,8 @@ is a 404. The client never supplies the source, title or profile here.
                "paused": false, "shared": true}}
   ```
 
-  `playing` is null when nothing plays, when it is not a live channel,
+  `playing` is null when nothing plays - a title that played to its end
+  and stands on its last frame plays nothing -, when it is not a live channel,
   when it plays privately (named to nobody, as the holders in 9.2), and
   for a channel not in the asking device's own lineup - a kids device
   hears only of its own lineup's. `shared`: a device that opens a session

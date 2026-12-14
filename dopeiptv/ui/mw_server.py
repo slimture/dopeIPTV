@@ -658,7 +658,7 @@ class _ServerMixin:
         catalogue IDs only. The API checks them for the viewing device."""
         from ..core import privacy
         p = getattr(self, "player", None)
-        if p is None or getattr(p, "current_url", None) is None:
+        if p is None or getattr(p, "current_url", None) is None or self._server_player_ended():
             return {"window": True, "playing": None}
         last = getattr(self, "_last_playback", None) or {}
         item = last.get("item") or {}
@@ -692,6 +692,18 @@ class _ServerMixin:
         return {"window": True, "playing": {
             "kind": "live", "source": pid, "stream": sid, "private": private,
             "paused": paused, "shared": shared}}
+
+    def _server_player_ended(self) -> bool:
+        """The player holds, on its last frame, a film, an episode or a file
+        that played to its end (mpv's keep-open) - never a live channel,
+        whose end is the app's reconnect. Nothing plays then and nothing is
+        read of its account: to a paired device the window is idle, and its
+        connection is free - else an ended film kept the account from every
+        device until someone pressed Stop at the server."""
+        p = getattr(self, "player", None)
+        last = getattr(self, "_last_playback", None) or {}
+        return bool(p is not None and getattr(p, "_eof_seen", False)
+                    and last.get("kind") not in ("live", None))
 
     def _server_media(self, last: dict) -> dict:
         from ..services import server_library as lib
@@ -1059,7 +1071,9 @@ class _ServerMixin:
                      "private": bool(privacy.playing_private() or last.get("private"))}]
         if action == "app_use":
             # By account: another source on the same account counts too.
-            uses, key = self._conn_by_account(self._conn_uses(), pid)
+            # A title that played to its end reads nothing more of it.
+            uses, key = self._conn_by_account(
+                self._conn_uses(free_player=self._server_player_ended()), pid)
             own = connections.own_count(uses, key)
             return own, [u.url for u in uses if u.url and (not u.source or u.source == key)]
         if action == "save":

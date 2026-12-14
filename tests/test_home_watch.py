@@ -2398,6 +2398,68 @@ os._exit(0)
     assert result
 
 
+def test_a_followed_film_reaching_its_end_on_the_server_first_is_left_to_end_here(tmp_path_factory):
+    """The server's window is idle once its film has played to its end -
+    a moment before this computer, which reads its buffer a second behind.
+    That is no Stop: the last seconds are not cut, and the follow is kept
+    for what the server plays next. Idle in the middle of the film is a
+    Stop: the old stream is left and this computer waits."""
+    result = _child(_PRE + r"""
+row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                  position=100, fmt="mkv", media_source="host", media_id="42")
+sl.activity = lambda p: sl.Status(channels=(row,) if row else ())
+sl.host_playback = lambda p: row
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+started, stopped = [], []
+def take(url, name, *args, **kw):
+    player.current_url = url
+    started.append((name, kw["start_at"]))
+w._start_playback = take
+def stop():
+    stopped.append(player.current_url)
+    player.current_url = None
+player.stop = stop
+player.playback_duration = lambda: 3600
+out = {}
+
+def idle_at(position, ended=False):
+    global row
+    row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                      position=100, fmt="mkv", media_source="host", media_id="42")
+    del started[:], stopped[:]
+    w._hs_follow_stop()
+    player.current_url = None
+    player._eof_seen = False
+    w._hs_join_channel(paired, row, lambda: True)
+    run_jobs()
+    assert len(started) == 1 and w._hs_movie_follow, state()
+    player.playback_position = lambda: position
+    player._eof_seen = ended
+    row = None                              # the window: nothing plays
+    w._hs_follow_check()
+    run_jobs()
+    return bool(stopped), bool(w._hs_wait_host)
+
+out["last seconds"] = idle_at(3598)
+out["on its last frame"] = idle_at(3600, ended=True)
+out["the middle"] = idle_at(1200)
+# What the server plays next is followed from the last frame, too.
+idle_at(3600, ended=True)
+row = sl.Watching("Next", stream="m_" + "b"*24, media="film", shared=True,
+                  position=5, fmt="mp4", media_source="host", media_id="43")
+w._hs_follow_check()
+run_jobs()
+out["next"] = started[-1]
+print("RESULT" + json.dumps(out), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result["last seconds"] == [False, False], result
+    assert result["on its last frame"] == [False, False], result
+    assert result["the middle"] == [True, True], result
+    assert result["next"] == ["Next", 5], result
+
+
 def test_failed_follow_returns_to_the_visible_card_and_does_not_probe_the_provider(tmp_path_factory):
     result = _child(_PRE + r"""
 def take(item):

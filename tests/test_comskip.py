@@ -147,7 +147,8 @@ def test_one_at_a_time_held_while_powering_off_and_counted_for_it(tmp_path):
     assert r.busy() == 0 and running == [a], "nothing new while held"
     r.hold(False)
     for _ in range(300):
-        if comskip.known(folder, b):
+        # The marks are written a moment before the runner lets go of the title.
+        if comskip.known(folder, b) and r.busy() == 0:
             break
         time.sleep(0.01)
     assert running == [a, b] and comskip.known(folder, b)
