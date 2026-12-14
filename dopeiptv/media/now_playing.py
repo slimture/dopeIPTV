@@ -47,6 +47,9 @@ class NowPlaying:
     song_key: str = ""
     songs: tuple[SongRow, ...] = ()
     favorites: frozenset[str] = frozenset()
+    #: Whether the song can be starred and put in a playlist here (a song
+    #: of another computer's library cannot).
+    stars: bool = True
 
 
 def _font(size: float, bold: bool = False) -> QFont:

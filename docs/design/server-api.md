@@ -3268,3 +3268,20 @@ Refresh on viewer change, foreground and when opening Favorite songs. Apply
 individual writes, never replace the whole list from a stale client.
 The server desktop reads these changes while music or playlists are open.
 Favorites do not sync playheads or consume IPTV connections.
+
+### 20.6 The desktop app as a client
+
+A desktop paired with a server (13.1) shows the server's music in its own
+Music place, beside the computer's own and never mixed with it
+(core/server_songs.py, ui/mw_music_server.py): **Library** in the left
+column - This computer, Home server · <name>, each with its albums' count
+- only while `music` is among the authenticated info's capabilities, never
+for a child's device or in a kids profile. It reads `GET /status` as the
+place shows and `/albums` and `/tracks` in pages of 500 only once the
+server's library is the one shown; an album is the server's own (its
+`album_id`), a cover the JPEG of `GET /tracks/<id>/cover` kept in the app's
+cache, and a song plays from `GET /tracks/<id>/file` through the app's
+relay on loopback (pinned TLS, byte ranges, the token never in the address
+the player is given). It has no viewer on the server yet, so it uses
+neither 20.4 nor 20.5: no playlists and no stars in the server's library.
+A server that cannot be reached is said nowhere outside that library.

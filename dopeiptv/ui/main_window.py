@@ -2840,6 +2840,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         last = getattr(self, "_last_playback", None)
         if not last:
             return
+        item = last.get("item")
+        if isinstance(item, dict) and item.get("_srv_song"):
+            # A song of the home server's music: its address is the relay's,
+            # made again for each play (mw_music_server) - through the queue.
+            self._track_queue = getattr(self, "_track_queue", None) or [item]
+            at = next((n for n, t in enumerate(self._track_queue)
+                       if t.get("_path") == item.get("_path")), -1)
+            if at < 0:
+                self._track_queue, at = [item], 0
+            self._play_queued(at)
+            return
         # Play after a Stop plays here, as it always has - not on a cast.
         self._start_playback(last["url"], last["title"], last["icon_url"],
                              last["key"], last["kind"], record=False,

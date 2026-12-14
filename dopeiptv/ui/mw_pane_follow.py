@@ -379,7 +379,10 @@ class _PaneFollowMixin:
             queued = queue[i] if not now.on_tv and 0 <= i < len(queue) else {}
             if playing.get("_music") or (queued.get("_music") and queued.get("_path") == now.path):
                 self._clear_pending_jump()
-                self._mu_jump(now.path)
+                # By the name Music knows it by: a file's path, or a server
+                # song's own name - never the relay's address it plays from.
+                self._mu_jump(str(playing.get("_path") or now.path)
+                              if playing.get("_music") else now.path)
                 return
         # Wherever it lands, its card is picked and on screen once the
         # place's rows are in (a folder is read in slices, a list loads).

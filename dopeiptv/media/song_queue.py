@@ -12,10 +12,14 @@ from .seek_slider import _format_time
 
 @dataclass(frozen=True)
 class SongRow:
+    """A coming song: *key* its star's ("" for a song that has none);
+    *mark*: a small picture in the star's place for such a song (where it
+    is from)."""
     artist: str
     seconds: float | None
     key: str
     art: QPixmap | None
+    mark: QPixmap | None = None
 
 
 class ScrollingList(QListView):
@@ -127,4 +131,7 @@ class _Songs(QStyledItemDelegate):
         if row and row.key:
             icon = panel.stars[row.key in panel.favorites]
             icon.paint(painter, _star(rect, rtl).adjusted(10, 10, -10, -10))
+        elif row and row.mark is not None and not row.mark.isNull():
+            box = _star(rect, rtl).adjusted(10, 10, -10, -10)
+            painter.drawPixmap(box, row.mark)
         painter.restore()

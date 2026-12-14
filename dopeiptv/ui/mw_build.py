@@ -34,6 +34,7 @@ from .channel_list import (
 )
 from .media_cards import PlacePage
 from .mw_build_detail import _BuildDetailMixin
+from .mw_music_server import CountedRows
 from .nav_widgets import NavButton, PlacesFold, PlacesLayout, SideRule, SourceAvatar, SourceLabel
 from .theme import P
 from .widgets import HeartButton, WhileShown, _SidebarLogo
@@ -349,6 +350,23 @@ class _BuildMixin(_BuildDetailMixin):
         panel = QVBoxLayout(self._music_panel)
         panel.setContentsMargins(0, 8, 0, 0)
         panel.setSpacing(sl.spacing())
+        # LIBRARY, while the paired home server shares music: this
+        # computer's and the server's, one shown at a time (mw_music_server).
+        self._mu_side_lib_title = QLabel(objectName="SectionLabel")
+        self._mu_side_lib_title.setMinimumWidth(0)
+        self._mu_side_lib_title.hide()
+        panel.addWidget(self._mu_side_lib_title)
+        libs = self._mu_side_libs = QListWidget(objectName="MusicLibraries")
+        libs.setAccessibleName(tr("local_place_library"))
+        libs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setIconSize(QSize(16, 16))
+        libs.setItemDelegate(CountedRows(libs))
+        libs.itemClicked.connect(self._mu_side_lib_pick)
+        libs.itemActivated.connect(self._mu_side_lib_pick)
+        a11y.show_current(libs)
+        libs.hide()
+        panel.addWidget(libs)
         header = QHBoxLayout()
         self._mu_side_title = QLabel(objectName="SectionLabel")
         self._mu_side_title.setMinimumWidth(0)
@@ -370,6 +388,7 @@ class _BuildMixin(_BuildDetailMixin):
         lists.itemActivated.connect(self._mu_side_pick)
         a11y.show_current(lists)
         panel.addWidget(lists, 1)
+        panel.addStretch(0)     # the room, while the playlists are hidden
 
     def _build_categories(self, sl: QVBoxLayout) -> None:
         # The source the lists show, over its categories: its name, its kind

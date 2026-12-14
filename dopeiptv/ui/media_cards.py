@@ -2692,6 +2692,8 @@ class PageHeader(QWidget):
         self._count_full = ""
         self._compact = False
         self._filter_max: dict[int, int] = {}
+        self._badge: QWidget | None = None
+        self._badge_on = False
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -2812,6 +2814,25 @@ class PageHeader(QWidget):
         """Something before the line (the way back), as tall as the line."""
         self._lead.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
 
+    def set_badge(self, w: QWidget | None) -> None:
+        """A small mark on the line right after the name - whose library
+        this is -, put in place by `_fit_line` as the labels are, in the dot's
+        stead; shown only while ``show_badge`` says so and there is room."""
+        self._badge = w
+        if w is not None:
+            w.setParent(self._line)
+            w.hide()
+        self._fit_line()
+
+    def show_badge(self, on: bool) -> None:
+        """The badge shown or not; the line fitted again either way (its
+        words may have changed)."""
+        self._badge_on = bool(on)
+        self._fit_line()
+
+    def badge_shown(self) -> bool:
+        return self._badge is not None and self._badge_on
+
     def set_title(self, text: str) -> None:
         """What the place shows: the category, the folder, the list."""
         self._title_full = text
@@ -2865,6 +2886,8 @@ class PageHeader(QWidget):
                     lab.setText(text)
             for lab in (self.title, self._dot, self.count):
                 lab.hide()
+            if self._badge is not None:
+                self._badge.hide()
             self._give_room(0)
             return
         title = self._title_full if self.show_title else ""
@@ -2876,15 +2899,25 @@ class PageHeader(QWidget):
         tw = fm_t.horizontalAdvance(title) + 2 if title else 0
         cw = fm_c.horizontalAdvance(count) + 2 if count else 0
         dot = fm_c.horizontalAdvance("·") + 2
-        dw = dot + 2 * self.GAP if both else 0
+        # A badge stands after the name in the dot's stead, at its own width.
+        badge = self._badge if self._badge_on else None
+        bw = badge.sizeHint().width() if badge is not None else 0
+        if badge is not None:
+            dw = bw + (self.GAP if title else 0) + (self.GAP if count else 0)
+        else:
+            dw = dot + 2 * self.GAP if both else 0
         self._give_room(tw + dw + cw)
         room = self._line.width() if self._line.isVisible() else 0
+        if badge is not None and 0 < room < dw + min(tw, self.TITLE_MIN):
+            # No room for it beside the least of the name: the dot again.
+            badge, bw = None, 0
+            dw = dot + 2 * self.GAP if both else 0
         full_t, full_c = tw, cw
         if room > 0 and tw + dw + cw > room:
             if not count:
-                tw = room
+                tw = max(1, room - dw)
             elif not title:
-                cw = room
+                cw = max(1, room - dw)
             elif room - dw - cw >= min(tw, self.TITLE_MIN):
                 tw = room - dw - cw
             else:
@@ -2899,9 +2932,21 @@ class PageHeader(QWidget):
         line_w, line_h = self._line.width(), max(1, self._line.height())
         rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
         x = 0
+        if self._badge is not None and badge is None:
+            self._badge.hide()
         for lab, text, width, shown in ((self.title, shown_t, tw, bool(shown_t)),
-                                        (self._dot, "·", dot, both),
+                                        (badge, "", bw, badge is not None),
+                                        (self._dot, "·", dot, both and badge is None),
                                         (self.count, shown_c, cw, bool(shown_c))):
+            if lab is None:
+                continue
+            if lab is badge:
+                h = min(line_h, max(1, lab.sizeHint().height()))
+                left = (line_w - x - width) if rtl else x
+                lab.setGeometry(left, (line_h - h) // 2, max(1, width), h)
+                lab.show()
+                x += width + self.GAP
+                continue
             if not shown:
                 # Not written: its words kept on it all the same, out of sight.
                 text = {id(self.title): self._title_full,

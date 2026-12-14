@@ -21,6 +21,12 @@ card's menu. The queue section is the queue itself - its order dragged or
 nudged, a song taken out, Clear queue - and what the old queue window was
 (``open_queue`` opens it). My stations over it as on Radio. A kids profile
 never has it (mw_profiles' ``_kids_never_places``).
+
+Beside one's own library the paired home server's, where it shares music
+with this computer (ui/mw_music_server.py, a base of this mixin): each on
+a shelf of its own (``_mu_shelves``), the one shown read through
+``_mu_tracks``, ``_mu_lib`` and the rest; the folders' walk always fills
+this computer's own.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ from ..i18n import tr
 from .list_place import PlaceCard, line_of
 from .music_place import SECTIONS, MusicPlace
 from .mw_music_lists import MusicLists, ordered, song_id
+from .mw_music_server import OWN, SERVER, MusicServer, Shelf, server_song, shelved
 
 #: The section shown, and the albums' and artists' Grid / List.
 SECTION_KEY = "music_section"
@@ -81,25 +88,36 @@ def count(key: str, n: int) -> str:
 
 
 def track_row(t: music.Track, cover: str = "") -> dict:
-    """A song as the window's queue and Now playing take it."""
-    return {"_path": t.path, "name": t.title, "_kind": "local", "_title": t.title,
-            "_artist": t.artist or t.albumartist, "_album": t.album,
-            "stream_icon": cover, "_music": True, "_seconds": t.length, "_song_id": song_id(t.path)}
+    """A song as the window's queue and Now playing take it; a song of the
+    home server's (``_srv_song``) under its name in the app, no file's."""
+    row = {"_path": t.path, "name": t.title, "_kind": "local", "_title": t.title,
+           "_artist": t.artist or t.albumartist, "_album": t.album,
+           "stream_icon": cover, "_music": True, "_seconds": t.length, "_song_id": song_id(t.path)}
+    if server_song(t.path):
+        # No file here to read tags from: the row says all there is.
+        row["_srv_song"] = True
+        row["_year"] = str(t.year or "")[:4]
+    return row
 
 
-class _MusicMixin(MusicLists):
+class _MusicMixin(MusicLists, MusicServer):
     _mu_page: MusicPlace | None = None
-    _mu_lib: music.Library | None = None
+    #: The shelf shown: its songs, their index by song id, the folders'
+    #: covers, an album's embedded picture or artwork address, what was
+    #: asked and when a miss may be asked again, the library.
+    _mu_tracks = shelved("tracks")
+    _mu_index = shelved("index")
+    _mu_covers = shelved("covers")
+    _mu_inner = shelved("inner")
+    _mu_asked = shelved("asked")
+    _mu_retry = shelved("retry")
+    _mu_lib = shelved("lib")
 
     # -- the page ---------------------------------------------------------------------------------
 
     def _mu_init(self) -> None:
-        self._mu_tracks: list[music.Track] = []
-        self._mu_index: dict[str, music.Track] = {}
-        self._mu_covers: dict[str, str] = {}
-        self._mu_inner: dict[str, str] = {}       # album id -> embedded picture or artwork URL
-        self._mu_asked: set[str] = set()
-        self._mu_retry: dict[str, float] = {}
+        self._mu_shelves: dict[str, Shelf] = {OWN: Shelf()}
+        self._mu_at = OWN
         self._mu_open: tuple[str, str] | None = None
         self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int]] = []
         self._mu_scan: music.Scan | None = None
@@ -112,7 +130,7 @@ class _MusicMixin(MusicLists):
         self._mu_gen = 0
 
     def _mu_ready(self) -> None:
-        if not hasattr(self, "_mu_tracks"):
+        if "_mu_gen" not in self.__dict__:
             self._mu_init()
 
     def _mu_showing(self) -> bool:
@@ -129,6 +147,7 @@ class _MusicMixin(MusicLists):
         self._mu_page = page
         v = page.view
         v.dress_fn = self._mu_dress
+        v.stars_on = lambda: self._mu_at == OWN
         v.activated.connect(self._mu_activate)
         v.star.connect(self._mu_toggle_star)
         v.menu.connect(self._mu_menu)
@@ -177,8 +196,10 @@ class _MusicMixin(MusicLists):
         page = self._ensure_mu_page()
         self._mid_stack.setCurrentWidget(page)
         self._place_entered("music")
+        self._mu_srv_picked = False
         self._mu_render()
         self._mu_look()
+        self._mu_srv_look()
         (page.queue if self._mu_section() == "queue" else page.view).setFocus(
             Qt.FocusReason.OtherFocusReason)
         return True
@@ -187,6 +208,7 @@ class _MusicMixin(MusicLists):
         """A profile or a sync changed what it may show."""
         if self._mu_page is not None and not sip.isdeleted(self._mu_page):
             self._mu_render()
+            self._mu_srv_look()
 
     def _place_look_music_rows(self) -> None:
         if self._mu_showing():
@@ -201,7 +223,11 @@ class _MusicMixin(MusicLists):
         if not self._mu_showing() or self._profile_kids():
             return
         name = item.data(Qt.ItemDataRole.UserRole)
-        if self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
+        if self._mu_at != OWN:
+            self._mu_library_pick(OWN)      # the playlists are this computer's
+        elif self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
+            return
+        if name and name not in self._mu_lists():
             return
         self.settings.setValue(SECTION_KEY, "lists")
         self._mu_parents.clear()
@@ -211,6 +237,8 @@ class _MusicMixin(MusicLists):
 
     def _mu_section(self) -> str:
         v = str(self.settings.value(SECTION_KEY, "albums") or "albums")
+        if v == "lists" and self._mu_at == SERVER:
+            return "albums"                 # the playlists are this computer's
         return v if v in SECTIONS else "albums"
 
     def _mu_layout(self) -> str:
@@ -219,6 +247,7 @@ class _MusicMixin(MusicLists):
 
     def _mu_section_picked(self, key: str) -> None:
         if key in SECTIONS:
+            self._mu_srv_picked = True      # the library shown is the one meant
             self.settings.setValue(SECTION_KEY, key)
             self._mu_parents.clear()
             self._mu_open = None
@@ -273,8 +302,10 @@ class _MusicMixin(MusicLists):
         self._mu_focus(focus, top)
 
     def _mu_jump(self, path: str) -> None:
-        """A song started in Music belongs to its album, Songs or the queue."""
+        """A song started in Music belongs to its album, Songs or the queue
+        - in the library it is of."""
         self._show_place("music")
+        self._mu_library_for(path)
         page, lib = self._mu_page, self._mu_lib
         if page is None or not self._mu_showing():
             return
@@ -311,10 +342,14 @@ class _MusicMixin(MusicLists):
     def _mu_player_action(self, action: str, offset: int) -> None:
         """Only act on the currently playing Music row, even after browsing away."""
         lp = getattr(self, "_last_playback", None) or {}
-        path = lp.get("url")
-        if (not path or self._profile_kids() or lp.get("kind") != "local"
-                or not (lp.get("item") or {}).get("_music") or self.player.current_url != path):
+        url = lp.get("url")
+        if (not url or self._profile_kids() or lp.get("kind") != "local"
+                or not (lp.get("item") or {}).get("_music") or self.player.current_url != url):
             return
+        # A file's path, or a server song's name: what the place knows it by.
+        path = str((lp.get("item") or {}).get("_path") or url)
+        if action in ("star", "add") and server_song(path) and offset < 0:
+            return                          # neither stars nor playlists for the server's
         if action == "star":
             if offset < 0:
                 self._mu_toggle_star(path)
@@ -332,13 +367,15 @@ class _MusicMixin(MusicLists):
         if action == "queue":
             self.open_queue()
             return
-        lib = self._mu_lib
+        shelf = self._mu_shelf_of(path)
+        lib = shelf.lib if shelf is not None else None
         album = lib.album_of.get(path) if lib else None
         if album is None or lib is None:
             return
         if action == "artist":
             self._exit_popout_if_active()
             self._show_place("music")
+            self._mu_library_for(path)
             self._mu_section_picked("artists")
             person = next((p for p in lib.artists if album in p.albums), None)
             if person is not None:
@@ -383,7 +420,7 @@ class _MusicMixin(MusicLists):
                 self._mu_loading = False
                 self._mu_loaded = True
                 tracks, covers = got
-                if gen == self._mu_gen and not self._mu_tracks:
+                if gen == self._mu_gen and not self._mu_shelf(OWN).tracks:
                     self._mu_take(tracks, covers)
                 self._mu_walk()
 
@@ -400,15 +437,16 @@ class _MusicMixin(MusicLists):
         if self._mu_loading or (self._mu_scan is not None and not self._mu_scan.done):
             return
         roots = self._mu_roots()
+        own = self._mu_shelf(OWN)           # whichever library is shown
         self._mu_walked = time.monotonic()
         if not roots:
-            if self._mu_tracks:
-                self._mu_remember(self._mu_tracks, [])
+            if own.tracks:
+                self._mu_remember(own.tracks, [])
                 self._mu_take([], {})
                 self._mu_save()
             self._mu_render()
             return
-        scan = self._mu_scan = music.Scan(roots, known=self._mu_tracks)
+        scan = self._mu_scan = music.Scan(roots, known=own.tracks)
         self._mu_render()
         away, away_path, today = self._mu_away, self._mu_away_path(), _today()
 
@@ -430,11 +468,12 @@ class _MusicMixin(MusicLists):
                 log.info("music: the walk stopped at its limit (%d tracks, %d folders)",
                          len(s.tracks), s.dirs)
             log.info("music: %d tracks in %d folders (%d read)", len(s.tracks), s.dirs, s.read)
+            own = self._mu_shelf(OWN)
             changed = ({(t.path, t.size, t.mtime) for t in s.tracks}
-                       != {(t.path, t.size, t.mtime) for t in self._mu_tracks}
-                       or s.covers != self._mu_covers)
+                       != {(t.path, t.size, t.mtime) for t in own.tracks}
+                       or s.covers != own.covers)
             if changed:
-                self._mu_remember(self._mu_tracks, s.tracks)
+                self._mu_remember(own.tracks, s.tracks)
                 self._mu_take(s.tracks, s.covers)
                 self._mu_save()
             self._mu_render()
@@ -470,13 +509,17 @@ class _MusicMixin(MusicLists):
             run_async(self.pool, lambda: music.save_away(path, away), lambda _r: None,
                       lambda e: log.debug("music: the songs away were not kept: %s", e))
 
-    def _mu_take(self, tracks, covers) -> None:
-        self._mu_tracks = list(tracks)
-        self._mu_index = {song_id(t.path): t for t in self._mu_tracks}
-        self._mu_covers = dict(covers)
-        self._mu_lib = music.Library(self._mu_tracks, self._mu_covers)
-        self._mu_gen += 1
-        if self._mu_open is not None:
+    def _mu_take(self, tracks, covers, at: str = OWN) -> None:
+        """The songs of the library *at* (this computer's by default) as a
+        walk or the server gave them."""
+        shelf = self._mu_shelf(at)
+        shelf.tracks = list(tracks)
+        shelf.index = {song_id(t.path): t for t in shelf.tracks}
+        shelf.covers = dict(covers)
+        shelf.lib = music.Library(shelf.tracks, shelf.covers)
+        if at == OWN:
+            self._mu_gen += 1
+        if at == self._mu_at and self._mu_open is not None:
             kind, key = self._mu_open
             gone = (bool(key) and key not in self._mu_lists() if kind == "list" else
                     key not in self._mu_lib.by_key if kind == "album"
@@ -487,7 +530,8 @@ class _MusicMixin(MusicLists):
         self._mu_render()
 
     def _mu_save(self) -> None:
-        path, tracks, covers = self._mu_index_path(), list(self._mu_tracks), dict(self._mu_covers)
+        own = self._mu_shelf(OWN)
+        path, tracks, covers = self._mu_index_path(), list(own.tracks), dict(own.covers)
         run_async(self.pool, lambda: music.save(path, tracks, covers), lambda _r: None,
                   lambda e: log.debug("music: the index was not kept: %s", e))
 
@@ -502,6 +546,8 @@ class _MusicMixin(MusicLists):
         if album.cover:
             return album.cover
         picture = self._mu_inner.get(album.key, "")
+        if not picture and self._mu_at == SERVER:
+            picture = self._mu_srv_cover_kept(album, self._mu_shelf_now())
         if picture.startswith("https://") and self.settings.value("music_art_online", "true") != "true":
             return ""
         return picture
@@ -595,13 +641,16 @@ class _MusicMixin(MusicLists):
         page = self._mu_page
         if page is None or sip.isdeleted(page):
             return
+        if self._mu_at == SERVER and self._mu_srv_paired() is None:
+            self._mu_srv_gone()     # no longer to be had (a kids profile, unpaired)
+            return
         try:
             section = self._mu_section()
             if self._mu_showing():
                 self._mu_list_timer.start()
                 self._mu_side_refresh()
             queue = section == "queue" and self._mu_open is None
-            page.set_sections(section)
+            page.set_sections(section, lists=self._mu_at == OWN)
             self._mu_tools(page)
             page.show_queue(queue)
             if queue:
@@ -622,10 +671,10 @@ class _MusicMixin(MusicLists):
         layout = "list" if album or (opened is None and self._mu_section() == "songs") \
             else self._mu_layout()
         page.set_layout(layout, "square")
-        page.view.set_favorites(self._mu_stars())
+        page.view.set_favorites(self._mu_stars() if self._mu_at == OWN else ())
         page.view.set_items(cards)
         page.header.set_title(title)
-        page.header.set_count(count)
+        page.header.set_count(self._mu_srv_header(page, count))
         back = {"albums": "music_back_albums", "artists": "music_back_artists",
                 "lists": "menu_playlists",
                 "songs": "music_back_songs"}.get(self._mu_section(), "music_back_albums")
@@ -640,6 +689,8 @@ class _MusicMixin(MusicLists):
         self._mu_render_head()
         if cards:
             page.set_note("")
+        elif self._mu_srv_note(page):
+            pass                            # the server's library: its own words
         elif opened == ("list", "") and not page.filter.text().strip():
             page.set_note(tr("music_star_hint"))
         elif self._mu_scope() in ("lists", "list"):
@@ -742,14 +793,19 @@ class _MusicMixin(MusicLists):
 
     def _mu_ask_inner(self, album: music.Album) -> None:
         key = album.key
-        if key in self._mu_inner or key in self._mu_asked or not album.tracks:
+        shelf = self._mu_shelf_now()        # the one asked for: the answer is its own
+        if key in shelf.inner or key in shelf.asked or not album.tracks:
             return
-        if self._mu_retry.get(key, 0) > time.monotonic():
+        if server_song(album.tracks[0].path):
+            # The server's: its cover from the server, nothing read here.
+            self._mu_srv_cover(album, shelf)
+            return
+        if shelf.retry.get(key, 0) > time.monotonic():
             return
         embedded = getattr(self, "_embedded_cover", None)
         if not callable(embedded):
             return
-        self._mu_asked.add(key)
+        shelf.asked.add(key)
         first = album.tracks[0].path
         online = self.settings.value("music_art_online", "true") == "true"
 
@@ -762,25 +818,28 @@ class _MusicMixin(MusicLists):
             return album_art.lookup(first, audiotags.probe(first).tags)
 
         def done(path) -> None:
-            self._mu_asked.discard(key)
+            shelf.asked.discard(key)
             if path and path.startswith("https://"):
                 from ..providers import album_art
                 if self.settings.value("music_art_online", "true") != "true" or not album_art.allowed(first):
                     return
             if path:
-                self._mu_retry.pop(key, None)
-                self._mu_inner[key] = path
-                self._mu_inner_came(key, path)
+                shelf.retry.pop(key, None)
+                shelf.inner[key] = path
+                self._mu_inner_came(key, path, shelf)
             else:
-                self._mu_retry[key] = time.monotonic() + 60
+                shelf.retry[key] = time.monotonic() + 60
 
         run_async(self.pool, find_cover, done, lambda _e: done(""))
 
-    def _mu_inner_came(self, key: str, path: str) -> None:
-        """An album's cover found in its files: on its cards and its head,
-        nothing laid out again."""
+    def _mu_inner_came(self, key: str, path: str, shelf: Shelf | None = None) -> None:
+        """An album's cover found in its files (or come from the server):
+        on its cards and its head, nothing laid out again - only while the
+        library it is of (*shelf*) is the one shown."""
         page = self._mu_page
         if page is None or sip.isdeleted(page):
+            return
+        if shelf is not None and shelf is not self._mu_shelf_now():
             return
         for c in page.view.items():
             d = getattr(c, "data", None)
@@ -807,24 +866,25 @@ class _MusicMixin(MusicLists):
         q = list(getattr(self, "_track_queue", []) or [])
         cards = []
         total = 0.0
-        lib = self._mu_lib
         for n, it in enumerate(q):
             path = str(it.get("_path") or "")
-            t = None
-            if lib is not None:
-                album = lib.album_of.get(path)
-                t = next((x for x in album.tracks if x.path == path), None) if album else None
-            if t is not None and t.length:
-                total += t.length
+            away = server_song(path)
+            t = self._mu_track_named(path)
+            seconds = t.length if t is not None else it.get("_seconds") if away else None
+            if seconds:
+                total += seconds
             artist = str(it.get("_artist") or (t.artist if t else "") or "")
-            length = length_text(t.length if t else None)
+            length = length_text(seconds)
             cards.append(PlaceCard(key=f"q{n}", title=str(it.get("_title") or it.get("name")
                                                            or os.path.basename(path)),
-                                   line=line_of([artist, length]),
+                                   line=line_of([artist, length,
+                                                 tr("hs_rec_where") if away else ""]),
                                    image=str(it.get("stream_icon") or ""), data=n))
         page.queue.set_items(cards)
         page.header.set_title(tr("music_queue"))
         page.header.set_count(count("music_count_songs", len(q)))
+        page.set_libraries(False)           # the queue is both libraries':
+        page.set_origin("", None)           # its own bar says how much it holds
         page.set_back(None)
         page.set_switch_off(False)
         page.show_layout_switch(False)
@@ -880,6 +940,9 @@ class _MusicMixin(MusicLists):
         lp = getattr(self, "_last_playback", None) or {}
         playing = getattr(getattr(self, "player", None), "current_url", None)
         url = lp.get("url") if playing and lp.get("kind") == "local" else None
+        item = lp.get("item")
+        if url and isinstance(item, dict) and item.get("_path"):
+            url = item["_path"]             # a server song is known by its name
         key = None
         if url:
             for c in page.view.items():
@@ -898,11 +961,16 @@ class _MusicMixin(MusicLists):
     # -- playing ----------------------------------------------------------------------------------
 
     def _mu_rows(self, tracks) -> list[dict]:
-        lib = self._mu_lib
         out = []
         for t in tracks:
+            shelf = self._mu_shelf_of(t.path)
+            lib = shelf.lib if shelf is not None else None
             album = lib.album_of.get(t.path) if lib is not None else None
-            out.append(track_row(t, self._mu_cover(album) if album is not None else ""))
+            cover = ""
+            if album is not None:
+                cover = (self._mu_cover(album) if shelf is self._mu_shelf_now()
+                         else album.cover or shelf.inner.get(album.key, ""))
+            out.append(track_row(t, cover))
         return out
 
     def _mu_play(self, tracks, start: int = 0) -> None:
@@ -974,6 +1042,7 @@ class _MusicMixin(MusicLists):
         if not isinstance(data, tuple):
             return
         tracks = self._mu_tracks_of(data)
+        own = self._mu_at == OWN            # stars and playlists: this computer's
         m = QMenu(self)
         if data[0] in ("album", "artist", "list"):
             m.addAction(tr("btn_play"), lambda: self._mu_play(tracks))
@@ -984,6 +1053,9 @@ class _MusicMixin(MusicLists):
         m.addSeparator()
         m.addAction(tr("queue_play_next"), lambda: self._mu_enqueue(tracks, True))
         m.addAction(tr("queue_add"), lambda: self._mu_enqueue(tracks, False))
+        if not own:
+            m.exec(pos)
+            return
         m.addSeparator()
         if data[0] == "list" and data[1]:
             m.addAction(tr("ctx_rename"), partial(self._mu_name_list, old=data[1]))

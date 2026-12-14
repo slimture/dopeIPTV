@@ -649,3 +649,14 @@ def test_a_routing_table_s_superscript_metric_is_no_number():
     from dopeiptv.providers import port_map
     assert port_map.parse_route_print("3 ² ::/0 fe80::1", 6) == ("", "")
     assert port_map.parse_route_print("0.0.0.0 0.0.0.0 192.168.1.1 192.168.1.2 ²") == ("", "")
+
+
+def test_a_server_id_that_is_no_text_lays_out_no_songs():
+    """Found by server-songs-tracks: a server id that is a number raised
+    TypeError out of the pattern's match - the songs of no server are none."""
+    from dopeiptv.core import server_songs as ss
+    row = ss.SongRow("t_" + "1" * 20, "al_" + "a" * 20, "Honey", "Robyn", "Honey", 1, 1,
+                     "2018", 240.0, "flac")
+    for bad in (10 ** 30, None, b"c" * 32, ["c" * 32]):
+        assert ss.tracks_of(bad, [], [row]) == []    # type: ignore[arg-type]
+    assert len(ss.tracks_of("c" * 32, [], [row])) == 1

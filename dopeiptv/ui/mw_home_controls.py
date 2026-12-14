@@ -48,7 +48,10 @@ class _HomeControlsMixin:
     def _hs_media_clear(self) -> None:
         self._hs_media_context = ()
         self._hs_wait_host = ()
-        if self.player is not None:
+        # A song of the server's music that plays here keeps the pill that
+        # says so (mw_music_server): only what this mixin put up goes.
+        keeps = getattr(self, "_mu_srv_pill", None)
+        if self.player is not None and not (callable(keeps) and keeps()):
             try:
                 self.player.clear_origin()
             except RuntimeError:        # the player went with the window

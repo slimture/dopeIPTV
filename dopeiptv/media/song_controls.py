@@ -241,7 +241,8 @@ class SongControls(QWidget):
             step = min(68, (w - 36) // 4)
             put(self.pause, QRect(center - 24, y, 48, 48), mirror=False)
             for btn, n in ((self.star, -2), (self.prev, -1), (self.next, 1), (self.add, 2)):
-                put(btn, QRect(center + n * step - 18, y + 6, 36, 36), mirror=False)
+                put(btn, QRect(center + n * step - 18, y + 6, 36, 36),
+                    np.stars or btn in (self.prev, self.next), mirror=False)
             y += 61
             tabs = w - 34
             split = tabs // 2 if np.words else tabs
@@ -264,7 +265,10 @@ class SongControls(QWidget):
                            self.verses, self.upcoming, self.lyrics, self.prev, self.next, self.pause):
                 widget.hide()
             put(self.artist, QRect(rect.x(), y, length, 30), length > 10)
-            for i, button in enumerate((self.star, self.add, self.queue), 1):
+            shown = (self.star, self.add, self.queue) if np.stars else (self.queue,)
+            for button in (self.star, self.add):
+                button.setVisible(np.stars)
+            for i, button in enumerate(shown, 1):
                 put(button, QRect(rect.right() + 1 - 36 * i, y, 36, 30), w >= 36 * i)
         self.setMask(region)
         self.setVisible(not region.isEmpty())

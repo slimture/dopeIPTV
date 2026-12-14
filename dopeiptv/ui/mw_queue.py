@@ -25,6 +25,7 @@ from ..i18n import tr
 from ..providers.client import OfflineClient, dropped_playlist
 from ..providers.demo import DemoClient
 from .dialogs import PlaylistDialog
+from .mw_music_server import server_song
 from .notices import hub_of
 from .message_box import confirm
 
@@ -195,6 +196,21 @@ class _QueueMixin:
             return False
         it = q[index]
         path = it.get("_path")
+        if server_song(path):
+            # A song of the home server's music (mw_music_server): played
+            # from the server through the relay, whose address is made now -
+            # the queue keeps the song's name, never an address. Nothing in
+            # History; not to be had (no longer paired), it is passed over.
+            url = self._mu_srv_url(path)
+            if not url:
+                log.info("queue: skipping a song of a server no longer paired")
+                return False
+            self._track_index = index
+            self._start_playback(url, it.get("name") or "", it.get("stream_icon"), path,
+                                 "local", record=False, item=it)
+            self._mu_srv_started(url)
+            self._sync_queue_buttons()
+            return True
         if not path or not os.path.isfile(path):
             log.info("queue: skipping missing track %s", for_log(path))
             return False
@@ -221,8 +237,19 @@ class _QueueMixin:
         all (browsing TV, say) the queue collapsed to the single track
         being played - so it fell silent the moment that track ended."""
         q = getattr(self, "_track_queue", []) or []
+        away = isinstance(item, dict) and server_song(item.get("_path"))
+        if away:
+            # A server song is queued under its name: the address it plays
+            # from is the relay's, another each time.
+            url = item["_path"]
         here = next((n for n, t in enumerate(q)
                      if t.get("_path") == url), -1)
+        if here < 0 and away and not (q and getattr(self, "_queue_explicit", False)):
+            # Played with no queue of its own left (Play after Stop): a
+            # queue of that one song - never a folder's listing.
+            self._track_queue, self._queue_explicit = [dict(item)], False
+            self._track_index = 0
+            return
         if here < 0 and q and getattr(self, "_queue_explicit", False):
             row = dict(item) if isinstance(item, dict) else {}
             row["_path"] = url

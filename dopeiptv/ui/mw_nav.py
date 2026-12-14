@@ -354,6 +354,15 @@ class _NavMixin:
                 pr.drawRoundedRect(QRectF(s * 0.09, s * top, s * 0.82, s * 0.31),
                                    s * 0.08, s * 0.08)
                 pr.drawPoint(QPointF(s * 0.26, s * (top + 0.155)))
+        elif kind == "computer":
+            # This computer: a screen on its foot.
+            stroke()
+            pen.setWidthF(max(1.0, s * 0.075))
+            pr.setPen(pen)
+            pr.drawRoundedRect(QRectF(s * 0.09, s * 0.16, s * 0.82, s * 0.52),
+                               s * 0.08, s * 0.08)
+            pr.drawLine(QPointF(s * 0.50, s * 0.68), QPointF(s * 0.50, s * 0.84))
+            pr.drawLine(QPointF(s * 0.32, s * 0.86), QPointF(s * 0.68, s * 0.86))
         elif kind == "home":
             # A house: roof triangle over a body with a door notch.
             stroke()

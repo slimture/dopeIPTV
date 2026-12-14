@@ -1336,14 +1336,15 @@ def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict],
     return _host_item(request(paired, "POST", "/api/v1/host/play" + guard, body))
 
 
-def _pages(paired: Paired, path: str, read: Any) -> list[Any]:
-    """Every page of a list, at most PAGES_MAX; a list that changed while it
-    was read (410, its cursor's version gone) read once more from its start."""
+def _pages(paired: Paired, path: str, read: Any, most: int = PAGES_MAX) -> list[Any]:
+    """Every page of a list, at most *most* (PAGES_MAX; the music's own,
+    core/server_songs.py); a list that changed while it was read (410, its
+    cursor's version gone) read once more from its start."""
     for attempt in range(2):
         items: list[Any] = []
         cursor: str | None = ""
         try:
-            for _ in range(PAGES_MAX):
+            for _ in range(max(1, most)):
                 sep = "&" if "?" in path else "?"
                 got, cursor = read(request(paired, "GET", f"{path}{sep}limit=500"
                                            + (f"&cursor={cursor}" if cursor else "")))

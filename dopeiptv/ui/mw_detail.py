@@ -244,10 +244,13 @@ class _DetailMixin:
         # normally filled these in already, so paying for it again on
         # each arrow-key press is what made clicking around feel slow.
         tags = {}
-        if not (it.get("_artist") and it.get("_album")):
+        # A song of the home server's music has no file here: its row says
+        # all there is, and its name's folders are no artist or album.
+        away = bool(it.get("_srv_song"))
+        if not away and not (it.get("_artist") and it.get("_album")):
             from ..core.audiotags import read_tags
             tags = read_tags(it.get("_path") or "")[0]
-        d = _os.path.dirname(it.get("_path") or "")
+        d = "" if away else _os.path.dirname(it.get("_path") or "")
         artist = (it.get("_artist") or tags.get("artist")
                   or tags.get("albumartist")
                   or _os.path.basename(_os.path.dirname(d)))

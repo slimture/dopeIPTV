@@ -1,6 +1,7 @@
 """The app's own relay on loopback for a recording of the home server - or
 a file of its library (``<key>/<l_ id>.<format>``, core/server_link.
-open_library_file) -: mpv
+open_library_file), or a song of its music (``<key>/<t_ id>.<format>``,
+core/server_songs.open_file) -: mpv
 plays ``http://127.0.0.1:<port>/<key>/<recording id>.<format>`` and the
 relay asks the paired server for it over TLS to its pin alone
 (core/server_link.open_file) - mpv itself cannot pin a key. A live channel
@@ -60,6 +61,15 @@ _PATH = re.compile(r"/([A-Za-z0-9_-]{32})/(r_[0-9a-f]{20})\.(" + "|".join(TYPES)
 _LIB = re.compile(r"/([A-Za-z0-9_-]{32})/(l_[0-9a-f]{20})\.([a-z0-9]{2,4})")
 _TITLE = re.compile(r"/([A-Za-z0-9_-]{32})/(s_[0-9a-f]{20})\.(mp4|mkv)")
 _MOVIE = re.compile(r"/([A-Za-z0-9_-]{32})/(m_[0-9a-f]{24})\.(mp4|mkv)")
+#: A song of the server's music (services/server_music.py): its id and
+#: format (core/server_songs.FORMATS).
+_SONG = re.compile(r"/([A-Za-z0-9_-]{32})/(t_[0-9a-f]{20})\.([a-z0-9]{2,5})")
+#: A song's type by its format; another format's is said as plain bytes.
+SONG_TYPES = {"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "m4b": "audio/mp4",
+              "alac": "audio/mp4", "aac": "audio/aac", "ogg": "audio/ogg", "oga": "audio/ogg",
+              "opus": "audio/ogg", "wav": "audio/wav", "aiff": "audio/aiff", "aif": "audio/aiff",
+              "mka": "audio/x-matroska", "wma": "audio/x-ms-wma", "mp2": "audio/mpeg",
+              "ac3": "audio/ac3"}
 #: A live channel watched through the server (core/server_watch.py): an
 #: alias of the relay's own for the server's session, so the rewind buffer's
 #: address stays the same when the session is asked for again.
@@ -118,11 +128,13 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 return
             self._watch(method, relay, w.group(2))
             return
-        m = _PATH.fullmatch(path) or _LIB.fullmatch(path) or _MOVIE.fullmatch(path) or _TITLE.fullmatch(path)
+        m = (_PATH.fullmatch(path) or _LIB.fullmatch(path) or _MOVIE.fullmatch(path)
+             or _TITLE.fullmatch(path) or _SONG.fullmatch(path))
         if m is None or not hmac.compare_digest(m.group(1).encode(), relay.key.encode()):
             self._plain(404)
             return
         lib = m.group(2).startswith("l_")
+        song = m.group(2).startswith("t_")
         given = str(self.headers.get("Range") or "").replace(" ", "")
         want = given if _RANGE.fullmatch(given) else ""
         if relay.owner is not None:
@@ -136,13 +148,16 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if paired is None:
             self._plain(404)
             return
+        from . import server_songs
         from .server_link import LIB_FORMATS, LinkError, open_file, open_library_file, open_movie, open_session_file
-        if lib and m.group(3) not in LIB_FORMATS:
+        if (lib and m.group(3) not in LIB_FORMATS) or (song and m.group(3)
+                                                       not in server_songs.FORMATS):
             self._plain(404)
             return
         try:
             opener = (open_session_file if m.group(2).startswith("s_") else
-                      open_movie if m.group(2).startswith("m_") else open_library_file if lib else open_file)
+                      open_movie if m.group(2).startswith("m_") else
+                      server_songs.open_file if song else open_library_file if lib else open_file)
             status, head, resp, conn = opener(paired, m.group(2), want, method)
         except LinkError as e:
             relay.say(e.code)
@@ -163,7 +178,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 self.send_header("Content-Range", rng)
             if status != 416:
                 self.send_header("Content-Type",
-                                 TYPES.get(m.group(3), "application/octet-stream"))
+                                 (SONG_TYPES if song else TYPES).get(
+                                     m.group(3), "application/octet-stream"))
                 self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -284,6 +300,10 @@ class Relay:
         """A file of the server's library (core/server_link.LibItem)."""
         from .server_link import LIB_FORMATS
         return f"{self.prefix}{lid}.{fmt if fmt in LIB_FORMATS else 'mkv'}"
+
+    def music_url(self, tid: str, fmt: str) -> str:
+        """A song of the server's music (core/server_songs.py), by its id."""
+        return f"{self.prefix}{tid}.{fmt}"
 
     def owns(self, url: object) -> bool:
         """Whether *url* is one of this relay's addresses."""

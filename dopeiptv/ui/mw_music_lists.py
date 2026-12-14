@@ -17,6 +17,7 @@ from ..i18n import tr
 from ..media.control_icons import _control_icon
 from . import message_box
 from .list_place import PlaceCard
+from .mw_music_server import OWN, server_song
 from .theme import P
 
 ORDERS = {
@@ -126,6 +127,12 @@ class MusicLists:
         if side is None:
             return
         self._show_sidebar_lists()
+        self._mu_side_libs_refresh()
+        # The playlists are this computer's: with the server's library shown
+        # the column has its libraries alone.
+        own = self._mu_at == OWN
+        for part in (self._mu_side_title, self._mu_side_add, side):
+            part.setVisible(own)
         if self._profile_kids():
             side.clear()
             self._mu_side_signature = None
@@ -166,8 +173,8 @@ class MusicLists:
             return music_lists.favorites(self._mu_seen_stars, music_lists.read(self._mu_seen_star_lists))
 
     def _mu_toggle_star(self, path: str) -> None:
-        if not path or self._profile_kids():
-            return
+        if not path or self._profile_kids() or server_song(path):
+            return                          # the stars are this computer's songs'
         ref = song_id(path)
         with music_lists.LOCK:
             want = ref not in self._mu_stars()
@@ -270,6 +277,8 @@ class MusicLists:
         self._mu_name_list(self._mu_queued_tracks())
 
     def _mu_queued_tracks(self):
-        tracks = (self._mu_index.get(song_id(row.get("_path") or ""))
+        """The queue's songs a playlist can keep: this computer's own."""
+        own = self._mu_shelf(OWN).index
+        tracks = (own.get(song_id(row.get("_path") or ""))
                   for row in getattr(self, "_track_queue", []) or [])
         return [track for track in tracks if track is not None]

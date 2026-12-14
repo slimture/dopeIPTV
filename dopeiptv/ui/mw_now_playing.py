@@ -25,6 +25,7 @@ from ..core.log import log
 from ..core.workers import run_async
 from ..media.now_playing import NowPlaying
 from ..media.song_queue import SongRow
+from .mw_music_server import server_song
 
 #: The household's choice: the cover and words (True) or a visualiser.
 COVER_KEY = "music_cover"
@@ -93,7 +94,11 @@ class _NowPlayingMixin:
         return str(self.settings.value(LEVEL_KEY, "true")) == "true"
 
     def _np_is_song(self, url) -> bool:
-        return isinstance(url, str) and url.lower().endswith(self.AUDIO_EXTS) and "://" not in url
+        """A song of one's own: a music file, or the relay's address of a
+        song of the home server's music (mw_music_server)."""
+        if not isinstance(url, str) or not url.lower().endswith(self.AUDIO_EXTS):
+            return False
+        return "://" not in url or getattr(self, "_mu_srv_address", lambda _u: False)(url)
 
     def _np_kind_sound(self, url, kind: str) -> bool:
         return kind in SOUND_KINDS or (kind == "local" and self._np_is_song(url))
@@ -118,7 +123,13 @@ class _NowPlayingMixin:
         self._np_gen = getattr(self, "_np_gen", 0) + 1
         pl.set_now_playing(self._np_from_row(lp))
         self._np_layout()
-        if kind == "local":
+        if kind == "local" and "://" in str(url):
+            # A server song: no file here to read - its row says what it
+            # is, its cover comes from the server where the row had none.
+            now = pl.now_playing()
+            if now is not None and now.art is None:
+                self._mu_srv_now_cover(item, self._np_gen)
+        elif kind == "local":
             self._np_read_song(url, self._np_gen)
 
     def _np_stream_without_picture(self, audio_only: bool) -> None:
@@ -164,6 +175,9 @@ class _NowPlayingMixin:
             return NowPlaying(title, [x for x in lines if x], art=art, logo=True)
         artist = str(item.get("_artist") or item.get("artist") or "")
         album = str(item.get("_album") or item.get("album") or "")
+        if item.get("_srv_song"):
+            # A server song's tags are not read here: its year from its row.
+            album = " · ".join(x for x in (album, str(item.get("_year") or "")) if x)
         if art is None and icon:
             self._np_fetch(icon, self._np_gen)
         coming = self._np_upcoming()
@@ -174,7 +188,8 @@ class _NowPlayingMixin:
                           coming=coming[0] if coming else "", following=coming[1:],
                           music=music, song_key=item.get("_song_id", ""),
                           songs=self._np_song_rows() if music else (),
-                          favorites=frozenset(self._mu_stars()) if music else frozenset())
+                          favorites=frozenset(self._mu_stars()) if music else frozenset(),
+                          stars=not item.get("_srv_song"))
 
     def _np_cached(self, icon) -> QPixmap | None:
         if not isinstance(icon, str) or not icon:
@@ -213,8 +228,15 @@ class _NowPlayingMixin:
     def _np_song_rows(self) -> tuple[SongRow, ...]:
         queue = getattr(self, "_track_queue", []) or []
         index = getattr(self, "_track_index", -1)
-        return tuple(SongRow(it.get("_artist", ""), it.get("_seconds"), it.get("_song_id", ""),
-                             self._np_cached(it.get("stream_icon")))
+        mark = None
+        if any(it.get("_srv_song") for it in queue[index + 1:]):
+            from .theme import P
+            mark = self._action_pixmap("server", 16, P["accent"])
+        # A server song has no star here: the server's mark in its place.
+        return tuple(SongRow(it.get("_artist", ""), it.get("_seconds"),
+                             "" if it.get("_srv_song") else it.get("_song_id", ""),
+                             self._np_cached(it.get("stream_icon")),
+                             mark if it.get("_srv_song") else None)
                      for it in queue[index + 1:])
 
     def _np_read_song(self, path: str, gen: int) -> None:
@@ -320,6 +342,8 @@ class _NowPlayingMixin:
             return None
         for it in q[i + 1:]:
             path = it.get("_path")
+            if server_song(path):
+                return None     # the server's next song starts as the queue starts it
             if path and os.path.isfile(path):
                 if not self._np_is_song(path):
                     return None
