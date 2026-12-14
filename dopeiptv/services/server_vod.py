@@ -475,6 +475,7 @@ class Title:
     key: str = ""
     item: dict | None = field(default=None, compare=False, hash=False, repr=False)
     ctx: dict | None = field(default=None, compare=False, hash=False, repr=False)
+    seasons: list = field(default_factory=list, compare=False, hash=False, repr=False)
 
 
 _EXT = re.compile(r"[A-Za-z0-9]{1,5}")
@@ -497,7 +498,7 @@ episodes_of = _episodes
 
 
 def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "",
-             episode_id: str = "") -> Title:
+             episode_id: str = "", *, with_queue: bool = False) -> Title:
     """The film or the episode a file session would play, as *dev* may
     see it - else ApiError 404 (``502`` when the source's list or the
     series' episodes could not be read)."""
@@ -517,7 +518,8 @@ def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "
     row = _read(cats.row, dev, pid, SERIES, series_id)
     if row is None:
         raise _api_error(404, "not_found", "no such series")
-    found = find_episode(_read(cats.info, pid, SERIES, series_id), episode_id)
+    info = _read(cats.info, pid, SERIES, series_id)
+    found = find_episode(info, episode_id)
     if found is None:
         raise _api_error(404, "not_found", "no such episode")
     season, ep = found
@@ -527,7 +529,8 @@ def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "
                  season=season.number, number=series_view.episode_number(ep),
                  episode_title=text(series_view.episode_title(ep, name), NAME_MAX),
                  key=series_view_key(ep) or episode_id,
-                 item={"season": season.number, **ep}, ctx=row)
+                 item={"season": season.number, **ep}, ctx=row,
+                 seasons=series_view.seasons(info.get("episodes")) if with_queue else [])
 
 
 # -- lists ---------------------------------------------------------------------------------

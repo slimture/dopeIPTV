@@ -898,7 +898,7 @@ looked at. (`logo` is `null` when there is none.)
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
-| `POST /api/v1/host/play` `{"source", "stream", "answers"?}` | `control` | `200` as `GET host`; `409 question` (send again with the answer), `409 refused`, `409 other_source`, `409 no_window`; `404` for a channel not in the device's lineup |
+| `POST /api/v1/host/play` | `control` | Source and channel, film or series + episode IDs (9.4). `200` as `GET host`, `409 question`, `conflict`, `refused`, `other_source` or `no_window`. |
 | `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
 | `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
@@ -1198,8 +1198,39 @@ A paired desktop, for a source the server serves:
 
 Where dopeIPTV's window runs the server, every device of the household can
 see what that window plays and join it, and a device with `control` can
-change its channel - "take over the server". `dopeiptv --server` has no
+select a channel, film or episode in its active source. `dopeiptv --server` has no
 window: `window` is false and nothing can be changed.
+
+#### Admission while the window uses a provider account
+
+The session rules apply equally to desktop and phone clients. A device
+without `control` can join a shared live channel using the exact server
+source and stream IDs. Use `follow: "host"` for a viewer following the
+window. For a shared film or episode read the existing media buffer as
+described below. Spare slots do not permit a different programme on the
+window's account. A second source for the same provider login counts as
+the same account. Another login and the library remain independent.
+
+`POST /api/v1/sessions` may return `409 host_playing` for a competing
+session or direct hold. Refresh `GET /api/v1/host` and offer Join only
+when visible and shareable. The refusal does not identify a hidden
+title. Existing per-device and capacity errors can take precedence.
+Never retry by opening the provider directly. If the window starts using
+the account later, a competing viewer session can end. Refresh host
+state on stream end as well as on `host.changed`. Keep the last known
+state distinct from a confirmed idle window. Stop here cancels local
+follow and ends the client's session only.
+
+For independent playback send `{"source":"p1","film":"42"}` or
+`{"source":"p1","series":"9","episode":"17"}` to `POST /api/v1/sessions`.
+Use the returned session ID with authenticated `GET` or `HEAD` on
+`/api/v1/sessions/<id>/file`, including single byte ranges. To transfer
+the last connection to this player, a controller must first confirm the
+visible server item on the same source, then send
+`POST /api/v1/host/stop?if_version=N` and request the file session
+after success. These are separate requests. Cancellation sends no Stop.
+A conflict requires a refresh. A recording or another viewer can still
+hold the connection after a successful Stop.
 
 #### Films and episodes in the desktop player
 
@@ -1303,7 +1334,16 @@ is a 404. The client never supplies the source, title or profile here.
   until the channel can be shared. Re-read `GET /api/v1/host` on
   reconnect. A temporary 503 does not mean the host has stopped.
   Cancel following on local Stop, changing profile or a different play.
-- `POST /api/v1/host/play` `{"source", "stream", "answers"?}` (`control`):
+- `POST /api/v1/host/play` (`control`) accepts exactly one target.
+  Examples are `{"source":"p1","film":"42"}`,
+  `{"source":"p1","series":"9","episode":"17"}` and
+  `{"source":"p1","stream":"33"}`. IDs are strings. An optional
+  `answers` array works for all three. Send a specific episode even
+  when starting from a series menu. The server resolves catalogue IDs,
+  builds the episode queue and checks the active profile and source.
+  A device cannot provide a URL, a local path or a playback position.
+  Refresh the host after success. The normal player handles resume.
+- For a live channel (`source` and `stream`),
   the window plays that channel through its own path, as the phone remote
   plays one - the lists' hidden and locked categories, a kids profile's
   door, the account's connections. Only a channel of the device's own
@@ -2099,7 +2139,14 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    pointed at the session asked for again) and ui/mw_home_watch.py (the
    playback path's first step, `_hs_gate`; Settings > Home server's Watch
    through the server, `home_server_watch`, on once paired, never synced
-   or in a backup). Where it went its own way, for the maintainer to
+   or in a backup). Section 9.4 supersedes the older direct-play
+   behaviour below for matched provider films and episodes and for
+   viewer-only devices. The desktop matches the account before playback,
+   opens provider files through the session relay and uses `if_room:true`
+   for titles that need a direct hold. An admission refusal ends that
+   attempt. The following notes describe the earlier fallback paths.
+
+   Where it went its own way, for the maintainer to
    confirm: every question it asks has Cancel as its default (Play here,
    Play anyway; Join is the default of a full account's question, where a
    channel to join is offered); the stream switch's own questions (a

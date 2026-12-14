@@ -169,6 +169,9 @@ class _Plan:
     follow: str = ""
     after_join: str = ""
     window_idle: bool = False
+    title_gate: bool = False
+    file_id: str = ""
+    series_id: str = ""
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
 
@@ -212,7 +215,7 @@ class _Live:
 
 @dataclass
 class _Direct:
-    """What this computer plays of a served source without it, told."""
+    """A direct hold or a file session owned by this computer's player."""
     sid: str
     source: str
     since: float
@@ -221,6 +224,7 @@ class _Direct:
     private: bool = False
     proc: Any = None                # the external player's process, once started
     telling: bool = False           # its hold on its way to the server: not told twice
+    file: bool = False              # server file session instead of a direct hold
 
 
 def _end_all(paired: Any, sids: list[str], at_once: bool = False) -> None:
@@ -247,6 +251,7 @@ class _HomeWatchMixin:
     _hsw_pending: tuple | None = None
     _hsw_inflight: dict | None = None
     _hsw_direct: _Direct | None = None
+    _hsw_file_ready: tuple = ()
     _hsw_counts: Any = None
     _hsw_reach: Any = None
     _hsw_timer: QTimer | None = None
@@ -310,9 +315,12 @@ class _HomeWatchMixin:
             return None
         source, stream = self._hsw_source_of(key, item)
         self._hs_sources_soon()
-        live = kind == "live" and not catchup and bool(stream) and _sl().watch_here(self.settings)
+        through = _sl().watch_here(self.settings) or not paired.may("control")
+        live = kind == "live" and not catchup and bool(stream) and through
         verified = False
-        if live:
+        vod = kind in ("movie", "episode", "vod") and not catchup and through
+        local = source
+        if live or vod or (catchup and not paired.may("control")):
             # A fresh comparison can precede the general /sources cache,
             # particularly on the first click after pairing.
             _, matches = self._hs_account_sources(source)
@@ -322,8 +330,25 @@ class _HomeWatchMixin:
             return None
         if not self._hsw_quiet_ok(url, kind, item, key, to_cast):
             return None
-        return _Plan(source, stream, key, kind, url, title,
+        plan = _Plan(source, stream, key, kind, url, title,
                      bool(privacy.playback_private(kind, key)), live)
+        if catchup and not paired.may("control"):
+            plan.title_gate = True
+        if vod:
+            store = getattr(self, "playlist_store", None)
+            playlist = (store.get(local) if store else None) or {}
+            plan.title_gate = bool(verified or playlist or not paired.may("control")
+                                   or (self._hsw_cur and self._hsw_cur.follow == "host"))
+            if verified and (playlist.get("kind") or "xtream") == "xtream":
+                row = item if isinstance(item, dict) else {}
+                if kind == "episode":
+                    ctx = row.get("_series_ctx") or getattr(self, "series_ctx", None) or {}
+                    plan.series_id = str(row.get("series_id") or ctx.get("series_id") or "")
+                    if plan.series_id:
+                        plan.file_id = str(row.get("id") or stream or key or "")
+                else:
+                    plan.file_id = str(stream or key or "")
+        return plan
 
     def _hsw_source_of(self, key: Any, item: Any) -> tuple[str, str]:
         """(source id, the channel's stream id) of what is about to play:
@@ -359,6 +384,23 @@ class _HomeWatchMixin:
         gate's: asked of the server off the window's thread and started
         again through the path (*again*) once it may - or not at all.
         *quiet*: the list's auto-preview - no question, as a reconnect."""
+        if kind == "episode":
+            # The series page restores these as soon as the click returns.
+            # Preserve the selected series and queue across both async asks.
+            fields = ("series_ctx", "_ep_queue_override", "_ep_index_override", "_sp_start_once")
+            snapshot = tuple(getattr(self, name, None) for name in fields)
+            resume = again
+
+            def again() -> None:
+                previous = tuple(getattr(self, name, None) for name in fields)
+                try:
+                    for name, value in zip(fields, snapshot, strict=True):
+                        setattr(self, name, value)
+                    resume()
+                finally:
+                    for name, value in zip(fields, previous, strict=True):
+                        setattr(self, name, value)
+
         if self._hs_wait_host and not reconnect:
             self._hs_follow_stop()
         if not reconnect:
@@ -370,10 +412,10 @@ class _HomeWatchMixin:
             self._hsw_pending = None
             self._hsw_end_soon([pend[1].session])
         join = item.get("_hs_join") if isinstance(item, dict) else None
-        if (kind == "live" and own_buffer and not catchup and not quiet and not reconnect
+        if (kind in ("live", "movie", "episode", "vod") and own_buffer
                 and not self._hsw_ready and self._hsw_guarded is None and self._hs_paired()
                 and self._hsw_source_of(key, item)[0] == self._conn_source()
-                and not privacy.playback_private(kind, key)):
+                and not self._hsw_bypass):
             from ..core import connections
             if (connections.is_network(url) and self._hsw_quiet_ok(url, kind, item, key, to_cast)
                     and self._hs_check_account(self._hs_paired(), again)):
@@ -383,6 +425,9 @@ class _HomeWatchMixin:
         except Exception as e:  # noqa: BLE001 - never in the way of playback
             log.warning("home server: the play not looked at (%s)", e)
             plan = None
+            if not join and self._hs_paired() and not self._hs_paired().may("control"):
+                self._hsw_say(tr("hsw_not_played"), reconnect)
+                return True
             if not join:
                 return False
         if join:
@@ -508,7 +553,133 @@ class _HomeWatchMixin:
                 self._hsw_shown(local, check)
                 return True
             return self._hsw_live_gate(plan, go, reconnect)
+        if plan.title_gate:
+            self._hsw_title_gate(plan, go, reconnect)
+            return True
         return self._hsw_direct_gate(plan, go, reconnect)
+
+    def _hsw_title_gate(self, plan: _Plan, go: Callable[[], None], reconnect: bool) -> None:
+        """Reserve the connection before opening any bytes. Never use cached counts
+        as permission, or retry a refused file at its provider address."""
+        p, sw, sl = self._hs_paired(), _sw(), _sl()
+        self._hsw_gen += 1
+        stamp = self._hsw_stamp()
+        local = self._conn_source()
+        live, old = self._hsw_cur, self._hsw_direct
+        own_live = live if (live and live.source == plan.source
+                            and not self._hsw_read_by_recording(live)) else None
+        replace = old.sid if old and old.file and plan.file_id else ""
+        can_ask = (not (plan.quiet or reconnect or plan.private or self._hs_screen_busy)
+                   and p.may("control") and self._hs_activity_allowed(p))
+
+        def current() -> bool:
+            return (self._hsw_same(stamp) and self._hs_paired() == p
+                    and self._conn_source() == local and not self._offline())
+
+        def reserve() -> str:
+            if plan.file_id:
+                return sw.open_title(p, plan.source, plan.file_id, plan.series_id,
+                                     plan.private, replace)
+            return sw.hold_direct(p, plan.source, plan.private, "" if p.kids else plan.title, if_room=True)
+
+        def work() -> Any:
+            # Release a channel only this player opened. A joined host keeps
+            # playing throughout the question, including when it is cancelled.
+            if own_live and not own_live.follow:
+                sw.end(p, own_live.sid, at_once=True)
+            try:
+                return reserve()
+            except sl.LinkError as err:
+                if err.code not in (sl.FULL, sl.CONFLICT) or not can_ask:
+                    raise
+                ch = sl.host_playback(p)
+                if not ch or ch.private or not ch.stream or not ch.version:
+                    raise
+                if ch.media:
+                    if not ch.joinable or ch.media_source != plan.source:
+                        raise
+                elif ch.source != plan.source or ch.follow != "host":
+                    raise
+                return ch
+
+        def failed(err: Any) -> None:
+            if current() and not plan.quiet:
+                full = getattr(err, "code", "") in (sl.FULL, sl.CONFLICT)
+                occupied = (getattr(err, "error", None) or {}).get("code") == "host_playing"
+                key = "hs_join_only" if occupied else "hsw_full_status" if full else "hsw_not_played"
+                self._hsw_say(tr(key), reconnect)
+                self._hs_activity_sync()
+                self._hs_activity_later()
+
+        def accepted(sid: str) -> None:
+            if not current():
+                if sid != replace:
+                    self._hsw_job(lambda: sw.end(p, sid), lambda _: None, lambda _: None)
+                return
+            relay_url = ""
+            if plan.file_id:
+                try:
+                    fmt = "mp4" if plan.url.partition("?")[0].lower().endswith(".mp4") else "mkv"
+                    relay_url = self._hs_relay_for(p).url(sid, fmt)
+                except (OSError, RuntimeError) as err:
+                    self._hsw_end_soon([sid])
+                    failed(err)
+                    return
+            if live and self._hsw_cur is live:
+                self._hsw_left(live, replaced=live is own_live and not live.follow)
+            if old and old.sid != sid and old.sid != replace:
+                self._hsw_end_direct(old)
+            self._hsw_answered()
+            self._hsw_direct = _Direct(sid, plan.source, time.monotonic(), str(plan.key),
+                                       private=plan.private, file=bool(relay_url))
+            self._hsw_timer_on()
+            self._hsw_bypass = (plan.ident, True)
+            # History and resume keep the original playlist identity. Only
+            # the embedded player gets the ephemeral loopback address.
+            self._hsw_file_ready = (plan.url, plan.kind, str(plan.key), relay_url)
+            try:
+                go()
+            finally:
+                self._hsw_file_ready = ()
+            if relay_url and self.player.current_url == relay_url:
+                self._hs_hold_relay()
+                self._hs_media_started(p, relay_url, plan.title)
+                self._hs_activity_sync()
+
+        def result(value: Any) -> None:
+            if isinstance(value, str):
+                accepted(value)
+                return
+            if not current() or self._hs_screen_busy:
+                return
+            title = " · ".join(filter(None, (value.name, value.programme if value.media else "")))
+            choice = self._choice_dialog(
+                tr("hsw_full_title"), tr("hs_vod_switch", channel=title, target=plan.title),
+                [(tr("common_cancel"), "normal"), (tr("hs_vod_start"), "primary")], stay=current)
+            if choice != 1 or not current() or not self._hs_activity_allowed(p) or self._hs_screen_busy:
+                return
+
+            def transfer() -> str:
+                if value.media:
+                    sl.stop_host_media(p, value)
+                else:
+                    sl.stop_host_channel(p, value)
+                if own_live and own_live.follow:
+                    sw.end(p, own_live.sid, at_once=True)
+                # The host's DVR and its followers may still be releasing.
+                for delay in (0.0, 0.2, 0.5, 1.0):
+                    if delay:
+                        time.sleep(delay)
+                    try:
+                        return reserve()
+                    except sl.LinkError as err:
+                        if err.code != sl.FULL:
+                            raise
+                raise sl.LinkError(sl.FULL)
+
+            self._hsw_gate_job(transfer, accepted, failed)
+
+        self._hsw_gate_job(self._hsw_after_ends(work), result, failed)
 
     def _hsw_after_go(self, plan: _Plan) -> None:
         """The path ran again for *plan*: what was made ready for it and not
@@ -757,7 +928,10 @@ class _HomeWatchMixin:
             return
         if plan.join and not getattr(self.player, "current_url", None):
             self._hs_activity_later()
-        if self._hsw_shared_only(plan) and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
+        if (getattr(err, "error", None) or {}).get("code") == "host_playing":
+            self._hsw_say(tr("hs_join_only"), reconnect)
+            self._hs_activity_later()
+        elif self._hsw_shared_only(plan) and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
             self._hsw_say(tr("hsw_not_played"), reconnect)
         elif code == sl.FULL:
             self._hsw_full(plan, _sw().read_holders(getattr(err, "error", None)), go, reconnect)
@@ -810,8 +984,9 @@ class _HomeWatchMixin:
 
     def _hsw_shared_only(self, plan: _Plan) -> bool:
         cur = self._hsw_cur
-        return plan.join or bool(plan.live and cur and cur.source == plan.source
-                                 and (cur.follow or cur.solo))
+        p = self._hs_paired()
+        return (plan.join or bool(p and not p.may("control"))
+                or bool(plan.live and cur and cur.source == plan.source and (cur.follow or cur.solo)))
 
     def _hsw_unanswered(self, plan: _Plan, go: Callable[[], None], reconnect: bool,
                         code: str | None = None) -> bool:
@@ -1500,13 +1675,35 @@ class _HomeWatchMixin:
         self._hsw_job(lambda: sw.hold_direct(paired, plan.source, private, title, **more),
                       done, failed)
 
+    def _hsw_viewer_direct(self, local: str) -> bool:
+        """A viewer can't hand a shared source to an unmanaged player.
+        Separate logins stay independent, even when playlist IDs match."""
+        p = self._hs_paired()
+        if not p or p.may("control") or not local:
+            return False
+        known, matches = self._hs_account_sources(local)
+        if matches:
+            return True
+        if local in known:
+            return False
+        if local in self._hs_served():
+            return True
+        # A first external click can precede the account comparison.
+        key = self._hs_account_key(p, local)
+        if key and (not self._hs_accounts or self._hs_accounts[0] != key):
+            self._hs_check_account(p)
+            return True
+        return False
+
     def _hsw_external(self, url: str, title: str, kind: str, key: Any, item: Any = None,
                       own_buffer: bool = True) -> bool:
         """An external player about to open *url*: told to the server as a
         direct hold - asked first where the account may be full - renewed
         for EXTERNAL_MAX_S at most. False: not opened. *own_buffer* False:
         an address opened by hand, no source's - nothing told."""
-        if isinstance(item, dict) and item.get("_hs_join"):
+        if (isinstance(item, dict) and item.get("_hs_join")) or (
+                own_buffer and kind in ("live", "movie", "episode", "vod")
+                and self._hsw_viewer_direct(self._conn_source())):
             self._hsw_say(tr("hsw_not_played"), False)
             return False
         try:
@@ -1521,6 +1718,11 @@ class _HomeWatchMixin:
     def _hsw_external_plan(self, plan: _Plan) -> bool:
         """``_hsw_external`` for *plan*, a served source's play. False: not
         opened."""
+        paired = self._hs_paired()
+        if paired and not paired.may("control"):
+            # An external player cannot follow a server change or revocation.
+            self._hsw_say(tr("hsw_not_played"), False)
+            return False
         plan.live = False
         # Asked again when not fresh, a moment at most; not had in time and
         # old, not known (D-M3): asked.
@@ -2076,7 +2278,8 @@ class _HomeWatchMixin:
                 try:
                     # One the server did not answer for is told now.
                     if not direct_sid or not sw.renew(paired, direct_sid):
-                        out["direct"] = sw.hold_direct(paired, d.source, d.private, "")
+                        if not d.file:
+                            out["direct"] = sw.hold_direct(paired, d.source, d.private, "")
                 except sl.LinkError:
                     pass
             told: list = []
@@ -2732,6 +2935,8 @@ class _HomeWatchMixin:
     def _hsw_known_sids(self) -> set[str]:
         """This computer's sessions on channels there that it knows of."""
         sids = {x.sid for x in [self._hsw_cur, *(self._hsw_kept or [])] if x is not None}
+        if self._hsw_direct and self._hsw_direct.file:
+            sids.add(self._hsw_direct.sid)
         if self._hsw_ready is not None:
             sids.add(self._hsw_ready[2].session)
         if self._hsw_pending is not None:

@@ -318,7 +318,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         h._send(200, out)
         return True
     h._only(method, "POST")
-    if dev.local or not dev.may(sd.CONTROL):
+    if dev.local or dev.kids or not dev.may(sd.CONTROL):
         raise _api_error(403, "scope", "this device may not change this computer's channel "
                          "(control is needed)")
     if rest not in ("stop", "play"):
@@ -359,6 +359,18 @@ def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "")
         if not isinstance(body, dict):
             raise _api_error(400, "bad_request", "the body is a JSON object")
         source, stream = body.get("source"), body.get("stream")
+        if any(k in body for k in ("film", "series", "episode")):
+            from . import server_sessions, server_vod
+            if set(body) - {"source", "film", "series", "episode", "answers"}:
+                raise _api_error(422, "invalid", "play a film or an episode by ID")
+            ask = server_sessions.read_ask(body)
+            title = server_vod.playable(api, dev, ask.source, ask.film, ask.series, ask.episode,
+                                        with_queue=True)
+            current = api.store.get(dev.id)
+            if not current or current.kids or not current.may(sd.CONTROL):
+                raise _api_error(403, "scope", "control is needed")
+            _played(api.home.host_title(title, body.get("answers")))
+            return
         if not (isinstance(source, str) and _ID.fullmatch(source)
                 and isinstance(stream, str) and _ID.fullmatch(stream)):
             raise _api_error(422, "invalid", "source and stream are a channel's ids",

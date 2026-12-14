@@ -275,12 +275,29 @@ def open_session(paired: sl.Paired, source: str, stream: str, private: bool = Fa
     return send()
 
 
+def open_title(paired: sl.Paired, source: str, ident: str, series: str = "",
+               private: bool = False, replaces: str = "") -> str:
+    """Reserve a file before asking for bytes. Never follow a returned URL."""
+    ids = {"series": series, "episode": ident} if series else {"film": ident}
+    body: dict[str, Any] = {"source": source, **ids, "private": private}
+    if replaces:
+        body["replaces"] = replaces
+    result = sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
+                        timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT)
+    opened = read_opened(result)
+    if (opened.direct or result.get("source") != source
+            or result.get("kind") != ("episode" if series else "film")
+            or any(result.get(k) != v for k, v in ids.items())):
+        raise sl.LinkError(sl.BAD_ANSWER)
+    return opened.session
+
+
 def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: str = "",
-                external: bool = False) -> str:
+                external: bool = False, *, if_room: bool = False) -> str:
     """What this computer plays of *source* without the server, told to it:
     the hold's id (it replaces this device's older one of the same kind -
     the player's, or with *external* an external player's beside it;
-    never refused)."""
+    if_room asks for an atomic check before a direct play)."""
     body: dict[str, Any] = {"source": source, "direct": True, "private": bool(private)}
     # As the notices show words from outside: an address its host alone, a
     # login masked (core/log.for_people) - a title can be made of an address;
@@ -290,6 +307,8 @@ def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: st
         body["title"] = said[:120]
     if external:
         body["external"] = True
+    if if_room:
+        body["if_room"] = True
     return read_opened(sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
                                   timeout=QUICK_TIMEOUT,
                                   connect_timeout=sl.CONNECT_TIMEOUT)).session

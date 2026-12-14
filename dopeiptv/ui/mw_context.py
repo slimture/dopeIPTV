@@ -98,6 +98,13 @@ class _ContextMenuMixin:
         m.addAction(tr("btn_play"), lambda: self.play_item(orig, "mpv"))
         if live and not orig.get("_xs"):
             self._hs_host_action(m, it)
+        elif not orig.get("_xs") and content_kind in ("vod", "movie", "series", "episode"):
+            if it.get("id") is not None and (it.get("_series_ctx") or self.series_ctx):
+                self._hs_host_action(m, it, "episode", it.get("_series_ctx") or self.series_ctx)
+            elif content_kind in ("vod", "movie"):
+                self._hs_host_action(m, it, "movie")
+            elif it.get("series_id") is not None:
+                self._hs_host_action(m, it, "series")
         if orig.get("_resume_pos") is not None:
             m.addAction(tr("ctx_continue_remove"),
                         lambda it=orig: self._remove_continue(it))

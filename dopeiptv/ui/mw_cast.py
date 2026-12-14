@@ -113,6 +113,11 @@ class _CastMixin(_CastMomentMixin):
         if callable(srv) and srv(it):
             return
         row_kind = it.get("_kind")
+        viewer = getattr(self, "_hsw_viewer_direct", None)
+        if (viewer and (it.get("stream_id") is not None or row_kind in ("live", "movie", "episode", "vod"))
+                and viewer(source_id or self._conn_source())):
+            self._show_toast(tr("hs_err_scope"), 6000)
+            return
         if row_kind:
             live = row_kind == "live"
         else:
@@ -778,6 +783,11 @@ class _CastMixin(_CastMomentMixin):
         Asked by the playback path after its own checks (a recording, the
         VPN guard); a cast's own come here: the source's trusted
         certificate and the account's connections."""
+        viewer = getattr(self, "_hsw_viewer_direct", None)
+        if (viewer and kind in ("live", "movie", "episode") and self._cast_runs()
+                and viewer(self._conn_source())):
+            self._show_toast(tr("hs_err_scope"), 6000)
+            return True
         if kind in ("movie", "episode") and not catchup and item \
                 and self._cast_runs():
             return self._cast_title(url, title, icon_url, key, kind, item)

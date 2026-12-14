@@ -1102,6 +1102,8 @@ class _SeriesPageMixin:
         ep = self._sp_own(ep)
         m = QMenu(self)
         m.addAction(tr("btn_play"), partial(self._sp_play, ep))
+        if self._sp_local is None:
+            self._hs_host_action(m, ep, "episode", self._sp_ctx)
         page = self._series_page
         state = (page.states.get(sv.episode_key(ep)) if page is not None else None) \
             or EpisodeState()
@@ -1145,6 +1147,7 @@ class _SeriesPageMixin:
         if self._sp_local is not None or ctx.get("series_id") is None:
             return
         m = QMenu(self)
+        self._hs_host_action(m, ctx, "series")
         trakt_ok = bool(self._watch_accounts()) and self.tmdb is not None
         if self.show_watched_count(ctx) > 0:
             m.addAction(tr("ctx_unmark_watched"), partial(

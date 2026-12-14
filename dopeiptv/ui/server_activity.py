@@ -70,7 +70,7 @@ class ServerStream(QWidget):
                             else tr("hs_stream_from", name=name) + " · " + title)
         self.origin.setToolTip(plain_text(self.origin.text()))
         self.origin.setStyleSheet(f"font-size:13px;font-weight:600;color:{P['text']};")
-        self.here.setVisible(waiting or may_stop)
+        self.here.show()
         self.host.setVisible(may_stop)
         self.show()
 

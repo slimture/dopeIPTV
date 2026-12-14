@@ -336,6 +336,113 @@ def _play(api, token, body):
     return Client(api, token).call("POST", "/api/v1/sessions", body)
 
 
+def test_host_takes_priority_over_an_earlier_viewer_but_not_a_controller(served):
+    home, api, host, _, _, _ = served
+    home.config.tuners = 3
+    guest, _ = _pair(api, "watch")
+    admin, _ = _pair(api, "admin")
+    a = _play(api, guest, {"source": "p1", "film": "1"})[2]["session"]
+    b = _play(api, admin, {"source": "p1", "film": "2"})[2]["session"]
+    host.host_now = lambda: {"window": True, "playing": {
+        "kind": "live", "source": "p1", "stream": "1", "private": False, "shared": True}}
+    api.sessions.host_changed.set()
+    api.sessions.look()
+    assert _get(api, guest, f"/api/v1/sessions/{a}")[0] == 404
+    assert _get(api, admin, f"/api/v1/sessions/{b}")[0] == 200
+    assert home.restream.in_use("p1") == 1
+
+
+def test_host_play_uses_server_catalogue_and_requires_control(served):
+    from dopeiptv.core import server_link as link
+    from tests.test_server_watch import _paired
+
+    _, api, host, _, files, _ = served
+    host.host_now = lambda: {"window": True, "playing": None}
+    sent = []
+
+    def play(title, answers):
+        if title.kind == "episode":
+            assert any(row["id"] == title.ident for season in title.seasons for row in season.episodes)
+        sent.append((title.kind, title.ident, title.series, answers))
+        return {"ok": True}
+
+    host.host_title = play
+    path = "/api/v1/host/play"
+    viewer, _ = _pair(api, "watch")
+    for body in ({"film": "1"}, {"series": "10", "episode": "100"}, {"stream": "1"}):
+        assert Client(api, viewer).call("POST", path, {"source": "p1", **body})[0] == 403
+    assert Client(api, viewer).call("POST", "/api/v1/host/stop", {})[0] == 403
+    admin = _paired(api, scope="admin")
+    for extra, code in (({"film": "1", "stream": "1"}, 422), ({"film": "1", "url": "x"}, 422),
+                        ({"episode": "100"}, 422), ({"film": "4"}, 404)):
+        with pytest.raises(link.LinkError) as err:
+            link.request(admin, "POST", path, {"source": "p1", **extra})
+        assert err.value.status == code
+    assert not sent
+    link.play_on_host(admin, "p1", "1", [], media="film")
+    link.play_on_host(admin, "p1", "100", [], media="episode", series="10")
+    assert sent == [("film", "1", "", None), ("episode", "100", "10", None)]
+    assert not files.opened
+
+
+@pytest.mark.parametrize("kind", ["live", "film", "episode"])
+def test_viewer_cannot_compete_with_the_window_even_with_spare_slots(served, kind):
+    home, api, host, _, files, _ = served
+    home.config.tuners = 3
+    token, _ = _pair(api, "watch")
+    playing = {"kind": kind, "source": "p1", "stream": "2", "series": "10", "private": False, "shared": True}
+    host.host_now = lambda: {"window": True, "playing": playing}
+    for body in ({"film": "1"}, {"series": "10", "episode": "100"}, {"direct": True}, {"stream": "1"}):
+        status, _, reply = _play(api, token, {"source": "p1", **body})
+        assert status == 409 and reply["error"]["code"] == "host_playing", reply
+    assert not files.opened and not home.restream.in_use("p1")
+    admin, _ = _pair(api, "admin")
+    assert _play(api, admin, {"source": "p1", "film": "1"})[0] == 201
+
+
+def test_desktop_title_through_pinned_relay_and_replacement(served):
+    import urllib.request
+
+    from dopeiptv.core import server_link as link
+    from dopeiptv.core import server_watch as sw
+    from dopeiptv.core.server_relay import Relay
+    from tests.test_server_watch import OPENER, _paired
+
+    home, api, host, _, files, _ = served
+    paired = _paired(api)
+    relay = Relay(paired)
+    try:
+        host.app = 1
+        with pytest.raises(link.LinkError) as occupied:
+            sw.open_title(paired, "p1", "1")
+        assert occupied.value.code == link.FULL and not files.opened
+        host.app = 0
+        sid = sw.open_title(paired, "p1", "1")
+        assert not files.opened and home.restream.in_use("p1") == 1
+        url = relay.url(sid, "mkv")
+        host.host_now = lambda: {"window": True, "playing": {
+            "kind": "live", "source": "p1", "stream": "1", "private": True}}
+        with pytest.raises(link.LinkError) as occupied:
+            link.request(paired, "GET", f"/api/v1/sessions/{sid}/file")
+        assert occupied.value.status == 409 and not files.opened
+        host.host_now = lambda: {"window": True, "playing": None}
+        with OPENER.open(urllib.request.Request(url, method="HEAD"), timeout=10) as r:
+            assert r.status == 200 and not r.read()
+        with OPENER.open(urllib.request.Request(url, headers={"Range": "bytes=123-"}), timeout=10) as r:
+            assert r.status == 206 and r.read() == BODY[123:]
+        with pytest.raises(link.LinkError) as err:
+            sw.open_title(_paired(api, name="Other"), "p1", "100", "10")
+        assert err.value.code == link.FULL
+        episode = sw.open_title(paired, "p1", "100", "10", replaces=sid)
+        assert episode != sid and home.restream.in_use("p1") == 1
+        with OPENER.open(relay.url(episode, "mp4"), timeout=10) as r:
+            assert r.read() == BODY
+        sw.end(paired, episode)
+        assert home.restream.in_use("p1") == 0
+    finally:
+        relay.close()
+
+
 def test_a_film_plays_through_a_session_with_its_ranges(served):
     home, api, _host, _client, files, _f = served
     token, _ = _pair(api, "watch")

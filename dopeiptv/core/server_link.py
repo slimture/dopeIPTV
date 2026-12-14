@@ -1276,15 +1276,21 @@ def stop_on_host(paired: Paired, version: int) -> None:
 
 
 def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict],
-                 *, version: int = 0, idle: bool = False) -> Watching | None:
-    """Change the hosting window's channel. Questions return as 409 with their choices."""
+                 *, version: int = 0, idle: bool = False, media: str = "", series: str = "") -> Watching | None:
+    """Change the hosting window's playback. Questions return as 409 with their choices."""
     if paired.kids or not paired.may("control"):
         raise LinkError(SCOPE)
     body: dict[str, Any] = {"source": source, "stream": stream}
+    if media == "film":
+        body = {"source": source, "film": stream}
+    elif media == "episode":
+        body = {"source": source, "series": series, "episode": stream}
+    elif media:
+        raise LinkError(INVALID)
     if answers:
         body["answers"] = answers
     guard = "?if_idle=1" if idle else (f"?if_version={version}" if version else "")
-    return _host_channel(request(paired, "POST", "/api/v1/host/play" + guard, body))
+    return _host_item(request(paired, "POST", "/api/v1/host/play" + guard, body))
 
 
 def _pages(paired: Paired, path: str, read: Any) -> list[Any]:
@@ -1524,6 +1530,15 @@ def library_poster(paired: Paired, kind: str, ident: str) -> bytes | None:
             conn.close()
         except Exception:  # noqa: BLE001
             pass
+
+
+def open_session_file(paired: Paired, sid: str, range_header: str = "",
+                      method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
+    """A provider title, by session ID on the pinned server only."""
+    if not _SESSION.fullmatch(sid or "") or method not in ("GET", "HEAD"):
+        raise LinkError(NOT_FOUND)
+    return _open(paired, f"/api/v1/sessions/{sid}/file", range_header, method,
+                 connect_timeout=CONNECT_TIMEOUT)
 
 
 def open_session_stream(paired: Paired, sid: str,

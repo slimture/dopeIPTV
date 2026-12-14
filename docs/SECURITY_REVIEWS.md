@@ -2011,3 +2011,27 @@ test used 18 embedded tracks including Arabic, Hebrew, mixed-language
 text, periods, questions and an exclamation. The helper also ran on
 100,000 generated inputs including malformed UTF-8 under AddressSanitizer
 and UndefinedBehaviorSanitizer. No package version or trust root changed.
+
+## December 2026 - session admission and provider title controls
+
+Reviewed desktop controls, the file relay, window commands and viewer
+admission. The paired API checks control on the server for TV, films and
+episodes. Provider titles are resolved by catalogue IDs. Extra target
+fields and supplied URLs are rejected. The server checks device rights
+again after catalogue lookup. Window, profile and source checks still
+apply. Conditional Stop checks the visible target and version. A failed
+transfer can leave the host stopped if another player takes the last slot.
+
+Viewer admission compares provider accounts even across different
+playlist IDs. A competing viewer receives a generic refusal without a
+title. A window change triggers a recheck of independent viewer streams.
+File reads check admission again, including ranges and stream keys.
+Already issued direct holds are accounting records. The server cannot
+disconnect a third-party player using its own provider credentials.
+
+The desktop verifies the session ID, media kind, source and title IDs,
+then builds the file URL on its existing pinned connection. The embedded
+player receives only the short-lived loopback relay address. No new
+destination, credentials, data store or logging of URLs. Tests cover
+role restrictions, rejected mixed targets, a competing viewer before
+and after window playback, file ranges, replacement and cancellation.

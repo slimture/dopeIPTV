@@ -69,8 +69,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_account_key(self, p: Any, local: str) -> tuple | None:
         from ..core import connections, server_link as sl
         store = getattr(self, "playlist_store", None)
-        if (not local or not store or not self._hs_activity_allowed(p)
-                or not sl.watch_here(self.settings) or self._offline()):
+        if (not local or not store or not p or not p.may("watch")
+                or (p.may("control") and not sl.watch_here(self.settings)) or self._offline()):
             return None
         tag = connections.account_tag(store.get(local), p.token)
         return (p, self._hsw_stamp()[1:], local, tag) if tag else None
@@ -118,7 +118,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         return set(), set()
 
     def _hs_live_source(self, local: str) -> str:
-        """Only live TV uses a different server ID, and only for this client
+        """Map playback to the server's account ID only for this client
         and profile. Never rewrite a playlist, recording or account login."""
         known, matches = self._hs_account_sources(local)
         link = getattr(self, "_hs_live_link", None)
@@ -139,7 +139,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_join_source(self, p: Any) -> str:
         from ..core import server_link as sl
-        if not (self._hs_activity_allowed(p) and self.player and sl.watch_here(self.settings)):
+        if not (self._hs_activity_allowed(p) and self.player
+                and (sl.watch_here(self.settings) or not p.may("control"))):
             return ""
         source = self._hs_live_source(self._conn_source())
         return source if source in self._hs_served() else ""
@@ -150,7 +151,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             return bool(self._hs_activity_allowed(p) and self.player and not self._offline()
                         and not ch.private and ch.joinable and ch.stream and ch.fmt)
         if (not self._hs_activity_allowed(p) or self.player is None or self._offline()
-                or not (sl.watch_here(self.settings) if watch is None else watch)
+                or (p.may("control") and not (sl.watch_here(self.settings) if watch is None else watch))
                 or ch.private or not ch.joinable or not ch.stream or not ch.source):
             return False
         local = self._conn_source()
@@ -358,6 +359,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
             _HsShown(self._det, self._hs_activity_sync, self._hs_activity_clear)
             _HsShown(self.cast_bar, self._hs_activity_clear, self._hs_activity_sync)
             if self.player is not None:
+                # Show precedes play(). Do not hide the newly shown player
+                # again based on its old empty URL. _play_open syncs once
+                # it knows whether the player accepted the new stream.
                 _HsShown(self.player, self._hs_activity_clear, self._hs_activity_sync)
                 # stopped is emitted while current_url still names the old play.
                 self.player.stopped.connect(self._hs_activity_later)
@@ -383,10 +387,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_wanted(self, p: Any) -> bool:
         if self._hs_wait_host:
             return False
-        group = getattr(self, "_playing_group", None)
-        watching_file = (group == "local" or
-                         (group == "rec" and str(getattr(self, "_playing_key", "")).startswith("srvlib:")))
-        browsing = self._place in ("tv", "films", "series") and watching_file
+        # A joined broadcast already has its own strip. Independent plays
+        # must leave the host visible when browsing any provider section.
+        following = self._hs_media_current() and (
+            self._hs_media_context[4] or (self._hsw_cur and self._hsw_cur.follow == "host"))
+        browsing = self._place in ("tv", "films", "series") and not following
         return bool(self._det.isVisible() and self.cast_bar.isHidden()
                     and (self.player is None or ((not self.player.current_url or browsing)
                          and self.player.parentWidget() is self._det
@@ -454,7 +459,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_draw(self) -> None:
         from .theme import P
         card, rows = self._hs_card, self._hs_activity_rows
-        if not rows and not self._hs_activity_online:
+        if not rows and (not self._hs_activity_online or (self.player and self.player.current_url)):
             card.clear()
             if self._hs_hidden_player:
                 self._hs_hidden_player = False
@@ -836,66 +841,106 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 failed(err)
         self._hsw_gate_job(look, offer, retry)
 
-    def _hs_host_action(self, menu: Any, row: dict) -> None:
+    def _hs_host_action(self, menu: Any, row: dict, kind: str = "live", ctx: Any = None) -> None:
+        """One Play / Stop action in all three provider menus. A series
+        resolves its next episode off the GUI thread before enabling Play."""
+        from ..core import privacy, series_view as sv, server_link as sl
         p = self._hs_paired()
         if not (p and p.may("control") and self._hs_activity_allowed(p)):
             return
-        source = self._hs_live_source(self._conn_source())
-        stream = str(row.get("stream_id") or "")
-        if not source or not stream or source not in self._hs_served():
+        local = self._conn_source()
+        source = self._hs_live_source(local)
+        if not source or source not in (self._hs_served() | self._hs_account_sources(local)[1]):
             return
-        from ..core import privacy
-        if privacy.playback_private("live", self._item_key(row)):
+        media = "" if kind == "live" else "film" if kind == "movie" else "episode"
+        series = str((ctx or row).get("series_id") or "") if media == "episode" else ""
+        stream = str(row.get("id" if media == "episode" else "stream_id") or "")
+        if media == "episode" and not series or kind != "series" and not stream:
             return
+        stamp = self._hsw_stamp()[1:]
+        selected = row
 
         def valid() -> bool:
-            return (self._hs_paired() == p and self._hs_activity_allowed(p)
-                    and self._hs_live_source(self._conn_source()) == source and source in self._hs_served()
-                    and not privacy.playback_private("live", self._item_key(row)))
+            return (self._hs_paired() == p and self._hs_activity_allowed(p) and not self._offline()
+                    and self._hsw_stamp()[1:] == stamp and self._conn_source() == local
+                    and self._hs_live_source(local) == source
+                    and not privacy.playback_private("episode" if series else kind, self._item_key(selected)))
+
+        if not valid():
+            return
 
         def changed(_result: Any) -> None:
             self._show_toast(tr("hsw_h_channel", device=p.name,
-                                channel=str(row.get("name") or stream)), 3500)
+                                channel=str(selected.get("name") or selected.get("title") or stream)), 3500)
             self._hs_follow_check()
+            self._hs_activity_later()
 
         def matches(ch: Any) -> bool:
-            return bool(ch and ch.follow == "host" and not ch.private
-                        and (ch.source, ch.stream) == (source, stream))
+            if not ch or ch.private:
+                return False
+            if media:
+                return bool(ch.joinable and ch.version and ch.media == media and ch.media_source == source
+                            and (ch.series_id == series if kind == "series" else
+                                 ch.media_id == stream and ch.series_id == series))
+            return bool(ch.follow == "host" and (ch.source, ch.stream) == (source, stream))
 
-        target = next((ch for ch in self._hs_activity_rows if matches(ch)), self._hs_live_target(p))
-        act = menu.addAction(tr("hs_stop_server" if matches(target) else "hs_play_on_server"))
+        def label(ch: Any) -> str:
+            if matches(ch):
+                return tr("hs_stop_server")
+            text = tr("hs_play_on_server")
+            if kind == "series" and stream:
+                text += " · " + str(selected.get("name") or selected.get("title") or stream).replace("&", "&&")
+            return text
+
+        current = self._hs_media_context[4] if media and self._hs_media_current() else self._hs_live_target(p)
+        target = next((ch for ch in self._hs_activity_rows if matches(ch)), current)
+        act = menu.addAction(label(target))
 
         def trigger() -> None:
             if not valid():
                 return
             if matches(target):
                 self._hs_stop_target(p, target, valid)
-            else:
-                self._hs_change_host(p, source, stream, valid, changed)
+            elif stream:
+                self._hs_change_host(p, source, stream, valid, changed, media=media, series=series,
+                                     version=target.version if target else 0)
 
         def read() -> None:
-            # The activity card is hidden during local playback. Check the
-            # server off the GUI thread before enabling an unknown action.
-            from ..core import server_link as sl
             if matches(target) or not valid():
                 return
             act.setEnabled(False)
+            client = self.client
 
-            def ready(ch: Any) -> None:
-                nonlocal target
+            def lookup() -> tuple:
+                ch = sl.host_playback(p) if media else sl.host_channel(p)
+                if kind != "series" or matches(ch):
+                    return ch, []
+                info = client.series_info(series) or {}
+                return ch, sv.flow(sv.seasons(info.get("episodes")))
+
+            def ready(result: tuple) -> None:
+                nonlocal target, stream, selected
                 if sip.isdeleted(act) or sip.isdeleted(self) or not valid():
                     return
-                target = ch
-                act.setText(tr("hs_stop_server" if matches(ch) else "hs_play_on_server"))
-                act.setEnabled(True)
+                target, episodes = result
+                if kind == "series" and not matches(target):
+                    states = {id(ep): self._sp_episode_progress(ep, row) for ep in episodes}
+                    nxt = sv.next_up(episodes, lambda e: states[id(e)][0], lambda e: states[id(e)][1])
+                    if not nxt.episode:
+                        return
+                    selected = nxt.episode
+                    stream = str(selected.get("id") or "")
+                act.setText(label(target))
+                act.setEnabled(valid() and (matches(target) or bool(stream)))
 
-            self._hsw_job(lambda: sl.host_channel(p), ready, lambda _: ready(None))
+            self._hsw_job(lookup, ready, lambda _: None)
 
         act.triggered.connect(trigger)
         menu.aboutToShow.connect(read)
 
     def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],
                         changed: Callable[[Any], None], previous: Any = None, *, idle: bool = False,
+                        media: str = "", series: str = "", version: int = 0,
                         cancelled: Callable[[], None] | None = None) -> None:
         """Send a confirmed command, relaying any further questions the
         host asks. A stale prompt cannot change a different broadcast."""
@@ -948,6 +993,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     failed(sl.LinkError(sl.CONFLICT))
                     return
                 guard = {"version": old.version} if old and old.version else ({"idle": True} if idle else {})
+
+                if version:
+                    guard["version"] = version
+                if media:
+                    guard.update(media=media, series=series)
 
                 def uncertain(e: Any) -> None:
                     # The command may already have taken effect. Never send

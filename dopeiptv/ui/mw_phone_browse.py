@@ -848,17 +848,8 @@ class _PhoneBrowseMixin:
             raise ValueError("no such title")
         if kind == "history" and not self._pb_history_shown([value]):
             raise ValueError("no such title")
-        if kind == "movie":
-            if not self._pb_movie_allowed(value):
-                raise ValueError("no such title")
-            return {"ok": self._pb_play_movie(value)}
-        if kind == "episode":
-            series, seasons, ep = value
-            if not self._pb_series_allowed(series, ""):
-                raise ValueError("no such title")
-            key = self._item_key(ep)
-            pos = self._ms_resume_at(key, "episode", ep, self.resume.saved_position(key, "episode"))
-            return {"ok": self._play_series_episode(series, seasons, ep, pos if pos > 0 else None)}
+        if kind in ("movie", "episode"):
+            return self._pb_play_provider(kind, value)
         if kind == "continue":
             return {"ok": self._pb_play_continue(value)}
         if kind == "history":
@@ -895,6 +886,19 @@ class _PhoneBrowseMixin:
             return (self._pb_series_allowed(ctx if isinstance(ctx, dict) else {}, "")
                     and self._kids_allows(row, "series"))
         return self._pb_movie_allowed(row)
+
+    def _pb_play_provider(self, kind: str, value: Any) -> dict[str, Any]:
+        """Shared by the phone remote and the paired server controller."""
+        if kind == "movie":
+            if not self._pb_movie_allowed(value):
+                raise ValueError("no such title")
+            return {"ok": self._pb_play_movie(value)}
+        series, seasons, ep = value
+        if not self._pb_series_allowed(series, ""):
+            raise ValueError("no such title")
+        key = self._item_key(ep)
+        pos = self._ms_resume_at(key, "episode", ep, self.resume.saved_position(key, "episode"))
+        return {"ok": self._play_series_episode(series, seasons, ep, pos if pos > 0 else None)}
 
     def _pb_movie_allowed(self, row: dict) -> bool:
         unlocked = bool(getattr(self.parental, "session_unlocked", False))

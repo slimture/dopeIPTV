@@ -122,6 +122,10 @@ class _WindowHost:
         """What the window's player plays (server_host.clean reads it)."""
         return self.bridge.call("host_now", {})
 
+    def host_title(self, title: Any, answers: Any) -> dict:
+        """Only server-resolved rows and their autoplay queue reach the window."""
+        return self.bridge.call("host_title", {"title": title, "answers": answers}, abandon=True)
+
     def host_play(self, source: str, stream: str, answers: Any) -> dict:
         """(the API's thread) Channel *stream* of *source* played in the
         window as the phone remote plays one: only a channel of the source
@@ -669,6 +673,11 @@ class _ServerMixin:
                 media.update(private=False, paused=paused)
                 return {"window": True, "playing": media}
         if last.get("kind") != "live" or item.get("stream_id") is None:
+            if kind in ("movie", "episode"):
+                # Admission needs the occupied account even when a private
+                # title has no public metadata. Never expose the title.
+                return {"window": True, "playing": {"kind": "other", "private": True,
+                        "source": self._conn_player_source(), "paused": paused}}
             return {"window": True, "playing": {"kind": "other", "private": private,
                                                 "paused": paused}}
         pid, sid = self._conn_player_source(), str(item.get("stream_id"))
@@ -716,6 +725,9 @@ class _ServerMixin:
         following the window hears it now (server_host.HostWatch)."""
         api = getattr(getattr(self, "_home", None), "api", None)
         watch = getattr(api, "host_watch", None)
+        changed = getattr(getattr(api, "sessions", None), "host_changed", None)
+        if changed is not None:
+            changed.set()
         if watch is not None:
             watch.poke()
 
@@ -994,6 +1006,25 @@ class _ServerMixin:
             return getattr(self, "client", None)
         if action == "host_kids":
             return getattr(self, "_kids_keep", lambda _m: None)("live")
+        if action == "host_title":
+            title = params["title"]
+            if title.source != self._conn_source():
+                return {"other_source": True}
+            try:
+                self._profile_refuse_locked()
+                with self._phone_asking(params.get("answers")) as question:
+                    if title.kind == "film":
+                        result = self._pb_play_provider("movie", title.item)
+                    else:
+                        seasons = title.seasons
+                        ep = next((e for s in seasons for e in s.episodes
+                                   if str(e.get("id")) == title.ident), None)
+                        if ep is None:
+                            return {"ok": False}
+                        result = self._pb_play_provider("episode", (title.ctx, seasons, ep))
+                return self._phone_answered(question, result)
+            except ValueError:
+                return {"ok": False}
         if action == "host_play":
             # The phone remote's own way: the lists' filters, the kids
             # profile's door, the connections - its questions the app's.

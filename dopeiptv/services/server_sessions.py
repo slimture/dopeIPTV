@@ -324,6 +324,7 @@ class Sessions:
         #: one at a time (``_hold_done`` tells those waiting it is through).
         self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
         self._hold_done = threading.Condition(self._lock)
+        self.host_changed = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -365,7 +366,11 @@ class Sessions:
         restream's lock (a channel change moves it)."""
         now = self._clock()
         r = self._restream()
-        for s in self.all():
+        sessions = self.all()
+        if self.host_changed.is_set() and sessions:
+            self.host_changed.clear()
+            self._check_viewers(sessions)
+        for s in sessions:
             if s.ended:
                 continue
             if s.direct:
@@ -413,6 +418,48 @@ class Sessions:
         return s
 
     # -- a session ---------------------------------------------------------------------------
+    def _check_viewers(self, sessions: list[Session]) -> None:
+        """The window started after a viewer. Recheck on the maintenance
+        thread, never from the GUI or while holding the session lock."""
+        from .server_host import read_window
+        state = None
+        for s in sessions:
+            if s.ended or s.direct or getattr(s.viewer, "follow", "") == "host":
+                continue  # joined players change with their host
+            dev = self.api.store.get(s.device_id)
+            if dev is None or dev.may(sd.CONTROL):
+                continue
+            if state is None:
+                try:
+                    state = read_window(self.api.home)
+                except TimeoutError:
+                    self.host_changed.set()
+                    return
+            if self._competes(Asked(s.source, s.stream, s.private), state["playing"]):
+                self.end(s, "the server player took this account", at_once=True)
+
+    def _check_host(self, dev: sd.Device, asked: Asked) -> None:
+        """A viewer may share the window, never start a competing stream
+        on its account. No title, IDs or private state in the refusal."""
+        if dev.may(sd.CONTROL) and not dev.local:
+            return
+        from .server_host import read_window
+        if self._competes(asked, read_window(self.api.home)["playing"]):
+            raise _api_error(409, "host_playing", "join the server player on this account")
+
+    def _competes(self, asked: Asked, playing: Any) -> bool:
+        from ..core.connections import account_of
+        home = self.api.home
+        if not playing or not playing.get("source"):
+            return False
+        source = playing["source"]
+        if source != asked.source:
+            account = account_of(home.source(source))
+            if not account or account != account_of(home.source(asked.source)):
+                return False
+        return not (playing["kind"] == "live" and not playing["private"] and playing["shared"]
+                    and not asked.private and asked.source == source and asked.stream == playing["stream"])
+
     def open(self, dev: sd.Device, body: Any, who: str, host: str,
              alive: Any = None, join: bool = False) -> tuple[int, dict[str, Any]]:
         """A session asked for by *dev*. *alive*: whether its token still
@@ -438,6 +485,7 @@ class Sessions:
                 str(p.get("id")) == asked.source for p in home.served()):
             raise _api_error(404, "not_found", "no such source")
         if asked.direct:
+            self._check_host(dev, asked)
             return self._kept_alive(self._direct(dev, asked, who), alive)
         playing_file = bool(asked.film or asked.series)
         ch: Any = None
@@ -516,6 +564,7 @@ class Sessions:
         if old is not None and old.private == asked.private and (
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
+            self._check_host(dev, asked)
             return 200, self._view(old, dev, key=None)
         most = max(1, int(self.api.home.total()))
         if old is None and not playing_file:
@@ -561,6 +610,9 @@ class Sessions:
             raise _api_error(409, "too_many_sessions",
                              "this device holds as many sessions as the server has tuners")
         try:
+            # Preserve the phone's retry protocol above. Admission is
+            # checked outside the session lock, before any provider open.
+            self._check_host(dev, asked)
             if playing_file:
                 return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
             return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow, attempt), alive)
@@ -1193,6 +1245,12 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
     t = s.file
     if t is None or s.ended:
         raise _api_error(404, "not_found", "no such session")
+    # A reservation can predate a change in the window. Check both the
+    # initial read and seeks, including reads using a stream key.
+    device = sessions.api.store.get(s.device_id)
+    if device is None:
+        raise _api_error(404, "not_found", "no such session")
+    sessions._check_host(device, Asked(s.source))
     own = {**{k: v for k, v in SAFE_HEADERS.items() if k != "Content-Security-Policy"},
            "Cache-Control": "no-store", "X-dopeIPTV-Server": sessions.api.home.mark}
     if method == "HEAD":

@@ -3239,6 +3239,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         web_arm = getattr(self, "_web_arm", None)
         if callable(web_arm):
             web_arm(url, kind)
+        ready = self._hsw_file_ready if kind in ("movie", "episode", "vod") else ()
+        via_server = bool(ready and ready[:3] == (url, kind, str(key)) and ready[3])
+        if via_server:
+            url, outside, own_buffer = ready[3], True, False
         if self.player.play(url, title, start=resume_at,
                             local_buffer=kind == "live" and not catchup,
                             buffer_key=f"{kind}:{key}" if key else None,
@@ -3259,12 +3263,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._player_extras(url, key, kind, item)
             # TV mode: the picture fills the screen, whoever asked.
             self._tv_started(kind)
-        elif getattr(self.player, "refusal", ""):
+        elif via_server or getattr(self.player, "refusal", ""):
             # Not opened on purpose (its certificate cannot be checked
             # here): said on the video - never another player instead. A
             # session of the home server's taken for it let go there.
             self._hsw_core_failed(kind, key)
-            self._show_stream_error(self.player.refusal)
+            self._show_stream_error(self.player.refusal or tr("hsw_not_played"))
             if getattr(self, "_tv_on", False):
                 self._tv_refused()
         elif getattr(self, "_tv_on", False):

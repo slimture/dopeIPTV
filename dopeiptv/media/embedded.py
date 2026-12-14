@@ -462,7 +462,7 @@ def buffer_options(url: str) -> dict[str, str]:
     if os.environ.get("http_proxy") and re.fullmatch(
             r"http://127\.0\.0\.1:\d+/(?:[A-Za-z0-9_-]{24}/(?:live|s/\d+)\.ts"
             r"|[A-Za-z0-9_-]{32}/(?:w_[0-9a-f]{20}\.ts|[rl]_[0-9a-f]{20}\.[a-z0-9]{2,4}"
-            r"|m_[0-9a-f]{24}\.(?:mp4|mkv)(?:\?indexed=1)?))", url):
+            r"|s_[0-9a-f]{20}\.(?:mp4|mkv)|m_[0-9a-f]{24}\.(?:mp4|mkv)(?:\?indexed=1)?))", url):
         return {"stream-lavf-o": "http_proxy="}
     return {}
 

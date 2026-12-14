@@ -857,6 +857,145 @@ os._exit(0)
     assert result == ["2", "3"]
 
 
+def test_host_commands_for_movie_series_episode_and_view_only(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+from dopeiptv.services.server_vod import Title
+from tests.test_server_vod import FakeClient
+from dopeiptv.core import series_view
+client = FakeClient("http://provider.invalid")
+w.client = client
+series = client.series_list(None)[0]
+seasons = series_view.seasons(client.series_info("10")["episodes"])
+ep = series_view.flow(seasons)[0]
+host = None
+sl.host_playback = lambda p: host
+posted = []
+sl.play_on_host = lambda p,source,stream,answers,**kw: posted.append((source,stream,kw))
+def menu(row,kind,ctx=None):
+    m = QMenu(w)
+    w._hs_host_action(m,row,kind,ctx)
+    m.aboutToShow.emit()
+    run_jobs()
+    return m
+for row,kind,ctx in ((FILM,"movie",None),(series,"series",None),(ep,"episode",series)):
+    m = menu(row,kind,ctx)
+    a = m.actions()[0]
+    assert a.isEnabled() and a.text().startswith(tr("hs_play_on_server")), a.text()
+    if kind=="series":
+        assert "Pilot" in a.text()
+    a.trigger()
+    run_jobs()
+assert posted == [("p1","9001",{"media":"film","series":""}),
+                  ("p1","100",{"media":"episode","series":"10"}),
+                  ("p1","100",{"media":"episode","series":"10"})], posted
+host = sl.Watching("Show", media="episode", stream="m_"+"b"*24, media_id="100",
+                   series_id="10", media_source="p1", version=8, shared=True, joinable=True)
+assert menu(series,"series").actions()[0].text()==tr("hs_stop_server")
+assert menu(ep,"episode",series).actions()[0].text()==tr("hs_stop_server")
+paired = replace(paired, scopes=("watch",))
+assert not menu(series,"series").actions() and not menu(FILM,"movie").actions()
+assert not menu(ep,"episode",series).actions()
+assert not plays and not launched
+# The host uses its own profile, resume point and existing playlist path.
+accepted=[]
+w._pb_play_movie = lambda row: accepted.append(row["name"]) or True
+w._play_series_episode = lambda s,q,e,at: accepted.append(e["id"]) or True
+for title in (Title("p1","film","9001",item=FILM),
+              Title("p1","episode","100",series="10",ctx=series,seasons=seasons)):
+    assert w._server_do("host_title", {"title":title})["ok"]
+assert accepted==["Film","100"], accepted
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_desktop_title_reserves_first_and_keeps_server_controls_separate(tmp_path_factory):
+    result = _child(_PRE + r"""
+from dataclasses import replace
+host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sl.activity = lambda p: sl.Status(channels=(host,))
+sl.host_channel = lambda p: host
+relay.url = lambda sid,fmt: "http://127.0.0.1:9/"+sid+"."+fmt
+w.playlist_store.add(dict(id="copy",server="http://provider.invalid",username="one"))
+w._conn_source=lambda:"copy"
+sl.match_live_account=lambda p,tag:({"p1"},{"p1"})
+w._hsw_counts=sw.Counts(time.monotonic(),(sw.SourceCount("p1",1,0,0),))
+busy = [True]
+def reserve(p,source,ident,series,private,replaces):
+    calls.append(["file",source,ident,series,replaces])
+    if busy[0]:
+        raise full(1)
+    return opened(2 if series else 1).session
+sw.open_title = reserve
+def stop(p,version):
+    calls.append(["stop",version])
+    busy[0] = False
+sl.stop_on_host = stop
+def play_title(ep=False):
+    if ep:
+        w._start_playback("http://192.0.2.1/series/u/p/17.mkv", "Episode", None,17,"episode",
+                          item={"name":"Episode","id":"17"})
+    else:
+        w._start_playback(FILM_URL, "Film",None,9001,"movie",item=FILM)
+    w.series_ctx = None
+    run_jobs()
+
+reset()
+live = hw._Live(opened(3).session,"","p1","1","live:1",URL[1],False,time.monotonic(),follow="host")
+w._hsw_cur = live
+player.current_url = URL[1]
+play_title()
+assert not plays and len(said["choice"])==1 and busy[0]
+assert w._hsw_cur is live and not stopped and player.current_url==URL[1]
+assert not any(c[0]=="end" for c in calls)
+assert "C1" in said["choice"][0]["body"] and "Film" in said["choice"][0]["body"]
+reset()
+answer[0]=1
+play_title()
+assert not busy[0] and len(plays)==1 and relay.owns(player.current_url)
+assert ["end",live.sid] in calls and w._hsw_cur is None
+assert w._hs_media_current() and w._hsw_direct.file
+assert w._last_playback["url"]==FILM_URL
+bar = w._hs_media_bar
+for place in ("tv","films","series"):
+    w._place_entered(place)
+    assert bar.isVisible() and bar.here.isVisible() and bar.host.isHidden()
+    assert "Film" in bar.origin.text() and "Home" in bar.origin.text()
+reset()
+w.series_ctx = {"series_id": "77"}
+play_title(True)
+assert w._last_playback["series_ctx"]["series_id"] == "77"
+assert calls[0]==["file","p1","17","77",opened(1).session]
+assert "Episode" in bar.origin.text()
+assert not launched and relay.owns(player.current_url)
+bar.here.click()
+run_jobs()
+
+assert ["end",opened(2).session] in calls
+reset()
+busy[0] = True
+controller = paired
+paired = replace(paired, scopes=("watch",))
+answer[0] = 1
+play_title()
+assert not plays and not launched and not said["choice"] and busy[0]
+assert w._hsw_viewer_direct("copy") and not w._hsw_external(FILM_URL,"Film","movie",9001,FILM)
+reset()
+paired = controller
+answer[0] = 1
+hosts = iter([host, replace(host, version=2)])
+sl.host_channel = lambda p: next(hosts)
+play_title()
+assert not plays and not launched and busy[0] and len(said["choice"])==1
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_server_stays_visible_when_browsing_over_a_local_file(tmp_path_factory):
     result = _child(_PRE + r"""
 host = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
@@ -878,6 +1017,14 @@ for place in ("music", "tv", "films", "series", "music"):
         assert shown() and card.channel.text() == "C1"
     assert player.isVisible() and player.current_url == "/music.flac"
 assert not plays and not launched
+for group in ("live", "movie", "episode"):
+    w._playing_group = group
+    player.current_url = FILM_URL
+    for place in ("tv", "films", "series"):
+        w._place_entered(place)
+        wait_for(shown)
+        assert shown() and card.channel.text() == "C1"
+        assert player.current_url == FILM_URL
 print("RESULT" + json.dumps(True), flush=True)
 os._exit(0)
 """, tmp_path_factory)

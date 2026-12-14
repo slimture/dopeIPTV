@@ -1315,6 +1315,10 @@ class HomeServer:
         fn = getattr(self.host, "host_now", None)
         return fn() if callable(fn) else None
 
+    def host_title(self, title: Any, answers: Any) -> Any:
+        fn = getattr(self.host, "host_title", None)
+        return fn(title, answers) if callable(fn) else None
+
     def host_play(self, source: str, stream: str, answers: Any) -> Any:
         """Channel *stream* of *source* played in the window through its own
         path, with the app's *answers* to its questions: what the window
