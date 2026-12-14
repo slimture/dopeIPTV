@@ -1067,12 +1067,17 @@ class _LocalFilesMixin(_LocalLibraryMixin):
 
     def _local_reveal(self, path: str) -> None:
         """Browse to the folder holding *path* and select the file - what
-        "jump to what is playing" means for a local file."""
-        d = os.path.dirname(path)
+        "jump to what is playing" means for a local file. A file at the top
+        of one of Local files' folders is in that folder's own view - the
+        library too, where it is a film's row - never a listing opened over
+        it (the library, read again meanwhile, drew itself over that
+        listing and the file was not picked)."""
+        d = os.path.normpath(os.path.dirname(path))
         root = None
         for cand in list(self._local_dirs()) + \
                 [p for _n, p in self._mounted_roots()]:
-            if os.path.normpath(d).startswith(os.path.normpath(cand)):
+            base = os.path.normpath(cand)
+            if d == base or d.startswith(base.rstrip(os.sep) + os.sep):
                 root = cand
                 break
         if root and self._current_cat != root:
@@ -1082,9 +1087,13 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                     self.cat_list.setCurrentRow(i)
                     break
         self._local_series = None
-        self._local_ctx = d
-        self.back_btn.setText("<-  " + tr("btn_back"))
-        self.back_btn.show()
+        if root and d == os.path.normpath(root):
+            self._local_ctx = None
+            self.back_btn.hide()
+        else:
+            self._local_ctx = d
+            self.back_btn.setText("<-  " + tr("btn_back"))
+            self.back_btn.show()
         self._load_local_items(self._current_cat)
         self._local_select_key(path)
 

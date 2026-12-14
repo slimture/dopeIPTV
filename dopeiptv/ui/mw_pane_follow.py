@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
     QAbstractSpinBox, QApplication, QComboBox, QDialog, QLineEdit, QPlainTextEdit, QTextEdit,
 )
 
+from ..core import places
 from ..core.log import log
 from ..i18n import tr
 
@@ -67,6 +68,12 @@ _ONE_KIND = {"live": "live", "vod": "movie", "series": "series", "episode": "epi
 #: A play kind as the lists' group of what plays (as _start_playback keeps it).
 GROUP_OF = {"live": "live", "movie": "vod", "episode": "episode", "recording": "rec",
             "local": "local", "radio": "radio", "web": "web"}
+
+
+#: The lists' group of what plays as the list mode its row is in. A web
+#: stream is in no list: the jump says what it is and moves nothing.
+_GROUP_MODE = {"live": "live", "vod": "vod", "episode": "series", "rec": "rec",
+               "radio": "radio", "local": "local", "podcast": "radio"}
 
 
 class NowPlaying(NamedTuple):
@@ -327,13 +334,22 @@ class _PaneFollowMixin:
         return True
 
     def _pane_leave_pages(self) -> None:
-        """The Guide, Search and a series' page give way to the list, as
-        their Back to it does."""
+        """Every page over the list - the Guide, Search, a series', a cast
+        member's, Home's, Downloaded, Music - gives way to it, as its Back
+        to the list does."""
         self._close_guide_page()
         self._close_series_page()
         self._close_search_page()
-        getattr(self, "_close_mitt_page", lambda: None)()
+        for close in ("_close_person_page", "_close_mitt_page", "_close_dl_page",
+                      "_close_music_page"):
+            getattr(self, close, lambda: None)()
         self._check_nav(self._nav_key_for_mode(self.mode))
+
+    def _np_page_over(self) -> bool:
+        """A page lies over the middle pane's list: whatever is picked in
+        the list under it is out of sight."""
+        mid = getattr(self, "_mid_stack", None)
+        return mid is not None and mid.currentIndex() != 0
 
     # -- the jump to what plays: its card on screen ---------------------------------
 
@@ -368,17 +384,55 @@ class _PaneFollowMixin:
         # Wherever it lands, its card is picked and on screen once the
         # place's rows are in (a folder is read in slices, a list loads).
         self._np_reveal_soon(key)
+        # A downloaded title: in Downloaded when it was started there or
+        # that is the place shown - and always when it is another source's,
+        # which plays as a file and is in no other place. Before a series'
+        # page: an episode started among the downloads is found among them.
+        if not now.on_tv and getattr(self, "_dl_reveal_playing", lambda _a: False)(
+                group == "local"):
+            return
         # A playing episode is on its series' page, marked there. Before the
         # list is looked through: an episode's id can be a series' id too.
         if group == "episode" and now.series_ctx:
             self._open_series_page(now.series_ctx, focus=key)
             return
+        # A file of the paired server's library is in Local files, under the
+        # server's own row, where it was played from - never a recording's.
+        if str(key).startswith("srvlib:"):
+            if not getattr(self, "_hs_lib_reveal", lambda _k: False)(key):
+                self._np_say(now)
+            return
+        target = _GROUP_MODE.get(group)
+        if group == "local" and not (now.path and os.path.isfile(now.path)):
+            target = None           # a file that is gone: no folder to open
+        covered = self._np_page_over()
+        if target is None:
+            # A web stream is in no list: nothing moves for it.
+            if covered or not self._try_select_key(key):
+                self._clear_pending_jump()
+                self._np_say(now)
+            return
+        if covered:
+            # A page over the list - the Guide, Search, Home, Downloaded,
+            # Music, a cast member's - hid whatever was picked under it:
+            # the jump picked the row there and nothing was seen to happen.
+            # The page gives way, and only the list of the title's own
+            # place is looked through (Home's own list is no place to land).
+            self._pane_leave_pages()
+            if self.mode == target:
+                self._place_entered(places.place_of_mode(target))
         # A channel can have the same numeric id as the joined film.
         elsewhere = group == "vod" and self.mode != "vod" and getattr(self, "_hs_media_context", ())
-        if not elsewhere and self._try_select_key(key):
+        if not elsewhere and (not covered or self.mode == target) and self._try_select_key(key):
             return
         # A station: the list it was played from in Radio (mw_radio).
         if group == "radio" and self._radio_jump(key):
+            return
+        # An episode of a podcast: its podcast's episodes, in Radio's Podcasts.
+        if group == "podcast":
+            if not getattr(self, "_podcast_jump", lambda _k: False)(key):
+                self._clear_pending_jump()
+                self._np_say(now)
             return
         # A local file lives in its own folder - go to the Local files
         # section and browse to the folder the file is in, then select it.
@@ -398,8 +452,6 @@ class _PaneFollowMixin:
         self._pending_jump_key = key
         self._pending_jump_cat = playing.get("category_id")
         QTimer.singleShot(8000, self._clear_pending_jump)   # safety net
-        target = {"live": "live", "vod": "vod", "episode": "series",
-                  "rec": "rec", "radio": "radio"}.get(group, self.mode)
         if self.mode != target:
             self.switch_mode(target)     # done() honours _pending_jump_cat
         elif self.cat_list.count():
@@ -415,6 +467,14 @@ class _PaneFollowMixin:
                 self._apply_filter()   # same category: just (re)select the row
             else:
                 self.cat_list.setCurrentRow(row)
+
+    def _np_say(self, now: NowPlaying) -> None:
+        """What plays has no row to go to (a web stream, a title of a
+        library no longer offered): the jump says what it is, in passing."""
+        lp = getattr(self, "_last_playback", None) or {}
+        title = str((now.item or {}).get("name") or lp.get("title") or "")
+        if title:
+            self._show_toast(tr("status_playing", title=title))
 
     def _clear_pending_jump(self) -> None:
         self._pending_jump_key = None
@@ -439,6 +499,9 @@ class _PaneFollowMixin:
         elif place == "radio":
             page = getattr(self, "_rap_page", None)
             view = getattr(page, "view", None)
+        elif place == "dl":
+            page = getattr(self, "_dl_page", None)
+            view = getattr(page, "view", None)
         elif place == "films":
             page = getattr(self, "_films_place", None)
             view = getattr(self, "_pf_view", None)
@@ -451,15 +514,24 @@ class _PaneFollowMixin:
             return None
         return page, view
 
+    def _np_card_key(self, key: Any) -> str:
+        """The key of the playing title's card in the place shown: its own,
+        but in Downloaded the download's (mw_downloads)."""
+        if getattr(self, "_place", "") == "dl":
+            card = getattr(self, "_dl_playing_card", lambda: "")()
+            if card:
+                return card
+        return str(key)
+
     def _np_reveal_soon(self, key: Any = None) -> None:
         """Start looking for the playing card (the jump to what plays) -
         *key*'s, what plays here or on a TV when not given."""
         if key is None:
             now = self._now_playing()
             key = now.key if now is not None else None
-        self._np_gen = getattr(self, "_np_gen", 0) + 1
+        self._np_look_gen = getattr(self, "_np_look_gen", 0) + 1
         QTimer.singleShot(self._NP_STEP_MS, functools.partial(
-            self._np_reveal, self._np_gen, key, self._NP_TRIES))
+            self._np_reveal, self._np_look_gen, key, self._NP_TRIES))
 
     def _np_reveal(self, gen: int, key: Any, tries: int) -> None:
         """The playing card picked and scrolled into sight - once the rows
@@ -468,12 +540,13 @@ class _PaneFollowMixin:
         far out of sight. Given up on another jump, another title, or after
         a few seconds."""
         now = self._now_playing()
-        if (gen != getattr(self, "_np_gen", 0) or key is None or now is None
+        if (gen != getattr(self, "_np_look_gen", 0) or key is None or now is None
                 or now.key != key):
             return
         found = self._np_cards()
         busy = getattr(self, "_local_listing", None) is not None
-        row = found[1].row_of(str(key)) if found is not None else -1
+        look = self._np_card_key(key)
+        row = found[1].row_of(look) if found is not None else -1
         if found is None or row < 0 or busy:
             if tries > 0:
                 QTimer.singleShot(self._NP_STEP_MS, functools.partial(
@@ -484,4 +557,4 @@ class _PaneFollowMixin:
         lay = getattr(page, "body", None) and page.body.layout()
         if lay is not None:
             lay.activate()
-        view.focus_key(str(key), take_focus=False)
+        view.focus_key(look, take_focus=False)

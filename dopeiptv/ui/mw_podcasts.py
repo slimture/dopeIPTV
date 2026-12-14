@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import time
 from functools import lru_cache, partial
+from typing import Any
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QMenu
@@ -450,6 +451,39 @@ class _PodcastsMixin:
         if now is before or not isinstance(now, dict) or now.get("key") != key:
             return False
         log.info("podcast: playing %s", for_log(title))
+        return True
+
+    def _podcast_jump(self, key: Any) -> bool:
+        """(the jump to what plays, mw_pane_follow) The episode that plays:
+        Radio's Podcasts with its podcast's episodes opened again - the
+        feed as kept, else read again - and the episode picked once they are
+        in (_pending_jump_key). False when it names no feed, or Podcasts is
+        not offered (a kids profile)."""
+        lp = getattr(self, "_last_playback", None) or {}
+        item = lp.get("item") if isinstance(lp.get("item"), dict) else {}
+        feed = str(item.get("feed") or "")
+        if lp.get("kind") != "podcast" or not feed or self._profile_kids():
+            return False
+        row = next((r for r in self._podcast_sub_rows() if r.get("feed") == feed), None) or {
+            "feed": feed, "name": str(item.get("podcast") or ""),
+            "stream_icon": str(item.get("stream_icon") or "")}
+        self._pending_jump_key = str(key)
+        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._podcast_open = dict(row)
+        self._radio_group = None
+        self._last_cat["radio"] = PODCASTS
+        if self.mode != "radio":
+            self.switch_mode("radio")       # its categories open the podcast again
+            return True
+        at = next((i for i in range(self.cat_list.count())
+                   if self.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == PODCASTS), -1)
+        if at < 0:
+            return False
+        self._radio_restoring = True
+        if self.cat_list.currentRow() == at:
+            self._load_radio_items(PODCASTS)
+        else:
+            self.cat_list.setCurrentRow(at)
         return True
 
     def _podcast_save_position(self) -> None:

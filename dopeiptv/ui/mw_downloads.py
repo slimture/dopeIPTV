@@ -70,6 +70,7 @@ from ..i18n import tr
 from .downloads_place import SECTIONS, DownloadsPlace
 from .list_place import PlaceCard, line_of
 from .media_cards import Card
+from .mw_pane_follow import from_pane
 from .mw_source_label import NO_SOURCE_KINDS
 from .notices import hub_of
 
@@ -165,6 +166,9 @@ class _DownloadsMixin:
     _dl_section = "all"
     #: (source, series id or title) of the series whose episodes the place shows.
     _dl_series: tuple[str, str] | None = None
+    #: The playback (its _last_playback) started from the place: where the
+    #: jump to what plays goes back to for it.
+    _dl_played: Any = None
     #: (row, kind, series) the detail column shows, for its row.
     _dl_detail_of: tuple | None = None
     _dl_born = 0.0
@@ -1021,10 +1025,19 @@ class _DownloadsMixin:
         finally:
             self.client = client        # _link_waits puts it back; so does this
 
+    @from_pane
     def _dl_play(self, item: dl.Item) -> None:
-        """A downloaded title from the place: of the source in use as that
-        title (an episode with its series' downloaded episodes as the queue
-        autoplay goes on with), another source's as a file of its own."""
+        """A downloaded title played from the place, which stays as it is
+        (mw_pane_follow's from_pane) and is where the jump to what plays
+        goes back to for it (``_dl_played``: that very playback)."""
+        self._dl_play_item(item)
+        lp = getattr(self, "_last_playback", None)
+        self._dl_played = lp if lp and lp.get("url") == item.path else None
+
+    def _dl_play_item(self, item: dl.Item) -> None:
+        """Of the source in use as that title (an episode with its series'
+        downloaded episodes as the queue autoplay goes on with), another
+        source's as a file of its own."""
         if not self._dl_on_disk(item):
             self._show_toast(tr("dl_missing"), 4000)
             return
@@ -1388,6 +1401,49 @@ class _DownloadsMixin:
                 page.running.strip.viewport().update()
             else:
                 page.running.set_cards(cards)
+
+    # -- the jump to what plays (mw_pane_follow) -------------------------------------------------
+
+    def _dl_playing_item(self) -> dl.Item | None:
+        """The download whose file is what plays here, among those this
+        profile may see."""
+        lp = getattr(self, "_last_playback", None) or {}
+        url = lp.get("url")
+        if not url or not getattr(getattr(self, "player", None), "current_url", None):
+            return None
+        return next((i for i in self._dl_visible() if i.path == url), None)
+
+    def _dl_playing_card(self) -> str:
+        """Its card's key in the place, "" for none."""
+        item = self._dl_playing_item()
+        return "dl:" + "|".join(item.ident) if item is not None else ""
+
+    def _dl_reveal_playing(self, anywhere: bool) -> bool:
+        """The downloaded title that plays shown in Downloaded: an episode's
+        series opened, a filter or a section that leaves it out given up,
+        its card picked once drawn (_np_reveal). For one started in the
+        place, and while the place is the one shown; with *anywhere* for
+        every download (another source's, which is in no other place). A
+        film of the source in use started in Movies is found there. False
+        when what plays is no download."""
+        lp = getattr(self, "_last_playback", None)
+        started_here = lp is not None and lp is getattr(self, "_dl_played", None)
+        if not (anywhere or started_here or self._dl_showing()):
+            return False
+        item = self._dl_playing_item()
+        if item is None:
+            return False
+        if not self._dl_showing() and (not self._show_place("dl") or not self._dl_showing()):
+            return False
+        page = self._dl_page
+        self._dl_series = ((item.source, self._dl_series_key(item))
+                           if item.kind == "episode" else None)
+        if self._dl_series is None and self._dl_section not in ("all", item.kind):
+            self._dl_section = "all"
+        if page.filter.text():
+            page.filter.clear()
+        self._dl_render()
+        return True
 
     def _dl_mark_playing(self) -> None:
         page = self._dl_page

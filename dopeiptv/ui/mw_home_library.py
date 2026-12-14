@@ -42,6 +42,8 @@ class _HomeLibraryMixin:
     """The server's library in Local files (the module's docstring)."""
 
     _hs_lib_at: tuple = ()
+    #: The file played last and where in the library it was played from.
+    _hs_lib_played: tuple = ()
     _hs_lib_got: Any = None
     _hs_lib_loading = False
     _hs_lib_eps: dict | None = None
@@ -287,11 +289,42 @@ class _HomeLibraryMixin:
                 self._hs_relay_external = True
                 launch_player(player or "mpv", url, title, self)
             return
+        self._hs_lib_played = (str(it.get("_key") or ""), self._hs_lib_at)
         self._start_playback(url, title, it.get("stream_icon") or None,
                              str(it.get("_key") or ""), "recording", record=False)
         self._hs_hold_relay()
         if hasattr(self, "_hs_media_started"):
             self._hs_media_started(paired, url, title)
+
+    def _hs_lib_reveal(self, key: Any) -> bool:
+        """(the jump to what plays, mw_pane_follow) The library's file that
+        plays shown where it was played from - Local files, the server's
+        row, its folder or its series' episodes - and picked there once its
+        rows are in. False when it is no file of the library as it is
+        offered now: nothing moves then."""
+        from PyQt6.QtCore import Qt, QTimer
+        played = self._hs_lib_played
+        if not played or played[0] != str(key) or self._hs_lib_row() is None:
+            return False
+        if getattr(self, "_np_page_over", lambda: False)():
+            self._pane_leave_pages()
+        if self.mode != "local":
+            self.switch_mode("local")
+        elif getattr(self, "_place", "") != "local":
+            self._place_entered("local")
+        row = next((i for i in range(self.cat_list.count())
+                    if self.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == ROOT), -1)
+        if row < 0:
+            return False
+        self._pending_jump_key = str(key)
+        QTimer.singleShot(8000, self._clear_pending_jump)
+        if self.cat_list.currentRow() != row:
+            self.cat_list.setCurrentRow(row)
+        if self._hs_lib_at != played[1] or not self._try_select_key(key):
+            self._hs_lib_go(played[1])
+        if self._try_select_key(key):
+            self._pending_jump_key = None
+        return True
 
     # -- posters ----------------------------------------------------------------------------
     def _hs_lib_poster_folder(self) -> str:
