@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Arrêter sur le serveur et lire ici",
   "hs_switch_server": "Changer sur le serveur",
   "hs_play_on_server": "Lire sur l’ordinateur serveur",
+  "hs_busy_body": "L’ordinateur serveur lit autre chose en ce moment. Lire quand même {target} dessus ?",
   "hsw_join": "Rejoindre {channel}",
   "hsw_stop": "L'arrêter sur {device}",
   "hsw_stop_body": "{device} cesse d'afficher {channel}, et cet ordinateur lit {target} à sa place.",

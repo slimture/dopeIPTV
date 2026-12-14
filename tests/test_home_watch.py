@@ -888,9 +888,9 @@ for row,kind,ctx in ((FILM,"movie",None),(series,"series",None),(ep,"episode",se
         assert "Pilot" in a.text()
     a.trigger()
     run_jobs()
-assert posted == [("p1","9001",{"media":"film","series":""}),
-                  ("p1","100",{"media":"episode","series":"10"}),
-                  ("p1","100",{"media":"episode","series":"10"})], posted
+assert posted == [("p1","9001",{"idle":True,"media":"film","series":""}),
+                  ("p1","100",{"idle":True,"media":"episode","series":"10"}),
+                  ("p1","100",{"idle":True,"media":"episode","series":"10"})], posted
 host = sl.Watching("Show", media="episode", stream="m_"+"b"*24, media_id="100",
                    series_id="10", media_source="p1", version=8, shared=True, joinable=True)
 assert menu(series,"series").actions()[0].text()==tr("hs_stop_server")
@@ -1981,6 +1981,368 @@ os._exit(0)
     assert result
 
 
+def test_a_viewer_whose_account_the_window_took_is_stopped_and_offered_the_join(tmp_path_factory):
+    """The server's window began to play on the account a viewer without
+    control watched a channel of its own on: its session ends there and
+    none is opened in its place (``409 host_playing``). Whichever notices
+    first - the tick's renewal, or the stream's end and its reconnect -,
+    the picture is stopped as Stop does, so nothing reconnects; why is said
+    on the video in the words a refused start gets, and the server's card,
+    with Join, asked for at once."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+paired = replace(paired, scopes=("watch",))
+HOST = sl.LinkError(sl.CONFLICT, 409, error={"code": "host_playing",
+                                             "message": "join the server player on this account"})
+later, ended = [], []
+w._hs_activity_later = lambda: later.append(1)
+w.rec.finish_all_inplayer = lambda why: ended.append(why)
+
+
+def counts():
+    answers["counts"] = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
+
+
+def clear():
+    calls.clear()
+    later.clear()
+    ended.clear()
+    stopped.clear()
+    for v in said.values():
+        v.clear()
+
+
+# The tick's renewal notices first: the session is no more, and asking
+# for the channel again is refused.
+reset()
+counts()
+answers["open"] = [opened(5)]
+start(1)
+run_jobs()
+assert w._hsw_cur is not None and player.current_url == URL[1], state()
+counts()
+clear()
+answers["renew"]["s_" + "5" * 20] = False
+answers["open"] = [HOST]
+tick()
+wait_for(lambda: said["error"], 3.0)
+got = state()
+assert got["stopped"] == 1 and got["cur"] is None and got["playing"] is None, got
+assert got["current"] is None and got["error"] == [tr("hs_join_only")] and not got["toast"], got
+assert ended == ["playback stopped"], "Stop's own path"
+assert later, "the server's card, with Join, at once"
+assert ["open", "p1", "1", False, ""] in got["calls"], got
+calls.clear()
+w._retry_last_stream()
+run_jobs()
+assert not calls and len(plays) == 1, "nothing reconnects"
+
+# The stream's end comes first: its reconnect is refused.
+reset()
+counts()
+answers["open"] = [opened(6)]
+start(2)
+run_jobs()
+assert w._hsw_cur is not None and player.current_url == URL[2], state()
+counts()
+clear()
+answers["open"] = [HOST]
+w._reconnect_key = 2
+start(2)
+run_jobs()
+wait_for(lambda: said["error"], 3.0)
+got = state()
+assert got["stopped"] == 1 and got["cur"] is None and got["current"] is None, got
+assert got["error"] == [tr("hs_join_only")] and not got["toast"] and later, got
+assert "playback stopped" in ended, "Stop's own path"
+assert tr("hs_join_only") not in got["status"], "on the video, not lost in the status line"
+calls.clear()
+w._retry_last_stream()
+run_jobs()
+assert not [c for c in calls if c[0] == "open"], "nothing reconnects"
+
+# Another channel picked while the window holds the account is no drop:
+# what plays plays on, and it is said beside it as before.
+reset()
+counts()
+answers["open"] = [opened(3)]
+start(3)
+run_jobs()
+assert player.current_url == URL[3], state()
+counts()
+clear()
+answers["open"] = [HOST]
+start(4)
+run_jobs()
+got = state()
+assert got["stopped"] == 0 and got["current"] == URL[3] and got["cur"] == "s_" + "3" * 20, got
+assert got["toast"] == [tr("hs_join_only")] and not got["error"], got
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_the_server_changing_under_a_follow_is_said_in_the_picture_s_corner(tmp_path_factory):
+    """The server's window goes on to another channel, a film or an episode
+    while this computer follows it: the picture changes by itself, and why
+    is said where a typed channel number shows - in the words the card has.
+    Not for the same channel joined again, a provider's title in another
+    buffer of its own, a device followed that is not the server, the change
+    this computer asked for itself, nor over a number being typed."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+from dopeiptv.ui import mw_home_activity as ha
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+shown = []
+w._chan_entry_show = lambda text, ms: shown.append([text, ms])
+
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+
+w.play_live_channel = take
+sw.open_session = lambda p, source, stream, private=False, replaces="", follow="": opened(int(stream), replaces)
+
+
+def words(name):
+    return [tr("hsw_h_channel", device="Home", channel=name), ha.SWITCHED_MS]
+
+
+def look():
+    w._hs_follow_check()
+    run_jobs()
+    run_jobs()
+
+
+# A channel followed: the server zaps.
+paired = replace(paired, scopes=("watch",))
+play = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow="host", version=3)
+now = [play]
+sl.host_channel = lambda p: now[0] if now[0] is not None and not now[0].media else None
+sl.host_playback = lambda p: now[0]
+w._hs_join_channel(paired, play, lambda: True)
+run_jobs()
+assert w._hsw_cur.follow == "host" and not shown, state()
+look()
+assert not shown, "nothing changed there"
+now[0] = replace(play, name="C2", stream="2", version=4)
+look()
+assert shown == [words("C2")] and w._hsw_cur.stream == "2", (shown, state())
+look()
+assert len(shown) == 1, "said once"
+w._hsw_cur.follow_retry = True          # its session asked for again: the same channel
+look()
+assert len(shown) == 1 and w._hsw_cur.stream == "2", shown
+
+# A number being typed keeps the corner.
+w._chan_buffer = "1"
+now[0] = replace(play, name="C3", stream="3", version=5)
+look()
+assert len(shown) == 1 and w._hsw_cur.stream == "3", (shown, state())
+w._chan_buffer = ""
+
+# It goes on to a film, the film to another buffer of its own, then to an
+# episode, then back to a channel.
+film = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True, position=100,
+                   fmt="mkv", version=6, media_source="p1", media_id="42")
+now[0] = film
+look()
+assert shown[1:] == [words("Cinema")] and w._hs_movie_follow, (shown, state())
+now[0] = replace(film, stream="m_" + "d" * 24, version=7)
+look()
+assert len(shown) == 2 and w._hs_movie_follow[3].stream == "m_" + "d" * 24, "the same film"
+now[0] = sl.Watching("Show", stream="m_" + "e" * 24, media="episode", shared=True, fmt="mkv",
+                     version=8, media_source="p1", media_id="100", series_id="10",
+                     programme="S1 E1")
+look()
+assert shown[2:] == [words("Show · S1 E1")], shown
+now[0] = replace(play, name="C4", stream="4", version=9)
+look()
+assert shown[3:] == [words("C4")] and w._hsw_cur and w._hsw_cur.stream == "4", (shown, state())
+
+# The change this computer asked for itself is said by its own note alone.
+paired = replace(paired, scopes=("watch", "control"))
+s.setValue(sl.K_WATCH, "true")
+w._hs_follow_context = w._hsw_stamp()[1:]
+del shown[:]
+said["toast"].clear()
+
+
+def change(p, source, stream, answers, **guard):
+    now[0] = replace(play, name="C5", stream=stream, version=10)
+    return now[0]
+
+
+sl.play_on_host = change
+menu = QMenu(w)
+w._hs_host_action(menu, ROW[5])
+act = next(a for a in menu.actions() if a.text() == tr("hs_play_on_server"))
+act.trigger()
+run_jobs()
+run_jobs()
+assert said["toast"] == [tr("hsw_h_channel", device="Home", channel="C5")], said
+assert not shown, shown
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_a_device_followed_that_is_not_the_server_changes_without_the_server_s_words(tmp_path_factory):
+    """A paired leader's channel followed (not the server's window): its
+    change is not the server's to be named for."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+paired = replace(paired, scopes=("watch",))
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+shown = []
+w._chan_entry_show = lambda text, ms: shown.append([text, ms])
+
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+
+w.play_live_channel = take
+sw.open_session = lambda p, source, stream, private=False, replaces="", follow="": opened(int(stream), replaces)
+leader = "a" * 24
+play = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow=leader)
+w._hs_join_channel(paired, play, lambda: True)
+run_jobs()
+assert w._hsw_cur.follow == leader, state()
+new = replace(play, name="C2", stream="2")
+sl.status = lambda p: sl.Status(channels=(new,))
+w._hs_follow_check()
+run_jobs()
+run_jobs()
+assert w._hsw_cur.stream == "2" and not shown, (shown, state())
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_play_on_the_server_computer_asks_before_replacing_what_it_is_not_shown(tmp_path_factory):
+    """The menu's Play on the server computer with nothing shown playing
+    there is sent for an idle window alone. A window that is not idle after
+    all plays what this device is told nothing of: asked first, Cancel what
+    Enter answers, and sent then for the window as it was when asked - one
+    changed meanwhile is left alone. What the window shows is replaced as
+    before, now for the window as it is."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+from dopeiptv.ui import message_box
+paired = replace(paired, scopes=("watch", "control"))
+sl.host_channel = lambda p: None
+sent = []
+busy = [True]
+status = [sl.Status(window_idle=True, window_version=7)]
+asked = []
+sl.activity = lambda p: (asked.append(1), status[0])[1]
+CONFLICT = sl.LinkError(sl.CONFLICT, 409, error={"code": "conflict",
+                                                 "message": "the server player has changed"})
+
+
+def change(p, source, stream, answers, **guard):
+    sent.append([source, stream, guard])
+    if guard.get("idle") and busy[0]:
+        raise CONFLICT
+    if "version" in guard and guard["version"] != status[0].window_version:
+        raise CONFLICT
+    return None
+
+
+sl.play_on_host = change
+
+
+def play(n=2):
+    del sent[:], asked[:]
+    for v in said.values():
+        v.clear()
+    menu = QMenu(w)
+    w._hs_host_action(menu, ROW[n])
+    act = next(a for a in menu.actions() if a.text() == tr("hs_play_on_server"))
+    act.trigger()
+    run_jobs()
+    run_jobs()
+    run_jobs()
+
+
+QUESTION = {"title": tr("hs_play_on_server"), "body": tr("hs_busy_body", target="C2"),
+            "options": [tr("common_cancel"), tr("hs_play_on_server")]}
+assert message_box.enter_index([(tr("common_cancel"), "normal"),
+                                (tr("hs_play_on_server"), "primary")]) == 0
+
+# An idle window takes it, nothing asked.
+busy[0] = False
+play()
+assert sent == [["p1", "2", {"idle": True}]] and not said["choice"] and not asked, (sent, said)
+assert said["toast"] == [tr("hsw_h_channel", device="Home", channel="C2")], said
+
+# It plays what this computer is shown nothing of: asked - Cancel, or the
+# question closed, sends nothing more.
+busy[0] = True
+for reply in (0, None):
+    answer[0] = reply
+    play()
+    assert sent == [["p1", "2", {"idle": True}]] and said["choice"] == [QUESTION], (sent, said)
+    assert not said["toast"], said
+
+# Yes: for the window as it was when asked.
+answer[0] = 1
+play()
+assert sent == [["p1", "2", {"idle": True}], ["p1", "2", {"version": 7}]], sent
+assert said["choice"] == [QUESTION]
+assert said["toast"] == [tr("hsw_h_channel", device="Home", channel="C2")], said
+
+# It changed while the question was up: left alone, and said.
+real_choice = w._choice_dialog
+
+
+def slow(*a, **k):
+    got = real_choice(*a, **k)
+    status[0] = replace(status[0], window_version=8)
+    return got
+
+
+w._choice_dialog = slow
+play()
+w._choice_dialog = real_choice
+assert sent == [["p1", "2", {"idle": True}], ["p1", "2", {"version": 7}]], sent
+assert said["toast"] == [tr("hs_screen_failed")], said
+
+# Meanwhile it began something this computer is shown: replaced as what
+# is shown always was, for the window as it is - no question.
+film = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True, fmt="mkv",
+                   version=8, media_source="p1", media_id="42")
+status[0] = sl.Status(window_idle=False, window_version=8, channels=(film,))
+play()
+assert sent == [["p1", "2", {"idle": True}], ["p1", "2", {"version": 8}]] and not said["choice"], sent
+
+# Its lists show another source, or a server that says no version: said, not asked.
+status[0] = sl.Status(window_idle=True, window_version=0)
+play()
+assert sent == [["p1", "2", {"idle": True}]] and not said["choice"], sent
+assert said["toast"] == [tr("hs_screen_failed")], said
+status[0] = sl.Status(window_idle=True, window_version=9)
+CONFLICT = sl.LinkError(sl.CONFLICT, 409, error={"code": "other_source", "message": "x"})
+play()
+assert sent == [["p1", "2", {"idle": True}]] and not said["choice"] and not asked, (sent, asked)
+assert said["toast"] == [tr("hs_screen_failed")], said
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_movie_follows_new_provider_buffers_and_explicit_seeks_but_not_drift(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace
@@ -2297,7 +2659,7 @@ w._hs_host_action(menu, ROW[2])
 assert not menu.actions(), "record alone gives no control"
 paired = replace(paired, scopes=("record", "control"))
 sent = []
-def change(p, source, stream, answers):
+def change(p, source, stream, answers, **guard):
     sent.append((source, stream, answers))
     if not answers:
         raise sl.LinkError(sl.CONFLICT, 409, error={"code": "question", "question": {

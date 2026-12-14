@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Hentikan di server dan putar di sini",
   "hs_switch_server": "Ganti di server",
   "hs_play_on_server": "Putar di komputer server",
+  "hs_busy_body": "Komputer server sedang memutar hal lain saat ini. Tetap putar {target} di sana?",
   "hsw_join": "Ikut menonton {channel}",
   "hsw_stop": "Hentikan di {device}",
   "hsw_stop_body": "{device} berhenti menampilkan {channel}, dan komputer ini memutar {target} sebagai gantinya.",

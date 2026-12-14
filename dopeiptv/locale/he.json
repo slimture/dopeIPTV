@@ -3980,6 +3980,7 @@
   "hs_vod_start": "עצירה בשרת והפעלה כאן",
   "hs_switch_server": "החלפת ערוץ בשרת",
   "hs_play_on_server": "הפעלה במחשב השרת",
+  "hs_busy_body": "מחשב השרת מנגן כרגע משהו אחר. לנגן בו את {target} בכל זאת?",
   "hsw_join": "להצטרף ל-{channel}",
   "hsw_stop": "לעצור ב-{device}",
   "hsw_stop_body": "{device} מפסיק להציג את {channel}, והמחשב הזה מנגן את {target} במקומו.",

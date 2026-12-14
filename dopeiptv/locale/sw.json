@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Simamisha kwenye seva na ucheze hapa",
   "hs_switch_server": "Badilisha kwenye seva",
   "hs_play_on_server": "Cheza kwenye kompyuta ya seva",
+  "hs_busy_body": "Kompyuta ya seva inacheza kitu kingine sasa hivi. Ucheze {target} huko hata hivyo?",
   "hsw_join": "Jiunge na {channel}",
   "hsw_stop": "Isimamishe kwenye {device}",
   "hsw_stop_body": "{device} itaacha kuonyesha {channel}, na kompyuta hii itacheza {target} badala yake.",

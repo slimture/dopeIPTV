@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Sunucuda durdur ve burada oynat",
   "hs_switch_server": "Sunucuda kanal değiştir",
   "hs_play_on_server": "Sunucu bilgisayarında oynat",
+  "hs_busy_body": "Sunucu bilgisayarı şu anda başka bir şey oynatıyor. {target} yine de orada oynatılsın mı?",
   "hsw_join": "{channel} kanalına katıl",
   "hsw_stop": "{device} üzerinde durdur",
   "hsw_stop_body": "{device} {channel} göstermeyi bırakır ve bu bilgisayar onun yerine {target} oynatır.",

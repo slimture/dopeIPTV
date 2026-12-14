@@ -4456,6 +4456,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_vod_start": {"en": "Stop on server and play here"},
     "hs_switch_server": {"en": "Switch on server"},
     "hs_play_on_server": {"en": "Play on the server computer"},
+    "hs_busy_body": {"en": "The server computer is playing something else right now. Play {target} there anyway?"},
     "hsw_stop": {"en": "Stop it on {device}"},
     "hsw_stop_body": {"en": "{device} stops showing {channel}, and this computer plays {target} in its place."},
     "hsw_private_body": {"en": "The home server has no memory out of a disk's reach for a private channel. Play it here instead, with a connection of this computer's own to the provider?"},

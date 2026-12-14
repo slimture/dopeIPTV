@@ -228,6 +228,12 @@ class _Direct:
     file: bool = False              # server file session instead of a direct hold
 
 
+def _host_took(err: Any) -> bool:
+    """The server's own window plays on this account (``409 host_playing``):
+    a viewer may join what it plays, and open nothing beside it."""
+    return (getattr(err, "error", None) or {}).get("code") == "host_playing"
+
+
 def _end_all(paired: Any, sids: list[str], at_once: bool = False) -> None:
     """*sids* ended there, best effort - *at_once*: their channels let go
     now, not after the server's grace (``server_watch.end``)."""
@@ -643,7 +649,7 @@ class _HomeWatchMixin:
         def failed(err: Any) -> None:
             if current() and not plan.quiet:
                 full = getattr(err, "code", "") in (sl.FULL, sl.CONFLICT)
-                occupied = (getattr(err, "error", None) or {}).get("code") == "host_playing"
+                occupied = _host_took(err)
                 key = "hs_join_only" if occupied else "hsw_full_status" if full else "hsw_not_played"
                 self._hsw_say(tr(key), reconnect)
                 self._hs_activity_sync()
@@ -1000,7 +1006,11 @@ class _HomeWatchMixin:
             return
         if plan.join and not getattr(self.player, "current_url", None):
             self._hs_activity_later()
-        if (getattr(err, "error", None) or {}).get("code") == "host_playing":
+        if _host_took(err) and reconnect:
+            # Not a drop: the server's window took the account, and no
+            # reconnect has the channel back.
+            self._hsw_window_took()
+        elif _host_took(err):
             self._hsw_say(tr("hs_join_only"), reconnect)
             self._hs_activity_later()
         elif self._hsw_shared_only(plan) and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
@@ -1040,6 +1050,24 @@ class _HomeWatchMixin:
                 # looked for once the server answers again (_hsw_sweep_soon).
                 self._hsw_sweep = True
             self._hsw_unanswered(plan, go, reconnect, code)
+
+    def _hsw_window_took(self, gone: _Live | None = None) -> None:
+        """The server's window began to play on the account the channel
+        here was on: its session is ended there and none is opened in its
+        place. Stopped as Stop does - so nothing reconnects -, said on the
+        video in the words a refused start gets, and the server's card,
+        with what it plays and Join, asked for at once. *gone*: its session,
+        when the server said it is no more."""
+        log.info("home server: the server's window took the account - stopped, Join offered")
+        if gone is not None:
+            self._hsw_cur_gone(gone, tr("hs_join_only"))
+        else:
+            try:
+                self.player.stop_btn.click()
+            except Exception as e:  # noqa: BLE001
+                log.debug("home server: not stopped: %s", e)
+            self._show_stream_error(tr("hs_join_only"))
+        self._hs_activity_later()
 
     def _hsw_back_to_activity(self) -> None:
         self.player.stop_btn.click()
@@ -2509,6 +2537,9 @@ class _HomeWatchMixin:
                 and err.code in (sl.NO_DATA, sl.CONFLICT)):
             live.follow_retry = True
             self._hs_follow_check()
+            return
+        if _host_took(err):
+            self._hsw_window_took(live)
             return
         holders = []
         if getattr(err, "code", "") == sl.FULL:

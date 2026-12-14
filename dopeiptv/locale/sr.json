@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Zaustavi na serveru i pusti ovde",
   "hs_switch_server": "Promeni na serveru",
   "hs_play_on_server": "Pusti na serverskom računaru",
+  "hs_busy_body": "Serverski računar trenutno pušta nešto drugo. Ipak pustiti {target} na njemu?",
   "hsw_join": "Pridruži se: {channel}",
   "hsw_stop": "Zaustavi na uređaju {device}",
   "hsw_stop_body": "{device} prestaje da prikazuje {channel}, a ovaj računar umesto toga reprodukuje {target}.",

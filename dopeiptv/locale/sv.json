@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Stoppa på servern och spela här",
   "hs_switch_server": "Byt kanal på servern",
   "hs_play_on_server": "Spela på serverdatorn",
+  "hs_busy_body": "Serverdatorn spelar något annat just nu. Vill du spela {target} där ändå?",
   "hsw_join": "Titta med på {channel}",
   "hsw_stop": "Stoppa på {device}",
   "hsw_stop_body": "{device} slutar visa {channel}, och den här datorn spelar {target} i stället.",

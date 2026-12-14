@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Detener en el servidor y reproducir aquí",
   "hs_switch_server": "Cambiar en el servidor",
   "hs_play_on_server": "Reproducir en el equipo servidor",
+  "hs_busy_body": "El equipo servidor está reproduciendo otra cosa ahora mismo. ¿Reproducir {target} allí de todos modos?",
   "hsw_join": "Unirse a {channel}",
   "hsw_stop": "Detenerlo en {device}",
   "hsw_stop_body": "{device} deja de mostrar {channel} y este ordenador reproduce {target} en su lugar.",

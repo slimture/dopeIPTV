@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Interrompi sul server e riproduci qui",
   "hs_switch_server": "Cambia sul server",
   "hs_play_on_server": "Riproduci sul computer server",
+  "hs_busy_body": "Il computer server sta riproducendo altro in questo momento. Riprodurre comunque {target} lì?",
   "hsw_join": "Unisciti a {channel}",
   "hsw_stop": "Interrompi su {device}",
   "hsw_stop_body": "{device} smette di mostrare {channel} e questo computer riproduce {target} al suo posto.",

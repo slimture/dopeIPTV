@@ -21,6 +21,23 @@ from .mw_home_controls import _HomeControlsMixin
 #: plays is not this device's to see, or its lists show another source.
 WINDOW_AGAIN_S = 120.0
 
+#: How long the picture's corner says that the server changed what it plays
+#: under this computer's follow, and how long after this computer's own
+#: Play on the server computer the change it made is not said again there.
+SWITCHED_MS = 4000
+OWN_SAID_S = 10.0
+
+
+def _same_title(a: Any, b: Any) -> bool:
+    """Two rows of the server's window that are one film or episode - a
+    provider's title in another buffer of its own is still that title."""
+    if a.media != b.media:
+        return False
+    if a.media_id or b.media_id:
+        return ((a.media_source, a.media_id, a.series_id)
+                == (b.media_source, b.media_id, b.series_id))
+    return (a.name, a.programme) == (b.name, b.programme)
+
 
 def _viewers(ch: Any, *, standalone: bool = False) -> str:
     names = list(ch.devices)
@@ -59,6 +76,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     #: (the pairing, the source, the window's version, until when): an idle
     #: start it refused - ordinary Play is this computer's own meanwhile.
     _hs_window_busy: tuple = ()
+    _hs_own_said = 0.0          # when this computer's own change there was last said
     _hs_accounts: tuple | None = None
     _hs_account_pending: tuple | None = None
     _hs_activity_context: tuple = ()
@@ -208,10 +226,33 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 return False
         return True
 
+    def _hs_say_switched(self, p: Any, row: Any, name: str) -> None:
+        """The server changed what it plays under this computer's follow:
+        said where a typed channel number shows - the picture's corner, in
+        full screen and the pop-out too; a note where no picture is up -,
+        in the words the card has for it. Never for the change this
+        computer just asked for itself (the menu's Play on the server
+        computer says its own), nor over a number being typed."""
+        if not name or getattr(self, "_chan_buffer", ""):
+            return
+        menu = self._hs_menu_play
+        if menu and menu[0] == p and time.monotonic() - self._hs_own_said < OWN_SAID_S:
+            media, stream, series = menu[3]
+            if row.media:
+                own = row.media == media and (row.media_id == stream
+                                              or bool(series and row.series_id == series))
+            else:
+                own = not media and (row.source, row.stream) == (menu[2], stream)
+            if own:
+                return
+        self._chan_entry_show(tr("hsw_h_channel", device=p.name, channel=name), SWITCHED_MS)
+
     def _hs_join_channel(self, p: Any, ch: Any, current: Callable[[], bool],
                          before: Callable[[], None] | None = None, *, automatic: bool = False,
-                         after_join: str = "") -> None:
-        """Resolve again through this profile's visible rows after every change."""
+                         after_join: str = "", switched: bool = False) -> None:
+        """Resolve again through this profile's visible rows after every change.
+        *switched*: the server's window changed to it under a follow - said
+        as it is played (``_hs_say_switched``)."""
         if getattr(ch, "media", ""):
             if not automatic and not after_join and self._hs_can_join(p, ch):
                 self._hs_join_media(p, ch, current, before)
@@ -237,6 +278,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
             # Match the exact local action. A playlist row, history entry
             # or reconnect cannot grant permission to control the host.
             self._hs_next_action = (item, p, self._hsw_stamp()[1:], after_join) if after_join else None
+            if switched:
+                self._hs_say_switched(p, ch, str(row.get("name") or ""))
             self.play_live_channel(item)
         self._hsw_shown(self._conn_source(), found)
 
@@ -259,8 +302,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
         self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
 
-    def _hs_play_media(self, p: Any, row: Any, before: Callable[[], None] | None = None) -> None:
-        """A fresh, authorised snapshot. Never open a provider URL here."""
+    def _hs_play_media(self, p: Any, row: Any, before: Callable[[], None] | None = None, *,
+                       switched: bool = False) -> None:
+        """A fresh, authorised snapshot. Never open a provider URL here.
+        *switched*: as ``_hs_join_channel``'s."""
         try:
             relay = self._hs_relay_for(p)
             url = (relay.library_url if row.stream.startswith("l_") else relay.url)(row.stream, row.fmt)
@@ -273,6 +318,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if before is not None:
             before()
         name = " · ".join(filter(None, (row.name, row.programme)))
+        if switched:
+            self._hs_say_switched(p, row, name)
         self._start_playback(url, name, None, None, "recording", record=False,
                              start_at=row.position, to_cast=False)
         self._hs_hold_relay()
@@ -337,9 +384,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if not self._hs_can_join(p, row):
                 return
             if not row.media:
-                self._hs_join_channel(p, row, current, automatic=True)
+                self._hs_join_channel(p, row, current, automatic=True, switched=True)
             elif row.stream != previous.stream:
-                self._hs_play_media(p, row)
+                self._hs_play_media(p, row, switched=not _same_title(row, previous))
             elif row.seek > previous.seek and row.fmt == previous.fmt:
                 self._hs_movie_follow = (p, stamp, url, row)
                 self.player.follow_movie_seek(row.position)
@@ -756,7 +803,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     return
                 if ch.media:
                     if self._hs_can_join(p, ch):
-                        self._hs_play_media(p, ch)
+                        self._hs_play_media(p, ch, switched=True)
                     return
             if live.follow == "host" and p.may("control"):
                 before = live.solo, live.control
@@ -767,8 +814,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     self._hs_controls_draw(live)
             if (ch and ch.source == live.source and ch.joinable
                     and (ch.stream != live.stream or (live.follow == "host" and live.follow_retry))):
+                switched = live.follow == "host" and ch.stream != live.stream
                 live.follow_retry = False
-                self._hs_join_channel(p, ch, current, automatic=True)
+                self._hs_join_channel(p, ch, current, automatic=True, switched=switched)
 
         def failed(_err: Any) -> None:
             self._hs_follow_busy = False
@@ -1237,6 +1285,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             # Keep the requested catalogue IDs, never a provider address.
             buffer = result.stream if media and matches(result) else ""
             self._hs_menu_play = (p, self._hsw_stamp(), source, (media, stream, series), buffer)
+            self._hs_own_said = time.monotonic()
             self._show_toast(tr("hsw_h_channel", device=p.name,
                                 channel=str(selected.get("name") or selected.get("title") or stream)), 3500)
             self._hs_follow_check()
@@ -1270,9 +1319,50 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 self._hs_stop_target(p, target, valid)
             elif stream:
                 command = self._hsw_stamp()
-                self._hs_change_host(p, source, stream, lambda: valid() and self._hsw_same(command),
-                                     changed, media=media, series=series,
-                                     version=target.version if target else 0)
+
+                def ok() -> bool:
+                    return valid() and self._hsw_same(command)
+
+                def busy(code: str) -> None:
+                    """Nothing this computer is shown plays there, yet the
+                    window is not idle: it plays what this device is told
+                    nothing of (its own file, music, a private title). Asked
+                    first - Cancel what Enter answers -, then sent for the
+                    window as it was when asked, so nothing begun there
+                    meanwhile is replaced unseen."""
+                    if not ok():
+                        return
+                    if code != "conflict":
+                        self._show_toast(tr("hs_screen_failed"), 5000)
+                        return
+
+                    def seen(st: Any) -> None:
+                        if not ok():
+                            return
+                        version = st.window_version if st else 0
+                        if not version:
+                            self._show_toast(tr("hs_screen_failed"), 5000)
+                            return
+                        shown = any(row.follow == "host" or row.media for row in st.channels)
+                        if not shown:
+                            name = str(selected.get("name") or selected.get("title") or stream)
+                            i = self._choice_dialog(
+                                tr("hs_play_on_server"), tr("hs_busy_body", target=name),
+                                [(tr("common_cancel"), "normal"),
+                                 (tr("hs_play_on_server"), "primary")], stay=ok)
+                            if i != 1 or not ok():
+                                return
+                        self._hs_change_host(p, source, stream, ok, changed, media=media,
+                                             series=series, version=version)
+
+                    self._hsw_gate_job(lambda: sl.activity(p), seen, lambda _e: seen(None))
+
+                if target:
+                    self._hs_change_host(p, source, stream, ok, changed, media=media,
+                                         series=series, version=target.version)
+                else:
+                    self._hs_change_host(p, source, stream, ok, changed, idle=True, media=media,
+                                         series=series, elsewhere=busy)
 
         def read() -> None:
             if matches(target) or not valid():

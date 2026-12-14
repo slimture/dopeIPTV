@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Dừng trên máy chủ và phát tại đây",
   "hs_switch_server": "Đổi kênh trên máy chủ",
   "hs_play_on_server": "Phát trên máy chủ",
+  "hs_busy_body": "Máy chủ hiện đang phát nội dung khác. Vẫn phát {target} ở đó?",
   "hsw_join": "Xem cùng {channel}",
   "hsw_stop": "Dừng trên {device}",
   "hsw_stop_body": "{device} ngừng chiếu {channel}, và máy tính này phát {target} thay thế.",

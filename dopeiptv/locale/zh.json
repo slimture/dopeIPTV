@@ -3980,6 +3980,7 @@
   "hs_vod_start": "在服务器上停止并在此处播放",
   "hs_switch_server": "在服务器上换台",
   "hs_play_on_server": "在服务器电脑上播放",
+  "hs_busy_body": "服务器电脑当前正在播放其他内容。仍要在那里播放 {target} 吗？",
   "hsw_join": "一起看 {channel}",
   "hsw_stop": "在 {device} 上停止",
   "hsw_stop_body": "{device} 将停止播放 {channel}，由这台电脑改为播放 {target}。",

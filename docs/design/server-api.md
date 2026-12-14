@@ -1237,6 +1237,12 @@ The host is the window's `playing` or `media` field. Other entries in
    again for each selection while its `version` stays the same (the
    desktop: two minutes at the most).
 
+A follower says a change it did not ask for: the server's name and what
+it plays now, briefly over the picture (the desktop: where a typed
+channel number shows, in full screen too). The same film or episode in
+another provider buffer is no change, and a client's own command says
+its own.
+
 #### Admission while the window uses a provider account
 
 The session rules apply equally to desktop and phone clients. A device
@@ -1256,6 +1262,12 @@ the account later, a competing viewer session can end. Refresh host
 state on stream end as well as on `host.changed`. Keep the last known
 state distinct from a confirmed idle window. Stop here cancels local
 follow and ends the client's session only.
+
+A viewer whose session ended this way has nothing to reconnect to: its
+renewal, or the reconnect after its stream's end, answers `409
+host_playing`. Stop playback as the client's own Stop does, say that the
+account is in use, and show what the window plays with Join. Do not join
+by itself - the viewer did not choose that programme - and do not retry.
 
 For independent playback send `{"source":"p1","film":"42"}` or
 `{"source":"p1","series":"9","episode":"17"}` to `POST /api/v1/sessions`.
@@ -1411,6 +1423,14 @@ is a 404. The client never supplies the source, title or profile here.
   `409 conflict`. Each command ends before any follow-up question is
   answered. The client must check the condition again with its reply.
   Earlier servers may ignore these parameters.
+- An explicit **Play on the server computer** replaces what the window
+  shows the device with `?if_version=N`. With nothing shown, send
+  `?if_idle=1`: a `409 conflict` then means the window plays what the
+  device is told nothing of. Read `GET /api/v1/host` for its `version`,
+  ask before replacing it - cancelling is the default answer -, and send
+  with that `?if_version=N`, so a window that changed meanwhile is left
+  alone. Ordinary Play never asks this: it plays as a separate session
+  (rule 4 above).
 - `PATCH /api/v1/devices/<id>` `{"control": true|false}` (`admin`):
   whether a device may, changed after pairing (`dopeiptvctl devices
   control <ID> on|off`); `422` for a kids device or a login. A paired

@@ -3980,6 +3980,7 @@
   "hs_vod_start": "सर्वर पर रोकें और यहाँ चलाएँ",
   "hs_switch_server": "सर्वर पर चैनल बदलें",
   "hs_play_on_server": "सर्वर कंप्यूटर पर चलाएँ",
+  "hs_busy_body": "सर्वर कंप्यूटर अभी कुछ और चला रहा है। क्या फिर भी वहाँ {target} चलाएँ?",
   "hsw_join": "{channel} से जुड़ें",
   "hsw_stop": "{device} पर रोकें",
   "hsw_stop_body": "{device} पर {channel} दिखना बंद हो जाएगा, और यह कंप्यूटर उसकी जगह {target} चलाएगा।",

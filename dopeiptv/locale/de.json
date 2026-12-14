@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Auf dem Server stoppen und hier abspielen",
   "hs_switch_server": "Auf dem Server umschalten",
   "hs_play_on_server": "Auf dem Servercomputer abspielen",
+  "hs_busy_body": "Der Servercomputer spielt gerade etwas anderes ab. {target} trotzdem dort abspielen?",
   "hsw_join": "{channel} mitsehen",
   "hsw_stop": "Auf {device} beenden",
   "hsw_stop_body": "{device} zeigt {channel} nicht mehr, und dieser Computer spielt stattdessen {target} ab.",

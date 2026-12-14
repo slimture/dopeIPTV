@@ -3980,6 +3980,7 @@
   "hs_vod_start": "Parar no servidor e reproduzir aqui",
   "hs_switch_server": "Mudar no servidor",
   "hs_play_on_server": "Reproduzir no computador servidor",
+  "hs_busy_body": "O computador servidor está a reproduzir outra coisa neste momento. Reproduzir {target} lá mesmo assim?",
   "hsw_join": "Juntar-se a {channel}",
   "hsw_stop": "Parar em {device}",
   "hsw_stop_body": "{device} deixa de mostrar {channel}, e este computador reproduz {target} no lugar.",
