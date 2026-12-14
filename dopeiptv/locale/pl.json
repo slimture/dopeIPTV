@@ -3981,6 +3981,7 @@
   "hs_switch_server": "Przełącz na serwerze",
   "hs_play_on_server": "Odtwórz na komputerze serwera",
   "hs_busy_body": "Komputer serwera odtwarza teraz coś innego. Odtworzyć tam {target} mimo to?",
+  "hs_seek_server": "Tutaj nie można przewinąć dalej. Odtwarza to {name}.",
   "hsw_join": "Dołącz do {channel}",
   "hsw_stop": "Zatrzymaj na {device}",
   "hsw_stop_body": "{device} przestaje pokazywać {channel}, a ten komputer odtwarza w zamian {target}.",

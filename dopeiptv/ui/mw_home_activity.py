@@ -12,6 +12,7 @@ from typing import Any, Callable
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
+from ..core.log import log
 from ..i18n import tr
 from .mw_home_controls import _HomeControlsMixin
 
@@ -29,6 +30,9 @@ OWN_SAID_S = 10.0
 #: A joined film's own last seconds: the server's window idle within
 #: them reached the end a moment before this computer, it was not stopped.
 ENDING_S = 30.0
+#: How far short of the place asked a joined film's own seek must land
+#: before the reason is said - a step within what it holds says nothing.
+SEEK_SHORT_S = 3.0
 
 
 def _same_title(a: Any, b: Any) -> bool:
@@ -91,6 +95,12 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_follow_context: tuple = ()
     _hs_movie_follow: tuple = ()
     _hs_movie_failed = False
+    _hs_seek_busy = False
+    #: (the joined film's address, seconds): the place asked while a seek
+    #: was on its way to the server - the newest alone is sent after it.
+    _hs_seek_next: tuple = ()
+    #: The pairing whose server knows no seek (an older one): not asked again.
+    _hs_seek_none: Any = None
     _hs_menu_play: tuple = ()
     _hs_here_item: dict | None = None
 
@@ -329,6 +339,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if self.player and self.player.current_url == url:
             self._hs_follow_stop()
             self._hs_movie_follow = (p, self._hsw_stamp(), url, row)
+            self.player.joined_seek_hook = self._hs_movie_seek
             if row.media_id:
                 self._hs_check_account(p)
             self._hs_follow_poll()
@@ -353,6 +364,69 @@ class _HomeActivityMixin(_HomeControlsMixin):
         ctx = {"name": row.name, "series_id": row.series_id} if episode else None
         self.resume.record("episode" if episode else "vod", row.media_id,
                            pos, duration, item=item, series_ctx=ctx)
+
+    def _hs_movie_seek(self, seconds: float, held: Any) -> bool:
+        """(the player's ``joined_seek_hook``) A seek in the film or episode
+        joined from the server's window. Its copy here holds only what the
+        window read, so with control the window's own player is moved -
+        everyone following follows it, this computer too (True: the player
+        waits for that seek). Without control, or with a server that knows
+        no seek, the player moves within what it holds (False) and a seek
+        that lands short says why, where a typed channel number shows."""
+        follow, p = self._hs_movie_follow, self.player
+        if not follow or p is None or p.current_url != follow[2] or not self._hs_media_current():
+            return False
+        paired, row = follow[0], follow[3]
+        if (paired.may("control") and not paired.kids and row.stream.startswith("m_")
+                and paired != self._hs_seek_none and not self._offline()):
+            self._hs_seek_send(follow[2], seconds)
+            return True
+        if held is None or abs(held.clamp(seconds) - seconds) > SEEK_SHORT_S:
+            self._hs_seek_say_short(paired)
+        return False
+
+    def _hs_seek_say_short(self, paired: Any) -> None:
+        if not getattr(self, "_chan_buffer", ""):
+            self._chan_entry_show(tr("hs_seek_server", name=paired.name), SWITCHED_MS)
+
+    def _hs_seek_send(self, url: str, seconds: float, say: bool = True) -> None:
+        """One seek at a time on its way to the server; a place asked
+        meanwhile waits, the newest alone. The place asked for shows in the
+        picture's corner, once, as a typed channel number does."""
+        from ..core import server_link as sl
+        from ..media.seek_slider import _format_time
+        follow = self._hs_movie_follow
+        if not follow or follow[2] != url:
+            return
+        if say and not getattr(self, "_chan_buffer", ""):
+            self._chan_entry_show(_format_time(seconds), SWITCHED_MS)
+        if self._hs_seek_busy:
+            self._hs_seek_next = (url, seconds)
+            return
+        self._hs_seek_busy = True
+        paired, ident = follow[0], follow[3].stream
+
+        def after() -> None:
+            self._hs_seek_busy = False
+            waiting, self._hs_seek_next = self._hs_seek_next, ()
+            if waiting:
+                self._hs_seek_send(*waiting, say=False)
+
+        def failed(error: Any) -> None:
+            code = getattr(error, "code", "")
+            log.info("home server: the film was not moved there (%s)", code or type(error).__name__)
+            if code == sl.NOT_FOUND:
+                self._hs_seek_none = paired
+            now, p = self._hs_movie_follow, self.player
+            if (code != sl.CONFLICT and not self._hs_seek_next and now and now[2] == url
+                    and p is not None and p.current_url == url):
+                # The server did not take it: within what this copy holds.
+                went = p.seek_joined_here(seconds)
+                if went is None or abs(went - seconds) > SEEK_SHORT_S:
+                    self._hs_seek_say_short(paired)
+            after()
+
+        self._hsw_job(lambda: sl.seek_on_host(paired, ident, seconds), lambda _got: after(), failed)
 
     def _hs_movie_ending(self) -> bool:
         """The joined film or episode is in its own last ``ENDING_S``, or

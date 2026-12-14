@@ -1306,6 +1306,18 @@ def stop_on_host(paired: Paired, version: int) -> None:
         raise LinkError(CONFLICT)
 
 
+def seek_on_host(paired: Paired, ident: str, seconds: float) -> None:
+    """Move the film or episode the hosting player plays from buffer
+    *ident* - the one this device follows - to *seconds*. Everyone who
+    follows it follows the player's own seek, this device too."""
+    if paired.kids or not paired.may("control"):
+        raise LinkError(SCOPE)
+    if not _MOVIE.fullmatch(ident) or not 0 <= seconds <= 604800:
+        raise LinkError(INVALID)
+    request(paired, "POST", "/api/v1/host/seek", {"id": ident, "position": round(float(seconds), 1)},
+            timeout=5, connect_timeout=CONNECT_TIMEOUT)
+
+
 def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict],
                  *, version: int = 0, idle: bool = False, media: str = "", series: str = "") -> Watching | None:
     """Change the hosting window's playback. Questions return as 409 with their choices."""

@@ -3,7 +3,8 @@ the paired devices' list as stored (core/server_devices.parse_devices - a
 settings file restored, edited by hand or planted), a pairing request's
 body (core/server_pair.read_request - any device at home sends it), a
 certificate's key as a client reads it (core/cert_pin.spki), and the API's
-own requests: a query, a page's cursor and a body (services/server_api.py).
+own requests: a query, a page's cursor and a body (services/server_api.py),
+a seek of the film the window plays (services/server_host.read_seek).
 Each says "not one" with the error it documents, or gives values of their
 type and in range - never another exception, a hang or a RecursionError."""
 from __future__ import annotations
@@ -127,6 +128,43 @@ def test_fuzz_the_api_s_query_cursor_and_body():
             return f"cursor={raw}&limit={fz.odd_value(rng)}".encode("utf-8", "surrogatepass")
         return fz.json_body(rng, {"scopes": ["watch"], "kids": False, "end": True})
     fz.fuzz("server-api-request", target, make, seeds=[query.encode(), b"{}", b""])
+
+
+def test_fuzz_a_seek_of_the_window_s_film():
+    """`POST /api/v1/host/seek`'s body (services/server_host.read_seek): any
+    paired device with control sends it. An id in the relay's own form and
+    a finite place within a week, or an ApiError - never a number that is
+    none, never another exception."""
+    from dopeiptv.services import server_api as sa
+    from dopeiptv.services import server_host as sh
+    from dopeiptv.services import server_movie
+    good = {"id": "m_" + "0123456789abcdef" * 1 + "01234567", "position": 1800.5}
+
+    def target(data: bytes) -> object:
+        try:
+            body = sa.read_body(data)
+        except sa.ApiError as e:
+            assert e.status == 400
+            return None
+        try:
+            ident, seconds = sh.read_seek(body)
+        except sa.ApiError as e:
+            assert e.status in (400, 422)
+            return None
+        assert server_movie.FILE_ID.fullmatch(ident) and type(seconds) is float
+        assert 0 <= seconds <= sh.SEEK_MAX and seconds == seconds
+        assert set(body) <= {"id", "position"} and not isinstance(body["position"], (bool, str))
+        return ident, seconds
+
+    def make(rng: random.Random) -> bytes:
+        if rng.random() < 0.8:
+            return fz.json_body(rng, good)
+        return fz.mutate_bytes(rng, json.dumps(good).encode())
+    seeds = [json.dumps(good).encode(), b'{"id":"m_' + b"a" * 24 + b'","position":1e999}',
+             b'{"id":"m_' + b"a" * 24 + b'","position":NaN}',
+             b'{"id":"m_' + b"a" * 24 + b'","position":true}',
+             b'{"id":"m_' + b"a" * 24 + b'","position":' + b"9" * 400 + b"}"]
+    fz.fuzz("server-host-seek", target, make, seeds=seeds)
 
 
 STATUS = {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",

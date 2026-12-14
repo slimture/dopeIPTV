@@ -3981,6 +3981,7 @@
   "hs_switch_server": "Promijeni na poslužitelju",
   "hs_play_on_server": "Reproduciraj na računalu poslužitelja",
   "hs_busy_body": "Računalo poslužitelja trenutačno reproducira nešto drugo. Ipak reproducirati {target} na njemu?",
+  "hs_seek_server": "Ovdje se ne može dalje premotati. Ovo reproducira {name}.",
   "hsw_join": "Pridruži se: {channel}",
   "hsw_stop": "Zaustavi na uređaju {device}",
   "hsw_stop_body": "{device} prestaje prikazivati {channel}, a ovo računalo umjesto toga reproducira {target}.",

@@ -542,6 +542,12 @@ def _weak(m):
         return None
 
 
+#: How long a place a joined film's seek asked of the server counts as on
+#: its way: a step meanwhile starts from it, and the seek that answers it
+#: is followed as the person's own.
+JOINED_ASK_S = 8.0
+
+
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, GaplessMixin, NowPlayingMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
@@ -607,6 +613,16 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     #: The last play() was handed its one way to the channel by the live
     #: hook (the home server's session, ui/mw_home_watch.py).
     _hook_one_way = False
+    #: A seek in a film or episode joined from the home server's window
+    #: (ui/mw_home_activity.py), asked before this player moves: the place
+    #: wanted, and the stretch its own read-only copy holds (None: none).
+    #: True - the server's player is asked to move, and this one follows its
+    #: seek; False - it moves within what it holds, as before. None while
+    #: nobody listens: as before.
+    joined_seek_hook = None     # (seconds: float, held: BufferWindow | None) -> bool
+    #: The place the server was last asked for, and when (monotonic): a
+    #: step taken before the server got there starts from it.
+    _joined_asked: tuple[float, float] | None = None
     # The stream stats (I) came up or went: what the window polls for them
     # (a box's signal) runs only while they show.
     stats_shown = pyqtSignal(bool)
@@ -2517,6 +2533,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             opened))
         self._joined_movie = not source and local_movie
         self._own_movie_position = False
+        self._joined_asked = None
         self.movie_seek = 0
         self._movie_seek_requested = self._movie_seek_seen = 0
         local_opts = {} if web else buffer_options(opened)
@@ -2691,9 +2708,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         try:
             if getattr(self, "_joined_movie", False):
                 held = buffer_window(m.demuxer_cache_state, self.playback_position())
-                if held is not None:
-                    m.command("seek", held.clamp(seconds), "absolute+exact")
-                    self._own_movie_position = True
+                hook = getattr(self, "joined_seek_hook", None)
+                if hook is not None and hook(float(seconds), held):
+                    # The server's player moves; this one follows its seek -
+                    # paused too, and whatever place it had taken itself.
+                    self._joined_asked = (float(seconds), time.monotonic())
+                    self._own_movie_position = False
+                    return
+                self.seek_joined_here(seconds)
                 return
             m.command("seek", seconds, "absolute")
             self._movie_seek_requested = getattr(self, "_movie_seek_requested", 0) + 1
@@ -2721,7 +2743,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return
         try:
             if getattr(self, "_joined_movie", False):
-                self._do_seek(int(self.playback_position() + seconds))
+                self._do_seek(int(max(0.0, self._joined_from() + seconds)))
                 return
             m.command("seek", seconds)
             self._movie_seek_requested = getattr(self, "_movie_seek_requested", 0) + 1
@@ -2742,17 +2764,51 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if seen and seen == self._movie_seek_requested:
                 self.movie_seek = seen
 
+    def seek_joined_here(self, seconds: float) -> float | None:
+        """A joined film moved within what this player's own read-only copy
+        holds, never further: where it went, None for nowhere. From here on
+        its place is its own (``follow_movie_seek``)."""
+        self._joined_asked = None
+        m = self.video.mpv
+        if m is None or not getattr(self, "_joined_movie", False):
+            return None
+        try:
+            held = buffer_window(m.demuxer_cache_state, self.playback_position())
+            if held is None:
+                return None
+            target = held.clamp(seconds)
+            m.command("seek", target, "absolute+exact")
+            self._own_movie_position = True
+            return target
+        except Exception:
+            return None
+
+    def _joined_from(self) -> float:
+        """Where a step in a joined film starts: the place the server was
+        just asked for while that seek is on its way - three presses are
+        three steps -, else where it plays."""
+        asked = getattr(self, "_joined_asked", None)
+        if asked is not None and 0 <= time.monotonic() - asked[1] < JOINED_ASK_S:
+            return asked[0]
+        return self.playback_position()
+
     def follow_movie_seek(self, seconds: float) -> None:
         """Only the joined, read-only relay. A viewer who has taken control
-        of their own position stays there until the next join."""
-        if (not getattr(self, "_joined_movie", False) or self._own_movie_position
-                or self._user_paused or self.seek.dragging or self.fs_seek.dragging):
+        of their own position stays there until the next join - or until
+        they move the server's player themselves (``joined_seek_hook``):
+        the seek that answers their own asking is followed paused too."""
+        if not getattr(self, "_joined_movie", False):
+            return
+        asked, self._joined_asked = getattr(self, "_joined_asked", None), None
+        own = asked is not None and 0 <= time.monotonic() - asked[1] < JOINED_ASK_S
+        if self.seek.dragging or self.fs_seek.dragging or (
+                not own and (self._own_movie_position or self._user_paused)):
             return
         m = self.video.mpv
         if m is None:
             return
         try:
-            if not m.pause and abs(self.playback_position() - seconds) > 1:
+            if (own or not m.pause) and abs(self.playback_position() - seconds) > 1:
                 m.command("seek", seconds, "absolute+exact")
         except Exception as exc:
             log.debug("Home movie seek unavailable: %s", type(exc).__name__)

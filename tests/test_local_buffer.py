@@ -259,6 +259,8 @@ def test_host_seek_only_moves_a_viewer_still_following_the_read_only_relay():
     p.seek = p.fs_seek = SimpleNamespace(dragging=False)
     p._sync_pause_label = lambda paused: None
     p.movie_seek = 0
+    p.seek_joined_here = lambda seconds: EmbeddedPlayer.seek_joined_here(p, seconds)
+    p._joined_from = lambda: EmbeddedPlayer._joined_from(p)
 
     def event(name):
         EmbeddedPlayer._movie_seek_event(p, name, None)
@@ -291,3 +293,59 @@ def test_host_seek_only_moves_a_viewer_still_following_the_read_only_relay():
     assert m.commands[-1][1] <= 90
     EmbeddedPlayer.follow_movie_seek(p, 35)
     assert len(m.commands) == 2
+
+
+def test_a_joined_film_s_seek_is_the_window_s_to_take_and_its_answer_is_followed():
+    """A film joined from the home server: the window is asked first
+    (``joined_seek_hook``). Taken - the server's player moves - this player
+    does not move by itself, a step meanwhile starts from the place asked,
+    and the seek that answers it is followed paused too and whatever place
+    it had taken itself. Not taken, it moves within what it holds."""
+    from dopeiptv.media import embedded
+    p, m = player()
+    p._local_buffer_enabled = False
+    p._seek_mode = "vod"
+    p._joined_movie = True
+    p._own_movie_position = True            # a place of its own from before
+    p._user_paused = False
+    m.pause = False
+    p.seek = p.fs_seek = SimpleNamespace(dragging=False)
+    p.seek_joined_here = lambda seconds: EmbeddedPlayer.seek_joined_here(p, seconds)
+    p._joined_from = lambda: EmbeddedPlayer._joined_from(p)
+    p._do_seek = lambda seconds: EmbeddedPlayer._do_seek(p, seconds)
+    asked = []
+    p.joined_seek_hook = lambda seconds, held: (asked.append((seconds, held)), True)[1]
+    m.playback_time = 40.0
+
+    EmbeddedPlayer._do_seek(p, 1800)
+    assert asked == [(1800.0, BufferWindow(30, 90))] and not m.commands
+    assert p._own_movie_position is False
+    # Three presses are three steps, not one: each from the place asked.
+    EmbeddedPlayer._relative_seek(p, 30)
+    EmbeddedPlayer._relative_seek(p, 30)
+    assert [a[0] for a in asked] == [1800.0, 1830.0, 1860.0] and not m.commands
+    # The server's seek arrives: followed though this player was paused.
+    p._user_paused = m.pause = True
+    EmbeddedPlayer.follow_movie_seek(p, 1861)
+    assert m.commands == [("seek", 1861, "absolute+exact")]
+    assert p._joined_asked is None
+    # The next one is somebody else's: a paused player stays where it is.
+    EmbeddedPlayer.follow_movie_seek(p, 2400)
+    assert len(m.commands) == 1
+    # An ask the server never answered is forgotten: steps start where it plays.
+    p._user_paused = m.pause = False
+    EmbeddedPlayer._do_seek(p, 900)
+    p._joined_asked = (900.0, p._joined_asked[1] - embedded.JOINED_ASK_S - 1)
+    del asked[:]
+    EmbeddedPlayer._relative_seek(p, 10)
+    assert asked[0][0] == 50.0
+    p._joined_asked = (900.0, p._joined_asked[1] - embedded.JOINED_ASK_S - 1)
+    p._own_movie_position = True
+    EmbeddedPlayer.follow_movie_seek(p, 3000)
+    assert len(m.commands) == 1, "a late seek is not this player's own"
+    # The window does not take it (no control): within what this copy holds.
+    p.joined_seek_hook = lambda seconds, held: False
+    p._own_movie_position = False
+    EmbeddedPlayer._do_seek(p, 1800)
+    assert m.commands[-1] == ("seek", 89.75, "absolute+exact") and p._own_movie_position is True
+    assert EmbeddedPlayer.seek_joined_here(p, 5) == 30.25

@@ -289,6 +289,119 @@ def test_window_refuses_a_late_stop_for_the_previous_film():
     assert stopped == [1]
 
 
+def _film_window(host, monkeypatch, key):
+    """The fake host playing a film from buffer *key*, every device shown it."""
+    from dopeiptv.services import server_movie
+    monkeypatch.setattr(server_movie, "visible",
+                        lambda api, dev, p: {"id": p["buffer"], "position": p.get("position", 0)})
+    box = _window(host, {"window": True, "playing": {
+        "kind": "film", "source": "p1", "stream": "7", "buffer": key, "private": False,
+        "position": 100.0}})
+    box["sought"] = []
+
+    def seek(ident, seconds):
+        box["sought"].append((ident, seconds))
+        return ident == box["state"]["playing"].get("buffer")
+    host.host_seek = seek
+    return box
+
+
+def test_a_controller_moves_the_window_s_film_only_in_the_buffer_it_is_shown(served, monkeypatch):  # noqa: F811
+    """The film a device follows from the window has no place of its own to
+    seek to. A device that may control moves the window's player - in the
+    buffer it is shown now alone, so a seek meant for one title never lands
+    in the next; a device that only watches moves nothing."""
+    _, api, host, _s = served
+    key = "m_" + "a" * 24
+    box = _film_window(host, monkeypatch, key)
+    a = Client(api, _device(api, ["watch", "control"])[0])
+    path = "/api/v1/host/seek"
+    status, _h, got = a.call("POST", path, {"id": key, "position": 1234.5})
+    assert status == 200 and got["window"] is True and got["media"]["id"] == key, got
+    assert box["sought"] == [(key, 1234.5)]
+    # A device that only watches, and a child's: nothing moves.
+    for scopes, kids in ((["watch"], False), (["record"], False), (["watch"], True)):
+        status, _h, got = Client(api, _device(api, scopes, kids)[0]).call(
+            "POST", path, {"id": key, "position": 5})
+        assert status == 403 and got["error"]["code"] == "scope", (scopes, kids, got)
+    # Another buffer than the one shown - the title changed meanwhile.
+    status, _h, got = a.call("POST", path, {"id": "m_" + "b" * 24, "position": 5})
+    assert status == 409 and got["error"]["code"] == "conflict", got
+    # The window changed between the look and the seek: said, nothing claimed.
+    host.host_seek = lambda ident, seconds: False
+    status, _h, got = a.call("POST", path, {"id": key, "position": 5})
+    assert status == 409 and got["error"]["code"] == "conflict", got
+    assert box["sought"] == [(key, 1234.5)]
+
+
+@pytest.mark.parametrize("body", [
+    {"id": "m_" + "a" * 24},                                    # no place
+    {"id": "m_" + "a" * 24, "position": "12"},                  # text is no number here
+    {"id": "m_" + "a" * 24, "position": True},
+    {"id": "m_" + "a" * 24, "position": -1},
+    {"id": "m_" + "a" * 24, "position": 604801},
+    {"id": "m_" + "a" * 24, "position": 1e999},
+    {"id": "m_" + "a" * 24, "position": None},
+    {"id": "l_" + "a" * 20, "position": 5},                     # a library file is the device's own to seek
+    {"id": "../" + "a" * 24, "position": 5},
+    {"id": 7, "position": 5},
+    {"position": 5},
+    {"id": "m_" + "a" * 24, "position": 5, "source": "p1"},     # nothing but the two
+])
+def test_a_seek_that_does_not_read_moves_nothing(served, monkeypatch, body):  # noqa: F811
+    _, api, host, _s = served
+    box = _film_window(host, monkeypatch, "m_" + "a" * 24)
+    a = Client(api, _device(api, ["admin"])[0])
+    status, _h, got = a.call("POST", "/api/v1/host/seek", body)
+    assert status == 422 and got["error"]["code"] == "invalid", (body, got)
+    assert box["sought"] == []
+
+
+def test_a_seek_is_for_a_film_the_window_plays_never_a_channel_or_no_window(served, monkeypatch):  # noqa: F811
+    _, api, host, _s = served
+    key = "m_" + "a" * 24
+    box = _film_window(host, monkeypatch, key)
+    a = Client(api, _device(api, ["admin"])[0])
+    body = {"id": key, "position": 30}
+    box["state"] = _live("1")
+    status, _h, got = a.call("POST", "/api/v1/host/seek", body)
+    assert status == 409 and got["error"]["code"] == "conflict", got
+    box["state"] = {"window": True, "playing": None}
+    assert a.call("POST", "/api/v1/host/seek", body)[0] == 409
+    # A server without a window (dopeiptv --server): nothing to move.
+    host.host_now = lambda: {"window": False}
+    status, _h, got = a.call("POST", "/api/v1/host/seek", body)
+    assert status == 409 and got["error"]["code"] == "no_window", got
+    assert box["sought"] == []
+    assert a.call("GET", "/api/v1/host/seek")[0] == 405
+
+
+def test_the_window_moves_only_the_film_it_still_plays_never_onto_its_end():
+    """The window's side of a device's seek: the media keys' own path (the
+    seek bar's), for the buffer the device named alone, and never onto the
+    title's end itself - that would end it for everyone who follows."""
+    from dopeiptv.ui.mw_server import HOST_SEEK_END_S
+    w = _window_mixin()
+    key = "m_" + "a" * 24
+    w._server_host_now = lambda: {"playing": {"kind": "film", "buffer": key, "private": False}}
+    w.player.playback_duration = lambda: 3600.0
+    sought = []
+    w._remote_media = lambda name, arg=None: sought.append((name, arg))
+    assert w._server_do("host_seek", {"id": "m_" + "b" * 24, "position": 60.0}) is False
+    assert sought == []
+    assert w._server_do("host_seek", {"id": key, "position": 60.0}) is True
+    assert w._server_do("host_seek", {"id": key, "position": 3599.0}) is True
+    assert sought == [("set_position", 60.0), ("set_position", 3600.0 - HOST_SEEK_END_S)]
+    # A stream whose length is not known yet: the place as asked.
+    w.player.playback_duration = lambda: 0.0
+    assert w._server_do("host_seek", {"id": key, "position": 90.0}) is True
+    assert sought[-1] == ("set_position", 90.0)
+    # Nothing playing any more - the film ended or was stopped.
+    w._server_host_now = lambda: {"playing": None}
+    assert w._server_do("host_seek", {"id": key, "position": 5.0}) is False
+    assert len(sought) == 3
+
+
 def test_multiple_controllers_cannot_undo_a_newer_play_or_take_over_a_private_one(served):  # noqa: F811
     _, api, host, _s = served
     box = _window(host, _live("1"))

@@ -1327,6 +1327,13 @@ class HomeServer:
         fn = getattr(self.host, "host_play", None)
         return fn(source, stream, answers) if callable(fn) else None
 
+    def host_seek(self, ident: str, seconds: float) -> Any:
+        """The film or episode the window plays from buffer *ident* moved to
+        *seconds*, as its own seek bar moves it: True, False when it no
+        longer plays that buffer, None for a host without a window."""
+        fn = getattr(self.host, "host_seek", None)
+        return (fn(ident, seconds) is True) if callable(fn) else None
+
     def host_stop(self, expected: str = "") -> bool:
         """What the window plays stopped, as its Stop does: False for a host
         without a window."""

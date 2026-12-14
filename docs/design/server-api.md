@@ -900,6 +900,7 @@ looked at. (`logo` is `null` when there is none.)
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
 | `POST /api/v1/host/play` | `control` | Source and channel, film or series + episode IDs (9.4). `200` as `GET host`, `409 question`, `conflict`, `refused`, `other_source` or `no_window`. |
 | `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
+| `POST /api/v1/host/seek` | `control` | `{"id": "m_…", "position": seconds}` (9.4). `200` as `GET host`; `409 conflict` or `no_window`. |
 | `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 | `POST /api/v1/sessions` `{"source", "film"}` or `{"source", "series", "episode"}`, `GET /api/v1/sessions/<id>/file` | `watch` | a film or an episode through the server (9.5) |
@@ -1423,7 +1424,27 @@ is a 404. The client never supplies the source, title or profile here.
   also checks the channel, provider buffer or library id in the window
   when the command executes. An absent, private or different target
   returns `409 conflict`. Refresh the card before offering another action.
-- Both commands accept `?if_version=N` using the version returned by
+- `POST /api/v1/host/seek` (`control`): a film or an episode followed
+  from the window's buffer (`media.id`, an `m_` id) has no place of its
+  own to seek to - the buffer holds only what the window read. A
+  controller moves the window's player instead:
+  `{"id": "m_…", "position": 1234.5}` - the buffer the device is shown
+  now, and seconds from the title's start (a JSON number from 0 to
+  604800; nothing else in the body). The window seeks as its own seek bar
+  does, never onto the last five seconds, and then publishes the seek
+  (`media.seek` grows once its player has restarted there): every
+  follower follows it, the device that asked too - it does not seek its
+  own reader first. `200`: `GET host`'s answer, which may still show the
+  old `seek`. `409 conflict`: the window no longer plays that buffer, or
+  another controller's command is running - nothing moved; `409
+  no_window`; `422 invalid` for a body that does not read; `403 scope`
+  without `control`, and for a child's device. A server older than this
+  answers `404`: seek within what the reader holds, as before. Send one
+  seek at a time and the newest place alone after it. A viewer without
+  `control` seeks only within what its own reader holds; say why a seek
+  landed short rather than letting the bar spring back unexplained. A
+  library file (`l_` id) is the device's own to seek, by ranges.
+- Play and Stop accept `?if_version=N` using the version returned by
   `GET /api/v1/host`. To start the client's current channel on an idle
   server screen, use `play?if_idle=1`. The server checks its window's
   actual state, including playback hidden from the client. A failed

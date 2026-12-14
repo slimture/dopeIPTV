@@ -58,6 +58,8 @@ from .mw_remote import _Bridge, _Job
 
 #: Seconds of history a server-only buffer keeps in the player's pool.
 SERVER_KEEP_S = 120.0
+#: How near a title's end a paired device's seek may land the window's player.
+HOST_SEEK_END_S = 5.0
 
 
 class _ServerCall(QEvent):
@@ -144,6 +146,10 @@ class _WindowHost:
 
     def host_stop(self, expected: str = "") -> bool:
         return self.bridge.call("host_stop", {"expected": expected} if expected else {},
+                                abandon=True) is True
+
+    def host_seek(self, ident: str, seconds: float) -> bool:
+        return self.bridge.call("host_seek", {"id": ident, "position": seconds},
                                 abandon=True) is True
 
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
@@ -1057,6 +1063,21 @@ class _ServerMixin:
                 self.player.stop_btn.click()
                 return True
             self._remote_media("stop")
+            return True
+        if action == "host_seek":
+            # Only the title whose buffer the device was shown, moved as
+            # the window's own seek bar moves it (the media keys' path): the
+            # player then says its seek, and every follower follows it.
+            p = getattr(self, "player", None)
+            ident = params.get("id")
+            playing = self._server_host_now().get("playing") or {}
+            if p is None or not ident or playing.get("buffer") != ident:
+                return False
+            target, length = float(params["position"]), p.playback_duration()
+            if length > 0:
+                # Never onto the end itself: that ends the title for everyone.
+                target = min(target, max(0.0, length - HOST_SEEK_END_S))
+            self._remote_media("set_position", max(0.0, target))
             return True
         if action == "app_playing":
             from ..core import privacy

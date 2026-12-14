@@ -3981,6 +3981,7 @@
   "hs_switch_server": "Wissel op de server",
   "hs_play_on_server": "Afspelen op de servercomputer",
   "hs_busy_body": "De servercomputer speelt op dit moment iets anders af. {target} daar toch afspelen?",
+  "hs_seek_server": "Hier kun je niet verder spoelen. {name} speelt dit af.",
   "hsw_join": "Meekijken met {channel}",
   "hsw_stop": "Stoppen op {device}",
   "hsw_stop_body": "{device} stopt met {channel}, en deze computer speelt in plaats daarvan {target} af.",

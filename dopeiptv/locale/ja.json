@@ -3981,6 +3981,7 @@
   "hs_switch_server": "サーバーで切り替える",
   "hs_play_on_server": "サーバー側のパソコンで再生",
   "hs_busy_body": "サーバー側のパソコンは現在、別のものを再生しています。それでも {target} をそこで再生しますか？",
+  "hs_seek_server": "ここではこれ以上シークできません。{name} が再生しています。",
   "hsw_join": "{channel} に参加",
   "hsw_stop": "{device} で停止",
   "hsw_stop_body": "{device} での {channel} の表示が止まり、このコンピューターが代わりに {target} を再生します。",

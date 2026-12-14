@@ -2460,6 +2460,99 @@ os._exit(0)
     assert result["next"] == ["Next", 5], result
 
 
+def test_a_joined_film_s_seek_moves_the_server_s_player_or_says_why_it_cannot(tmp_path_factory):
+    """The copy a follower reads holds only what the server's window read.
+    With control a seek moves the window's own player - one request at a
+    time, the newest place alone after it - and this computer follows that
+    seek. Without control, or with a server that knows no seek, the player
+    moves within what it holds, and a seek that lands short says why."""
+    result = _child(_PRE + r"""
+from dopeiptv.core.local_buffer import BufferWindow
+from dopeiptv.ui.mw_home_activity import SEEK_SHORT_S
+row = sl.Watching("The Film", stream="m_" + "a"*24, media="film", shared=True,
+                  position=100, fmt="mkv", media_source="host", media_id="42")
+sl.activity = lambda p: sl.Status(channels=(row,))
+sl.host_playback = lambda p: row
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+def take(url, name, *args, **kw):
+    player.current_url = url
+w._start_playback = take
+sought, corner, here = [], [], []
+answer_seek = [None]
+def seek(p, ident, seconds):
+    sought.append([ident, seconds])
+    if answer_seek[0] is not None:
+        raise answer_seek[0]
+sl.seek_on_host = seek
+w._chan_entry_show = lambda text, ms: corner.append(text)
+player.seek_joined_here = lambda seconds: (here.append(seconds), 110.0)[1]
+held = BufferWindow(90.0, 112.0)
+why = tr("hs_seek_server", name="Home")
+out = {}
+
+def join(p):
+    w._hs_follow_stop()
+    player.current_url = None
+    w._hs_paired = lambda: p
+    w._hs_join_channel(p, row, lambda: True)
+    run_jobs()
+    assert w._hs_movie_follow and player.joined_seek_hook is not None, state()
+    del sought[:], corner[:], here[:]
+    return player.joined_seek_hook
+
+# -- with control: the server's player is asked, this one waits for its seek
+hook = join(paired)
+first = hook(1800.0, held)
+more = [hook(1900.0, held), hook(2000.0, held)]      # asked while the first is on its way
+out["controller"] = [first, more, list(sought)]
+run_jobs()
+out["sent"] = list(sought)
+out["corner"] = list(corner)
+out["never here"] = list(here)
+
+# -- the film changed there meanwhile: nothing moves here either
+del sought[:], corner[:]
+answer_seek[0] = sl.LinkError(sl.CONFLICT, 409)
+taken = hook(600.0, held)
+run_jobs()
+out["conflict"] = [taken, list(here), why in corner]
+
+# -- a server that knows no seek: within what this copy holds, said, and not asked again
+answer_seek[0] = sl.LinkError(sl.NOT_FOUND, 404)
+del sought[:], corner[:]
+taken = hook(1800.0, held)
+run_jobs()
+again = hook(1800.0, held)
+out["older server"] = [taken, list(here), why in corner, again, len(sought)]
+
+# -- without control: its own copy alone
+viewer = sl.Paired("0" * 32, "Home", "192.0.2.50", 3676, b"\0" * 32, "d_" + "1" * 16,
+                   ("watch",), False, token="dpt1_y")
+answer_seek[0] = None
+hook = join(viewer)
+out["viewer far"] = [hook(1800.0, held), list(corner)]
+del corner[:]
+out["viewer near"] = [hook(111.0, held), hook(100.0 + SEEK_SHORT_S, held), list(corner)]
+out["viewer nothing held"] = [hook(95.0, None), list(corner)]
+out["viewer asked the server"] = list(sought)
+print("RESULT" + json.dumps(out), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    key = "m_" + "a" * 24
+    assert result["controller"] == [True, [True, True], []], result
+    assert result["sent"] == [[key, 1800.0], [key, 2000.0]], "one at a time, then the newest alone"
+    assert result["corner"] == ["30:00", "31:40", "33:20"], result
+    assert result["never here"] == [], "its own reader waits for the server's seek"
+    assert result["conflict"] == [True, [], False], result
+    assert result["older server"] == [True, [1800.0], True, False, 1], result
+    why = result["viewer far"][1]
+    assert result["viewer far"][0] is False and len(why) == 1 and "Home" in why[0], result
+    assert result["viewer near"] == [False, False, []], "a step within what it holds says nothing"
+    assert result["viewer nothing held"][0] is False and len(result["viewer nothing held"][1]) == 1
+    assert result["viewer asked the server"] == [], result
+
+
 def test_failed_follow_returns_to_the_visible_card_and_does_not_probe_the_provider(tmp_path_factory):
     result = _child(_PRE + r"""
 def take(item):

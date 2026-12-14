@@ -37,6 +37,14 @@ profile's door, the account's connections - and any question the window
 would ask comes back to the app (409 ``question``, sent again with the
 answer), never left on a screen nobody may be at. Nothing is logged of
 which channel.
+
+**Its film moved from the app** (``POST /api/v1/host/seek``, scope
+``control``): the film or episode a device follows from the window's own
+buffer has no place of its own to seek to - the buffer holds only what
+the window read. A controller moves the window's player instead, to
+``position`` seconds in the buffer ``id`` it was shown; the player then
+says its seek (``media.seek``) and every follower follows it. A buffer
+that is no longer the one shown is a 409 ``conflict``: nothing moves.
 """
 from __future__ import annotations
 
@@ -55,6 +63,9 @@ _creation = threading.Lock()
 #: A source's or stream's id as the window may name them.
 _ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
 _KINDS = ("live", "film", "episode", "other")
+#: The longest place in a title a device may ask for, in seconds - what
+#: ``clean`` takes of the window's own position.
+SEEK_MAX = 604800
 
 
 def clean(raw: Any) -> dict[str, Any]:
@@ -327,16 +338,18 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     if dev.local or dev.kids or not dev.may(sd.CONTROL):
         raise _api_error(403, "scope", "this device may not change this computer's channel "
                          "(control is needed)")
-    if rest not in ("stop", "play"):
+    if rest not in ("stop", "play", "seek"):
         raise _api_error(404, "not_found", "no such thing")
-    body = h._read_body() if rest == "play" else None
+    body = h._read_body() if rest in ("play", "seek") else None
     # Read the request before taking the lock. Never hold it while waiting
     # for the client to answer a question or read the response.
     if not watch.command.acquire(blocking=False):
         raise _api_error(409, "conflict", "another device is changing the channel")
     try:
         expected = ""
-        if "if_version" in q or "if_idle" in q:
+        if rest == "seek":
+            _seek(api, dev, watch, body)
+        elif "if_version" in q or "if_idle" in q:
             state, version = watch.now()
             if (not state["window"] or ("if_version" in q and q["if_version"] != str(version))
                     or ("if_idle" in q and state["playing"] is not None)):
@@ -345,12 +358,54 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
                 expected = stop_target(state["playing"] or {})
                 if not expected:
                     raise _api_error(409, "conflict", "no shared playback to stop")
-        _command(api, dev, rest, body, expected)
+        if rest != "seek":
+            _command(api, dev, rest, body, expected)
         state, version = watch.now()
     finally:
         watch.command.release()
     h._send(200, view(api, dev, state, version))
     return True
+
+
+def read_seek(body: Any) -> tuple[str, float]:
+    """A seek's body as (the shared title's id, seconds from its start):
+    those two fields and nothing else, the id in the relay's own form, the
+    position a finite number within ``SEEK_MAX`` - never a text, a truth
+    value, NaN or an infinity. Anything else is an ``ApiError`` (400, 422)."""
+    from ..core import num
+    from . import server_movie
+    if not isinstance(body, dict):
+        raise _api_error(400, "bad_request", "the body is a JSON object")
+    if set(body) - {"id", "position"}:
+        raise _api_error(422, "invalid", "seek by the shared title's id and a position")
+    ident, position = body.get("id"), body.get("position")
+    if not (isinstance(ident, str) and server_movie.FILE_ID.fullmatch(ident)):
+        raise _api_error(422, "invalid", "id is the shared title's", field="id")
+    seconds = (num.number(position, None, lo=0, hi=SEEK_MAX)
+               if isinstance(position, (int, float)) and not isinstance(position, bool)
+               else None)
+    if seconds is None:
+        raise _api_error(422, "invalid", "position is seconds from the title's start",
+                         field="position")
+    return ident, float(seconds)
+
+
+def _seek(api: Any, dev: sd.Device, watch: HostWatch, body: Any) -> None:
+    """The window's film or episode moved to the place *dev* asks for -
+    only the buffer that device is shown now, so a seek meant for one title
+    never lands in the next. Nothing is logged of which title or where."""
+    ident, seconds = read_seek(body)
+    state, version = watch.now()
+    if not state["window"]:
+        raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
+    if (view(api, dev, state, version).get("media") or {}).get("id") != ident:
+        raise _api_error(409, "conflict", "the server player has changed")
+    got = api.home.host_seek(ident, seconds)
+    if got is None:
+        raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
+    if got is not True:
+        raise _api_error(409, "conflict", "the server player has changed")
+    log.info("server: a device moved the window's film")
 
 
 def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "") -> None:

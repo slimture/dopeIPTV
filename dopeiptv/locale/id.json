@@ -3981,6 +3981,7 @@
   "hs_switch_server": "Ganti di server",
   "hs_play_on_server": "Putar di komputer server",
   "hs_busy_body": "Komputer server sedang memutar hal lain saat ini. Tetap putar {target} di sana?",
+  "hs_seek_server": "Tidak bisa memajukan atau memundurkan lebih jauh di sini. {name} yang memutar ini.",
   "hsw_join": "Ikut menonton {channel}",
   "hsw_stop": "Hentikan di {device}",
   "hsw_stop_body": "{device} berhenti menampilkan {channel}, dan komputer ini memutar {target} sebagai gantinya.",
