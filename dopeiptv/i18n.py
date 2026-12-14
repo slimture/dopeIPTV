@@ -4447,6 +4447,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_stream_from": {"en": "Streaming from {name}"},
     "hs_wait_for_host": {"en": "Waiting for playback on {name}"},
     "hs_stop_here": {"en": "Stop here"},
+    "hs_stop_waiting": {"en": "Stop waiting"},
     "hs_stop_server": {"en": "Stop on server"},
     "hs_stop_shared": {"en": "Stop “{title}” on the server? Everyone watching from its shared buffer will lose playback."},
     "hs_screen_failed": {"en": "Could not change playback on the server."},

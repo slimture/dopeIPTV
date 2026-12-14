@@ -3971,6 +3971,7 @@
   "hs_stream_from": "پخش از {name}",
   "hs_wait_for_host": "در انتظار پخش در {name}",
   "hs_stop_here": "توقف در اینجا",
+  "hs_stop_waiting": "توقف انتظار",
   "hs_stop_server": "توقف روی سرور",
   "hs_stop_shared": "«{title}» روی سرور متوقف شود؟ پخش برای تمام کسانی که از بافر مشترک استفاده می‌کنند متوقف خواهد شد.",
   "hs_screen_failed": "تغییر پخش روی سرور ممکن نشد.",

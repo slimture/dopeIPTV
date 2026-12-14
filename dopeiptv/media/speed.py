@@ -164,12 +164,16 @@ class SpeedMixin:
         b.raise_()
 
     def _place_speed_badge(self) -> None:
-        """In the picture's top-left corner - beside the TIMESHIFT pill when
-        that one shows over the same picture."""
+        """In the picture's top-left corner - beside the TIMESHIFT pill and
+        the origin's when they show over the same picture."""
         b = self.speed_badge
         g = self._ov_surface.geometry()
-        x = g.left() + 12
+        x, y = g.left() + 12, g.top() + 12
+        # After the origin's pill when that one is up (media/origin_pill.py).
+        beside = self._origin_beside(b)
+        if beside is not None:
+            x, y = beside
         live = self.live_badge
         if live.isVisible() and live.parent() is b.parent():
             x = max(x, live.geometry().right() + 8)
-        b.move(x, g.top() + 12)
+        b.move(x, y)

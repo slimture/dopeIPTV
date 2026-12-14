@@ -133,11 +133,21 @@ class PlayerOverlaysMixin:
             "border-radius: 9px; padding: 3px 9px;"
             "font-size: 11px; font-weight: 700;")
         b.adjustSize()
-        tl = self.video.geometry().topLeft()
-        b.move(tl.x() + 12, tl.y() + 12)
+        self._place_live_badge()
         b.show()
         b.raise_()
         self._resettle_speed_badge()
+
+    def _place_live_badge(self) -> None:
+        """In the video's top-left corner - right of the origin's pill when
+        that one is up over the same picture (media/origin_pill.py)."""
+        b = self.live_badge
+        beside = self._origin_beside(b)
+        if beside is not None:
+            b.move(*beside)
+            return
+        tl = self.video.geometry().topLeft()
+        b.move(tl.x() + 12, tl.y() + 12)
 
     def _resettle_speed_badge(self) -> None:
         # The speed's pill sits beside this one (media/speed.py).
@@ -382,6 +392,7 @@ class PlayerOverlaysMixin:
             return
         self.overlay.hide()
         self.fs_controls.hide()
+        self._origin_sync()             # the origin's pill goes with them
         if self._fs_ui:
             for w in self._cursor_surfaces():
                 w.setCursor(Qt.CursorShape.BlankCursor)
@@ -396,6 +407,7 @@ class PlayerOverlaysMixin:
         self._place_overlay()
         self.overlay.raise_()
         self.fs_controls.raise_()
+        self._origin_sync()             # and comes with them
         self._overlay_timer.start()
 
     def _place_overlay(self) -> None:

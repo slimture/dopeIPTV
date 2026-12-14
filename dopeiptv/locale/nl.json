@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Stream van {name}",
   "hs_wait_for_host": "Wachten op afspelen op {name}",
   "hs_stop_here": "Hier stoppen",
+  "hs_stop_waiting": "Niet meer wachten",
   "hs_stop_server": "Op server stoppen",
   "hs_stop_shared": "‘{title}’ stoppen op de server? Het afspelen stopt voor iedereen die de gedeelde buffer gebruikt.",
   "hs_screen_failed": "Kan het afspelen op de server niet wijzigen.",

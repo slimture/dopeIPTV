@@ -3971,6 +3971,7 @@
   "hs_stream_from": "{name} üzerinden yayın",
   "hs_wait_for_host": "{name} üzerinde oynatma bekleniyor",
   "hs_stop_here": "Burada durdur",
+  "hs_stop_waiting": "Beklemeyi bırak",
   "hs_stop_server": "Sunucuda durdur",
   "hs_stop_shared": "Sunucuda “{title}” durdurulsun mu? Ortak arabelleği kullanan herkes için oynatma duracak.",
   "hs_screen_failed": "Sunucudaki oynatma değiştirilemedi.",

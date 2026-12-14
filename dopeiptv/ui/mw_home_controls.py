@@ -1,4 +1,13 @@
-"""Move the picture between paired desktops without leaving the shared stream."""
+"""Move the picture between paired desktops without leaving the shared stream.
+
+What plays from the paired server is said in the picture itself: the
+server's pill in its corner (media/origin_pill.py), whose menu holds what
+can be done about it - watch only here or show it on the server too, stop
+here, stop on the server - and, while the window waits for the server to
+play again, one line in the picture's middle with Stop waiting. The same
+choices are in the player's options menu (the keyboard's way to them) and,
+as tiles, in TV mode's Options (the remote's and the phone's).
+"""
 from __future__ import annotations
 
 from typing import Any, Callable
@@ -11,11 +20,10 @@ from ..i18n import tr
 
 class _HomeControlsMixin:
     _hs_next_action: tuple | None = None
-    _hs_controls: Any = None
     _hs_screen_busy = False
-    _hs_media_bar: Any = None
     _hs_media_context: tuple = ()
     _hs_wait_host: tuple = ()
+    _hs_extras_added = False
 
     def _hs_media_started(self, paired: Any, url: str, title: str, row: Any = None) -> None:
         """Only an accepted play may label the player or take over its buttons."""
@@ -40,30 +48,113 @@ class _HomeControlsMixin:
     def _hs_media_clear(self) -> None:
         self._hs_media_context = ()
         self._hs_wait_host = ()
-        if self._hs_media_bar is not None and not sip.isdeleted(self._hs_media_bar):
-            self._hs_media_bar.clear()
+        if self.player is not None:
+            try:
+                self.player.clear_origin()
+            except RuntimeError:        # the player went with the window
+                pass
+        self._hs_tv_tiles_changed()
+
+    def _hs_pill_icon(self, colour: str) -> Any:
+        """The server's mark in *colour*, as the pill draws it."""
+        return self._action_pixmap("server", 14, colour)
 
     def _hs_media_sync(self) -> None:
+        """What plays from the server said in the picture: its pill in the
+        corner while a stream of its plays here, one line in the middle
+        while the window waits for it to play again."""
         if not self._hs_wait_host and not self._hs_media_current():
             self._hs_media_clear()
             return
-        from .server_activity import ServerStream
-        from .theme import P
-        if self._hs_media_bar is None:
-            bar = self._hs_media_bar = ServerStream(self._det)
-            self._det.layout().insertWidget(1, bar)
-            bar.here.clicked.connect(self._hs_media_leave)
-            bar.host.clicked.connect(self._hs_media_stop_host)
-        icon = self._action_pixmap("server", 16, P["accent"])
+        if not self._hs_extras_added:
+            self._hs_extras_added = True
+            # The keyboard's way to the pill's choices: the options menu.
+            self.player.extra_options += [
+                (lambda: self._hs_choice("screen")[0], lambda: self._hs_choice("screen")[1]()),
+                (lambda: self._hs_choice("stop")[0], lambda: self._hs_choice("stop")[1]())]
         if self._hs_wait_host:
             p, _ = self._hs_wait_host
-            self._hs_media_bar.show_stream(p.name, "", False, icon, waiting=True)
-            return
-        p, _, _, title, row = self._hs_media_context
-        may_stop = bool((row and row.version or self._hs_live_target(p))
-                        and p.may("control") and not self._offline())
-        self._hs_media_bar.host.setEnabled(not self._hs_screen_busy)
-        self._hs_media_bar.show_stream(p.name, title, may_stop, icon)
+            self.player.set_origin_waiting(tr("hs_wait_for_host", name=p.name),
+                                           tr("hs_stop_waiting"), self._hs_media_leave,
+                                           self._hs_pill_icon)
+        else:
+            p, _, _, title, _row = self._hs_media_context
+            said = tr("hs_stream_from", name=p.name) + (" · " + title if title else "")
+            self.player.set_origin(p.name, tip=said, icon=self._hs_pill_icon,
+                                   menu=self._hs_pill_menu)
+        self._hs_tv_tiles_changed()
+
+    def _hs_choices(self) -> list[tuple[str, str, bool, Callable[[], None]]]:
+        """What can be done about what plays from the server now, as (key,
+        words, whether it can be pressed, what it does): "screen" - watch
+        only here, or show it on the server too -, "leave" - stop here, or
+        stop waiting - and "stop" - stop it on the server, for a device that
+        controls it. The pill's menu, the options menu and TV mode's tiles
+        all read this."""
+        if self._hs_wait_host:
+            return [("leave", tr("hs_stop_waiting"), True, self._hs_media_leave)]
+        if not self._hs_media_current():
+            return []
+        p, _, _, _, row = self._hs_media_context
+        live, busy = self._hsw_cur, self._hs_screen_busy
+        out: list[tuple[str, str, bool, Callable[[], None]]] = []
+        if self._hs_controls_allowed(live, p):
+            out.append(("screen", tr("hs_show" if live.solo else "hs_here"), not busy,
+                        self._hs_screen_toggle))
+        out.append(("leave", tr("hs_stop_here"), True, self._hs_media_leave))
+        if ((row and row.version or self._hs_live_target(p)) and p.may("control")
+                and not self._offline()):
+            out.append(("stop", tr("hs_stop_server"), not busy, self._hs_media_stop_host))
+        return out
+
+    def _hs_choice(self, key: str) -> tuple[str, Callable[[], None]]:
+        """One of the choices for a menu that names it: its words ("" when
+        it is not to be had now) and what it does."""
+        for k, words, on, fn in self._hs_choices():
+            if k == key and on:
+                return words, fn
+        return "", lambda: None
+
+    def _hs_state_words(self) -> str:
+        """Where the picture is, for a device that may move it ("" else)."""
+        live, p = self._hsw_cur, self._hs_paired()
+        if not self._hs_media_current() or not self._hs_controls_allowed(live, p):
+            return ""
+        return tr("hs_here_only" if live.solo else ("hs_controlling" if live.control
+                                                    else "hs_rec_where"))
+
+    def _hs_pill_menu(self, menu: Any) -> None:
+        from ..media.control_icons import _control_icon
+        from .theme import P
+        from .widgets import as_label
+        state = self._hs_state_words()
+        if state:
+            menu.addAction(as_label(state)).setEnabled(False)
+        for key, words, on, fn in self._hs_choices():
+            if key == "stop":
+                menu.addSeparator()
+            act = menu.addAction(as_label(words), fn)
+            act.setEnabled(on)
+            if key == "screen":
+                act.setToolTip(tr("hs_here_hint") if words == tr("hs_here") else words)
+            elif key == "stop":
+                act.setIcon(_control_icon("stop", P["error"], 14))
+        menu.setToolTipsVisible(True)
+
+    def _tv_server_tiles(self) -> list[tuple[str, str, bool, Callable[[], None]]]:
+        """TV mode's Options: the same choices as tiles - the words, the
+        server's name under them, whether they can be pressed, what they do.
+        Stop here is the remote's own Stop; Stop waiting has no other key."""
+        p = self._hs_wait_host[0] if self._hs_wait_host else self._hs_paired()
+        name = p.name if p else ""
+        return [(words, name, on, fn) for key, words, on, fn in self._hs_choices()
+                if key != "leave" or self._hs_wait_host]
+
+    def _hs_tv_tiles_changed(self) -> None:
+        page = getattr(self, "_tv_page", None)
+        refresh = getattr(page, "refresh_server", None) if page is not None else None
+        if callable(refresh):
+            refresh()
 
     def _hs_media_leave(self) -> None:
         if self._hs_wait_host:
@@ -109,8 +200,6 @@ class _HomeControlsMixin:
         if choice != 1 or not valid() or self._hs_screen_busy:
             return
         self._hs_screen_busy = True
-        if self._hs_media_bar is not None:
-            self._hs_media_bar.host.setEnabled(False)
 
         def finish(ok: bool) -> None:
             if sip.isdeleted(self) or not self._hsw_same(stamp):
@@ -137,9 +226,8 @@ class _HomeControlsMixin:
         self._hsw_gate_job(lambda: stop(p, row), lambda _: finish(True), lambda _: finish(False))
 
     def _hs_controls_clear(self) -> None:
-        if self._hs_controls is not None and not sip.isdeleted(self._hs_controls):
-            self._hs_controls.hide()
         self._hs_screen_busy = False
+        self._hs_tv_tiles_changed()
 
     def _hs_controls_allowed(self, live: Any, p: Any) -> bool:
         from ..core import privacy
@@ -171,18 +259,13 @@ class _HomeControlsMixin:
         QTimer.singleShot(0, ready)
 
     def _hs_controls_draw(self, live: Any) -> None:
+        """Whether this device may move the picture changed. The pill's menu
+        and the options menu read the choices as they open (``_hs_choices``);
+        TV mode's tiles, which stand there, are told."""
         if not self._hs_controls_allowed(live, self._hs_paired()):
             self._hs_controls_clear()
             return
-        from .server_activity import ServerControls
-        from .theme import P
-        if self._hs_controls is None:
-            bar = self._hs_controls = ServerControls()
-            self._info_scroll.widget().layout().insertWidget(0, bar)
-            bar.button.clicked.connect(self._hs_screen_toggle)
-        key = "hs_here_only" if live.solo else ("hs_controlling" if live.control else "hs_rec_where")
-        self._hs_controls.show_state(tr(key), live.solo, self._action_pixmap("server", 16, P["accent"]))
-        self._hs_controls.button.setEnabled(not self._hs_screen_busy)
+        self._hs_tv_tiles_changed()
 
     def _hs_screen_toggle(self) -> None:
         from ..core import server_link as sl

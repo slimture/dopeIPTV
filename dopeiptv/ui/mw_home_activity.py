@@ -523,11 +523,12 @@ class _HomeActivityMixin(_HomeControlsMixin):
             from .mw_home_server import _HsShown
             from .server_activity import ServerActivity
             card = self._hs_card = ServerActivity(self._det)
+            card.set_icon(self._hs_pill_icon)
             self._det.layout().insertWidget(1, card)   # immediately before the docked player
             card.step.connect(self._hs_activity_step)
             card.join.clicked.connect(self._hs_activity_join)
-            card.stop.clicked.connect(self._hs_activity_stop)
-            card.here.clicked.connect(lambda: self._hs_activity_join(only_here=True))
+            card.stop.triggered.connect(self._hs_activity_stop)
+            card.here.triggered.connect(lambda: self._hs_activity_join(only_here=True))
             timer = self._hs_activity_timer = QTimer(self)
             timer.setInterval(1000)
             timer.timeout.connect(self._hs_activity_refresh)
@@ -562,7 +563,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_activity_wanted(self, p: Any) -> bool:
         if self._hs_wait_host:
             return False
-        # A joined broadcast already has its own strip. Independent plays
+        # A joined broadcast has the server's pill in its picture. Independent plays
         # must leave the host visible when browsing any provider section.
         following = ((self._hs_media_current() and self._hs_media_context[4])
                      or (self._hsw_cur and self._hsw_cur.follow == "host" and self._hsw_owns_player()))
@@ -659,15 +660,23 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if self.player is not None and not self.player.current_url and not self.player.isHidden():
             self._hs_hidden_player = True
             self._hs_player_visible(False)
+        # Where the picture would be, as tall as it: nothing below moves
+        # much when Join puts the player there. Over a player that plays
+        # something of this computer's own, one row.
+        playing = bool(self.player is not None and self.player.current_url)
+        tall = 0
+        if self.player is not None and not playing:
+            tall = int(getattr(self.player, "_docked_video_height",
+                               self.player.VIDEO_BOX_HEIGHT) or 0)
         if not rows:
-            card.show_idle(p.name)
+            card.show_idle(p.name, tall)
             return
         index = self._hs_activity_index
         ch = rows[index]
         can_join = self._hs_can_join(p, ch)
         card.show_channel(p.name, ch.name, ch.programme, _viewers(ch, standalone=True),
                           index, len(rows), can_join, self._action_pixmap("tv", 16, P["text2"]),
-                          on_server=ch.follow == "host" or bool(getattr(ch, "media", "")),
+                          row=playing, tall=tall,
                           media=getattr(ch, "media", ""),
                           can_stop=bool(p.may("control") and not ch.private and ch.version
                                         and (ch.follow == "host" or (ch.media and ch.joinable))),

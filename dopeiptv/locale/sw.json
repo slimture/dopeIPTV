@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Inatiririshwa kutoka {name}",
   "hs_wait_for_host": "Inasubiri uchezaji kwenye {name}",
   "hs_stop_here": "Simamisha hapa",
+  "hs_stop_waiting": "Acha kusubiri",
   "hs_stop_server": "Simamisha kwenye seva",
   "hs_stop_shared": "Usimamishe “{title}” kwenye seva? Uchezaji utasimama kwa wote wanaotumia bafa iliyoshirikiwa.",
   "hs_screen_failed": "Haikuwezekana kubadilisha uchezaji kwenye seva.",

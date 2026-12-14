@@ -3971,6 +3971,7 @@
   "hs_stream_from": "{name} からストリーミング中",
   "hs_wait_for_host": "{name} での再生を待機中",
   "hs_stop_here": "ここで停止",
+  "hs_stop_waiting": "待機をやめる",
   "hs_stop_server": "サーバーで停止",
   "hs_stop_shared": "サーバーで「{title}」を停止しますか？共有バッファから視聴中の全員の再生が停止します。",
   "hs_screen_failed": "サーバーでの再生を変更できませんでした。",

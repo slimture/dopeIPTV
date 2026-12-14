@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Prenos sa servera {name}",
   "hs_wait_for_host": "Čeka se reprodukcija na serveru {name}",
   "hs_stop_here": "Zaustavi ovde",
+  "hs_stop_waiting": "Prekini čekanje",
   "hs_stop_server": "Zaustavi na serveru",
   "hs_stop_shared": "Zaustaviti „{title}” na serveru? Reprodukcija će prestati svima koji koriste zajednički bafer.",
   "hs_screen_failed": "Nije moguće promeniti reprodukciju na serveru.",

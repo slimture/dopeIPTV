@@ -332,6 +332,63 @@ def test_the_options_screen_offers_record_beside_sound_and_subtitles(window, app
     page.deleteLater()
 
 
+def test_the_options_screen_offers_the_home_server_s_choices_as_tiles(window, app):
+    """What plays from the home server has its choices on Options too -
+    the pill in the picture's corner is the mouse's -: at most two tiles,
+    the window's own words with the server's name under them, hidden with
+    none, pressed after the press is done as Record is (its question is
+    TV mode's own then, and a phone's press has its answer first)."""
+    from dopeiptv.ui.tv_mode import OptionsScreen
+
+    w = window
+    page = QWidget()
+    page.window = w
+    page.screens = {}
+    focus: list[QWidget] = []
+    page.focus_widget = lambda: focus[-1] if focus else None
+    page.set_focus = focus.append
+    scr = OptionsScreen(page)
+    page.screens["settings"] = scr
+    w._tv_page = page
+    one, two = scr.tiles["server1"], scr.tiles["server2"]
+    # None while nothing plays from a server - and none for a window that
+    # knows no home server at all.
+    scr.refresh_server()
+    assert one.isHidden() and two.isHidden()
+    assert one not in scr.focusables() and two not in scr.focusables()
+    order = list(scr.tiles)
+    assert order.index("subtitles") < order.index("server1") < order.index("server2") < order.index("record")
+
+    pressed: list[str] = []
+    rows = [("Watch only here", "Home", True, lambda: pressed.append("screen")),
+            ("Stop on server", "Home", False, lambda: pressed.append("stop")),
+            ("Never a third", "Home", True, lambda: pressed.append("third"))]
+    w._tv_server_tiles = lambda: rows
+    scr.refresh_server()
+    assert not one.isHidden() and (one.title, one.sub, one.isEnabled()) == ("Watch only here", "Home", True)
+    assert not two.isHidden() and (two.title, two.sub, two.isEnabled()) == ("Stop on server", "Home", False)
+    assert one in scr.focusables() and two not in scr.focusables()
+    one.click()
+    assert pressed == []                           # not inside the press
+    app.processEvents()
+    assert pressed == ["screen"]
+    # One choice: one tile; the focus never left on a tile that went.
+    del rows[1:]
+    focus.append(two)
+    scr.refresh_server()
+    assert not one.isHidden() and two.isHidden() and focus[-1] is not two
+    # A window whose answer fails shows none rather than break Options.
+    w._tv_server_tiles = lambda: 1 / 0
+    scr.refresh_server()
+    assert one.isHidden() and two.isHidden()
+    one.click()                                    # nothing behind a tile that went
+    app.processEvents()
+    assert pressed == ["screen"]
+    del w._tv_server_tiles
+    scr.deleteLater()
+    page.deleteLater()
+
+
 def test_the_options_screen_picks_the_posters_size_round(window, app):
     """TV mode's posters (Movies and Series there): Smaller, Normal,
     Larger, round, on Options - a tile like the others, reached with the

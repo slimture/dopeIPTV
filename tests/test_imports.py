@@ -79,13 +79,14 @@ _ABOVE = {"core": ("providers", "services", "media", "ui"),
           "services": ("ui",)}
 # The cross-edges the architecture names: the player overlays' colours
 # (the player itself, its loading indicator, its visualiser, the number
-# typed in the picture's corner and the cover shown in the picture's place
-# while only sound plays).
+# typed in the picture's corner, the pill that says where a stream is from
+# and the cover shown in the picture's place while only sound plays).
 _CROSS_EDGES = {("dopeiptv.media.embedded", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.now_playing", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.loading_overlay", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.audio_effects", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.sleep_timer", "dopeiptv.ui.theme"),
+                ("dopeiptv.media.origin_pill", "dopeiptv.ui.theme"),
                 # ... and its messages and questions in the app's own look
                 # (ui/message_box.py: an external player not found, the sleep
                 # timer's minutes, a teletext page).

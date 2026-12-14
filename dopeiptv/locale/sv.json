@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Strömmar från {name}",
   "hs_wait_for_host": "Väntar på uppspelning på {name}",
   "hs_stop_here": "Stopp här",
+  "hs_stop_waiting": "Sluta vänta",
   "hs_stop_server": "Stoppa på servern",
   "hs_stop_shared": "Vill du stoppa ”{title}” på servern? Uppspelningen avbryts för alla som använder den delade bufferten.",
   "hs_screen_failed": "Det gick inte att ändra uppspelningen på servern.",

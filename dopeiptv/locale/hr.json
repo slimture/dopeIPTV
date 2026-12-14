@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Prijenos s poslužitelja {name}",
   "hs_wait_for_host": "Čeka se reprodukcija na poslužitelju {name}",
   "hs_stop_here": "Zaustavi ovdje",
+  "hs_stop_waiting": "Prekini čekanje",
   "hs_stop_server": "Zaustavi na poslužitelju",
   "hs_stop_shared": "Zaustaviti „{title}” na poslužitelju? Reprodukcija će prestati svima koji koriste zajednički međuspremnik.",
   "hs_screen_failed": "Nije moguće promijeniti reprodukciju na poslužitelju.",

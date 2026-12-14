@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Diffusion depuis {name}",
   "hs_wait_for_host": "En attente de lecture sur {name}",
   "hs_stop_here": "Arrêter ici",
+  "hs_stop_waiting": "Ne plus attendre",
   "hs_stop_server": "Arrêter sur le serveur",
   "hs_stop_shared": "Arrêter « {title} » sur le serveur ? La lecture s’arrêtera pour tous ceux qui utilisent la mémoire tampon partagée.",
   "hs_screen_failed": "Impossible de modifier la lecture sur le serveur.",

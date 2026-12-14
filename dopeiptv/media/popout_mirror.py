@@ -141,6 +141,9 @@ class PopoutMirrorMixin:
         self.speed_badge.hide()
         self.number_badge.setParent(parent)
         self.number_badge.hide()
+        for ov in (self.origin_btn, self.origin_wait):
+            ov.setParent(parent)
+            ov.hide()
         # Now playing (sound alone) over the mirror too: full screen on macOS
         # is the pop-out's, and was black for music without it.
         self._np_follow(parent)
@@ -151,6 +154,10 @@ class PopoutMirrorMixin:
         # (the intermittent "video over the control bar").
         QTimer.singleShot(0, lambda: self._show_dock_placeholder(True))
         self._reveal_sleep_badge()
+        # Whose stream it is, over the mirror too - now and once the
+        # pop-out has its size.
+        self._origin_sync()
+        QTimer.singleShot(0, self._origin_sync)
         self._sync_speed_badge()
         # Stats that were on come along: now, and once more against the
         # settled window (the caller adds the mirror and the bar after this).
@@ -347,6 +354,9 @@ class PopoutMirrorMixin:
         self.speed_badge.hide()
         self.number_badge.setParent(self)
         self.number_badge.hide()
+        for ov in (self.origin_btn, self.origin_wait):
+            ov.setParent(self)
+            ov.hide()
         self._np_follow(None)
         self._mirror = None
         self._show_dock_placeholder(False)
@@ -356,6 +366,8 @@ class PopoutMirrorMixin:
         self._relayout_controls()
         self.video.update()
         self._reveal_sleep_badge()
+        self._origin_sync()
+        QTimer.singleShot(0, self._origin_sync)
         self._sync_speed_badge()
         self._keep_stats_up()
         QTimer.singleShot(0, self._keep_stats_up)
@@ -437,6 +449,7 @@ class PopoutMirrorMixin:
             self._place_ts_timeline()
         if self.local_buffer_bar.isVisible():
             self._place_local_buffer()
+        self._origin_sync()
         # macOS keeps the GL context across the reparent, so the widget's
         # backing framebuffer can stay bound to the old window and show a
         # frozen frame. A 1 px resize and back rebuilds it. Pure widget
@@ -472,6 +485,7 @@ class PopoutMirrorMixin:
         video player). Off keeps it permanently visible."""
         self._popout_autohide = enabled
         self.bar.show()
+        self._origin_sync()
         if enabled and self._in_popout():
             self._popout_bar_timer.start()
         else:
@@ -479,12 +493,15 @@ class PopoutMirrorMixin:
 
     def _hide_popout_bar(self) -> None:
         if self._in_popout() and self._popout_autohide and not self._fs_ui:
-            if self.bar.underMouse() or self.local_buffer_seek.dragging or self.seek.dragging:
+            if (self.bar.underMouse() or self.local_buffer_seek.dragging or self.seek.dragging
+                    or self.origin_btn.underMouse() or self._origin_menu_open()):
                 self._popout_bar_timer.start()
                 return
             self.bar.hide()
+            self._origin_sync()         # the origin's pill goes with the bar
 
     def _reveal_popout_bar(self) -> None:
         if self._in_popout() and self._popout_autohide:
             self.bar.show()
             self._popout_bar_timer.start()
+            self._origin_sync()

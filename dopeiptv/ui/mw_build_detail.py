@@ -113,6 +113,11 @@ class _BuildDetailMixin:
         if embedded_playback_supported():
             self.player = EmbeddedPlayer(settings=self.settings)
             self.player.hide()
+            # Where a stream is from, said in the picture (media/origin_pill.py):
+            # its two controls get their words when the window says whose it
+            # is (mw_home_controls), and are hidden until then.
+            a11y.words_later(self.player.origin_btn)
+            a11y.words_later(self.player.origin_wait.leave)
             # Whose account a rewind buffer's connection is on (mw_connections).
             self.player.source_of = self._conn_player_source
             self.player.fs_btn.clicked.connect(self._toggle_player_fullscreen)

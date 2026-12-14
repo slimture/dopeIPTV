@@ -3971,6 +3971,7 @@
   "hs_stream_from": "{name}에서 스트리밍 중",
   "hs_wait_for_host": "{name}에서 재생 대기 중",
   "hs_stop_here": "여기서 중지",
+  "hs_stop_waiting": "대기 중지",
   "hs_stop_server": "서버에서 중지",
   "hs_stop_shared": "서버에서 ‘{title}’ 재생을 중지할까요? 공유 버퍼로 시청 중인 모든 사용자의 재생이 중지됩니다.",
   "hs_screen_failed": "서버의 재생을 변경할 수 없습니다.",

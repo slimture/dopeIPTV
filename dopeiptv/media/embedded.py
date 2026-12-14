@@ -42,6 +42,7 @@ from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
+from .origin_pill import OriginPillMixin
 from .skip_intro import SkipIntroMixin
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
@@ -551,7 +552,7 @@ JOINED_ASK_S = 8.0
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, GaplessMixin, NowPlayingMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, SpeedMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
+                     SleepTimerMixin, SpeedMixin, OriginPillMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
                      AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
                      QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
@@ -1209,6 +1210,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.live_badge.hide()
         # Beside it, the speed while it is not normal (media/speed.py).
         self._speed_init()
+        # Before both, whose stream this is when it is another computer's
+        # (media/origin_pill.py).
+        self._origin_init()
 
         # Sleep-timer badge: a top-right pill counting down the time left until
         # playback stops, so an armed sleep timer is always visible. Like the
@@ -1665,7 +1669,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         for ov in (self.ts_timeline, self._stats_overlay, self.nextup_btn,
                    self.skip_btn, self.local_buffer_bar, self.stream_info_badge, self._ld_overlay,
                    self.live_badge, self.speed_badge, self.sleep_badge, self.number_badge,
-                   self._blackout):
+                   self.origin_btn, self.origin_wait, self._blackout):
             if ov is not None and ov.parentWidget() is self:
                 ov.raise_()
         log.warning("video: the window's thread draws the picture from now on (%s)", reason)
@@ -1742,9 +1746,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._dock_ph.raise_()
         if self._stats_overlay.isVisible():
             self._place_stats()
+        # The origin's pill first: the two beside it are placed against it.
+        if not self.origin_btn.isHidden() or not self.origin_wait.isHidden():
+            self._origin_sync()
         if self.live_badge.isVisible():
-            tl = self.video.geometry().topLeft()
-            self.live_badge.move(tl.x() + 12, tl.y() + 12)
+            self._place_live_badge()
         if self.speed_badge.isVisible():
             self._place_speed_badge()
         if self.sleep_badge.isVisible():
@@ -3623,6 +3629,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.stats_shown.emit(False)
         self.live_badge.hide()
         self.speed_badge.hide()
+        self._origin_sync()             # no stream: no pill (the window's to clear)
         self._speed_key = None          # the next play() starts at normal speed
         self._vol_chan = None           # a change now is the general level's
         self.ts_timeline.hide()

@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Streaming dari {name}",
   "hs_wait_for_host": "Menunggu pemutaran di {name}",
   "hs_stop_here": "Hentikan di sini",
+  "hs_stop_waiting": "Berhenti menunggu",
   "hs_stop_server": "Hentikan di server",
   "hs_stop_shared": "Hentikan “{title}” di server? Pemutaran akan berhenti untuk semua yang menggunakan buffer bersama.",
   "hs_screen_failed": "Tidak dapat mengubah pemutaran di server.",

@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Strumień z {name}",
   "hs_wait_for_host": "Oczekiwanie na odtwarzanie na serwerze {name}",
   "hs_stop_here": "Zatrzymaj tutaj",
+  "hs_stop_waiting": "Przestań czekać",
   "hs_stop_server": "Zatrzymaj na serwerze",
   "hs_stop_shared": "Zatrzymać „{title}” na serwerze? Odtwarzanie zatrzyma się u wszystkich korzystających ze wspólnego bufora.",
   "hs_screen_failed": "Nie udało się zmienić odtwarzania na serwerze.",

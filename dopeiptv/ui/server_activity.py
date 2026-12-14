@@ -1,83 +1,60 @@
-"""The idle player's live TV card. No video or artwork is fetched to draw it."""
+"""What the paired server plays, where the picture would be.
+
+One card (``ServerActivity``) in two forms. While nothing plays here it
+stands in the picture's place and reads like a paused one: the server's pill
+in its corner (media/origin_pill.py's - the same one a joined stream has
+over its picture, with the same choices behind it), in the middle what the
+server plays - LIVE, the channel, the programme - and one button, Join;
+under it who is watching. While something of this computer's own plays it
+is one calm row over the player: the pill, what the server plays, Join.
+
+No video or artwork is fetched to draw it.
+"""
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from typing import Callable
+
+from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt6.QtWidgets import QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QWidget
 
 from ..i18n import tr
+from ..media.control_icons import _control_icon
+from ..media.origin_pill import OriginPill
+from . import a11y
 from .cast_card import ElidedLabel
+from .media_cards import initials_of
 from .theme import P, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
-
-class ServerControls(QWidget):
-    """A compact action below the player, in the scrollable info column."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(2, 0, 0, 0)
-        row.setSpacing(8)
-        self.icon = QLabel()
-        self.state = ElidedLabel()
-        self.button = QPushButton()
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        row.addWidget(self.icon)
-        row.addWidget(self.state, 1)
-        row.addWidget(self.button)
-
-    def show_state(self, text: str, solo: bool, icon: QPixmap) -> None:
-        self.icon.setPixmap(icon)
-        self.state.setText(text)
-        self.state.setToolTip(text)
-        self.state.setStyleSheet(f"font-size:12px; font-weight:600; color:{P['text2']};")
-        self.button.setStyleSheet("font-size:12px; padding:7px 10px;")
-        self.button.setText(tr("hs_show" if solo else "hs_here"))
-        self.button.setToolTip(tr("hs_show" if solo else "hs_here_hint"))
-        self.show()
+#: The room round the card's parts.
+MARGIN = 12
+#: The row over a playing player.
+ROW_H = 50
+#: The least the tall form is, whatever the picture's height is set to.
+TALL_LEAST = 150
 
 
-class ServerStream(QWidget):
-    """Source and independent stop actions in the docked player."""
+class _Line(ElidedLabel):
+    """One line that ends in "…" where its room ends - in the card's middle
+    (``centred``) or at its start."""
 
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(6, 4, 6, 4)
-        box.setSpacing(6)
-        head = QHBoxLayout()
-        self.icon = QLabel()
-        self.origin = ElidedLabel()
-        head.addWidget(self.icon)
-        head.addWidget(self.origin, 1)
-        box.addLayout(head)
-        buttons = QHBoxLayout()
-        self.here = QPushButton(tr("hs_stop_here"))
-        self.host = QPushButton(tr("hs_stop_server"))
-        for button in (self.here, self.host):
-            button.setStyleSheet("font-size:12px; padding:6px 10px;")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            buttons.addWidget(button)
-        buttons.addStretch(1)
-        box.addLayout(buttons)
+    centred = False
 
-    def show_stream(self, name: str, title: str, may_stop: bool, icon: QPixmap,
-                    *, waiting: bool = False) -> None:
-        self.icon.setPixmap(icon)
-        self.origin.setText(tr("hs_wait_for_host", name=name) if waiting
-                            else tr("hs_stream_from", name=name) + " · " + title)
-        self.origin.setToolTip(plain_text(self.origin.text()))
-        self.origin.setStyleSheet(f"font-size:13px;font-weight:600;color:{P['text']};")
-        self.here.show()
-        self.host.setVisible(may_stop)
-        self.show()
-
-    def clear(self) -> None:
-        self.hide()
-        self.origin.clear()
-        self.origin.setToolTip("")
+    def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
+        p = QPainter(self)
+        try:
+            r = self.contentsRect()
+            text = QFontMetrics(self.font()).elidedText(
+                self.text(), Qt.TextElideMode.ElideRight, r.width())
+            rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            side = (Qt.AlignmentFlag.AlignHCenter if self.centred
+                    else Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft)
+            p.setPen(self.palette().color(self.foregroundRole()))
+            p.drawText(r, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignAbsolute | side),
+                       text)
+        finally:
+            p.end()
 
 
 class ServerActivity(QWidget):
@@ -89,152 +66,346 @@ class ServerActivity(QWidget):
         super().__init__(parent)
         self.hide()
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        body = QVBoxLayout(self)
-        body.setContentsMargins(19, 17, 19, 17)
-        body.setSpacing(3)
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        self.live = QLabel()
-        self.server = ElidedLabel()
-        self.number = QLabel()
-        head.addWidget(self.live)
-        head.addWidget(self.server, 1)
-        self.stop = QPushButton(tr("hs_stop_server"))
-        self.stop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.stop.setStyleSheet("font-size:12px; padding:6px 10px;")
-        head.addWidget(self.stop)
-        self.prev = self._arrow(-1)
-        self.next = self._arrow(1)
-        for part in (self.prev, self.number, self.next):
-            head.addWidget(part)
-        body.addLayout(head)
-        body.addSpacing(10)
-        self.channel = ElidedLabel()
-        self.programme = ElidedLabel()
-        body.addWidget(self.channel)
-        body.addWidget(self.programme)
-        foot = QHBoxLayout()
-        foot.setContentsMargins(0, 12, 0, 0)
-        foot.setSpacing(8)
-        self.screen = QLabel()
-        self.devices = ElidedLabel()
-        self.here = QPushButton()
-        self.here.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.join = QPushButton()
+        # Each control hidden until it has its words (a11y.words_later).
+        self.pill = a11y.words_later(OriginPill(self, card=True))
+        self.pill.hide()
+        self.pill.clicked.connect(self._open_menu)
+        # Behind the pill, as over a joined stream's picture.
+        self.here = QAction(tr("hs_here"), self)
+        self.here.setToolTip(tr("hs_here_hint"))
+        self.stop = QAction(tr("hs_stop_server"), self)
+        self.live = QLabel(self)
+        self.channel = _Line(parent=self)
+        self.programme = _Line(parent=self)
+        self.join = a11y.words_later(QPushButton(self))
         self.join.setCursor(Qt.CursorShape.PointingHandCursor)
-        foot.addWidget(self.screen)
-        foot.addWidget(self.devices, 1)
-        foot.addWidget(self.here)
-        foot.addWidget(self.join)
-        body.addLayout(foot)
-        self.note = QLabel()
+        self.screen = QLabel(self)
+        self.devices = ElidedLabel(parent=self)
+        self.note = QLabel(self)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setWordWrap(True)
-        body.addWidget(self.note)
-        self._look = None
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.prev = a11y.words_later(self._arrow(-1))
+        self.number = QLabel(self)
+        self.next = a11y.words_later(self._arrow(1))
+        for part in (self.live, self.channel, self.programme, self.join, self.screen,
+                     self.devices, self.note, self.prev, self.number, self.next):
+            part.hide()
+        self.setTabOrder(self.pill, self.prev)
+        self.setTabOrder(self.prev, self.next)
+        self.setTabOrder(self.next, self.join)
+        self._look: tuple | None = None
+        self._surface = P["pane"]
+        self._row = False           # one row over a playing player
+        self._tall = 0              # the picture's height, from the window
+        self._icon: Callable[[str], QPixmap] | None = None
+        self._mark = ""             # the channel's initials, faint behind it
+        # What there is to show; which of it shows is the room's to say.
+        self._has: dict[str, bool] = {}
 
     def _arrow(self, by: int) -> QToolButton:
-        btn = QToolButton()
+        btn = QToolButton(self)
         btn.setFixedSize(26, 26)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.clicked.connect(lambda: self.step.emit(by))
         return btn
 
+    def set_icon(self, icon: Callable[[str], QPixmap]) -> None:
+        """Who draws the server's mark in a colour (the window's own)."""
+        self._icon = icon
+
+    # -- the look ----------------------------------------------------------------
+
     def _style(self) -> None:
-        look = (P["accent"], P["text"], P["text2"], P["bg"], P["ok"], corner_radius(14))
+        look = (P["accent"], P["text"], P["text2"], P["bg"], P["ok"], P["pane"],
+                corner_radius(14), self._row)
         if self._look == look:
             return
         self._look = look
-        accent, text, secondary, bg, ok, _ = look
+        accent, text, secondary, bg, ok, _pane, _radius, row = look
         surface, ink = tinted(accent, bg, 0.095, text)
         self._surface = surface
         _, sub = tinted(secondary, surface, 0, text)
-        badge, live = tinted(ok, surface, 0.17, text)
+        _, live = tinted(ok, surface, 0, text)
         base = "background:transparent; border:none; padding:0;"
-        self.live.setStyleSheet(f"background:{badge};color:{live};border-radius:5px;"
-                                "font-size:11px;font-weight:700;padding:4px 8px;")
-        self.server.setStyleSheet(base + f"color:{sub};font-size:12px;font-weight:600;")
+        self.live.setStyleSheet(base + f"color:{live};font-size:11px;font-weight:700;")
         self.number.setStyleSheet(base + f"color:{sub};font-size:12px;")
         self.screen.setStyleSheet(base)
-        self.channel.setStyleSheet(base + f"color:{text};font-size:23px;font-weight:700;")
-        self.programme.setStyleSheet(base + f"color:{sub};font-size:14px;")
-        self.devices.setStyleSheet(base + f"color:{sub};font-size:13px;")
-        self.note.setStyleSheet(base + f"color:{sub};font-size:12px;padding-top:5px;")
-        self.here.setStyleSheet(
-            f"QPushButton{{background:{P['btn']};color:{text};border-radius:8px;"
-            "font-size:13px;font-weight:600;padding:8px 11px;border:2px solid transparent;}"
-            f"QPushButton:hover, QPushButton:focus{{border-color:{accent};}}")
+        self.channel.setStyleSheet(
+            base + f"color:{text};font-size:{15 if row else 22}px;font-weight:700;")
+        self.programme.setStyleSheet(base + f"color:{sub};font-size:{13 if row else 14}px;")
+        self.devices.setStyleSheet(base + f"color:{sub};font-size:12px;")
+        self.note.setStyleSheet(base + f"color:{sub};font-size:12px;")
+        radius = round(corner_radius(15 if row else 20))
         self.join.setStyleSheet(
-            f"QPushButton{{background:{accent};color:{ink_on(accent)};border-radius:8px;"
-            "font-size:13px;font-weight:600;padding:8px 15px;border:2px solid transparent;}"
+            f"QPushButton{{background:{accent};color:{ink_on(accent)};border-radius:{radius}px;"
+            f"font-size:{13 if row else 15}px;font-weight:700;"
+            f"padding:{6 if row else 10}px {14 if row else 24}px;border:2px solid transparent;}}"
             f"QPushButton:hover, QPushButton:focus{{border-color:{text};}}"
             f"QPushButton:pressed{{background:{ink};color:{ink_on(ink)};}}")
+        self.join.setIcon(_control_icon("play", ink_on(accent), 20))
+        self.join.setIconSize(QSize(14 if row else 18, 14 if row else 18))
         for btn in (self.prev, self.next):
             btn.setStyleSheet(
                 f"QToolButton{{background:{surface};color:{ink};border-radius:6px;border:0;}}"
                 f"QToolButton:hover,QToolButton:focus{{background:{accent};color:{ink_on(accent)};}}")
         self.update()
 
+    # -- what it shows ------------------------------------------------------------
+
     def clear(self) -> None:
         self.hide()
-        for label in (self.server, self.channel, self.programme, self.devices):
+        for label in (self.channel, self.programme, self.devices):
             label.clear()
             label.setToolTip("")
+        self.pill.set_look("", None, False)
         self.join.setAccessibleName("")
+        for part in (self.pill, self.join, self.prev, self.next):
+            part.hide()
+        self._mark = ""
 
-    def show_idle(self, server: str) -> None:
+    def _set_pill(self, server: str, menu: bool) -> None:
+        self.pill.set_look(server, self._icon, menu)
+        self.pill.show()
+        self.pill.setAccessibleName(tr("hs_title") + " · " + server)
+        self.pill.setToolTip(plain_text(tr("hs_head_paired", name=server)))
+
+    def show_idle(self, server: str, tall: int = 0) -> None:
         """A successful status read with no visible broadcast."""
+        self._row, self._tall = False, int(tall or 0)
         self._style()
-        self.live.setText("●")
-        self.server.setText(tr("hs_head_paired", name=server))
-        self.server.setToolTip(plain_text(self.server.text()))
+        for action in (self.here, self.stop):
+            action.setVisible(False)
+        self._set_pill(server, False)
         self.channel.clear()
+        self._mark = ""
         self.programme.setText(tr("toast_nothing_playing"))
         self.programme.setToolTip(plain_text(self.programme.text()))
-        self.programme.show()
         self.devices.clear()
-        for part in (self.prev, self.number, self.next, self.channel, self.screen,
-                     self.devices, self.join, self.here, self.stop, self.note):
-            part.hide()
-        self.show()
+        self._has = {"programme": True}
+        self._settle()
 
     def show_channel(self, server: str, channel: str, programme: str, who: str,
                      index: int, total: int, can_join: bool, icon, *, unshared: bool = False,
-                     can_move: bool = False, on_server: bool = False, media: str = "",
-                     can_stop: bool = False) -> None:
+                     can_move: bool = False, media: str = "", can_stop: bool = False,
+                     row: bool = False, tall: int = 0) -> None:
+        """What the server plays. *row*: one row over a player that plays
+        something of this computer's own; else the picture's place, *tall*
+        high."""
+        self._row, self._tall = bool(row), int(tall or 0)
         self._style()
-        for part in (self.channel, self.screen, self.devices):
-            part.show()
+        self.here.setVisible(can_move)
+        self.stop.setVisible(can_stop)
+        self._set_pill(server, can_move or can_stop)
         badge = {"film": "nav_movies", "episode": "nav_series"}.get(media, "mv_live")
         self.live.setText("●  " + tr(badge))
-        title = tr("phone_tv_now_playing") + " · " + tr("hs_rec_where") if on_server else tr("hs_title")
-        self.server.setText(f"{title} · {server}")
         self.channel.setText(channel)
+        self._mark = initials_of(channel, 2)
         self.programme.setText(programme)
-        self.programme.setVisible(bool(programme))
         self.screen.setPixmap(icon)
         self.devices.setText(who)
         self.join.setText(tr("together_join"))
         self.join.setAccessibleName(tr("hsw_join", channel=channel))
-        self.join.setVisible(can_join)
-        self.here.setText(tr("hs_here"))
-        self.here.setToolTip(tr("hs_here_hint"))
-        self.here.setVisible(can_move)
-        self.stop.setVisible(can_stop)
+        self.join.setAccessibleDescription(who)
         self.note.setText(tr("hs_unshared") if unshared else "")
-        self.note.setVisible(unshared)
         self.number.setText(f"{index + 1} / {total}")
-        self.number.setVisible(total > 1)
         for btn, previous in ((self.prev, True), (self.next, False)):
             left = previous != self.isRightToLeft()
             btn.setArrowType(Qt.ArrowType.LeftArrow if left else Qt.ArrowType.RightArrow)
             btn.setAccessibleName(tr("tooltip_previous_channel" if previous else "tooltip_next_channel"))
-            btn.setVisible(total > 1)
-        for label in (self.server, self.channel, self.programme, self.devices):
+        self._has = {"live": True, "channel": True, "programme": bool(programme),
+                     "who": bool(who) and not row, "join": bool(can_join),
+                     "note": bool(unshared), "pager": total > 1}
+        for label in (self.channel, self.programme, self.devices):
             label.setToolTip(plain_text(label.text()))
-        self.show()
+        if row and who:
+            # The row has no line for who watches: said where the pointer rests.
+            self.channel.setToolTip(plain_text(f"{channel} · {who}"))
+        self._settle()
 
-    def paintEvent(self, _event) -> None:
+    # -- the pill's menu ------------------------------------------------------------
+
+    def choices(self) -> list[QAction]:
+        """What the pill's menu holds now."""
+        return [a for a in (self.here, self.stop) if a.isVisible()]
+
+    def _open_menu(self) -> None:
+        acts = self.choices()
+        if not acts:
+            return
+        menu = QMenu(self.window())
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        menu.setToolTipsVisible(True)
+        for a in acts:
+            if a is self.stop and len(acts) > 1:
+                menu.addSeparator()
+            menu.addAction(a)
+        menu.popup(self.pill.mapToGlobal(QPoint(0, self.pill.height() + 4)))
+
+    # -- its place and size -----------------------------------------------------------
+
+    def is_row(self) -> bool:
+        return self._row
+
+    def _settle(self) -> None:
+        self._fit()
+        self.show()
+        self.update()
+
+    def resizeEvent(self, event) -> None:             # noqa: N802 - Qt hook
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event) -> None:               # noqa: N802 - Qt hook
+        super().showEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        if self._look is None:
+            return
+        # Measured with the fonts the stylesheets give, shown yet or not.
+        for part in (self.live, self.channel, self.programme, self.join, self.devices,
+                     self.note, self.number):
+            part.ensurePolished()
+        height = self._lay_row() if self._row else self._lay_tall()
+        if self.isRightToLeft():
+            # Laid out from the left; mirrored whole for a right-to-left reader.
+            w = self.width()
+            for part in (self.pill, self.live, self.channel, self.programme, self.join,
+                         self.screen, self.devices, self.note, self.prev, self.number, self.next):
+                if not part.isHidden():
+                    g = part.geometry()
+                    part.move(w - g.x() - g.width(), g.y())
+        if height != self.height():
+            self.setFixedHeight(height)
+
+    def _pager(self, right: int, y: int, shown: bool) -> int:
+        """The pager's parts ending at *right* (hidden when not *shown*);
+        where what stands before them must end."""
+        parts = (self.prev, self.number, self.next)
+        for part in parts:
+            part.setVisible(shown)
+        if not shown:
+            return right
+        self.number.adjustSize()
+        x = begin = right - self._pager_width()
+        for part in parts:
+            part.move(x, y + (26 - part.height()) // 2)
+            x += part.width() + 4
+        return begin - 8
+
+    def _pager_width(self) -> int:
+        return (self.prev.width() + self.next.width() + 2 * 4
+                + max(self.number.sizeHint().width(), self.number.width()))
+
+    def _lay_row(self) -> int:
+        """One row: the pill, LIVE, the channel and its programme, the
+        pager, Join. Where the pane is narrow the programme goes first, then
+        LIVE, then the pager - never the pill, the name or Join."""
+        has = self._has
+        w = max(120, self.width())
+        mid = ROW_H // 2
+        self.screen.hide()
+        self.devices.hide()
+        note_h = 0
+        self.note.setVisible(has.get("note", False))
+        if has.get("note"):
+            note_w = w - 2 * MARGIN
+            note_h = self.note.heightForWidth(note_w) + 6
+            self.note.setGeometry(MARGIN, ROW_H - 4, note_w, note_h - 6)
+        right = w - MARGIN
+        self.join.setVisible(has.get("join", False))
+        if has.get("join"):
+            self.join.adjustSize()
+            self.join.move(right - self.join.width(), mid - self.join.height() // 2)
+            right -= self.join.width() + 8
+        least = self.pill.minimumSizeHint().width() + 10 + 60     # the pill and a name
+        self.number.adjustSize()
+        pager = has.get("pager", False) and right - MARGIN - self._pager_width() - 8 >= least
+        right = self._pager(right, mid - 13, pager)
+        self.live.adjustSize()
+        live = has.get("live", False) and right - MARGIN - self.live.width() - 8 >= least + 40
+        self.live.setVisible(live)
+        words = right - MARGIN - 10 - (self.live.width() + 8 if live else 0)
+        self.pill.fit(max(self.pill.minimumSizeHint().width(), min(200, words - 60)))
+        self.pill.move(MARGIN, mid - self.pill.height() // 2)
+        x = MARGIN + self.pill.width() + 10
+        if live:
+            self.live.move(x, mid - self.live.height() // 2)
+            x += self.live.width() + 8
+        room = max(0, right - x)
+        self.channel.centred = self.programme.centred = False
+        self.channel.setVisible(has.get("channel", False))
+        name_w = min(self.channel.sizeHint().width() + 2, room)
+        programme = has.get("programme", False) and room - name_w - 10 >= 40
+        if has.get("programme", False) and not programme and room >= 180:
+            # A long name and a programme: the name gives it two fifths.
+            name_w, programme = room * 3 // 5, True
+        self.programme.setVisible(programme)
+        h = self.channel.sizeHint().height()
+        self.channel.setGeometry(x, mid - h // 2, max(0, name_w), h)
+        if programme:
+            h = self.programme.sizeHint().height()
+            px = x + name_w + 10
+            self.programme.setGeometry(px, mid - h // 2, max(0, right - px), h)
+        return ROW_H + note_h
+
+    def _lay_tall(self) -> int:
+        """The picture's place: the pill and the pager along the top, the
+        rest in the middle, one under another."""
+        has = self._has
+        w = max(120, self.width())
+        inner = w - 2 * MARGIN
+        self.number.adjustSize()
+        pager = (has.get("pager", False)
+                 and inner - self._pager_width() - 8 >= self.pill.minimumSizeHint().width())
+        left = self._pager(w - MARGIN, MARGIN, pager)
+        self.pill.fit(max(self.pill.minimumSizeHint().width(), left - MARGIN))
+        self.pill.move(MARGIN, MARGIN)
+        self.channel.centred = self.programme.centred = True
+        for part, key in ((self.live, "live"), (self.channel, "channel"),
+                          (self.programme, "programme"), (self.join, "join"),
+                          (self.screen, "who"), (self.devices, "who"), (self.note, "note")):
+            part.setVisible(has.get(key, False))
+        # What stands in the middle, each with the gap after it.
+        block: list[tuple[QWidget | None, int, int]] = []     # (part, height, gap after)
+        if has.get("live"):
+            self.live.adjustSize()
+            block.append((self.live, self.live.height(), 5))
+        if has.get("channel"):
+            block.append((self.channel, self.channel.sizeHint().height(), 1))
+        if has.get("programme"):
+            block.append((self.programme, self.programme.sizeHint().height(), 14))
+        if has.get("join"):
+            self.join.adjustSize()
+            block.append((self.join, self.join.height(), 12))
+        if has.get("who"):
+            block.append((None, max(16, self.devices.sizeHint().height()), 6))
+        if has.get("note"):
+            block.append((self.note, self.note.heightForWidth(inner), 0))
+        need = sum(h + gap for _p, h, gap in block) - (block[-1][2] if block else 0)
+        top = MARGIN + self.pill.height() + 8
+        height = max(TALL_LEAST, self._tall, top + need + MARGIN)
+        y = top + max(0, (height - MARGIN - top - need) // 2)
+        for part, h, gap in block:
+            if part is None:
+                self._lay_who(w, y, h)
+            elif part in (self.channel, self.programme, self.note):
+                part.setGeometry(MARGIN, y, inner, h)
+            else:
+                part.move(max(MARGIN, (w - part.width()) // 2), y)
+            y += h + gap
+        return height
+
+    def _lay_who(self, w: int, y: int, h: int) -> None:
+        """Who watches, with its mark before it, in the card's middle."""
+        icon_w = 16
+        text_w = min(self.devices.sizeHint().width() + 2, w - 2 * MARGIN - icon_w - 6)
+        x = (w - (icon_w + 6 + text_w)) // 2
+        self.screen.setGeometry(x, y + (h - icon_w) // 2, icon_w, icon_w)
+        self.devices.setGeometry(QRect(x + icon_w + 6, y, max(0, text_w), h))
+
+    def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
         if self._look is None:
             return
         p = QPainter(self)
@@ -250,5 +421,16 @@ class ServerActivity(QWidget):
             p.setBrush(wash)
             radius = corner_radius(14)
             p.drawRoundedRect(r, radius, radius)
+            if self._mark and not self._row:
+                # The channel's initials, faint, as a still picture's ghost.
+                font = QFont(self.font())
+                font.setPixelSize(max(40, int(self.height() * 0.62)))
+                font.setWeight(QFont.Weight.Black)
+                p.setFont(font)
+                ghost = QColor(P["text"])
+                ghost.setAlpha(13)
+                p.setPen(ghost)
+                p.setClipRect(self.rect().adjusted(1, 1, -1, -1))
+                p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), self._mark)
         finally:
             p.end()

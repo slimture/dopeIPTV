@@ -692,7 +692,12 @@ class OptionsScreen(TvScreen):
     remote too), starting in TV mode, and leaving it.
     Record is the player's record button's (ui/mw_tv.py ``_tv_record``):
     only while a live channel plays, and while it records, Stop recording
-    with how long it has run. The tiles scroll when the screen has less
+    with how long it has run. While what plays is the paired home server's,
+    what can be done about it - watch only here or show it on the server
+    too, stop it on the server; Stop waiting while the window waits for the
+    server - as tiles with the server's name under them (the window's
+    ``_tv_server_tiles``: the choices of the pill over the picture, which a
+    remote cannot press). The tiles scroll when the screen has less
     room than they need (two profiles, a small screen)."""
 
     key = "settings"
@@ -721,6 +726,8 @@ class OptionsScreen(TvScreen):
         for key, label in (("source", tr("strm_source")),
                            ("audio", tr("opt_audio_track")),
                            ("subtitles", tr("opt_subtitles")),
+                           ("server1", tr("hs_title")),
+                           ("server2", tr("hs_title")),
                            ("record", tr("rec_record")),
                            ("sleep", tr("opt_sleep_timer")),
                            ("speed", tr("opt_speed")),
@@ -735,6 +742,8 @@ class OptionsScreen(TvScreen):
             tile.clicked.connect(self._clicked)
             body.addWidget(tile)
             self.tiles[key] = tile
+            if key.startswith("server"):
+                tile.hide()             # only while the server's stream plays
         self.sources = TvList(logos=False, row_h=78)
         self.sources.setAccessibleName(tr("strm_source"))
         self.sources.setMaximumWidth(self.tiles["source"].maximumWidth())
@@ -786,6 +795,7 @@ class OptionsScreen(TvScreen):
             tile.setEnabled(playing)
             tile.set_text(tile.title, w._tv_track_label(key) if playing else "")
         self.refresh_speed()
+        self.refresh_server()
         self.refresh_rec()
         self.note.setText("" if playing else tr("tv_nothing_playing"))
         mins = w._tv_sleep_minutes()
@@ -875,6 +885,31 @@ class OptionsScreen(TvScreen):
         tile.setEnabled(shown and on)
         tile.set_text(tile.title, sub)
 
+    def refresh_server(self) -> None:
+        """The home server's tiles: one per choice the window has for what
+        plays from it now (at most two), hidden with none."""
+        get = getattr(self.w, "_tv_server_tiles", None)
+        try:
+            rows = list(get())[:2] if callable(get) else []
+        except Exception:
+            rows = []
+        self._server_acts = [row[3] for row in rows]
+        for i, key in enumerate(("server1", "server2")):
+            tile = self.tiles[key]
+            was = not tile.isHidden()
+            if i < len(rows):
+                words, sub, on, _fn = rows[i]
+                tile.set_text(words, sub)
+                tile.setEnabled(bool(on))
+                tile.setVisible(True)
+            else:
+                tile.setVisible(False)
+            focused = getattr(self.page, "focus_widget", None)
+            if was and tile.isHidden() and callable(focused) and focused() is tile:
+                # The focus never rests on a tile that went.
+                self.page.set_focus(self.tiles["audio"] if self.tiles["audio"].isEnabled()
+                                    else self.tiles["exit"])
+
     def _clicked(self) -> None:
         tile = self.sender()
         if not isinstance(tile, TvTile) or not isinstance(tile.payload, tuple):
@@ -884,6 +919,13 @@ class OptionsScreen(TvScreen):
             self._choose_source()
             return
         self.sources.hide()
+        if key in ("server1", "server2"):
+            acts = getattr(self, "_server_acts", [])
+            i = int(key[-1]) - 1
+            if i < len(acts):
+                # Its question after this press is done, as Record's.
+                QTimer.singleShot(0, acts[i])
+            return
         if key in ("audio", "subtitles"):
             w._tv_cycle_track(key)
         elif key == "speed":
@@ -1146,6 +1188,13 @@ class TvPage(QWidget):
         options = self.screens.get("settings")
         if isinstance(options, OptionsScreen):
             options.refresh_source()
+
+    def refresh_server(self) -> None:
+        """What the window can do about the home server's stream changed:
+        Options' tiles for it, when that screen was made."""
+        options = self.screens.get("settings")
+        if isinstance(options, OptionsScreen):
+            options.refresh_server()
 
     def _size_source(self, name: str) -> None:
         lbl = self.source_lbl

@@ -51,6 +51,51 @@ w.show()
 for _ in range(20):
     app.processEvents()
 
+
+class _Choice:
+    # One of the choices behind the server's pill (the window's _hs_choices).
+    def __init__(self, key):
+        self.key = key
+
+    def _row(self):
+        return next((row for row in w._hs_choices() if row[0] == self.key), None)
+
+    def isVisible(self):
+        return self._row() is not None
+
+    def isHidden(self):
+        return self._row() is None
+
+    def text(self):
+        row = self._row()
+        return row[1] if row else ""
+
+    def click(self):
+        row = self._row()
+        if row and row[2]:
+            row[3]()
+
+
+class Bar:
+    # What the window says of the server's stream in the picture: the pill in
+    # its corner - or the waiting line - and the choices in its menu.
+    here, host, screen = _Choice("leave"), _Choice("stop"), _Choice("screen")
+
+    def __init__(self, _w=None):
+        self.origin = self
+
+    def isVisible(self):
+        return bool(w.player.origin_name() or w.player.origin_waiting())
+
+    def isHidden(self):
+        return not self.isVisible()
+
+    def text(self):
+        if w.player.origin_waiting():
+            return w.player.origin_wait.words.text()
+        return w.player.origin_btn.toolTip() if w.player.origin_name() else ""
+
+
 paired = sl.Paired("0" * 32, "Home", "192.0.2.50", 3676, b"\0" * 32, "d_" + "0" * 16,
                    ("admin",), False, token="dpt1_x")
 w._hs_paired = lambda: paired
@@ -963,7 +1008,7 @@ assert not busy[0] and len(plays)==1 and relay.owns(player.current_url)
 assert ["end",live.sid] in calls and w._hsw_cur is None
 assert w._hs_media_current() and w._hsw_direct.file
 assert w._last_playback["url"]==FILM_URL
-bar = w._hs_media_bar
+bar = Bar(w)
 for place in ("tv","films","series"):
     w._place_entered(place)
     assert bar.isVisible() and bar.here.isVisible() and bar.host.isHidden()
@@ -1064,11 +1109,11 @@ pump()
 # The server lists our new session even when nobody else is watching.
 rows = (row,)
 refresh()
-assert w._hsw_owns_player() and card.isHidden() and w._hs_media_bar.isVisible()
+assert w._hsw_owns_player() and card.isHidden() and Bar(w).isVisible()
 for place in ("films", "series", "tv"):
     w._place_entered(place)
     refresh()
-    assert card.isHidden() and w._hs_media_bar.isVisible()
+    assert card.isHidden() and Bar(w).isVisible()
 # Other broadcasts, including the same number on another source, remain.
 rows = (row, replace(row, name="Other", source="p2"), replace(row, name="C2",stream="2"))
 refresh()
@@ -1083,13 +1128,13 @@ assert card.isHidden()
 for follow in ("live", "host"):
     rows = (replace(row, follow=follow, shared=True, version=4),)
     sl.host_channel = lambda p: rows[0] if rows[0].follow=="host" else None
-    w._hs_media_bar.here.click()
+    Bar(w).here.click()
     refresh()
     assert not player.current_url and card.isVisible() and card.join.isVisible()
     card.join.click()
     pump()
     assert w._hsw_owns_player() and w._hsw_cur.follow==follow
-    assert card.isHidden() and w._hs_media_bar.isVisible()
+    assert card.isHidden() and Bar(w).isVisible()
     refresh()
     assert card.isHidden() and not card.join.isVisible()
 assert len(plays)==3 and not launched
@@ -1212,7 +1257,7 @@ for limit in (1,3):
                 [] if target.media else [["session","2","host"]]),state()
             w._hs_activity_refresh()
             tick()
-            assert w._hs_card.isHidden() and w._hs_media_bar.isVisible()
+            assert w._hs_card.isHidden() and Bar(w).isVisible()
             assert w._hs_movie_follow if target.media else w._hsw_cur.follow=="host"
 # A viewer can join the exact same programme, never choose a new one.
 w._hsw_moot()
@@ -1696,7 +1741,7 @@ w._hs_join_channel(paired, live, lambda: True)
 run_jobs()
 app.processEvents()
 assert w._hsw_cur.follow == "host" and player.current_url == URL[1]
-bar = w._hs_media_bar
+bar = Bar(w)
 assert not bar.isHidden() and "C1" in bar.origin.text() and paired.name in bar.origin.text()
 assert not bar.host.isHidden()
 from PyQt6.QtWidgets import QMenu
@@ -1786,12 +1831,12 @@ w._hs_host_action(menu, ROW[2])
 assert [a.text() for a in menu.actions()] == [tr("hs_stop_server"), tr("hs_here"),
                                             tr("hs_play_on_server"), tr("hs_here")]
 answer[0] = 0
-card.stop.click()
+card.stop.trigger()
 assert not sent
 answer[0] = 1
 menu.actions()[0].trigger()
 run_jobs()
-assert sent == [live] and not plays and not launched and card.stop.isHidden()
+assert sent == [live] and not plays and not launched and not card.stop.isVisible()
 host = live
 other = QMenu(w)
 w._hs_host_action(other, ROW[1])
@@ -1800,14 +1845,14 @@ run_jobs()
 assert other.actions()[0].text() == tr("hs_stop_server")
 w._hs_activity_refresh()
 run_jobs()
-card.stop.click()
+card.stop.trigger()
 run_jobs()
 assert sent == [live, live] and not plays
 host = live
 paired = replace(paired, scopes=("watch",))
 w._hs_activity_sync()
 run_jobs()
-assert card.stop.isHidden()
+assert not card.stop.isVisible()
 w._hs_activity_stop()
 run_jobs()
 assert len(sent) == 2 and not plays
@@ -1827,7 +1872,7 @@ row = sl.Watching("Cinema", stream="m_" + "c"*24, media="film", shared=True,
 sent = []
 sl.stop_host_media = lambda p, current: sent.append(current.stream)
 w._hs_play_media(paired, row)
-bar = w._hs_media_bar
+bar = Bar(w)
 assert not bar.host.isHidden() and "Cinema" in bar.origin.text()
 player.stop_btn.click()
 run_jobs()
@@ -1848,6 +1893,144 @@ run_jobs()
 assert sent == [row.stream] and player.current_url
 player.stop_btn.click()
 assert bar.isHidden() and not w._hs_movie_follow
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_the_pill_its_menu_the_options_menu_and_tv_mode_s_tiles_are_one_set_of_choices(tmp_path_factory):
+    """What plays from the server is said by a pill in the picture's corner.
+    Its menu, the player's options menu (the keyboard's way) and TV mode's
+    Options all read the window's one list of choices, so none of them can
+    offer what another would refuse. Waiting for the server to play again
+    is one line over the picture with Stop waiting."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from PyQt6.QtWidgets import QMenu
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+w.play_live_channel = take
+sw.open_session = lambda p, source, stream, private=False, replaces="", follow="": \
+    opened(int(stream), replaces)
+sent = []
+sl.stop_host_media = lambda p, current: sent.append(current.stream)
+
+
+def menu_rows():
+    m = QMenu()
+    w._hs_pill_menu(m)
+    rows = ["-" if a.isSeparator() else (a.text().replace("&&", "&"), a.isEnabled())
+            for a in m.actions()]
+    m.deleteLater()
+    return rows
+
+
+def options():
+    return [text for text, _ in player.extras_by_group().get("elsewhere", [])]
+
+
+def tiles():
+    return [(words, sub, on) for words, sub, on, _ in w._tv_server_tiles()]
+
+
+told = []
+class Page:
+    def refresh_server(self):
+        told.append(tiles())
+w._tv_page = Page()
+
+# Nothing from the server: no pill, no line, no entry, no tile.
+pill, line = player.origin_btn, player.origin_wait
+assert not player.origin_name() and not player.origin_waiting()
+assert pill.isHidden() and line.isHidden() and tiles() == [] and menu_rows() == []
+base = options()
+assert not {tr("hs_stop_server"), tr("hs_show"), tr("hs_here")} & set(base)
+
+# A film joined from it, by a device that controls the server.
+row = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True,
+                  position=100, fmt="mkv", version=4)
+w._hs_play_media(paired, row)
+app.processEvents()
+said_of_it = tr("hs_stream_from", name="Home") + " · Cinema"
+assert player.origin_name() == "Home" == pill.name() and pill.has_menu() and not pill.isHidden()
+assert pill.accessibleName() == said_of_it == pill.toolTip()
+assert menu_rows() == [(tr("hs_stop_here"), True), "-", (tr("hs_stop_server"), True)], menu_rows()
+assert options() == base + [tr("hs_stop_server")], options()
+assert tiles() == [(tr("hs_stop_server"), "Home", True)] == told[-1]
+
+# The options menu's entry asks as the pill's does; No leaves all as it was.
+answer[0] = 0
+dict(player.extras_by_group()["elsewhere"])[tr("hs_stop_server")]()
+run_jobs()
+assert not sent and player.current_url and len(said["choice"]) == 1
+# TV mode's tile, answered yes: stopped there, and here as Stop does.
+answer[0] = 1
+w._tv_server_tiles()[0][3]()
+run_jobs()
+assert sent == [row.stream] and not player.current_url
+assert not player.origin_name() and pill.isHidden()
+assert tiles() == [] == told[-1] and options() == base and menu_rows() == []
+
+# A device that may only watch: the pill, with Stop here alone - and no
+# entry or tile, since the Stop key is that already.
+paired = replace(paired, scopes=("watch",))
+w._hs_play_media(paired, row)
+app.processEvents()
+assert pill.name() == "Home" and not pill.isHidden()
+assert menu_rows() == [(tr("hs_stop_here"), True)] and options() == base and tiles() == []
+player.stop_btn.click()
+run_jobs()
+assert pill.isHidden() and not player.origin_name()
+
+# The server's channel followed by a device that controls it: where the
+# picture is said first, then the three choices.
+paired = replace(paired, scopes=("admin",))
+live = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow="host", version=1)
+host = live
+sl.host_playback = lambda p: host
+sl.activity = lambda p: sl.Status(channels=(host,) if host else (), window_idle=host is None)
+w._hs_join_channel(paired, live, lambda: True)
+run_jobs()
+app.processEvents()
+assert w._hsw_cur.follow == "host" and player.current_url == URL[1], state()
+rows = menu_rows()
+assert rows[0] == (w._hs_state_words(), False) and rows[0][0] in (tr("hs_rec_where"), tr("hs_controlling"))
+assert rows[1:] == [(tr("hs_here"), True), (tr("hs_stop_here"), True), "-",
+                    (tr("hs_stop_server"), True)], rows
+assert options() == base + [tr("hs_here"), tr("hs_stop_server")], options()
+assert tiles() == [(tr("hs_here"), "Home", True), (tr("hs_stop_server"), "Home", True)]
+assert pill.name() == "Home" and "C1" in pill.accessibleName()
+# While one of them is on its way neither can be pressed again - anywhere.
+w._hs_screen_busy = True
+assert [on for _, _, on in tiles()] == [False, False] and options() == base
+assert [r[1] for r in menu_rows() if r != "-"] == [False, False, True, False]
+w._hs_screen_busy = False
+
+# It stops there while this computer follows it: one line in the picture's
+# middle, Stop waiting its only choice - the line's button, and a tile.
+host = None
+w._hs_follow_check()
+run_jobs()
+app.processEvents()
+run_jobs()
+assert w._hs_wait_host and not player.current_url, state()
+assert player.origin_waiting() and not player.origin_name() and pill.isHidden()
+assert not line.isHidden() and not player.isHidden()
+assert line.words.text() == tr("hs_wait_for_host", name="Home")
+assert line.leave.text() == tr("hs_stop_waiting") == line.leave.accessibleName()
+assert line.leave.accessibleDescription() == line.words.text()
+assert menu_rows() == [(tr("hs_stop_waiting"), True)] and options() == base
+assert tiles() == [(tr("hs_stop_waiting"), "Home", True)] == told[-1]
+line.leave.click()
+run_jobs()
+assert not w._hs_wait_host and not player.origin_waiting() and line.isHidden()
+assert tiles() == [] == told[-1] and menu_rows() == []
 print("RESULT" + json.dumps(True), flush=True)
 os._exit(0)
 """, tmp_path_factory)
@@ -1880,7 +2063,7 @@ row = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True,
 sent = []
 sl.stop_host_media = lambda p, current: sent.append(current.stream)
 w._hs_play_media(paired, row)
-bar = w._hs_media_bar
+bar = Bar(w)
 assert w._hs_media_current() and player.current_url
 pressed.clear(); slept.clear(); ended.clear()
 bar.here.click()
@@ -1939,7 +2122,7 @@ paired = replace(paired, scopes=("watch",))
 row = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True,
                   position=100, fmt="mkv", version=4)
 w._hs_play_media(paired, row)
-bar = w._hs_media_bar
+bar = Bar(w)
 url = player.current_url
 assert w._hs_media_current() and bar.host.isHidden() and w._hs_movie_follow
 
@@ -2582,7 +2765,7 @@ host = sl.Watching("C2", source="p1", stream="2", shared=True, follow="host", ve
 w._hs_follow_check()
 run_jobs()
 pump_until(lambda: not player.current_url and card.isVisible() and card.channel.text() == "C2")
-assert tr("hs_rec_where") in card.server.text() and card.join.isVisible()
+assert tr("hsw_h_server") in card.devices.text().lower() and card.join.isVisible()
 assert w._hsw_cur is None and not launched and len(plays) == 1, state()
 card.join.click()
 run_jobs()
@@ -2656,15 +2839,15 @@ answers["open"] = [opened(1)]
 start(1)
 run_jobs()
 assert w._hsw_cur and w._hsw_cur.solo and not w._hsw_cur.follow, state()
-wait_for(lambda: w._hs_controls and w._hs_controls.isVisible())
-assert w._hs_controls.button.text() == tr("hs_show")
+wait_for(lambda: Bar(w).screen.isVisible())
+assert Bar(w).screen.text() == tr("hs_show")
 sl.host_channel = lambda p: None
 commands = []
 def adopt(p, source, stream, answers, *, version=0, idle=False):
     commands.append((source, stream, idle))
     return sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
 sl.play_on_host = adopt
-w._hs_controls.button.click()
+Bar(w).screen.click()
 run_jobs()
 assert commands == [("p1", "1", True)] and len(plays) == 1, state()
 assert w._hsw_cur.follow == "host" and not w._hsw_cur.solo
@@ -2757,7 +2940,7 @@ w._hs_screen_toggle()
 run_jobs()
 assert not w._hs_controls_allowed(w._hsw_cur, paired) and commands[-1] == "6"
 w._hsw_moot()
-assert not w._hsw_cur and w._hs_controls.isHidden()
+assert not w._hsw_cur and Bar(w).screen.isHidden()
 print("RESULT" + json.dumps(commands), flush=True)
 os._exit(0)
 """, tmp_path_factory)

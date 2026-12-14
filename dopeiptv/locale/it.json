@@ -3971,6 +3971,7 @@
   "hs_stream_from": "In streaming da {name}",
   "hs_wait_for_host": "In attesa della riproduzione su {name}",
   "hs_stop_here": "Ferma qui",
+  "hs_stop_waiting": "Smetti di attendere",
   "hs_stop_server": "Ferma sul server",
   "hs_stop_shared": "Fermare «{title}» sul server? La riproduzione si interromperà per chiunque utilizzi il buffer condiviso.",
   "hs_screen_failed": "Impossibile modificare la riproduzione sul server.",

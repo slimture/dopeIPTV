@@ -176,7 +176,7 @@ host = sl.Watching("Sports", source="p1", stream="8", shared=True, follow="host"
 activity(news, host)
 assert card.next.isVisible() and card.channel.text() == "News"
 card.next.click()
-assert card.channel.text() == "Sports" and card.join.isHidden() and card.here.isHidden()
+assert card.channel.text() == "Sports" and card.join.isHidden() and not card.here.isVisible()
 assert card.note.isVisible() and card.note.text() == tr("hs_unshared")
 assert card.programme.text() == "<b>Final</b>" and card.programme.textFormat() == Qt.TextFormat.PlainText
 activity(host, news)
@@ -192,8 +192,8 @@ if w.player is not None:
     assert card.isVisible() and w.player.isHidden()
     activity()
     assert card.isVisible() and w.player.isHidden() and w._hs_activity_timer.isActive()
-    assert card.join.isHidden() and card.here.isHidden() and card.channel.isHidden()
-    assert card.programme.text() == tr("toast_nothing_playing") and p.name in card.server.text()
+    assert card.join.isHidden() and not card.here.isVisible() and card.channel.isHidden()
+    assert card.programme.text() == tr("toast_nothing_playing") and p.name == card.pill.name()
     w._hs_activity_refresh()
     replies.pop()(None)
     assert card.isHidden() and not w.player.isHidden() and w._hs_activity_timer.isActive()

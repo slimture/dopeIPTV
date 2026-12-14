@@ -3971,6 +3971,7 @@
   "hs_stream_from": "Transmisión desde {name}",
   "hs_wait_for_host": "Esperando la reproducción en {name}",
   "hs_stop_here": "Detener aquí",
+  "hs_stop_waiting": "Dejar de esperar",
   "hs_stop_server": "Detener en el servidor",
   "hs_stop_shared": "¿Detener «{title}» en el servidor? La reproducción terminará para quienes usen el búfer compartido.",
   "hs_screen_failed": "No se pudo cambiar la reproducción en el servidor.",

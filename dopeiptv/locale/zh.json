@@ -3971,6 +3971,7 @@
   "hs_stream_from": "正在从 {name} 串流",
   "hs_wait_for_host": "正在等待 {name} 开始播放",
   "hs_stop_here": "在此停止",
+  "hs_stop_waiting": "停止等待",
   "hs_stop_server": "在服务器上停止",
   "hs_stop_shared": "要在服务器上停止播放《{title}》吗？所有使用共享缓冲区的观众都将停止播放。",
   "hs_screen_failed": "无法更改服务器上的播放。",
