@@ -1228,6 +1228,15 @@ The host is the window's `playing` or `media` field. Other entries in
    Never interpret a permission error, busy response or stale version
    as an offline server.
 
+   A window that refuses an idle start is no window to control for that
+   selection: `409 conflict` on `?if_idle=1` - it plays what this device
+   is told nothing of (its own file, music, a private title) - or `409
+   other_source` - its lists show another source. Read the window again
+   once and follow or change what it shows now; else play the selection
+   as a separate session, and say nothing of the refusal. Do not ask it
+   again for each selection while its `version` stays the same (the
+   desktop: two minutes at the most).
+
 #### Admission while the window uses a provider account
 
 The session rules apply equally to desktop and phone clients. A device
@@ -1387,7 +1396,8 @@ is a 404. The client never supplies the source, title or profile here.
   when it did not play it (the profile waits for its PIN, a channel its
   lists hide); `409 no_window`. `200`: `GET host`'s answer.
 - `POST /api/v1/host/stop` (`control`): the window stops what it plays,
-  as its Stop does. `200`: `GET host`'s answer. For **Stop on server**,
+  as its Stop does - with `?if_version=N` too: a recording riding its
+  player ends, its screen may sleep. `200`: `GET host`'s answer. For **Stop on server**,
   confirm the title, re-read the host and verify the source and stream or
   the media id before posting with `?if_version=N`. A conditional Stop
   also checks the channel, provider buffer or library id in the window
@@ -1403,7 +1413,11 @@ is a 404. The client never supplies the source, title or profile here.
   Earlier servers may ignore these parameters.
 - `PATCH /api/v1/devices/<id>` `{"control": true|false}` (`admin`):
   whether a device may, changed after pairing (`dopeiptvctl devices
-  control <ID> on|off`); `422` for a kids device or a login.
+  control <ID> on|off`); `422` for a kids device or a login. A paired
+  client reads its own rights again from `GET /api/v1/info`'s `device`
+  (`scopes`, `kids`) - the desktop with the server's sources, on its
+  Home server page and when a command answers `403` -, so a change
+  holds without pairing again.
 
 Nothing is logged of which channel. The app shows it as "The computer is
 playing SVT1 HD · Rapport", with Watch here too (a session on that

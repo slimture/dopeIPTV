@@ -70,7 +70,7 @@ class _HomeControlsMixin:
             self._hs_follow_stop()
             self._hs_activity_sync()
         elif self._hs_media_current():
-            self.player.stop()
+            self.player.stop_btn.click()    # Stop here is the player's own Stop
 
     def _hs_live_target(self, p: Any) -> Any:
         from ..core import server_link as sl

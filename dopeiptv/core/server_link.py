@@ -810,9 +810,11 @@ def _addresses_of(rows: Any) -> tuple[tuple[str, str, int], ...]:
 
 def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
     """``GET /api/v1/info`` with the token: the pairing with what the server
-    says now of reaching it from away (``read_away``) - the very pairing when
-    nothing changed. LinkError as ``request``'s, WRONG_SERVER for an answer
-    of another server's id."""
+    says now of reaching it from away (``read_away``) and of what this
+    computer may do there (``read_rights``: they are changed on the server,
+    long after the pairing) - the very pairing when nothing changed.
+    LinkError as ``request``'s, WRONG_SERVER for an answer of another
+    server's id."""
     answer = request(paired, "GET", "/api/v1/info", timeout=timeout)
     sid, _name = read_info(answer)
     if sid != paired.sid:
@@ -820,9 +822,34 @@ def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
     away = read_away(_dict(answer).get("remote"))
     if away is not None:
         _secret_away(away)
-    if away == paired.away:
+    scopes, kids = read_rights(_dict(answer).get("device"), paired)
+    if away == paired.away and (scopes, kids) == (paired.scopes, paired.kids):
         return paired
-    return replace(paired, away=away)
+    return replace(paired, away=away, scopes=scopes, kids=kids)
+
+
+def read_rights(device: Any, paired: Paired) -> tuple[tuple[str, ...], bool]:
+    """(scopes, kids) as ``/info``'s ``device`` says them of this pairing's
+    own device, read as ``pair`` reads them - a child's device watches and
+    no more. The pairing's own for an answer that names another device, no
+    device, or no scope this computer could hold; a child's stays a child's
+    unless the answer says otherwise in so many words."""
+    doc = _dict(device)
+    if doc.get("id") != paired.device:
+        return paired.scopes, paired.kids
+    scopes = sd.clean_scopes(doc.get("scopes"))
+    kids = doc["kids"] if isinstance(doc.get("kids"), bool) else paired.kids
+    if kids:
+        scopes = ("watch",) if scopes else ()
+    if not scopes:
+        return paired.scopes, paired.kids
+    return scopes, kids
+
+
+def same_pairing(a: Paired, b: Paired) -> bool:
+    """Whether *a* and *b* are one pairing - the same server, device, token,
+    key and address -, whatever each says this computer may do there."""
+    return replace(a, scopes=b.scopes, kids=b.kids) == b
 
 
 def read_info(answer: Any) -> tuple[str, str]:
@@ -975,6 +1002,9 @@ class Status:
     free: int | None = None
     disk_total: int | None = None
     window_idle: bool = False
+    #: The window's version as ``/host`` gave it (0: none said). It grows
+    #: with every change there, one this device is told nothing of too.
+    window_version: int = 0
 
 
 def _dict(v: Any) -> dict:
@@ -1208,7 +1238,8 @@ def activity(paired: Paired) -> Status:
     if isinstance(got, dict) and isinstance(got.get("channels"), list):
         idle = (got.get("window") is True and "playing" in got and got["playing"] is None
                 and got.get("media") is None)
-        return replace(_with_host(read_status(got), host), window_idle=idle)
+        return replace(_with_host(read_status(got), host), window_idle=idle,
+                       window_version=_whole(got.get("version"), 1, 2 ** 53) or 0)
     # Older servers ignore the query or have no window at all.
     return _with_host(status(paired), host)
 

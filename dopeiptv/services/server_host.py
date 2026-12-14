@@ -61,7 +61,9 @@ def clean(raw: Any) -> dict[str, Any]:
     """The window's answer (its host's ``host_now``) read as from outside:
     ``{"window": bool, "playing": None | {"kind", "source", "stream",
     "private", "paused", "shared"}}`` - anything else is nothing playing,
-    a missing private flag private."""
+    a missing private flag private. A film or an episode keeps its kind
+    only with the IDs that name it (a library's, or its source's with an
+    episode's series): any other is "other", its account still said."""
     if not isinstance(raw, dict) or raw.get("window") is not True:
         return {"window": False, "playing": None}
     p = raw.get("playing")
@@ -70,7 +72,8 @@ def clean(raw: Any) -> dict[str, Any]:
     kind = p.get("kind") if p.get("kind") in _KINDS else "other"
     source, stream = str(p.get("source") or ""), str(p.get("stream") or "")
     if kind in ("film", "episode") and p.get("private") is False:
-        media = {"kind": kind, "private": False, "paused": p.get("paused") is True}
+        media = {"kind": kind, "private": False, "paused": p.get("paused") is True,
+                 "shared": False}
         lid, series = str(p.get("library") or ""), str(p.get("series") or "")
         pos = p.get("position")
         if isinstance(pos, (float, int)) and not isinstance(pos, bool) and 0 <= pos <= 604800:
@@ -89,6 +92,9 @@ def clean(raw: Any) -> dict[str, Any]:
                                                "series": series if kind == "episode" else ""}}
     if kind == "live" and not (_ID.fullmatch(source) and _ID.fullmatch(stream)):
         kind, source, stream = "other", "", ""
+    elif kind in ("film", "episode"):
+        # Not one a device could be told of. Its account is taken all the same.
+        kind, stream = "other", ""
     return {"window": True, "playing": {
         "kind": kind, "source": source, "stream": stream,
         "private": p.get("private") is not False, "paused": p.get("paused") is True,

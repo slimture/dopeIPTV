@@ -16,6 +16,12 @@ from ..i18n import tr
 from .mw_home_controls import _HomeControlsMixin
 
 
+#: How long an idle-looking window that would not take a Play is left
+#: alone for its source while it stays as it was (its version): what it
+#: plays is not this device's to see, or its lists show another source.
+WINDOW_AGAIN_S = 120.0
+
+
 def _viewers(ch: Any, *, standalone: bool = False) -> str:
     names = list(ch.devices)
     if ch.shared:
@@ -50,6 +56,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_activity_busy = False
     _hs_activity_online = False
     _hs_window_idle = False
+    #: (the pairing, the source, the window's version, until when): an idle
+    #: start it refused - ordinary Play is this computer's own meanwhile.
+    _hs_window_busy: tuple = ()
     _hs_accounts: tuple | None = None
     _hs_account_pending: tuple | None = None
     _hs_activity_context: tuple = ()
@@ -664,8 +673,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_wait_after_stop(self, p: Any) -> None:
         """Only a host stop keeps the decision to follow. Leave the old
-        buffer before waiting so the account is free for the next channel."""
+        buffer before waiting so the account is free for the next channel.
+        Stop's own housekeeping with it - a recording riding the player
+        ended, the screen let sleep - but the pop-out kept for what the
+        server plays next."""
         self.player.stop()
+        self.rec.finish_all_inplayer("playback stopped")
+        self._release_wake()
         if self._hs_paired() != p or not self._hs_activity_allowed(p) or self.player.current_url:
             return
         self._hs_wait_host = (p, self._hsw_stamp())
@@ -873,7 +887,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 return
             self._hs_change_host(p, plan.source, target, current, changed, idle=host is None,
                                  media=target_kind, series=plan.series_id,
-                                 version=host.version if host else 0, cancelled=finish)
+                                 version=host.version if host else 0, cancelled=finish,
+                                 elsewhere=elsewhere if host is None and not menu else None)
 
         def checked(host: Any, remaining: int = 8) -> None:
             if not current():
@@ -940,6 +955,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     return
                 if own is self._hsw_direct:
                     self._hsw_direct = None
+                gave_up[0] = self.player.current_url
                 send(None)
             self._hsw_gate_job(lambda: sw.end(p, own.sid, at_once=True), released, failed)
 
@@ -963,13 +979,52 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     ready()
             self._hsw_shown(local, shown)
 
-        def status(st: Any, remaining: int = 8) -> None:
+        seen = [0]              # the window's version as last read
+        gave_up: list = [None]  # what the player read of a session ended for the window's start
+
+        def independent(window_idle: bool = False) -> None:
+            finish()
+            if gave_up[0] and self.player is not None and self.player.current_url == gave_up[0]:
+                # Its own session was ended for a start the window then did
+                # not take: what the player still reads of it is at its end.
+                # Stopped first, so that end is never taken for a drop and
+                # the old channel asked for again beside the new one.
+                self._hsw_stop_first(plan)
+            if plan.live:
+                plan.window_idle = window_idle
+                self._hsw_live_gate(plan, normal, False)
+            else:
+                self._hsw_title_gate(plan, normal, False)
+
+        def elsewhere(code: str) -> None:
+            """An idle-looking window would not take it: what it plays is
+            not this device's to see (its own file, music, a private
+            title), or its lists show another source. There is no window
+            to control for this play (docs/design/server-api.md 9.4,
+            Ordinary Play 4): a session of this computer's own, and the
+            window left alone for a while as long as it stays as it is."""
+            if not current():
+                finish()
+                return
+            if code == "other_source":
+                if seen[0]:
+                    self._hs_window_busy = (p, plan.source, seen[0],
+                                            time.monotonic() + WINDOW_AGAIN_S)
+                independent()
+                return
+            # It may have begun a channel of this account this very moment:
+            # read again, and follow or change that one as ever.
+            self._hsw_gate_job(lambda: sl.activity(p), lambda st: status(st, refused=True),
+                               failed)
+
+        def status(st: Any, remaining: int = 8, refused: bool = False) -> None:
             if not current():
                 finish()
                 return
             if st is None:
                 failed()
                 return
+            seen[0] = st.window_version
             # Only the host window is a control target. A relay session
             # (even our own) does not give the server a picture.
             host = next((row for row in st.channels if row.follow == "host" or row.media), None)
@@ -982,7 +1037,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
                 def reread() -> None:
                     if current():
-                        self._hsw_gate_job(lambda: sl.activity(p), lambda s: status(s, remaining - 1), failed)
+                        self._hsw_gate_job(lambda: sl.activity(p),
+                                           lambda s: status(s, remaining - 1, refused), failed)
                     else:
                         finish()
                 QTimer.singleShot(250, reread)
@@ -997,14 +1053,20 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 verify(host)
                 return
             if not host and st.window_idle and controls:
-                verify(None, idle=True)
+                if refused and st.window_version:
+                    self._hs_window_busy = (p, plan.source, st.window_version,
+                                            time.monotonic() + WINDOW_AGAIN_S)
+                busy = self._hs_window_busy
+                known = bool(st.window_version and busy and time.monotonic() < busy[3]
+                             and busy[:3] == (p, plan.source, st.window_version))
+                if not refused and not known:
+                    verify(None, idle=True)
+                    return
+                # Not idle after all, whatever it shows this device: no
+                # "only here" of a window that could take the picture.
+                independent()
                 return
-            finish()
-            if plan.live:
-                plan.window_idle = st.window_idle
-                self._hsw_live_gate(plan, normal, False)
-            else:
-                self._hsw_title_gate(plan, normal, False)
+            independent(st.window_idle)
 
         if menu or origin or following:
             self._hsw_gate_job(lambda: sl.host_playback(p), verify, failed)
@@ -1264,9 +1326,15 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],
                         changed: Callable[[Any], None], previous: Any = None, *, idle: bool = False,
                         media: str = "", series: str = "", version: int = 0,
-                        cancelled: Callable[[], None] | None = None) -> None:
+                        cancelled: Callable[[], None] | None = None,
+                        elsewhere: Callable[[str], None] | None = None) -> None:
         """Send a confirmed command, relaying any further questions the
-        host asks. A stale prompt cannot change a different broadcast."""
+        host asks. A stale prompt cannot change a different broadcast.
+        *elsewhere*: for an idle start the window would not take - it is
+        not idle after all (``conflict``), or its lists show another source
+        (``other_source``) - handed the API's code in place of *cancelled*
+        and the words; any other refusal is said in the app's own words,
+        the window's own only where it gave them (``refused``)."""
         from ..core import server_link as sl
 
         def send(answers: list[dict]) -> None:
@@ -1296,9 +1364,20 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         elif cancelled:
                             cancelled()
                         return
+                code = err.get("code")
+                if elsewhere and idle and code in ("conflict", "other_source"):
+                    elsewhere(code)
+                    return
                 if cancelled:
                     cancelled()
-                self._show_toast(sl.text(err.get("message")) or tr("hs_screen_failed"), 5000)
+                words = ""
+                if code == "refused":
+                    words = sl.text(err.get("message"), 300)    # the window's own
+                elif getattr(e, "code", "") in (sl.SCOPE, sl.KIDS):
+                    # No longer this computer's to do: what it may is asked again now.
+                    words = tr("hs_err_scope")
+                    self._hs_sources_soon(force=True)
+                self._show_toast(words or tr("hs_screen_failed"), 5000)
 
             def done(result: Any) -> None:
                 if valid():

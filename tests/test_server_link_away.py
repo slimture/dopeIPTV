@@ -115,6 +115,48 @@ def test_learning_it_from_the_server(served):
     assert sl.learn(got).away is None, "turned off there: forgotten here"
 
 
+def test_what_this_computer_may_do_there_is_learnt_again_not_only_at_pairing(served):
+    """Rights are changed on the server long after the pairing ("May change
+    this computer's channel", a device made a child's): the next ``learn``
+    takes them, read as the pairing's answer was."""
+    _home, api, _host, settings = served
+    p = _paired(api)
+    assert p.scopes == ("watch",) and sl.learn(p) is p
+    api.store.set_control(p.device, True)
+    got = sl.learn(p)
+    assert got.scopes == ("watch", "control") and got.may("control") and not got.kids
+    assert got != p and sl.same_pairing(got, p), "the same pairing, with other rights"
+    assert sl.learn(got) is got, "the same again: the very pairing"
+    sl.save(settings, got)
+    assert sl.load(settings) == got, "kept: the next start has them"
+    api.store.set_control(p.device, False)
+    assert sl.learn(got).scopes == ("watch",)
+    other = _paired(api, "admin")
+    assert not sl.same_pairing(other, p) and sl.learn(other) is other
+
+
+def test_the_rights_in_an_answer_are_read_as_from_outside():
+    p = sl.Paired("0" * 32, "Home", "192.0.2.50", 3676, b"\0" * 32, "d_" + "0" * 16,
+                  ("watch", "control"), False, token="dpt1_x")
+    mine = {"id": p.device, "scopes": ["admin"], "kids": False}
+    assert sl.read_rights(mine, p) == (("admin",), False)
+    for unchanged in (None, "admin", [], {}, {"scopes": ["admin"]},
+                      dict(mine, id="d_" + "1" * 16),              # another device's record
+                      dict(mine, scopes=[]), dict(mine, scopes="admin"),
+                      dict(mine, scopes=["root", 7, None])):       # no scope there is
+        assert sl.read_rights(unchanged, p) == (p.scopes, p.kids), unchanged
+    assert sl.read_rights(dict(mine, scopes=["watch", "control", "root"]), p) \
+        == (("watch", "control"), False)
+    # A child's device watches and no more, whatever else the answer names.
+    assert sl.read_rights(dict(mine, scopes=["admin", "control"], kids=True), p) \
+        == (("watch",), True)
+    kid = dataclasses.replace(p, scopes=("watch",), kids=True)
+    assert sl.read_rights(dict(mine, id=kid.device, kids="no"), kid) == (("watch",), True), \
+        "a child's stays a child's unless the answer says otherwise in so many words"
+    assert sl.read_rights({"id": kid.device, "scopes": ["admin"]}, kid) == (("watch",), True)
+    assert sl.read_rights(dict(mine, id=kid.device), kid) == (("admin",), False)
+
+
 # -- the ways --------------------------------------------------------------------------------
 
 def _away_paired(api, p, *, port=None, name=None):

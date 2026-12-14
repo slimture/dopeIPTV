@@ -1040,7 +1040,9 @@ class _ServerMixin:
                 item = self._server_host_now().get("playing") or {}
                 if expected != stop_target(item):
                     return False
-                self.player.stop()
+                # The button, as the window's own Stop: it also ends a
+                # recording riding the player, the scrobble and the wake lock.
+                self.player.stop_btn.click()
                 return True
             self._remote_media("stop")
             return True

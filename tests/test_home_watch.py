@@ -1230,6 +1230,128 @@ os._exit(0)
     assert result
 
 
+def test_a_window_that_cannot_take_the_play_leaves_it_to_this_computer(tmp_path_factory):
+    """The server's window looks idle to this device while it plays what the
+    device is told nothing of (its own file, music, a private title), or its
+    lists show another source: an idle start is refused there. Ordinary Play
+    then plays through the server as a session of this computer's own (docs/
+    design/server-api.md 9.4, Ordinary Play 4) - nothing said, and no start
+    asked of the window again for each channel while it stays as it is."""
+    result = _child(_SERVER_SELECTION + r"""
+from dopeiptv.ui import mw_home_activity as ha
+host = None
+version = [7]
+def activity(p):
+    calls.append(["activity"])
+    return sl.Status(channels=(host,) if host else (), window_idle=host is None,
+                     window_version=version[0])
+sl.activity = activity
+refusal = [("conflict", "the server player has changed")]
+def refuse(p, source, stream, answers, **kw):
+    calls.append(["change", stream, kw.get("idle")])
+    code, message = refusal[0]
+    status = sl.SCOPE if code == "scope" else sl.CONFLICT
+    raise sl.LinkError(status, 409, error={"code": code, "message": message})
+sl.play_on_host = refuse
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    calls.append(["session", stream, follow, replaces])
+    return opened(int(stream), replaces)
+sw.open_session = connect
+forced = []
+w._hs_sources_soon = lambda force=False: forced.append(force)
+def tick():
+    for _ in range(4):
+        run_jobs()
+        app.processEvents()
+def play(n):
+    start(n)
+    tick()
+def asked(kind):
+    return [c for c in calls if c[0] == kind]
+
+# Something this device is told nothing of plays there: the start is refused,
+# the window read again, and the channel plays as this computer's own.
+reset()
+play(2)
+assert asked("change") == [["change", "2", True]] and len(asked("activity")) == 2, state()
+assert asked("session") == [["session", "2", "", ""]], state()
+assert len(plays) == 1 and relay.owns(plays[0]["source"]) and not launched, state()
+assert not said["toast"] and not said["choice"] and not said["error"], state()
+cur = w._hsw_cur
+assert cur.sid == opened(2).session and not cur.follow and not cur.solo, \
+    "its own session, and no 'only here' of a window that could not take the picture"
+
+# The next channel while the window stays as it is: no start asked of it, the
+# channel changed in one ask - what plays never ended first.
+reset()
+play(3)
+assert not asked("change") and not asked("end"), state()
+assert asked("session") == [["session", "3", "", opened(2).session]], state()
+assert w._hsw_cur.sid == opened(3).session and len(plays) == 1 and not said["toast"]
+
+# The window changed (its version): asked again - and it takes the play.
+def accept(p, source, stream, answers, **kw):
+    global host
+    calls.append(["change", stream, kw.get("idle")])
+    host = replace(live, stream=stream, name="C" + stream, version=version[0] + 1)
+    return host
+sl.play_on_host = accept
+version[0] = 8
+reset()
+play(4)
+assert asked("change") == [["change", "4", True]], state()
+assert ["end", opened(3).session] in calls, "its own slot given up for the window's start"
+assert asked("session")[-1][:3] == ["session", "4", "host"], state()
+assert w._hsw_cur.follow == "host" and not said["toast"], state()
+
+# Its lists show another source. This computer's own channel was given up for
+# the start: stopped before the new one opens, never asked for again.
+w._hsw_moot()
+player.current_url = None
+tick()
+host = None
+sl.play_on_host = refuse
+refusal[0] = ("other_source", "the window's lists show another source: a channel of that one alone")
+version[0] = 20
+reset()
+play(1)
+assert asked("change") == [["change", "1", True]] and len(asked("activity")) == 1, state()
+assert w._hsw_cur.sid == opened(1).session and not said["toast"], state()
+w._hs_window_busy = (*w._hs_window_busy[:3], 0.0)       # its while is over
+reset()
+play(2)
+assert asked("change") == [["change", "2", True]], state()
+assert ["end", opened(1).session] in calls and stopped, state()
+assert asked("session") == [["session", "2", "", ""]], state()
+assert w._hsw_cur.sid == opened(2).session and player.current_url == URL[2], state()
+assert [x["url"] for x in plays] == [URL[2]] and relay.owns(plays[0]["source"]), \
+    "the channel given up is not played again beside the new one"
+assert not said["toast"] and not said["error"], state()
+assert w._last_playback["key"] == 2
+
+# Any other refusal: said in the app's own words - the window's own only where
+# it gave them -, and nothing played instead.
+for code, message, words in (
+        ("no_window", "no window of dopeIPTV runs on the server", tr("hs_screen_failed")),
+        ("refused", "Kanalen finns inte", "Kanalen finns inte"),
+        ("scope", "this device may not change this computer's channel", tr("hs_err_scope"))):
+    w._hsw_moot()
+    player.current_url = None
+    tick()
+    refusal[0] = (code, message)
+    version[0] += 1
+    forced.clear()
+    reset()
+    play(5)
+    assert said["toast"] == [words] and not plays and not asked("session"), (code, state())
+    assert (True in forced) == (code == "scope"), "what it may do there asked again at once"
+assert ha.WINDOW_AGAIN_S >= 60
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_explicit_here_is_one_selection_and_cannot_silently_change_the_host(tmp_path_factory):
     result = _child(_SERVER_SELECTION + r"""
 from PyQt6.QtWidgets import QMenu
@@ -1726,6 +1848,133 @@ run_jobs()
 assert sent == [row.stream] and player.current_url
 player.stop_btn.click()
 assert bar.isHidden() and not w._hs_movie_follow
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_stop_here_is_the_stop_button_and_a_server_stop_lets_the_screen_sleep(tmp_path_factory):
+    """Stop here is the player's own Stop - the button, which also ends a
+    recording riding the player and the wake lock. The server stopping while
+    this computer follows it leaves the stream and keeps the follow: the same
+    housekeeping, but the button not pressed (the pop-out stays)."""
+    result = _child(_PRE + r"""
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+w.play_live_channel = take
+sw.open_session = lambda p, source, stream, private=False, replaces="", follow="": \
+    opened(int(stream), replaces)
+pressed, slept, ended = [], [], []
+player.stop_btn.clicked.connect(lambda *_: pressed.append(1))
+w.wake.release = lambda *a, **k: slept.append(1)
+w.rec.finish_all_inplayer = lambda reason="": ended.append(reason)
+
+row = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True,
+                  position=100, fmt="mkv", version=4)
+sent = []
+sl.stop_host_media = lambda p, current: sent.append(current.stream)
+w._hs_play_media(paired, row)
+bar = w._hs_media_bar
+assert w._hs_media_current() and player.current_url
+pressed.clear(); slept.clear(); ended.clear()
+bar.here.click()
+run_jobs()
+assert pressed == [1] and slept and ended == ["playback stopped"], (pressed, slept, ended)
+assert not player.current_url and bar.isHidden() and not sent
+
+# Stop on the server, confirmed: it stops there, and here as Stop does.
+w._hs_play_media(paired, row)
+pressed.clear(); slept.clear(); ended.clear()
+answer[0] = 1
+bar.host.click()
+run_jobs()
+assert sent == [row.stream] and pressed == [1] and slept and not player.current_url
+
+# Following its channel when it stops there.
+live = sl.Watching("C1", 1, False, ("TV",), "p1", "1", follow="host", version=1)
+host = live
+sl.host_playback = lambda p: host
+sl.activity = lambda p: sl.Status(channels=(host,) if host else (), window_idle=host is None)
+w._hs_join_channel(paired, live, lambda: True)
+run_jobs()
+app.processEvents()
+assert w._hsw_cur.follow == "host" and player.current_url == URL[1], state()
+pressed.clear(); slept.clear(); ended.clear()
+host = None
+w._hs_follow_check()
+run_jobs()
+app.processEvents()
+run_jobs()
+assert w._hs_wait_host and not player.current_url, state()
+assert slept and ended == ["playback stopped"] and not pressed, (pressed, slept, ended)
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_rights_changed_on_the_server_are_this_computer_s_and_a_follow_goes_on(tmp_path_factory):
+    """What the server says this computer may do there is kept with the
+    pairing as it is learnt (core/server_link.learn) - no pairing again. A
+    film followed meanwhile plays on, its Stop on the server button as the
+    rights say now; another pairing's answer is none of this one's."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+kept = []
+def keep(settings, new):
+    global paired
+    kept.append(new)
+    paired = new
+sl.save = keep
+paired = replace(paired, scopes=("watch",))
+row = sl.Watching("Cinema", stream="m_" + "c" * 24, media="film", shared=True,
+                  position=100, fmt="mkv", version=4)
+w._hs_play_media(paired, row)
+bar = w._hs_media_bar
+url = player.current_url
+assert w._hs_media_current() and bar.host.isHidden() and w._hs_movie_follow
+
+w._hs_keep_learnt(None)
+w._hs_keep_learnt(paired)
+w._hs_keep_learnt(replace(paired, device="d_" + "1" * 16, scopes=("admin",)))
+w._hs_keep_learnt(replace(paired, token="dpt1_y", scopes=("admin",)))
+assert not kept and paired.scopes == ("watch",), "another pairing's answer is not this one's"
+
+old = paired
+# Which of the server's accounts a channel followed is on, as it was asked.
+w._hs_accounts = ((old, ("x",), "p1", "tag"), 0.0, {"p1"}, {"p9"})
+w._hs_live_link = (old, ("x",), "p1", "p9")
+w._hs_keep_learnt(replace(paired, scopes=("watch", "control")))
+assert kept == [paired] and paired.may("control") and paired != old and sl.same_pairing(paired, old)
+assert relay.paired is paired
+assert w._hs_accounts == ((paired, ("x",), "p1", "tag"), 0.0, {"p1"}, {"p9"}), w._hs_accounts
+assert w._hs_live_link == (paired, ("x",), "p1", "p9"), w._hs_live_link
+assert w._hs_media_current() and player.current_url == url and not stopped, state()
+assert w._hs_movie_follow[0] == paired and w._hs_media_context[0] == paired
+assert not bar.host.isHidden(), "it may stop the server now"
+
+w._hs_keep_learnt(replace(paired, scopes=("watch",)))
+assert not paired.may("control") and w._hs_media_current() and player.current_url == url
+assert bar.host.isHidden() and not stopped
+
+# Only how it is reached from away changed: kept, nothing drawn again.
+kept.clear()
+away = sl.Away("0123456789abcdef" + sl.remote_find.NAME_SUFFIX, (("ipv4", "81.2.69.160", 40000),))
+w._hs_keep_learnt(replace(paired, away=away))
+assert len(kept) == 1 and paired.away == away and w._hs_media_current()
+
+# A child's device from now on: nothing of the server's activity is its.
+w._hs_keep_learnt(replace(paired, kids=True))
+assert paired.kids and not w._hs_media_current()
 print("RESULT" + json.dumps(True), flush=True)
 os._exit(0)
 """, tmp_path_factory)

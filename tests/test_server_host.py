@@ -167,6 +167,68 @@ def test_what_the_window_says_is_read_as_from_outside():
     assert got["playing"]["private"] is True, "a missing private flag is private"
 
 
+_UNNAMED = (
+    {"kind": "episode", "source": "p1", "stream": "17", "series": ""},      # no series known
+    {"kind": "episode", "source": "p1", "stream": "17"},
+    {"kind": "episode", "source": "p1", "stream": "17", "series": "7; x"},
+    {"kind": "film", "source": "p1", "stream": ""},
+    {"kind": "film", "source": "p1", "stream": "9 9"},
+    {"kind": "film", "source": "p1", "library": "l_nope"},
+)
+
+
+def test_a_title_the_window_cannot_name_is_other_and_its_account_still_said():
+    for raw in _UNNAMED:
+        for private in (False, True):
+            got = sh.clean({"window": True, "playing": {**raw, "private": private}})["playing"]
+            assert got == {"kind": "other", "source": "p1", "stream": "", "private": private,
+                           "paused": False, "shared": False}, raw
+            assert sh.stop_target(got) == ""
+    named = ({"kind": "film", "source": "p1", "stream": "9"},
+             {"kind": "episode", "source": "p1", "stream": "17", "series": "7"},
+             {"kind": "film", "library": "l_" + "a" * 20})
+    for raw in named:
+        got = sh.clean({"window": True, "playing": {**raw, "private": False}})["playing"]
+        assert got["kind"] == raw["kind"] and got["shared"] is False, \
+            "every reader of the window's state finds the fields it asks for"
+        assert set(got) >= {"kind", "private", "paused", "shared"}
+
+
+def test_a_title_the_window_cannot_name_is_nothing_to_a_device_never_a_failure(served):  # noqa: F811
+    home, api, host, _s = served
+    box = _window(host, {"window": True, "playing": None})
+    watch = Client(api, _device(api, ["watch"])[0])
+    control = Client(api, _device(api, ["watch", "control"])[0])
+    for raw in _UNNAMED:
+        box["state"] = {"window": True, "playing": {**raw, "private": False, "paused": False}}
+        for c in (watch, control):
+            status, _h, got = c.call("GET", "/api/v1/host")
+            assert status == 200 and got["window"] is True and got["playing"] is None, raw
+            assert "media" not in got
+        # The account is taken all the same: a viewer joins, never competes.
+        status, _h, got = watch.call("POST", "/api/v1/sessions", {"source": "p1", "stream": "1"})
+        assert status == 409 and got["error"]["code"] == "host_playing", raw
+        # Nothing to stop by its identity, and not idle.
+        v = control.call("GET", "/api/v1/host")[2]["version"]
+        assert control.call("POST", f"/api/v1/host/stop?if_version={v}")[0] == 409
+        assert control.call("POST", "/api/v1/host/play?if_idle=1",
+                            {"source": "p1", "stream": "1"})[0] == 409
+    assert not box["played"] and not box["stopped"] and home
+
+
+def test_joining_the_window_while_it_plays_a_title_is_a_conflict_never_a_failure(served):  # noqa: F811
+    _home, api, host, _s = served
+    c = Client(api, _device(api, ["watch"])[0])
+    join = {"source": "p1", "stream": "1", "follow": "host"}
+    for playing in ({"kind": "film", "source": "p1", "stream": "9"},
+                    {"kind": "episode", "source": "p1", "stream": "17", "series": "7"},
+                    {"kind": "film", "library": "l_" + "a" * 20},
+                    {"kind": "episode", "source": "p1", "stream": "17"}):
+        _window(host, {"window": True, "playing": {**playing, "private": False}})
+        status, _h, got = c.call("POST", "/api/v1/sessions/join", join)
+        assert status == 409 and got["error"]["code"] == "conflict", (playing, got)
+
+
 # -- changing it -----------------------------------------------------------------------------------
 
 def test_stopping_a_movie_rechecks_its_buffer_in_the_window(served, monkeypatch):  # noqa: F811
@@ -196,10 +258,19 @@ def test_stopping_a_movie_rechecks_its_buffer_in_the_window(served, monkeypatch)
     assert box["state"] == _live("2")
 
 
+def _stop_button(w):
+    """The window's Stop button, its presses counted. A device's Stop is the
+    button's - it is what also ends a recording riding the player, the
+    scrobble and the wake lock -, never the player's stop alone."""
+    pressed = []
+    w.player.stop_btn = type("Button", (), {"click": staticmethod(lambda: pressed.append(1))})()
+    w.player.stop = lambda: pytest.fail("the Stop button, not the player's stop alone")
+    return pressed
+
+
 def test_window_refuses_a_late_stop_for_the_previous_channel():
     w = _window_mixin()
-    stopped = []
-    w.player.stop = lambda: stopped.append(1)
+    stopped = _stop_button(w)
     expected = sh.stop_target(w._server_host_now()["playing"])
     w._last_playback["item"]["stream_id"] = 8
     assert not w._server_do("host_stop", {"expected": expected})
@@ -210,8 +281,7 @@ def test_window_refuses_a_late_stop_for_the_previous_channel():
 
 def test_window_refuses_a_late_stop_for_the_previous_film():
     w = _window_mixin()
-    stopped = []
-    w.player.stop = lambda: stopped.append(1)
+    stopped = _stop_button(w)
     key = "m_" + "a" * 24
     w._server_host_now = lambda: {"playing": {"kind": "film", "buffer": key, "private": False}}
     assert not w._server_do("host_stop", {"expected": "m_" + "b" * 24})

@@ -542,6 +542,43 @@ def test_fuzz_a_client_hello_s_name():
     fz.fuzz("client-hello", target, make, seeds=seeds)
 
 
+def test_fuzz_what_the_server_says_this_computer_may_do():
+    """``/info``'s ``device`` as the desktop reads its own rights from it
+    (core/server_link.read_rights): scopes there are, at least one, a
+    child's device watching and no more - else the pairing's own -, never
+    an exception."""
+    from dopeiptv.core import server_devices as sd
+    from dopeiptv.core import server_link as sl
+    paired = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                       ("watch", "control"), False)
+    kid = sl.Paired("0" * 32, "Home", "127.0.0.1", 3676, bytes(32), "d_" + "1" * 16,
+                    ("watch",), True)
+    good = {"id": paired.device, "name": "MacBook", "kind": "desktop",
+            "scopes": ["watch", "control"], "kids": False}
+
+    def target(data: bytes) -> object:
+        try:
+            doc = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        from dopeiptv.core.safe_json import deeper_than
+        if deeper_than(doc):
+            return None
+        for mine in (paired, kid):
+            scopes, kids = sl.read_rights(doc, mine)
+            assert isinstance(kids, bool) and scopes and len(set(scopes)) == len(scopes)
+            assert all(s in sd.SCOPES for s in scopes)
+            assert not kids or scopes == ("watch",)
+            if not (isinstance(doc, dict) and doc.get("id") == mine.device):
+                assert (scopes, kids) == (mine.scopes, mine.kids), "another device's is not its"
+        return None
+
+    def make(rng: random.Random) -> bytes:
+        return fz.json_body(rng, good)
+    fz.fuzz("server-link-rights", target, make,
+            seeds=[json.dumps(good).encode(), json.dumps(dict(good, kids=True)).encode(), b"{}"])
+
+
 def test_fuzz_what_the_server_says_of_reaching_it_from_away():
     """``/info``'s ``remote`` as the desktop reads it, and as kept with the
     pairing (core/server_link.read_away, load): None or a hidden name of its

@@ -109,12 +109,13 @@ def error_words(code: str) -> str:
 
 def _learnt(paired: Any) -> Any:
     """core/server_link.learn on a worker: the pairing with what the server
-    says now of reaching it from away, or None when it could not be asked."""
+    says now of reaching it from away and of what this computer may do
+    there, or None when it could not be asked."""
     sl = _sl()
     try:
         return sl.learn(paired)
     except sl.LinkError as e:
-        log.debug("home server: how it is reached from away not asked (%s)", e.code)
+        log.debug("home server: what it says of this computer not asked (%s)", e.code)
         return None
 
 
@@ -221,17 +222,56 @@ class _HomeServerMixin(_HomeActivityMixin):
             except Exception as e:  # noqa: BLE001 - the list as it was
                 log.debug("home server: Recordings not drawn again: %s", e)
 
-    def _hs_keep_away(self, learnt: sl_types.Paired | None) -> None:
-        """What the server said of reaching it from away kept with the
-        pairing (core/server_link.learn) - only for the pairing still in
-        place, and only when it changed; the relay told."""
+    def _hs_keep_learnt(self, learnt: sl_types.Paired | None) -> None:
+        """What the server said of reaching it from away, and of what this
+        computer may do there, kept with the pairing (core/server_link.learn)
+        - only for the pairing still in place, and only when it changed; the
+        relay told. Rights changed on the server are this computer's from
+        here on, with no pairing again (``_hs_rights_changed``)."""
         paired = self._hs_paired()
-        if learnt is None or paired is None or learnt != paired or learnt.away == paired.away:
+        sl = _sl()
+        if learnt is None or paired is None or not sl.same_pairing(learnt, paired):
             return
-        _sl().save(self.settings, learnt)
+        rights = (learnt.scopes, learnt.kids) != (paired.scopes, paired.kids)
+        if not rights and learnt.away == paired.away:
+            return
+        sl.save(self.settings, learnt)
         self._hs_cache = None
         if self._hs_relay is not None:
             self._hs_relay.paired = learnt
+        if rights:
+            log.info("home server: what this computer may do there changed (%s%s)",
+                     ", ".join(learnt.scopes), ", a child's" if learnt.kids else "")
+            self._hs_rights_changed(paired, learnt)
+
+    def _hs_rights_changed(self, old: sl_types.Paired, new: sl_types.Paired) -> None:
+        """The same pairing with other rights. What follows the server goes
+        on under it - a pairing that differs is another pairing to every
+        check here, and would end the follow -, and what shows a right is
+        drawn again: the server's buttons, its card, its recordings."""
+        for name in ("_hs_media_context", "_hs_movie_follow", "_hs_wait_host"):
+            held = getattr(self, name, ())
+            if held and held[0] == old:
+                setattr(self, name, (new, *held[1:]))
+        # What says which account of the server's a channel followed is on:
+        # asked of the server by its token, which is the same.
+        cache = self._hs_accounts
+        if cache and cache[0] and cache[0][0] == old:
+            self._hs_accounts = ((new, *cache[0][1:]), *cache[1:])
+        link = self._hs_live_link
+        if link and link[0] == old:
+            self._hs_live_link = (new, *link[1:])
+        self._hs_menu_play = ()
+        try:
+            self._update_playlist_btn()
+            live = getattr(self, "_hsw_cur", None)
+            if live is not None:
+                self._hs_controls_draw(live)
+            self._hs_activity_sync()
+            if getattr(self, "mode", "") == "rec":
+                self._load_categories()
+        except Exception as e:  # noqa: BLE001 - drawn again at the next look
+            log.debug("home server: not drawn again for the new rights: %s", e)
 
     def _hs_kids_here(self) -> bool:
         kids = getattr(self, "_profile_kids", None)
@@ -268,7 +308,7 @@ class _HomeServerMixin(_HomeActivityMixin):
             if got[0] == "ok" and self._hs_paired() == paired:
                 srcs, learnt = got[1]
                 self._hs_keep_sources(srcs)
-                self._hs_keep_away(learnt)
+                self._hs_keep_learnt(learnt)
         run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired))), done,
                   lambda _m: None)
 
@@ -943,7 +983,12 @@ class _HomeServerMixin(_HomeActivityMixin):
 
             def work() -> tuple[Any, Any, Any, Any]:
                 st = sl.watching(p)
-                devs = sl.devices(p) if p.may("admin") else None
+                try:
+                    devs = sl.devices(p) if p.may("admin") else None
+                except sl.LinkError as e:
+                    if e.code != sl.SCOPE:
+                        raise
+                    devs = None         # no longer this computer's to list: learnt below
                 try:
                     srcs = sl.sources(p)
                 except sl.LinkError:
@@ -965,14 +1010,17 @@ class _HomeServerMixin(_HomeActivityMixin):
                     state["reached"] = True
                     redraw()
                 st, devs, srcs, learnt = got[1]
-                self._hs_keep_away(learnt)
-                status.setText(status_words(st, paired_now() or p))
+                self._hs_keep_learnt(learnt)
+                now = paired_now() or p
+                if now != p:
+                    redraw()            # what this computer may do there changed
+                status.setText(status_words(st, now))
                 if srcs is not None:
                     self._hs_keep_sources(srcs)
                 if page.isVisible():
                     show_watching(st)
-                if devs is not None:
-                    admin.devices_in(devs, p)
+                if devs is not None and now.may("admin"):
+                    admin.devices_in(devs, now)
 
             def failed(_m: str) -> None:
                 state["asking"] = False
