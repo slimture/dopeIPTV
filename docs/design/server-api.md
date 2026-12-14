@@ -327,7 +327,7 @@ synced: sync denies `nerd_`; never in a backup):
 | `admin` | `record`, and the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
 | `metrics` | `/metrics` alone |
 | `xtream` | the Xtream output alone (section 12) |
-| `control` | beside one of the first three: changing the channel the server's own window plays (9.4) - "May change this computer's channel", ticked by default where a code is made, never a child's device |
+| `control` | beside one of the first three: changing the channel the server's own window plays (9.4) - "May control what plays on the server computer", ticked by default where a code is made, never a child's device |
 
 `watch` ⊂ `record` ⊂ `admin`; `admin` holds `control` too; `metrics` and
 `xtream` open nothing else.
@@ -803,7 +803,7 @@ Each with the least scope it needs.
 | `GET /api/v1/devices` | `admin` | a page of devices (6.1, without `token_sha256`) |
 | `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
-| `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may change this computer's channel (9.4); `422` for a kids device or a login |
+| `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may control what the server's window plays (9.4); `422` for a kids device or a login |
 | `GET /api/v1/devices/self` | any | this device |
 | `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
 

@@ -29,7 +29,7 @@ window says when it changes (its player's first picture, stop, pause:
 asked.
 
 **Changed from the app** (``POST /api/v1/host/play``, ``host/stop``; scope
-``control``, "May change this computer's channel" - core/server_devices):
+``control``, "May control what plays on the server computer" - core/server_devices):
 a channel of the device's own lineup, and of the source the window's lists
 show (``other_source`` else), played through the window's own path as the
 phone remote plays one (ui/mw_server.py): the lists' filters, a kids

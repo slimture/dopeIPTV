@@ -1105,7 +1105,7 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   hears only of its own lineup's -, never one played privately (named to
   nobody, as the holders have it), and a change that tells a device nothing
   new is not sent to it. Changing the channel or stopping it needs
-  `control` ("May change this computer's channel"): ticked by default where
+  `control` ("May control what plays on the server computer"): ticked by default where
   a code is made for watch, record or admin, never given to a kids device
   nor to this computer's own login, and changed after pairing by an admin
   (`PATCH devices/<id>`, `dopeiptvctl devices control`). A channel is

@@ -2162,7 +2162,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     profile = body.get("profile", "")
                     # "Also from away": asked here, on the server's own
                     # computer alone; in force once the device has paired.
-                    # "May change this computer's channel" (services/
+                    # "May control what plays on the server computer" (services/
                     # server_host.py): never a child's device.
                     scopes = (scope, "control") if body.get("control") is True else (scope,)
                     api.new_pairing(scopes, bool(body.get("kids")), by="the server's page",

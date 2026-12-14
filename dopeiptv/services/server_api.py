@@ -2238,7 +2238,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             did = route[len("devices/"):]
             self._only(method, "DELETE", "PATCH")
             if method == "PATCH":
-                # "May change this computer's channel", changed after pairing
+                # "May control what plays on the server computer", changed after pairing
                 # by the admin (never a device on its own behalf).
                 self._need(dev, "admin")
                 body = self._read_body() or {}

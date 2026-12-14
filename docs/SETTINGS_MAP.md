@@ -293,7 +293,7 @@ docs/design/server-api.md, steps 2 and 3)
   while the page is open. The idle video area shows current broadcasts,
   also available from Me → Home server. Join shares a
   visible channel of the active source and follows changes on that broadcast.
-  Allow channel changes on the server computer grants remote control of the
+  May control what plays on the server computer grants remote control of the
   hosting window when creating a pairing code. Admin includes this permission.
 - Paired devices: the server's devices (only for a pairing that may run the
   server), each with Revoke… (an action: asked first, No the default; never
