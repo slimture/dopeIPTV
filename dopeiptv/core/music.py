@@ -44,6 +44,11 @@ FILE_MAX = 64 * 1024 * 1024
 TEXT_MAX = audiotags.FIELD_MAX
 #: The index's format.
 VERSION = 1
+#: How long a song a walk did not find is remembered (its tags, by its path,
+#: size and modified time): a share away for a while is not read from its
+#: first file again when it is back.
+AWAY_DAYS = 90
+AWAY_VERSION = 1
 #: A folder's picture, as the index keeps it.
 PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 #: The name an album of several artists goes under, and the key it sorts by.
@@ -323,20 +328,28 @@ def parse(text: str | bytes, *, limit: int = TRACKS_MAX) -> tuple[list[Track], d
     return tracks, covers
 
 
-def load(path: str, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
-    """The index kept at *path*, never a link, never more than FILE_MAX."""
+def _read(path: str) -> bytes | None:
+    """A kept file's bytes, never a link's, never more than FILE_MAX + 1."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
-        return [], {}
+        return None
     with os.fdopen(fd, "rb") as fh:
-        raw = fh.read(FILE_MAX + 1)
-    return parse(raw, limit=limit)
+        return fh.read(FILE_MAX + 1)
+
+
+def load(path: str, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
+    """The index kept at *path*, never a link, never more than FILE_MAX."""
+    raw = _read(path)
+    return ([], {}) if raw is None else parse(raw, limit=limit)
 
 
 def save(path: str, tracks: Iterable[Track], covers: dict[str, str] | None = None) -> bool:
     """The index written whole or not at all, this user's alone."""
-    text = dumps(tracks, covers).encode("utf-8", "surrogatepass")
+    return _write(path, dumps(tracks, covers).encode("utf-8", "surrogatepass"))
+
+
+def _write(path: str, text: bytes) -> bool:
     if len(text) > FILE_MAX:
         return False
     part = f"{path}.part"
@@ -354,6 +367,74 @@ def save(path: str, tracks: Iterable[Track], covers: dict[str, str] | None = Non
         except OSError:
             pass
         return False
+
+
+# -- songs that are away ------------------------------------------------------------------------
+
+Away = dict[str, tuple[Track, int]]
+
+
+def away_after(before: Iterable[Track], away: Away, found: Iterable[Track], today: int) -> Away:
+    """What is remembered of the songs a walk did not find: those the index
+    held *before* it (a share not connected this time, a folder taken out
+    of Local files) from *today* (a day's number), those remembered since
+    earlier for AWAY_DAYS from the day they were last there; one *found*
+    again is the index's own and forgotten here. At most TRACKS_MAX, the
+    ones last there. A song back with the size and modified time it had is
+    then not read again (``Scan.remember``)."""
+    here = {t.path for t in found}
+    out: Away = {p: (t, day) for p, (t, day) in away.items()
+                 if p not in here and 0 <= today - day <= AWAY_DAYS}
+    for t in before:
+        if t.path not in here:
+            out[t.path] = (t, today)
+    if len(out) > TRACKS_MAX:
+        out = dict(sorted(out.items(), key=lambda kv: kv[1][1], reverse=True)[:TRACKS_MAX])
+    return out
+
+
+def dumps_away(away: Away) -> str:
+    """The songs that are away as the cache keeps them, beside the index."""
+    return json.dumps({"v": AWAY_VERSION, "away": [[day, _row(t)] for t, day in away.values()]},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def parse_away(text: str | bytes, today: int) -> Away:
+    """Read back as from outside: {} for anything not one, a row not a
+    song's or older than AWAY_DAYS left out."""
+    if len(text) > FILE_MAX:
+        return {}
+    try:
+        data = safe_json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict) or data.get("v") != AWAY_VERSION:
+        return {}
+    rows = data.get("away")
+    out: Away = {}
+    for r in rows if isinstance(rows, list) else ():
+        if not isinstance(r, list) or len(r) != 2:
+            continue
+        day = r[0]
+        if not isinstance(day, int) or isinstance(day, bool) or not 0 <= today - day <= AWAY_DAYS:
+            continue
+        t = _from_row(r[1])
+        if t is not None and t.path not in out:
+            out[t.path] = (t, day)
+            if len(out) >= TRACKS_MAX:
+                break
+    return out
+
+
+def load_away(path: str, today: int) -> Away:
+    """The songs that are away kept at *path*, never a link."""
+    raw = _read(path)
+    return {} if raw is None else parse_away(raw, today)
+
+
+def save_away(path: str, away: Away) -> bool:
+    """Written whole or not at all, this user's alone."""
+    return _write(path, dumps_away(away).encode("utf-8", "surrogatepass"))
 
 
 # -- the scan -----------------------------------------------------------------------------------
@@ -382,6 +463,13 @@ class Scan:
         self.done = False
         self.cut = False
         self._cancel = threading.Event()
+
+    def remember(self, tracks: Iterable[Track]) -> None:
+        """More of what was read before - the songs that were away
+        (``away_after``): one found with the size and modified time it had
+        is not read again. Before the first step, on its worker."""
+        for t in tracks:
+            self._known.setdefault(t.path, t)
 
     def cancel(self) -> None:
         self._cancel.set()

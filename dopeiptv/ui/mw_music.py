@@ -52,6 +52,11 @@ RESCAN_S = 10 * 60
 SLICE_S = 0.4
 
 
+def _today() -> int:
+    """Today as a day's number (core/music.py's away_after)."""
+    return int(time.time() // 86400)
+
+
 def length_text(seconds: float | None) -> str:
     """A song's length as "3:07", an hour and more as "1:02:07"; "" unknown."""
     if not seconds or seconds <= 0:
@@ -98,6 +103,9 @@ class _MusicMixin(MusicLists):
         self._mu_open: tuple[str, str] | None = None
         self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int]] = []
         self._mu_scan: music.Scan | None = None
+        # The songs a walk did not find, remembered a while (core/music.py's
+        # away_after); None until a walk has read them from the cache.
+        self._mu_away: music.Away | None = None
         self._mu_walked = 0.0
         self._mu_loaded = False
         self._mu_loading = False
@@ -354,6 +362,9 @@ class _MusicMixin(MusicLists):
     def _mu_index_path(self) -> str:
         return str(default_image_cache_dir("meta") / "music_index.json")
 
+    def _mu_away_path(self) -> str:
+        return str(default_image_cache_dir("meta") / "music_away.json")
+
     def _mu_roots(self) -> list[str]:
         """The folders the person added to Local files: what is walked."""
         dirs = getattr(self, "_local_dirs", None)
@@ -392,19 +403,27 @@ class _MusicMixin(MusicLists):
         self._mu_walked = time.monotonic()
         if not roots:
             if self._mu_tracks:
+                self._mu_remember(self._mu_tracks, [])
                 self._mu_take([], {})
                 self._mu_save()
             self._mu_render()
             return
         scan = self._mu_scan = music.Scan(roots, known=self._mu_tracks)
         self._mu_render()
+        away, away_path, today = self._mu_away, self._mu_away_path(), _today()
 
         def work():
+            # A share that was away, back: its songs are known from before.
+            read = music.load_away(away_path, today) if away is None else None
+            scan.remember(t for t, _day in (read if away is None else away).values())
             while not scan.step(SLICE_S):
                 pass
-            return scan
+            return scan, read
 
-        def done(s) -> None:
+        def done(got) -> None:
+            s, read = got
+            if read is not None and self._mu_away is None:
+                self._mu_away = read
             if s is not self._mu_scan or s.cancelled:
                 return
             if s.cut:
@@ -415,6 +434,7 @@ class _MusicMixin(MusicLists):
                        != {(t.path, t.size, t.mtime) for t in self._mu_tracks}
                        or s.covers != self._mu_covers)
             if changed:
+                self._mu_remember(self._mu_tracks, s.tracks)
                 self._mu_take(s.tracks, s.covers)
                 self._mu_save()
             self._mu_render()
@@ -424,6 +444,31 @@ class _MusicMixin(MusicLists):
             self._mu_render()
 
         run_async(self.pool, work, done, failed)
+
+    def _mu_remember(self, before, found) -> None:
+        """The songs the index held *before* a walk that it did not find -
+        a share not connected this time, a folder taken out of Local files
+        - remembered a while beside the index (core/music.py's away_after):
+        back with the size and modified time they had, they are not read
+        again, however many they are. Never shown: only what a walk found
+        is in the place."""
+        before, found = list(before), list(found)
+        path, today = self._mu_away_path(), _today()
+        if self._mu_away is None:           # no walk has read them yet
+            def read(got) -> None:
+                if self._mu_away is None:
+                    self._mu_away = got
+                self._mu_remember(before, found)
+
+            run_async(self.pool, lambda: music.load_away(path, today), read,
+                      lambda _e: read({}))
+            return
+        away = music.away_after(before, self._mu_away, found, today)
+        if away != self._mu_away:
+            self._mu_away = away
+            log.info("music: %d songs that are away remembered", len(away))
+            run_async(self.pool, lambda: music.save_away(path, away), lambda _r: None,
+                      lambda e: log.debug("music: the songs away were not kept: %s", e))
 
     def _mu_take(self, tracks, covers) -> None:
         self._mu_tracks = list(tracks)

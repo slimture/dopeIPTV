@@ -148,3 +148,35 @@ def test_fuzz_music_index():
 
     fz.fuzz("music_index", run, make, check=lambda _t, out: _index_ok(out),
             seeds=[json.dumps(INDEX), "", "{}", "[]"])
+
+
+AWAY = json.loads(music.dumps_away({"/m/a/1.flac": (music.Track(
+    path="/m/a/1.flac", title="T", artist="A", album="B", track=1, disc=1, year="2000",
+    length=12.5, size=3, mtime=4), 100)}))
+
+
+def _away_ok(got: object) -> str | None:
+    if not isinstance(got, dict) or len(got) > music.TRACKS_MAX:
+        return "not the songs that are away"
+    for path, kept in got.items():
+        t, day = kept
+        if not isinstance(t, music.Track) or t.path != path or not path.startswith("/") \
+                or len(t.title) > music.TEXT_MAX or not isinstance(day, int) \
+                or isinstance(day, bool) or not 0 <= 120 - day <= music.AWAY_DAYS:
+            return f"away {path!r}: {kept!r}"[:200]
+    return None
+
+
+def test_fuzz_music_away():
+    """The songs a walk did not find, as the cache keeps them (music_away.json)."""
+    def make(rng: random.Random):
+        made = fz.to_json(fz.mutate_json(rng, AWAY))
+        return made if rng.random() < 0.8 else fz.mutate_text(rng, made)
+
+    def run(text):
+        got = music.parse_away(text, 120)
+        music.away_after([t for t, _ in got.values()], got, [], 121)
+        return got
+
+    fz.fuzz("music_away", run, make, check=lambda _t, out: _away_ok(out),
+            seeds=[json.dumps(AWAY), "", "{}", "[]"])
