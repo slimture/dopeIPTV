@@ -62,6 +62,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_movie_follow: tuple = ()
     _hs_movie_failed = False
     _hs_menu_play: tuple = ()
+    _hs_here_item: dict | None = None
 
     def _hs_activity_allowed(self, p: Any) -> bool:
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
@@ -76,7 +77,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
         tag = connections.account_tag(store.get(local), p.token)
         return (p, self._hsw_stamp()[1:], local, tag) if tag else None
 
-    def _hs_check_account(self, p: Any, resume: Callable[[], None] | None = None) -> bool:
+    def _hs_check_account(self, p: Any, resume: Callable[[], None] | None = None,
+                          unavailable: Callable[[], None] | None = None) -> bool:
         """Resolve separately added playlists before treating a matching
         channel as a shared account. A late reply cannot change another play."""
         from ..core import server_link as sl
@@ -100,15 +102,16 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hs_account_pending = key
         stamp = self._hsw_stamp()
 
-        def done(result: Any) -> None:
+        def done(result: Any, err: Any = None) -> None:
             if self._hs_account_pending is key:
                 self._hs_account_pending = None
             if (not self._hsw_same(stamp) or self._conn_source() != local
                     or self._hs_account_key(self._hs_paired(), local) != key):
                 return
             if result is None:
-                # Never turn a timeout into permission to open another connection.
-                if resume:
+                if unavailable and self._hs_can_play_off_server(p, err):
+                    unavailable()
+                elif resume:
                     self._hsw_say(tr("hsw_not_played"), False)
                 return
             self._hs_accounts = (key, time.monotonic() + 60, *result)
@@ -117,8 +120,19 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if resume:
                 resume()
 
-        self._hsw_job(lambda: sl.match_live_account(p, key[-1]), done, lambda _e: done(None))
+        self._hsw_job(lambda: sl.match_live_account(p, key[-1]), done, lambda e: done(None, e))
         return True
+
+    def _hs_can_play_off_server(self, p: Any, err: Any) -> bool:
+        """Only for a fresh local selection when no route connected.
+        A lost reply, an active stream or a denied request cannot qualify."""
+        from ..core import server_link as sl
+        return bool(isinstance(err, sl.LinkError) and err.code == sl.UNREACHABLE
+                    and err.detail == sl.UNMADE and self._hs_activity_allowed(p)
+                    and not self._hsw_cur and not self._hs_movie_follow and not self._hs_menu_play
+                    and not self._hs_wait_host and not self._hs_activity_rows
+                    and not self._hsw_direct and not self._hs_switch_pending()
+                    and not self._hs_screen_busy and not self._offline())
 
     def _hs_account_sources(self, local: str) -> tuple[set, set]:
         cache = self._hs_accounts
@@ -398,8 +412,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
             return False
         # A joined broadcast already has its own strip. Independent plays
         # must leave the host visible when browsing any provider section.
-        following = self._hs_media_current() and (
-            self._hs_media_context[4] or (self._hsw_cur and self._hsw_cur.follow == "host"))
+        following = ((self._hs_media_current() and self._hs_media_context[4])
+                     or (self._hsw_cur and self._hsw_cur.follow == "host" and self._hsw_owns_player()))
         browsing = self._place in ("tv", "films", "series") and not following
         return bool(self._det.isVisible() and self.cast_bar.isHidden()
                     and (self.player is None or ((not self.player.current_url or browsing)
@@ -577,7 +591,12 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if online and not rows:
                 sub.addAction(tr("toast_nothing_playing")).setEnabled(False)
             for ch in rows:
-                join = self._hs_can_join(p, ch)
+                live = self._hsw_cur
+                here = ((live and self._hsw_owns_player()
+                         and (ch.source, ch.stream) == (live.source, live.stream))
+                        or (self._hs_movie_follow and self._hs_media_current()
+                            and self._hs_movie_follow[3].stream == ch.stream))
+                join = not here and self._hs_can_join(p, ch)
                 words = _menu_text(f"{ch.name} · {_viewers(ch)}")
                 if join:
                     sub.addAction(f"{tr('together_join')} · {words}",
@@ -744,49 +763,46 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hsw_job(check, done, failed)
 
     def _hs_switch_playback(self, plan: Any, normal: Callable[[], None]) -> bool:
-        """A selection during shared playback changes the window first.
-        Never reserve an independent connection while the window owns it."""
+        """Resolve ordinary Play against the paired window before allocating
+        a session. Capacity is relevant only to independent playback."""
         from ..core import privacy, server_link as sl, server_watch as sw
         p = self._hs_paired()
         if (not p or plan.join or plan.private or not (plan.live or plan.file_id)
                 or not self._hs_activity_allowed(p)):
             return False
-        movie, live, file = self._hs_movie_follow, self._hsw_cur, self._hsw_direct
+        movie, live = self._hs_movie_follow, self._hsw_cur
         origin = movie[3] if movie and self._hs_media_current() else None
-        if not p.may("control"):
-            if origin and origin.media_source == plan.source:
-                if not plan.quiet:
-                    self._hsw_say(tr("hs_join_only"), False)
-                return True
+        controls = p.may("control")
+        if controls and (not sl.watch_here(self.settings) or plan.only_here):
             return False
-        if not sl.watch_here(self.settings):
+        local = self._conn_source()
+        if self._hsw_source_of(plan.key, None)[0] != local:
             return False
         menu = self._hs_menu_play
         if menu and menu[:3] != (p, self._hsw_stamp(), plan.source):
             menu = ()
-        if menu:
-            # A context-menu command can start a film on the host without
-            # playing it here. Check that very title before changing it.
-            if live and self._hsw_read_by_recording(live):
-                return False
-        elif origin:
+        following = bool(live and live.source == plan.source and live.follow == "host")
+        if live and live.source == plan.source and self._hsw_read_by_recording(live):
+            if not plan.quiet:
+                self._hsw_say(tr("hsw_not_played"), False)
+            return True
+        if not menu and origin:
             if origin.media_source != plan.source or not origin.media_id:
                 return False
-        elif live and live.source == plan.source and live.follow == "host":
-            if (not self._hs_controls_allowed(live, p) or self._hsw_read_by_recording(live)
-                    or (plan.live and not live.control) or self._hs_follow_context != self._hsw_stamp()[1:]):
+        elif not menu and following:
+            if not self._hsw_owns_player() or self._hs_follow_context != self._hsw_stamp()[1:]:
+                if not plan.quiet:
+                    self._hsw_say(tr("hsw_not_played"), False)
+                return True
+        elif not menu:
+            # A matching name or a channel number on a different login
+            # must never authorise changing another household's player.
+            if (plan.source not in self._hs_account_sources(local)[1]
+                    and not (local == plan.source and self.playlist_store.get(local))):
                 return False
-        elif (plan.live and file and file.file and not file.private and file.source == plan.source
-              and self._hs_media_current()):
-            # A file played only here uses a server session. It can hand
-            # its slot to an idle window, never take over someone else's.
-            live = None
-        else:
-            return False
         if plan.quiet or self._hs_screen_busy:
             return True
 
-        local = self._conn_source()
         self._hsw_gen += 1
         stamp = self._hsw_stamp()
         self._hs_switch_stamp = stamp
@@ -796,9 +812,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_movie_follow = (p, stamp, movie[2], origin)
 
         def current() -> bool:
-            return bool(self._hsw_same(stamp) and self._hs_paired() == p and p.may("control")
+            return bool(self._hsw_same(stamp) and self._hs_paired() == p
                         and self._conn_source() == local and self._hs_live_source(local) == plan.source
                         and self._hs_activity_allowed(p) and not self._offline()
+                        and (not controls or sl.watch_here(self.settings))
                         and not privacy.playback_private(plan.kind, plan.key))
 
         def finish() -> None:
@@ -850,6 +867,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if not current():
                 finish()
                 return
+            if not controls:
+                finish()
+                self._hsw_say(tr("hs_join_only"), False)
+                return
             self._hs_change_host(p, plan.source, target, current, changed, idle=host is None,
                                  media=target_kind, series=plan.series_id,
                                  version=host.version if host else 0, cancelled=finish)
@@ -883,47 +904,118 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         or host.media_source != plan.source or host.private):
                     failed()
                     return
-            elif live:
+            elif following:
                 if (not host or not host.version or host.follow != "host"
                         or (host.source, host.stream) != (live.source, live.stream)):
                     failed()
                     return
-            else:
-                if self._hsw_direct is not file:
-                    finish()
-                    return
-                if not host.window_idle:
-                    finish()
-                    self._hsw_live_gate(plan, normal, False)
-                    return
-
-                def released(ok: bool) -> None:
-                    if not ok or not current() or self._hsw_direct is not file:
-                        failed()
-                        return
-                    self._hsw_direct = None
-                    send(None)
-
-                self._hsw_gate_job(lambda: sw.end(p, file.sid, at_once=True), released, failed)
+            elif not host.version or host.private:
+                failed()
                 return
             if ((plan.live and host.stream == target and not host.media)
                     or (plan.file_id and host.media == target_kind and host.media_id == target
                         and host.series_id == plan.series_id)):
+                if (origin and origin.stream == host.stream) or (following and not host.media
+                        and host.stream == live.stream and self._hsw_owns_player()):
+                    finish()
+                    return
                 changed(host)
                 return
             send(host)
 
-        def check(rows: dict | None = None) -> None:
-            if not current() or (plan.live and (not rows or plan.stream not in rows)):
+        def start_idle() -> None:
+            # Give up this client's previous independent slot before the
+            # window opens a new stream. Never release another viewer's.
+            file = self._hsw_direct
+            own = live if live and live.source == plan.source and self._hsw_owns_player() else None
+            if not own and file and file.file and file.source == plan.source and self._hs_media_current():
+                own = file
+            if not own:
+                send(None)
+                return
+
+            def released(ok: bool) -> None:
+                if not ok or not current() or (own is not self._hsw_cur and own is not self._hsw_direct):
+                    failed()
+                    return
+                if own is self._hsw_direct:
+                    self._hsw_direct = None
+                send(None)
+            self._hsw_gate_job(lambda: sw.end(p, own.sid, at_once=True), released, failed)
+
+        def verify(host: Any, *, idle: bool = False) -> None:
+            if not current():
+                finish()
+                return
+            def ready() -> None:
+                if idle:
+                    start_idle()
+                else:
+                    checked(host)
+            if not plan.live:
+                ready()
+                return
+
+            def shown(rows: dict) -> None:
+                if plan.stream not in rows:
+                    failed()
+                else:
+                    ready()
+            self._hsw_shown(local, shown)
+
+        def status(st: Any, remaining: int = 8) -> None:
+            if not current():
+                finish()
+                return
+            if st is None:
                 failed()
                 return
-            read = sl.host_playback if menu or origin or live else sl.activity
-            self._hsw_gate_job(lambda: read(p), checked, failed)
+            # Only the host window is a control target. A relay session
+            # (even our own) does not give the server a picture.
+            host = next((row for row in st.channels if row.follow == "host" or row.media), None)
+            if host and host.media and not host.media_source and not host.stream.startswith("l_"):
+                # Until the first buffered byte we cannot distinguish a
+                # different account from a movie still opening on ours.
+                if not remaining:
+                    failed()
+                    return
 
-        if plan.live:
-            self._hsw_shown(local, check)
+                def reread() -> None:
+                    if current():
+                        self._hsw_gate_job(lambda: sl.activity(p), lambda s: status(s, remaining - 1), failed)
+                    else:
+                        finish()
+                QTimer.singleShot(250, reread)
+                return
+            if host and not menu and not origin and not following:
+                source = host.media_source or host.source
+                if source != plan.source and source in self._hs_account_sources(local)[1]:
+                    # The same login can have more than one server source ID.
+                    self._hs_live_link = (p, self._hsw_stamp()[1:], local, source)
+                    plan.source = source
+            if host and (host.media_source or host.source) == plan.source:
+                verify(host)
+                return
+            if not host and st.window_idle and controls:
+                verify(None, idle=True)
+                return
+            finish()
+            if plan.live:
+                plan.window_idle = st.window_idle
+                self._hsw_live_gate(plan, normal, False)
+            else:
+                self._hsw_title_gate(plan, normal, False)
+
+        if menu or origin or following:
+            self._hsw_gate_job(lambda: sl.host_playback(p), verify, failed)
         else:
-            check()
+            def unavailable(err: Any) -> None:
+                finish()
+                if current() and self._hs_can_play_off_server(p, err) and self._hsw_room(plan) is not False:
+                    self._hsw_play_here(plan, normal)
+                else:
+                    failed(err)
+            self._hsw_gate_job(lambda: sl.activity(p), status, unavailable)
         return True
 
     def _hs_switch_offer(self, plan: Any, shown: dict, normal: Callable[[], None], *,
@@ -1151,6 +1243,22 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hsw_job(lookup, ready, lambda _: None)
 
         act.triggered.connect(trigger)
+        if kind != "series" and sl.watch_here(self.settings):
+            def here() -> None:
+                if not valid():
+                    return
+                # Only this exact action can request an independent
+                # stream. A provider field or a history row cannot.
+                item = dict(row)
+                self._hs_here_item = item
+                if kind == "live":
+                    self.play_live_channel(item)
+                elif kind == "episode":
+                    item["_series_ctx"] = ctx
+                    self._play_continue_episode(item)
+                else:
+                    self.play_item(item, "mpv")
+            menu.addAction(tr("hs_here"), here)
         menu.aboutToShow.connect(read)
 
     def _hs_change_host(self, p: Any, source: str, stream: str, valid: Callable[[], bool],

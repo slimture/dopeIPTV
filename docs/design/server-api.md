@@ -1201,6 +1201,33 @@ see what that window plays and join it, and a device with `control` can
 select a channel, film or episode in its active source. `dopeiptv --server` has no
 window: `window` is false and nothing can be changed.
 
+#### Ordinary Play on a paired client
+
+Use the same decision for TV, films and episodes on a matched provider
+account, before or after Join, regardless of available slots. For a
+non-private selection with watch-through-server enabled, read fresh
+`GET /api/v1/host?activity=1` or the current window snapshot first.
+The host is the window's `playing` or `media` field. Other entries in
+`channels` can be relay viewers, including this client.
+
+1. If the selection is already playing, join it. Keep an existing join
+   and its position. Hide Join while watching it, including on refresh.
+2. With `control` or `admin`, start a confirmed idle window with
+   `POST /api/v1/host/play?if_idle=1`. Switch an active window on this
+   account using `?if_version=N` and the target IDs below. A different
+   login, personal files and music are independent.
+3. Wait for the selected channel to be shared or the selected film or
+   episode to have its buffer ID. Join live with `follow: "host"`
+   or read the existing movie buffer. Other followers re-read on
+   changes, including across media types. After a lost command reply
+   re-read the window. Never replay the command or open an independent
+   provider stream to recover a missing reply.
+4. Reserve a separate session for an explicit **Watch only here**, or
+   where there is no applicable window to control. A fresh local play
+   when no route connects is distinct from losing an active session.
+   Never interpret a permission error, busy response or stale version
+   as an offline server.
+
 #### Admission while the window uses a provider account
 
 The session rules apply equally to desktop and phone clients. A device

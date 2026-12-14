@@ -169,6 +169,7 @@ class _Plan:
     follow: str = ""
     after_join: str = ""
     window_idle: bool = False
+    only_here: bool = False
     title_gate: bool = False
     file_id: str = ""
     series_id: str = ""
@@ -244,6 +245,7 @@ def _end_all(paired: Any, sids: list[str], at_once: bool = False) -> None:
 class _HomeWatchMixin:
     """MainWindow mixin: watching through the home server."""
 
+    _hs_local_once: tuple | None = None
     _hsw_gen = 0
     _hsw_cur: _Live | None = None
     _hsw_kept: list | None = None
@@ -388,11 +390,18 @@ class _HomeWatchMixin:
             # The series page restores these as soon as the click returns.
             # Preserve the selected series and queue across both async asks.
             fields = ("series_ctx", "_ep_queue_override", "_ep_index_override", "_sp_start_once")
-            snapshot = tuple(getattr(self, name, None) for name in fields)
+
+            def episode_context() -> tuple:
+                # The first episode may have no list. Preserve the player's
+                # missing-index sentinel for both the click and the restore.
+                return tuple(getattr(self, name, -1 if name == "_ep_index_override" else None)
+                             for name in fields)
+
+            snapshot = episode_context()
             resume = again
 
             def again() -> None:
-                previous = tuple(getattr(self, name, None) for name in fields)
+                previous = episode_context()
                 try:
                     for name, value in zip(fields, snapshot, strict=True):
                         setattr(self, name, value)
@@ -412,13 +421,25 @@ class _HomeWatchMixin:
             self._hsw_pending = None
             self._hsw_end_soon([pend[1].session])
         join = item.get("_hs_join") if isinstance(item, dict) else None
+        if self._hs_local_once == (self._hsw_stamp(), url, key, kind) and not join:
+            self._hs_local_once = None
+            self._hsw_not_ours()
+            return False
         if (kind in ("live", "movie", "episode", "vod") and own_buffer
                 and not self._hsw_ready and self._hsw_guarded is None and self._hs_paired()
                 and self._hsw_source_of(key, item)[0] == self._conn_source()
                 and not self._hsw_bypass):
             from ..core import connections
+            def local_play() -> None:
+                self._hs_local_once = (self._hsw_stamp(), url, key, kind)
+                try:
+                    again()
+                finally:
+                    self._hs_local_once = None
+
+            can_start = not (join or quiet or reconnect or catchup or self._hsw_guarded)
             if (connections.is_network(url) and self._hsw_quiet_ok(url, kind, item, key, to_cast)
-                    and self._hs_check_account(self._hs_paired(), again)):
+                    and self._hs_check_account(self._hs_paired(), again, local_play if can_start else None)):
                 return True
         try:
             plan = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
@@ -526,9 +547,15 @@ class _HomeWatchMixin:
             if act is None:
                 return True
             asked.append(_Guard(url, act, self._hsw_rec_state()))
+        if item is not None and item is self._hs_here_item and not quiet and not reconnect:
+            self._hs_here_item = None
+            plan.only_here = True
+            self._hs_menu_play = ()
         if not reconnect and not self._hsw_ready and self._hs_switch_playback(plan, go):
             return True
         if plan.live:
+            if plan.only_here:
+                return self._hsw_live_gate(plan, go, reconnect)
             cur = self._hsw_cur
             known = (cur and cur.source == plan.source and cur.follow == "host") or any(
                 ch.source == plan.source and (ch.follow == "host" or ch.shared) for ch in self._hs_activity_rows)
@@ -585,6 +612,15 @@ class _HomeWatchMixin:
             return sw.hold_direct(p, plan.source, plan.private, "" if p.kids else plan.title, if_room=True)
 
         def work() -> Any:
+            if can_ask and plan.only_here and plan.file_id:
+                # Do not open the same movie beside the window's buffer,
+                # even if the account happens to have a free slot.
+                active = next((row for row in sl.activity(p).channels if row.media), None)
+                if active and not active.media_source and not active.stream.startswith("l_"):
+                    raise sl.LinkError(sl.BUSY)
+                if (active and active.media_source == plan.source and active.media_id == plan.file_id
+                        and active.series_id == plan.series_id):
+                    return active
             # Release a channel only this player opened. A joined host keeps
             # playing throughout the question, including when it is cancelled.
             if own_live and not own_live.follow:
@@ -654,11 +690,7 @@ class _HomeWatchMixin:
                 return
             if not current() or self._hs_screen_busy:
                 return
-            title = " · ".join(filter(None, (value.name, value.programme if value.media else "")))
-            choice = self._choice_dialog(
-                tr("hsw_full_title"), tr("hs_vod_switch", channel=title, target=plan.title),
-                [(tr("common_cancel"), "normal"), (tr("hs_vod_start"), "primary")], stay=current)
-            if choice != 1 or not current() or not self._hs_activity_allowed(p) or self._hs_screen_busy:
+            if not self._hsw_confirm_transfer(p, plan, value, current):
                 return
 
             def transfer() -> str:
@@ -682,6 +714,19 @@ class _HomeWatchMixin:
             self._hsw_gate_job(transfer, accepted, failed)
 
         self._hsw_gate_job(self._hsw_after_ends(work), result, failed)
+
+    def _hsw_confirm_transfer(self, p: Any, plan: _Plan, value: Any, current: Callable[[], bool]) -> bool:
+        """Only an explicit choice may take the window's slot for viewing here."""
+        if (not current() or not p.may("control") or self._hs_screen_busy
+                or not value or not value.version or value.private
+                or (value.media_source or value.source) != plan.source
+                or not (value.media or value.follow == "host")):
+            return False
+        title = " · ".join(filter(None, (value.name, value.programme if value.media else "")))
+        choice = self._choice_dialog(
+            tr("hsw_full_title"), tr("hs_vod_switch", channel=title, target=plan.title),
+            [(tr("common_cancel"), "normal"), (tr("hs_vod_start"), "primary")], stay=current)
+        return choice == 1 and current() and self._hs_activity_allowed(p) and not self._hs_screen_busy
 
     def _hsw_after_go(self, plan: _Plan) -> None:
         """The path ran again for *plan*: what was made ready for it and not
@@ -908,7 +953,32 @@ class _HomeWatchMixin:
             if kept is not None and self._hsw_direct is kept and not self._hsw_asking:
                 self._hsw_tick()                # told now, the counts with it
         self._hsw_wait_show(plan, reconnect, stamp)
-        self._hsw_gate_job(work, done, failed)
+        def refused(err: Any) -> None:
+            if not (plan.only_here and paired.may("control") and not plan.private
+                    and getattr(err, "code", "") == sl.FULL and self._hsw_same(stamp)):
+                failed(err)
+                return
+
+            def current() -> bool:
+                return (self._hsw_same(stamp) and self._hs_paired() == paired and not self._offline()
+                        and self._hs_live_source(self._conn_source()) == plan.source)
+
+            def ask(host: Any) -> None:
+                if not host:
+                    failed(err)
+                    return
+                if not self._hsw_confirm_transfer(paired, plan, host, current):
+                    return
+
+                def transfer() -> Any:
+                    stop = sl.stop_host_media if host.media else sl.stop_host_channel
+                    stop(paired, host)
+                    return open_it()
+                self._hsw_gate_job(transfer, done, failed)
+
+            self._hsw_gate_job(lambda: sl.host_playback(paired), ask, failed)
+
+        self._hsw_gate_job(work, done, refused)
         return True
 
     def _hsw_refused(self, plan: _Plan, err: Any, go: Callable[[], None],
@@ -935,6 +1005,8 @@ class _HomeWatchMixin:
             self._hs_activity_later()
         elif self._hsw_shared_only(plan) and code in (sl.NOT_FOUND, sl.SCOPE, sl.KIDS, sl.PRIVATE):
             self._hsw_say(tr("hsw_not_played"), reconnect)
+        elif code == sl.FULL and plan.only_here:
+            self._hsw_say(tr("hsw_full_status"), reconnect)
         elif code == sl.FULL:
             self._hsw_full(plan, _sw().read_holders(getattr(err, "error", None)), go, reconnect)
         elif code == sl.PRIVATE:
@@ -2475,6 +2547,7 @@ class _HomeWatchMixin:
         # the playlist. The next click may precede the idle card refresh.
         self._hs_switch_stamp = None
         self._hs_menu_play = ()
+        self._hs_here_item = None
         self._hs_next_action = None
         self._hs_follow_stop()
         ready, self._hsw_ready = self._hsw_ready, None

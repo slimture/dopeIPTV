@@ -2065,3 +2065,22 @@ The filter uses the existing permitted activity response and changes
 neither server admission nor playback rights. No new requests for data,
 credentials, destinations or stored fields. Tests cover Play, Join, Stop
 here, refreshed activity and identical channel IDs on different sources.
+
+## December 2026 - ordinary Play uses the paired server player
+
+Reviewed desktop playback, the Join card and per-item menus. The existing
+paired API enforces device control permissions, parental checks, target
+IDs, window version and idle conditions. Only visible live rows can be
+selected. A matched provider login can have multiple source IDs. A
+different login stays independent. The per-item action uses a local object
+identity, never a flag supplied by a playlist.
+
+A fresh play can use local credentials when no server route connected.
+No such fallback after a missing command reply, during Join or known
+shared playback, or after an HTTP refusal. An unreachable machine cannot
+prove what the provider is serving elsewhere during a network partition.
+No new destinations, credential storage, URL logging or wire fields.
+
+Tests cover viewing-only access, one and several slots, idle and active
+window commands, all media transitions, delayed buffer identity, explicit
+local playback, cancellation, unavailable routes and lost replies.
