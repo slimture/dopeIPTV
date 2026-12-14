@@ -8,13 +8,16 @@ server plays - LIVE, the channel, the programme - and one button, Join;
 under it who is watching. While something of this computer's own plays it
 is one calm row over the player: the pill, what the server plays, Join.
 
+More than one broadcast: an arrow at each side steps through them and a row
+of dots says which one shows, as a picture carousel does.
+
 No video or artwork is fetched to draw it.
 """
 from __future__ import annotations
 
 from typing import Callable
 
-from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QWidget
 
@@ -23,6 +26,7 @@ from ..media.control_icons import _control_icon
 from ..media.origin_pill import OriginPill
 from . import a11y
 from .cast_card import ElidedLabel
+from .channel_list import paint_chevron
 from .media_cards import initials_of
 from .theme import P, corner_radius, ink_on, tinted
 from .widgets import plain_text
@@ -33,6 +37,16 @@ MARGIN = 12
 ROW_H = 50
 #: The least the tall form is, whatever the picture's height is set to.
 TALL_LEAST = 150
+#: A round arrow to the broadcast before or after.
+ARROW = 28
+#: A dot, the gap between two, and the most drawn at once.
+DOT = 6
+DOT_GAP = 6
+DOTS_MOST = 7
+#: Between an arrow and the dots where they stand in one line.
+PAGER_GAP = 6
+#: The least room for the words between two arrows at the card's sides.
+WORDS_LEAST = 110
 
 
 class _Line(ElidedLabel):
@@ -53,6 +67,84 @@ class _Line(ElidedLabel):
             p.setPen(self.palette().color(self.foregroundRole()))
             p.drawText(r, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignAbsolute | side),
                        text)
+        finally:
+            p.end()
+
+
+class _Arrow(QToolButton):
+    """A round button, its chevron toward the broadcast before or after."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setFixedSize(ARROW, ARROW)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.left = False                               # which way its chevron points
+        self.inks = (P["pane"], P["pane"], P["text"])   # at rest, lit, the chevron
+
+    def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
+        p = QPainter(self)
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rest, lit, ink = (QColor(c) for c in self.inks)
+            hot = self.underMouse() or self.hasFocus() or self.isDown()
+            # The keyboard's place: a ring in the text's colour, as Join's.
+            p.setPen(QPen(ink, 1.5) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.setBrush(lit if hot else rest)
+            p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+            paint_chevron(p, QRectF(self.rect()), False, self.left, ink)
+        finally:
+            p.end()
+
+
+class _Dots(QWidget):
+    """Which of the server's broadcasts shows: a dot each, the shown one in
+    ink. More than ``DOTS_MOST``: those round the shown one, an end dot
+    smaller where more follow that way."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._index = self._total = 0
+        self.inks = (P["text"], P["muted"])             # the shown one, the others
+
+    def set_place(self, index: int, total: int) -> None:
+        total = max(0, int(total))
+        index = min(max(0, int(index)), max(0, total - 1))
+        self._index, self._total = index, total
+        self.resize(self.sizeHint())
+        self.update()
+
+    def place(self) -> tuple[int, int]:
+        """Which one shows, counted from 0, and of how many."""
+        return self._index, self._total
+
+    def span(self) -> tuple[int, int]:
+        """The first broadcast with a dot drawn, and how many have one."""
+        n = min(self._total, DOTS_MOST)
+        return min(max(0, self._index - n // 2), self._total - n), n
+
+    def sizeHint(self) -> QSize:                      # noqa: N802 - Qt hook
+        n = min(self._total, DOTS_MOST)
+        return QSize(max(0, n * DOT + (n - 1) * DOT_GAP), DOT)
+
+    def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
+        first, n = self.span()
+        if not n:
+            return
+        p = QPainter(self)
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            on, off = (QColor(c) for c in self.inks)
+            off.setAlpha(120)
+            rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            for i in range(n):
+                more = (i == 0 and first > 0) or (i == n - 1 and first + n < self._total)
+                d = DOT - 2 if more else DOT
+                slot = n - 1 - i if rtl else i
+                p.setBrush(on if first + i == self._index else off)
+                p.drawEllipse(QPointF(slot * (DOT + DOT_GAP) + DOT / 2, DOT / 2), d / 2, d / 2)
         finally:
             p.end()
 
@@ -86,10 +178,10 @@ class ServerActivity(QWidget):
         self.note.setWordWrap(True)
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.prev = a11y.words_later(self._arrow(-1))
-        self.number = QLabel(self)
+        self.dots = _Dots(self)
         self.next = a11y.words_later(self._arrow(1))
         for part in (self.live, self.channel, self.programme, self.join, self.screen,
-                     self.devices, self.note, self.prev, self.number, self.next):
+                     self.devices, self.note, self.prev, self.dots, self.next):
             part.hide()
         self.setTabOrder(self.pill, self.prev)
         self.setTabOrder(self.prev, self.next)
@@ -103,10 +195,8 @@ class ServerActivity(QWidget):
         # What there is to show; which of it shows is the room's to say.
         self._has: dict[str, bool] = {}
 
-    def _arrow(self, by: int) -> QToolButton:
-        btn = QToolButton(self)
-        btn.setFixedSize(26, 26)
-        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    def _arrow(self, by: int) -> _Arrow:
+        btn = _Arrow(self)
         btn.clicked.connect(lambda: self.step.emit(by))
         return btn
 
@@ -129,7 +219,6 @@ class ServerActivity(QWidget):
         _, live = tinted(ok, surface, 0, text)
         base = "background:transparent; border:none; padding:0;"
         self.live.setStyleSheet(base + f"color:{live};font-size:11px;font-weight:700;")
-        self.number.setStyleSheet(base + f"color:{sub};font-size:12px;")
         self.screen.setStyleSheet(base)
         self.channel.setStyleSheet(
             base + f"color:{text};font-size:{15 if row else 22}px;font-weight:700;")
@@ -145,10 +234,12 @@ class ServerActivity(QWidget):
             f"QPushButton:pressed{{background:{ink};color:{ink_on(ink)};}}")
         self.join.setIcon(_control_icon("play", ink_on(accent), 20))
         self.join.setIconSize(QSize(14 if row else 18, 14 if row else 18))
+        rest, lit = (tinted(text, surface, ratio, text)[0] for ratio in (0.09, 0.2))
         for btn in (self.prev, self.next):
-            btn.setStyleSheet(
-                f"QToolButton{{background:{surface};color:{ink};border-radius:6px;border:0;}}"
-                f"QToolButton:hover,QToolButton:focus{{background:{accent};color:{ink_on(accent)};}}")
+            btn.inks = (rest, lit, text)
+            btn.update()
+        self.dots.inks = (ink, sub)
+        self.dots.update()
         self.update()
 
     # -- what it shows ------------------------------------------------------------
@@ -160,7 +251,7 @@ class ServerActivity(QWidget):
             label.setToolTip("")
         self.pill.set_look("", None, False)
         self.join.setAccessibleName("")
-        for part in (self.pill, self.join, self.prev, self.next):
+        for part in (self.pill, self.join, self.prev, self.dots, self.next):
             part.hide()
         self._mark = ""
 
@@ -208,11 +299,15 @@ class ServerActivity(QWidget):
         self.join.setAccessibleName(tr("hsw_join", channel=channel))
         self.join.setAccessibleDescription(who)
         self.note.setText(tr("hs_unshared") if unshared else "")
-        self.number.setText(f"{index + 1} / {total}")
+        self.dots.set_place(index, total)
+        # The dots are a picture: which one of how many, said in figures too.
+        place = f"{index + 1} / {total}"
+        self.dots.setAccessibleName(place)
         for btn, previous in ((self.prev, True), (self.next, False)):
-            left = previous != self.isRightToLeft()
-            btn.setArrowType(Qt.ArrowType.LeftArrow if left else Qt.ArrowType.RightArrow)
+            btn.left = previous != self.isRightToLeft()
             btn.setAccessibleName(tr("tooltip_previous_channel" if previous else "tooltip_next_channel"))
+            btn.setAccessibleDescription(place)
+            btn.update()
         self._has = {"live": True, "channel": True, "programme": bool(programme),
                      "who": bool(who) and not row, "join": bool(can_join),
                      "note": bool(unshared), "pager": total > 1}
@@ -265,14 +360,14 @@ class ServerActivity(QWidget):
             return
         # Measured with the fonts the stylesheets give, shown yet or not.
         for part in (self.live, self.channel, self.programme, self.join, self.devices,
-                     self.note, self.number):
+                     self.note):
             part.ensurePolished()
         height = self._lay_row() if self._row else self._lay_tall()
         if self.isRightToLeft():
             # Laid out from the left; mirrored whole for a right-to-left reader.
             w = self.width()
             for part in (self.pill, self.live, self.channel, self.programme, self.join,
-                         self.screen, self.devices, self.note, self.prev, self.number, self.next):
+                         self.screen, self.devices, self.note, self.prev, self.dots, self.next):
                 if not part.isHidden():
                     g = part.geometry()
                     part.move(w - g.x() - g.width(), g.y())
@@ -280,23 +375,22 @@ class ServerActivity(QWidget):
             self.setFixedHeight(height)
 
     def _pager(self, right: int, y: int, shown: bool) -> int:
-        """The pager's parts ending at *right* (hidden when not *shown*);
-        where what stands before them must end."""
-        parts = (self.prev, self.number, self.next)
+        """The arrows with the dots between them in one line, ``ARROW`` high
+        from *y* and ending at *right* (hidden when not *shown*); where what
+        stands before them must end."""
+        parts = (self.prev, self.dots, self.next)
         for part in parts:
             part.setVisible(shown)
         if not shown:
             return right
-        self.number.adjustSize()
         x = begin = right - self._pager_width()
         for part in parts:
-            part.move(x, y + (26 - part.height()) // 2)
-            x += part.width() + 4
+            part.move(x, y + (ARROW - part.height()) // 2)
+            x += part.width() + PAGER_GAP
         return begin - 8
 
     def _pager_width(self) -> int:
-        return (self.prev.width() + self.next.width() + 2 * 4
-                + max(self.number.sizeHint().width(), self.number.width()))
+        return 2 * ARROW + 2 * PAGER_GAP + self.dots.sizeHint().width()
 
     def _lay_row(self) -> int:
         """One row: the pill, LIVE, the channel and its programme, the
@@ -320,9 +414,8 @@ class ServerActivity(QWidget):
             self.join.move(right - self.join.width(), mid - self.join.height() // 2)
             right -= self.join.width() + 8
         least = self.pill.minimumSizeHint().width() + 10 + 60     # the pill and a name
-        self.number.adjustSize()
         pager = has.get("pager", False) and right - MARGIN - self._pager_width() - 8 >= least
-        right = self._pager(right, mid - 13, pager)
+        right = self._pager(right, mid - ARROW // 2, pager)
         self.live.adjustSize()
         live = has.get("live", False) and right - MARGIN - self.live.width() - 8 >= least + 40
         self.live.setVisible(live)
@@ -351,16 +444,22 @@ class ServerActivity(QWidget):
         return ROW_H + note_h
 
     def _lay_tall(self) -> int:
-        """The picture's place: the pill and the pager along the top, the
-        rest in the middle, one under another."""
+        """The picture's place: the pill in its corner, the rest in the
+        middle, one under another. More than one broadcast: an arrow at each
+        side and the dots along the foot - or, on a pane too narrow for the
+        words between two arrows, the arrows beside the dots there."""
         has = self._has
         w = max(120, self.width())
         inner = w - 2 * MARGIN
-        self.number.adjustSize()
-        pager = (has.get("pager", False)
-                 and inner - self._pager_width() - 8 >= self.pill.minimumSizeHint().width())
-        left = self._pager(w - MARGIN, MARGIN, pager)
-        self.pill.fit(max(self.pill.minimumSizeHint().width(), left - MARGIN))
+        if has.get("join"):
+            self.join.adjustSize()
+        between = max(WORDS_LEAST, self.join.width() if has.get("join") else 0)
+        sides = has.get("pager", False) and inner - 2 * (ARROW + 8) >= between
+        below = has.get("pager", False) and not sides and inner >= self._pager_width()
+        edge = ARROW + 8 if sides else 0                # an arrow's room at each side
+        foot = DOT + 10 if sides else ARROW + 8 if below else 0
+        words_x, words_w = MARGIN + edge, inner - 2 * edge
+        self.pill.fit(max(self.pill.minimumSizeHint().width(), inner))
         self.pill.move(MARGIN, MARGIN)
         self.channel.centred = self.programme.centred = True
         for part, key in ((self.live, "live"), (self.channel, "channel"),
@@ -377,30 +476,39 @@ class ServerActivity(QWidget):
         if has.get("programme"):
             block.append((self.programme, self.programme.sizeHint().height(), 14))
         if has.get("join"):
-            self.join.adjustSize()
             block.append((self.join, self.join.height(), 12))
         if has.get("who"):
             block.append((None, max(16, self.devices.sizeHint().height()), 6))
         if has.get("note"):
-            block.append((self.note, self.note.heightForWidth(inner), 0))
+            block.append((self.note, self.note.heightForWidth(words_w), 0))
         need = sum(h + gap for _p, h, gap in block) - (block[-1][2] if block else 0)
         top = MARGIN + self.pill.height() + 8
-        height = max(TALL_LEAST, self._tall, top + need + MARGIN)
-        y = top + max(0, (height - MARGIN - top - need) // 2)
+        height = max(TALL_LEAST, self._tall, top + need + MARGIN + foot)
+        y = top + max(0, (height - MARGIN - foot - top - need) // 2)
         for part, h, gap in block:
             if part is None:
-                self._lay_who(w, y, h)
+                self._lay_who(w, words_w, y, h)
             elif part in (self.channel, self.programme, self.note):
-                part.setGeometry(MARGIN, y, inner, h)
+                part.setGeometry(words_x, y, words_w, h)
             else:
-                part.move(max(MARGIN, (w - part.width()) // 2), y)
+                part.move(max(words_x, (w - part.width()) // 2), y)
             y += h + gap
+        for part in (self.prev, self.dots, self.next):
+            part.setVisible(sides or below)
+        if sides:
+            at = max(top, (height - ARROW) // 2)
+            self.prev.move(MARGIN, at)
+            self.next.move(w - MARGIN - ARROW, at)
+            self.dots.move((w - self.dots.width()) // 2, height - MARGIN - DOT)
+        elif below:
+            self._pager((w + self._pager_width()) // 2, height - MARGIN - ARROW, True)
         return height
 
-    def _lay_who(self, w: int, y: int, h: int) -> None:
-        """Who watches, with its mark before it, in the card's middle."""
+    def _lay_who(self, w: int, room: int, y: int, h: int) -> None:
+        """Who watches, with its mark before it, in the card's middle, no
+        wider than *room*."""
         icon_w = 16
-        text_w = min(self.devices.sizeHint().width() + 2, w - 2 * MARGIN - icon_w - 6)
+        text_w = min(self.devices.sizeHint().width() + 2, room - icon_w - 6)
         x = (w - (icon_w + 6 + text_w)) // 2
         self.screen.setGeometry(x, y + (h - icon_w) // 2, icon_w, icon_w)
         self.devices.setGeometry(QRect(x + icon_w + 6, y, max(0, text_w), h))

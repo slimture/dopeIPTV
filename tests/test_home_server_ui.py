@@ -180,7 +180,7 @@ assert card.channel.text() == "Sports" and card.join.isHidden() and not card.her
 assert card.note.isVisible() and card.note.text() == tr("hs_unshared")
 assert card.programme.text() == "<b>Final</b>" and card.programme.textFormat() == Qt.TextFormat.PlainText
 activity(host, news)
-assert card.channel.text() == "Sports" and card.number.text() == "1 / 2"
+assert card.channel.text() == "Sports" and card.dots.place() == (0, 2)
 if w.player is not None:
     from dataclasses import replace
     activity(replace(host, joinable=True))

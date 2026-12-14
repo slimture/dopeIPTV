@@ -300,7 +300,7 @@ def apart(*parts):
 
 
 PARTS = (card.pill, card.live, card.channel, card.programme, card.join, card.devices,
-         card.screen, card.prev, card.number, card.next, card.note)
+         card.screen, card.prev, card.dots, card.next, card.note)
 
 # Where the picture would be: as tall as it, the server's pill in the
 # corner, what plays in the middle, one button.
@@ -320,8 +320,21 @@ for part in (card.live, card.channel, card.programme, card.join):
 assert card.live.y() < card.channel.y() < card.programme.y() < card.join.y() < card.devices.y()
 assert all(inside(p) for p in PARTS if not p.isHidden()), [p.geometry() for p in PARTS]
 assert apart(*PARTS)
-assert card.number.text() == "1 / 3" and card.next.isVisible() and card.prev.isVisible()
-assert card.next.geometry().right() <= card.width() - sa.MARGIN
+# Three things play there: an arrow at each side of the card, one dot each
+# along its foot with the shown one's place - no "1 / 3" to puzzle over.
+assert card.next.isVisible() and card.prev.isVisible() and card.dots.isVisible()
+assert card.dots.place() == (0, 3) and card.dots.span() == (0, 3)
+assert card.prev.x() == sa.MARGIN and card.next.geometry().right() == card.width() - sa.MARGIN - 1
+assert card.prev.y() == card.next.y() and abs(card.prev.geometry().center().y() - card.height() // 2) <= 1
+assert abs(card.dots.geometry().center().x() - mid) <= 1
+assert card.dots.y() > card.devices.geometry().bottom()
+assert card.dots.geometry().bottom() == card.height() - sa.MARGIN - 1
+assert card.prev.geometry().right() < card.channel.x()
+assert card.channel.geometry().right() < card.next.x()
+# The dots are a picture: a screen reader is told the place in figures.
+assert card.dots.accessibleName() == "1 / 3" == card.next.accessibleDescription()
+assert card.prev.accessibleName() == tr("tooltip_previous_channel") and card.prev.left is True
+assert card.next.accessibleName() == tr("tooltip_next_channel") and card.next.left is False
 card.next.click()
 card.prev.click()
 assert stepped == [1, -1]
@@ -367,7 +380,22 @@ card.show_channel("Home " * 8, "A channel with a very long name indeed " * 3, "P
                   can_move=True, can_stop=True, tall=230)
 pump()
 assert card.width() <= 260 and all(inside(p) for p in PARTS if not p.isHidden())
-assert apart(card.pill, card.prev, card.number, card.next)
+assert apart(*PARTS) and card.prev.isVisible()
+# Twelve of them: the dots round the shown one, never a row of twelve.
+assert card.dots.place() == (1, 12) and card.dots.span() == (0, sa.DOTS_MOST)
+assert card.dots.width() < card.width() - 2 * sa.MARGIN
+card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 9, 12, True, icon(), tall=230)
+assert card.dots.span() == (5, sa.DOTS_MOST)
+# Too narrow for words between two arrows: the arrows beside the dots, at the foot.
+host.resize(170, 700)
+pump()
+card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 1, 3, True, icon(), tall=230)
+pump()
+assert card.prev.isVisible() and card.prev.y() == card.next.y() > card.join.geometry().bottom()
+assert card.prev.geometry().right() < card.dots.x() and card.dots.geometry().right() < card.next.x()
+assert abs(card.dots.geometry().center().x() - card.width() // 2) <= 1
+assert apart(*PARTS) and all(inside(p) for p in PARTS if not p.isHidden()), \
+    [(p.isHidden(), p.geometry()) for p in PARTS]
 host.resize(500, 700)
 pump()
 
@@ -388,6 +416,8 @@ assert card.is_row() and card.height() == sa.ROW_H
 assert card.pill.x() == sa.MARGIN and card.pill.has_menu()
 assert card.pill.geometry().right() < card.live.x() < card.channel.x() < card.programme.x()
 assert card.programme.geometry().right() < card.prev.x() and card.next.geometry().right() < card.join.x()
+assert card.prev.geometry().right() < card.dots.x() and card.dots.geometry().right() < card.next.x()
+assert card.dots.place() == (0, 3)
 assert card.join.geometry().right() <= card.width() - sa.MARGIN
 assert card.devices.isHidden() and "Kitchen" in card.channel.toolTip()
 assert apart(*PARTS) and all(inside(p) for p in PARTS if not p.isHidden())
@@ -412,7 +442,8 @@ card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 0, 3, True, icon(),
 pump()
 assert card.pill.geometry().right() == card.width() - sa.MARGIN - 1
 assert card.prev.geometry().right() > card.next.geometry().right() and card.next.x() == sa.MARGIN
-assert card.prev.arrowType() == Qt.ArrowType.RightArrow
+assert card.prev.left is False and card.next.left is True
+assert abs(card.dots.geometry().center().x() - card.width() // 2) <= 1
 assert abs(card.join.geometry().center().x() - card.width() // 2) <= 1
 assert apart(*PARTS) and all(inside(p) for p in PARTS if not p.isHidden())
 card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 0, 3, True, icon(),
