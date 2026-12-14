@@ -136,6 +136,9 @@ def test_asked_when_closing_would_stop_a_recording():
 def test_the_question_offers_standby_where_it_can_start(app, monkeypatch):
     from dopeiptv.core import offline, standby
     from dopeiptv.i18n import tr
+    # processEvents can deliver a pending network change from another
+    # window. The offline case below explicitly changes the available choices.
+    monkeypatch.setattr(offline, "on", lambda: False)
     monkeypatch.setattr(standby, "available", lambda env=None: True)
     started = []
     w = W([_running()], answer=1)

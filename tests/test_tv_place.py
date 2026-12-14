@@ -459,8 +459,10 @@ def test_live_rows_are_the_places_and_every_other_list_as_before(app):
     host.close()
 
 
-def test_the_guide_is_asked_only_for_the_rows_that_paint(app):
+def test_the_guide_is_asked_only_for_the_rows_that_paint(app, monkeypatch):
     from dopeiptv.ui.channel_list import ChannelDelegate, ChannelListModel, ChannelListView
+    # Keep both paints in the same minute, then exercise expiry explicitly.
+    monkeypatch.setattr(time, "time", lambda: NOW)
     g = Guide()
     host = _host(g, playing=3)
     v = ChannelListView()
@@ -486,6 +488,11 @@ def test_the_guide_is_asked_only_for_the_rows_that_paint(app):
     v.viewport().repaint()
     _spin(app)
     assert len(g.asked) == asked                  # kept for the minute
+    monkeypatch.setattr(time, "time", lambda: NOW + 60)
+    v.viewport().repaint()
+    _spin(app)
+    assert len(g.asked) > asked                   # next minute: cache expires
+    asked = len(g.asked)
     d.forget_guide()
     v.viewport().repaint()
     _spin(app)
