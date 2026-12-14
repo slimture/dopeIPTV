@@ -197,6 +197,7 @@ class _HomeServerMixin(_HomeActivityMixin):
         self._hs_accounts = None
         self._hs_account_pending = None
         self._hs_switch_stamp = None
+        self._hs_menu_play = ()
         self._hs_next_action = None
         sl = _sl()
         if paired is None:

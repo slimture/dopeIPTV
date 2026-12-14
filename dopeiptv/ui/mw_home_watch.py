@@ -526,6 +526,8 @@ class _HomeWatchMixin:
             if act is None:
                 return True
             asked.append(_Guard(url, act, self._hsw_rec_state()))
+        if not reconnect and not self._hsw_ready and self._hs_switch_playback(plan, go):
+            return True
         if plan.live:
             cur = self._hsw_cur
             known = (cur and cur.source == plan.source and cur.follow == "host") or any(
@@ -1250,6 +1252,16 @@ class _HomeWatchMixin:
         kids = self._hsw_kids()
         chans = [h for h in holders if h.channel and h.source == plan.source and h.stream
                  and not h.private]
+        paired = self._hs_paired()
+        # A window playing a film holds a slot without a channel ID. The
+        # holder alone says nothing about which title the window shows.
+        if (not kids and paired and paired.may("control") and not plan.join and not plan.private
+                and any(h.server and not h.recording and not h.private for h in holders)):
+            def window(rows: dict) -> None:
+                self._hs_switch_offer(plan, rows, lambda: self._hsw_full_ask(
+                    plan, self._hsw_who(holders, rows), chans, rows, go), include_media=True)
+            self._hsw_shown(plan.source, window)
+            return
         if kids or not any(h.channel for h in holders):
             self._hsw_full_ask(plan, self._hsw_who(holders, {}, kids), [], {}, go)
             return
@@ -2462,6 +2474,7 @@ class _HomeWatchMixin:
         # pairing. Stop ends the session and control, not the identity of
         # the playlist. The next click may precede the idle card refresh.
         self._hs_switch_stamp = None
+        self._hs_menu_play = ()
         self._hs_next_action = None
         self._hs_follow_stop()
         ready, self._hsw_ready = self._hsw_ready, None

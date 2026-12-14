@@ -1067,6 +1067,219 @@ os._exit(0)
     assert result
 
 
+_SERVER_SELECTION = _PRE + r"""
+from dataclasses import replace
+w._hsw_shown = lambda source, cb: cb({str(k): v for k,v in ROW.items()})
+relay.url=lambda key,fmt:"http://127.0.0.1:9/"+key+"."+fmt
+w._hs_hold_relay=lambda:None
+w._hs_account_sources=lambda local:({"p1"},{"p1"})
+w._conn_cap=lambda account:1
+def take(item):
+    n=item["stream_id"]
+    w._start_playback(URL[n],item["name"],None,n,"live",item=item)
+w.play_live_channel=take
+movie=sl.Watching("The Film", stream="m_"+"a"*24, media="film", shared=True, position=100, fmt="mkv",media_source="p1",media_id="42",version=4)
+live=sl.Watching("C2",source="p1",stream="2",shared=True,follow="host",version=5)
+host=movie
+sl.host_playback=lambda p:host
+sl.host_channel=lambda p:host if host and not host.media else None
+sl.activity=lambda p:sl.Status(channels=(host,) if host else (),window_idle=host is None)
+def connect(p,source,stream,private=False,replaces="",follow=""):
+    calls.append(["session",stream,follow])
+    if not follow:
+        raise sl.LinkError(sl.FULL,409,error={"holders":[{"device":"the server"}]})
+    return opened(int(stream), replaces)
+sw.open_session=connect
+"""
+
+
+def test_server_movie_context_menu_then_tv_double_click(tmp_path_factory):
+    result = _child(_SERVER_SELECTION + r"""
+from PyQt6.QtWidgets import QMenu
+from PyQt6.QtCore import QPoint
+def change(p,source,stream,answers,**kw):
+    global host
+    calls.append(["change",stream,kw])
+    assert kw.get("version")==host.version
+    if stream=="42":
+        host=replace(movie,version=host.version+1)
+        return None   # the shared movie buffer isn't in the reply yet
+    host=replace(live,version=host.version+1)
+    return host
+sl.play_on_host=change
+host=live
+w.mode="vod"
+def trigger(m,*args):
+    m.aboutToShow.emit()
+    run_jobs()
+    action,=[a for a in m.actions() if a.text()==tr("hs_play_on_server")]
+    assert action.isEnabled()
+    action.trigger()
+    run_jobs()
+QMenu.exec=trigger
+w._context_menu(None,item=dict(FILM,stream_id=42),at=QPoint(10,10))
+assert host.media=="film",calls
+w.mode="live"
+w.play_live_channel=mw.MainWindow.play_live_channel.__get__(w)
+w._live_stream_address=lambda n,fmt:URL[int(n)]
+w.list_model.set_items([ROW[2]],"live")
+idx=w.list_model.index(0,0)
+w.listw.setCurrentIndex(idx)
+reads=[None]
+sl.host_playback=lambda p:reads.pop() if reads else host
+w.listw.doubleClicked.emit(idx)
+run_jobs()
+
+def joined():
+    run_jobs()
+    return w._hsw_cur and w._hsw_cur.follow=="host"
+wait_for(joined, 3)
+assert joined() and player.current_url==URL[2],state()
+assert [r for r in calls if r[0] in ("change","session")]==[
+    ["change","42",{"version":5,"media":"film","series":""}],
+    ["change","2",{"version":6}],
+    ["session","2","host"]],calls
+assert not launched and not said["choice"]
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_controller_switches_between_server_movie_tv_and_episodes(tmp_path_factory):
+    result = _child(_SERVER_SELECTION + r"""
+episode=replace(movie, media="episode",media_id="17",series_id="77",stream="m_"+"b"*24,name="Episode",version=6)
+def change(p,source,stream,answers,**kw):
+    global host
+    calls.append(["change",stream,kw])
+    assert kw.get("version")==host.version
+    host=replace({"2":live,"17":episode,"42":movie}[stream],version=host.version+1)
+    return host
+sl.play_on_host=change
+w._hs_play_media(paired,host)
+run_jobs()
+reset()
+def tick():
+    run_jobs()
+    app.processEvents()
+    run_jobs()
+def select(id):
+    if id=="2":
+        start(2)
+    elif id=="17":
+        w.series_ctx={"series_id":"77"}
+        w._start_playback("http://192.0.2.1/series/u/p/17.mkv","Episode",None,17,"episode",item={"id":"17","name":"Episode"})
+        w.series_ctx=None
+    else:
+        w._start_playback(FILM_URL,"The Film",None,42,"movie",item=dict(FILM,stream_id=42))
+    tick()
+for id in ("2","17","42","17","2","42"):
+    select(id)
+    assert (host.media_id or host.stream)==id
+    assert w._hs_media_current()
+    if id=="2":
+        assert w._hsw_cur.follow=="host" and player.current_url==URL[2]
+    else:
+        assert w._hs_movie_follow and w._hs_movie_follow[3].media_id==id
+    assert not said["choice"] and not launched
+
+assert [r[1] for r in calls if r[0]=="change"] == ["2","17","42","17","2","42"]
+assert [r for r in calls if r[0]=="session"] == [["session","2","host"]]*2
+assert not any(r[0]=="hold" for r in calls)
+# A preview and a stale choice must never retune the window.
+reset()
+w._hs_gate(URL[2],"C2",2,"live",ROW[2],False,True,True,False,lambda:None,quiet=True)
+tick()
+assert not calls
+start(2)
+host=replace(episode,version=host.version+1)
+tick()
+assert not calls and not w._hs_switch_pending()
+w._hs_follow_check()
+tick()
+assert w._hs_movie_follow[3].media_id=="17"
+# A delayed reply may precede the new shared DVR. Do not retry the command.
+original=change
+def delayed(*args,**kw):
+    original(*args,**kw)
+    w._playback_error("old film ended")
+    raise sl.LinkError(sl.UNREACHABLE)
+sl.play_on_host=delayed
+reset()
+start(2)
+tick()
+assert w._hs_switch_pending()
+wait_for(lambda:(tick() or player.current_url==URL[2]),2)
+assert player.current_url==URL[2] and w._hsw_cur.follow=="host"
+assert [r[0] for r in calls if r[0] in ("change","session")]==["change","session"]
+# Stop here while checking the current item cancels the command.
+sl.play_on_host=original
+select("42")
+assert w._hs_movie_follow and w._hs_media_current(), (state(), host, w._hs_media_context)
+reset()
+start(2)
+w._hs_media_leave()
+tick()
+assert not player.current_url and not w._hs_switch_pending(), (state(),w._hs_switch_stamp,w._hsw_stamp(),player.current_url)
+assert not any(c[0] in ("change","session") for c in calls), calls
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_server_movie_holder_and_client_file_handover(tmp_path_factory):
+    result = _child(_SERVER_SELECTION + r"""
+def change(p,source,stream,answers,**kw):
+    global host
+    calls.append(["change",stream,kw])
+    host=live
+    return host
+sl.play_on_host=change
+
+# No active follow and no cached card. A host holding a slot without
+# a channel id is looked up before offering to switch it.
+reset()
+start(2)
+run_jobs()
+assert said["choice"][0]["options"]==[tr("common_cancel"),tr("hs_switch_server")]
+assert host is movie and not plays
+reset()
+answer[0]=1
+start(2)
+run_jobs()
+assert calls[-2:]==[["change","2",{"version":4}],["session","2","host"]],calls
+w._hsw_moot()
+run_jobs()
+host=None
+sw.open_title=lambda *a,**kw:opened(8).session
+w._start_playback(FILM_URL,"Film",None,9001,"movie",item=FILM)
+run_jobs()
+assert w._hsw_direct.file
+reset()
+start(2)
+run_jobs()
+steps = [c for c in calls if c[0] in ("end","change","session")]
+assert steps==[["end",opened(8).session],["change","2",{"idle":True}],["session","2","host"]],calls
+assert not said["choice"] and not launched
+w._hsw_moot()
+run_jobs()
+# Watching access never gives control, even on a joined film.
+paired=replace(paired,scopes=("watch",))
+host=movie
+w._hs_play_media(paired,host)
+run_jobs()
+reset()
+start(2)
+run_jobs()
+assert not any(r[0]=="change" for r in calls)
+assert not plays and host is movie and not launched
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_follow_the_server_across_phone_stop_tv_film_episode_and_local_stop(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace

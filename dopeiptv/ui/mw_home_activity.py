@@ -61,6 +61,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_follow_context: tuple = ()
     _hs_movie_follow: tuple = ()
     _hs_movie_failed = False
+    _hs_menu_play: tuple = ()
 
     def _hs_activity_allowed(self, p: Any) -> bool:
         return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
@@ -87,7 +88,15 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if not resume and key == self._hs_account_pending:
             return False
         if resume:
+            menu = self._hs_menu_play
+            active = menu and menu[:2] == (p, self._hsw_stamp())
             self._hsw_gen += 1
+            if active:
+                self._hs_menu_play = (p, self._hsw_stamp(), *menu[2:])
+            # Refreshing a login must not drop a joined movie just because
+            # the next click came after the account cache expired.
+            if self._hs_movie_follow and self._hs_media_current():
+                self._hs_movie_follow = (p, self._hsw_stamp(), *self._hs_movie_follow[2:])
         self._hs_account_pending = key
         stamp = self._hsw_stamp()
 
@@ -661,6 +670,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
     def _hs_follow_check(self) -> None:
         """Only the chosen broadcast, never a guess based on a device name."""
         from ..core import server_link as sl
+        if self._hs_switch_pending():
+            return
         if self._hs_wait_host:
             self._hs_wait_check()
             return
@@ -720,7 +731,191 @@ class _HomeActivityMixin(_HomeControlsMixin):
         self._hs_follow_busy = True
         self._hsw_job(check, done, failed)
 
-    def _hs_switch_offer(self, plan: Any, shown: dict, normal: Callable[[], None]) -> None:
+    def _hs_switch_playback(self, plan: Any, normal: Callable[[], None]) -> bool:
+        """A selection during shared playback changes the window first.
+        Never reserve an independent connection while the window owns it."""
+        from ..core import privacy, server_link as sl, server_watch as sw
+        p = self._hs_paired()
+        if (not p or plan.join or plan.private or not (plan.live or plan.file_id)
+                or not self._hs_activity_allowed(p)):
+            return False
+        movie, live, file = self._hs_movie_follow, self._hsw_cur, self._hsw_direct
+        origin = movie[3] if movie and self._hs_media_current() else None
+        if not p.may("control"):
+            if origin and origin.media_source == plan.source:
+                if not plan.quiet:
+                    self._hsw_say(tr("hs_join_only"), False)
+                return True
+            return False
+        if not sl.watch_here(self.settings):
+            return False
+        menu = self._hs_menu_play
+        if menu and menu[:3] != (p, self._hsw_stamp(), plan.source):
+            menu = ()
+        if menu:
+            # A context-menu command can start a film on the host without
+            # playing it here. Check that very title before changing it.
+            if live and self._hsw_read_by_recording(live):
+                return False
+        elif origin:
+            if origin.media_source != plan.source or not origin.media_id:
+                return False
+        elif live and live.source == plan.source and live.follow == "host":
+            if (not self._hs_controls_allowed(live, p) or self._hsw_read_by_recording(live)
+                    or (plan.live and not live.control) or self._hs_follow_context != self._hsw_stamp()[1:]):
+                return False
+        elif (plan.live and file and file.file and not file.private and file.source == plan.source
+              and self._hs_media_current()):
+            # A file played only here uses a server session. It can hand
+            # its slot to an idle window, never take over someone else's.
+            live = None
+        else:
+            return False
+        if plan.quiet or self._hs_screen_busy:
+            return True
+
+        local = self._conn_source()
+        self._hsw_gen += 1
+        stamp = self._hsw_stamp()
+        self._hs_switch_stamp = stamp
+        if origin:
+            # Supersede in-flight follow reads but keep following the
+            # original movie if the change is cancelled or refused.
+            self._hs_movie_follow = (p, stamp, movie[2], origin)
+
+        def current() -> bool:
+            return bool(self._hsw_same(stamp) and self._hs_paired() == p and p.may("control")
+                        and self._conn_source() == local and self._hs_live_source(local) == plan.source
+                        and self._hs_activity_allowed(p) and not self._offline()
+                        and not privacy.playback_private(plan.kind, plan.key))
+
+        def finish() -> None:
+            if self._hs_switch_stamp == stamp:
+                self._hs_switch_stamp = None
+
+        def failed(_err: Any = None) -> None:
+            finish()
+            if current():
+                self._show_toast(tr("hs_screen_failed"), 5000)
+
+        def changed(ch: Any, remaining: int = 20) -> None:
+            if not current():
+                finish()
+                return
+            if ch and not ch.private and self._hs_can_join(p, ch):
+                if (plan.live and ch.follow == "host" and ch.source == plan.source
+                        and ch.stream == plan.stream):
+                    finish()
+                    self._hs_join_channel(p, ch, current, after_join="control")
+                    return
+                if (plan.file_id and ch.media_source == plan.source and ch.media_id == plan.file_id
+                        and ch.series_id == plan.series_id and ch.media == target_kind):
+                    finish()
+                    self._hs_play_media(p, ch)
+                    return
+            if not remaining:
+                failed()
+                return
+            # New playback can precede its shared DVR or movie buffer.
+            # Poll the window only. A timeout must not replay the command.
+            def retry() -> None:
+                if not current():
+                    finish()
+                    return
+                def missed(err: Any) -> None:
+                    if getattr(err, "code", "") == sl.UNREACHABLE:
+                        changed(None, remaining - 1)
+                    else:
+                        failed()
+
+                self._hsw_gate_job(lambda: sl.host_playback(p), lambda row: changed(row, remaining - 1), missed)
+            QTimer.singleShot(350, retry)
+
+        target_kind = "" if plan.live else "episode" if plan.series_id else "film"
+        target = plan.stream if plan.live else plan.file_id
+
+        def send(host: Any) -> None:
+            if not current():
+                finish()
+                return
+            self._hs_change_host(p, plan.source, target, current, changed, idle=host is None,
+                                 media=target_kind, series=plan.series_id,
+                                 version=host.version if host else 0, cancelled=finish)
+
+        def checked(host: Any, remaining: int = 8) -> None:
+            if not current():
+                finish()
+                return
+            if menu:
+                if (remaining and menu[3][0] and not menu[4]
+                        and (not host or (host.media == menu[3][0] and not host.media_id))):
+                    # The window accepted Play but has not published the
+                    # new buffer yet. Wait for its identity before acting.
+                    def reread() -> None:
+                        if current():
+                            self._hsw_gate_job(lambda: sl.host_playback(p),
+                                               lambda row: checked(row, remaining - 1), failed)
+                        else:
+                            finish()
+                    QTimer.singleShot(250, reread)
+                    return
+                if (not host or not host.version or host.private
+                        or (host.media_source or host.source) != plan.source
+                        or (host.media, host.media_id or host.stream, host.series_id) != menu[3]
+                        or (menu[4] and host.stream != menu[4])):
+                    self._hs_menu_play = ()
+                    failed()
+                    return
+            elif origin:
+                if (not host or not host.version or host.stream != origin.stream
+                        or host.media_source != plan.source or host.private):
+                    failed()
+                    return
+            elif live:
+                if (not host or not host.version or host.follow != "host"
+                        or (host.source, host.stream) != (live.source, live.stream)):
+                    failed()
+                    return
+            else:
+                if self._hsw_direct is not file:
+                    finish()
+                    return
+                if not host.window_idle:
+                    finish()
+                    self._hsw_live_gate(plan, normal, False)
+                    return
+
+                def released(ok: bool) -> None:
+                    if not ok or not current() or self._hsw_direct is not file:
+                        failed()
+                        return
+                    self._hsw_direct = None
+                    send(None)
+
+                self._hsw_gate_job(lambda: sw.end(p, file.sid, at_once=True), released, failed)
+                return
+            if ((plan.live and host.stream == target and not host.media)
+                    or (plan.file_id and host.media == target_kind and host.media_id == target
+                        and host.series_id == plan.series_id)):
+                changed(host)
+                return
+            send(host)
+
+        def check(rows: dict | None = None) -> None:
+            if not current() or (plan.live and (not rows or plan.stream not in rows)):
+                failed()
+                return
+            read = sl.host_playback if menu or origin or live else sl.activity
+            self._hsw_gate_job(lambda: read(p), checked, failed)
+
+        if plan.live:
+            self._hsw_shown(local, check)
+        else:
+            check()
+        return True
+
+    def _hs_switch_offer(self, plan: Any, shown: dict, normal: Callable[[], None], *,
+                         include_media: bool = False) -> None:
         """Only offer to retune the actual hosting window on a one-slot account.
         A holder's display name is never authority to control that window."""
         from ..core import privacy, server_link as sl, server_watch as sw
@@ -753,7 +948,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     raise sl.LinkError(sl.BAD_ANSWER)
                 if count.limit != 1:
                     return False, None
-            return True, sl.host_channel(p)
+            return True, sl.host_playback(p) if include_media else sl.host_channel(p)
 
         remember = False
 
@@ -773,13 +968,15 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if not single:
                 normal()
                 return
-            if not host or host.source != plan.source or not self._hs_match_live(p, host, shown):
+            movie = bool(include_media and host and host.media and host.version and host.media_id
+                         and host.media_source == plan.source and p.may("control") and self._hs_can_join(p, host))
+            if not movie and (not host or host.source != plan.source or not self._hs_match_live(p, host, shown)):
                 if self._hs_live_source(local) == plan.source:
                     normal()
                 else:
                     self._show_toast(tr("hsw_not_played"), 5000)
                 return
-            if host.stream == plan.stream:
+            if not movie and host.stream == plan.stream:
                 self._hs_join_channel(p, host, current)
                 return
             if not p.may("control"):
@@ -869,7 +1066,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
         if not valid():
             return
 
-        def changed(_result: Any) -> None:
+        def changed(result: Any) -> None:
+            # A successful reply may arrive before the first buffered byte.
+            # Keep the requested catalogue IDs, never a provider address.
+            buffer = result.stream if media and matches(result) else ""
+            self._hs_menu_play = (p, self._hsw_stamp(), source, (media, stream, series), buffer)
             self._show_toast(tr("hsw_h_channel", device=p.name,
                                 channel=str(selected.get("name") or selected.get("title") or stream)), 3500)
             self._hs_follow_check()
@@ -902,7 +1103,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if matches(target):
                 self._hs_stop_target(p, target, valid)
             elif stream:
-                self._hs_change_host(p, source, stream, valid, changed, media=media, series=series,
+                command = self._hsw_stamp()
+                self._hs_change_host(p, source, stream, lambda: valid() and self._hsw_same(command),
+                                     changed, media=media, series=series,
                                      version=target.version if target else 0)
 
         def read() -> None:
@@ -988,7 +1191,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     if cancelled:
                         cancelled()
                     return
-                if previous and (not old or old.source != source or old.stream != previous.stream
+                if previous and (not old or (old.media_source if old.media else old.source) != source
+                                 or old.stream != previous.stream or old.private
                                  or old.version != previous.version or not old.joinable):
                     failed(sl.LinkError(sl.CONFLICT))
                     return
@@ -1003,7 +1207,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     # The command may already have taken effect. Never send
                     # it twice. Resolve the requested broadcast by reading
                     # the window, with the usual source and profile checks.
-                    if previous and valid() and getattr(e, "code", "") == sl.UNREACHABLE:
+                    if (previous or self._hs_switch_pending()) and valid() and getattr(e, "code", "") == sl.UNREACHABLE:
                         changed(None)
                     else:
                         failed(e)
@@ -1012,7 +1216,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
                                    done, uncertain)
 
             if previous:
-                self._hsw_gate_job(lambda: sl.host_channel(p), post, failed)
+                read = sl.host_playback if previous.media else sl.host_channel
+                self._hsw_gate_job(lambda: read(p), post, failed)
             else:
                 post()
 

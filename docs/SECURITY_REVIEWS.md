@@ -2035,3 +2035,24 @@ player receives only the short-lived loopback relay address. No new
 destination, credentials, data store or logging of URLs. Tests cover
 role restrictions, rejected mixed targets, a competing viewer before
 and after window playback, file ranges, replacement and cancellation.
+
+## December 2026 - switching between provider titles and TV from desktop
+
+Reviewed the desktop playback gates, follow polling and Play on server
+menus. The desktop keeps the confirmed selection in memory for the paired
+server, profile and source. It checks control permission, privacy, the
+active account and the current window target before a switch. Live targets
+must be visible. The server still enforces the paired device's rights and
+the window version or idle condition. No new endpoint, credential, log
+field or persistent state.
+
+A missed reply triggers status reads only. The client joins the matching
+shared channel or title through the existing pinned connection. A failed
+switch cannot fall back to another provider stream. An independent file
+session may have to end before the idle window can start TV on a single
+connection. If another device starts playback in between, the idle check
+protects that playback and the released file session stays closed.
+
+Tests exercise a delayed movie after a menu command, TV double-click,
+film and episode switches, stale responses, previews, cancellation,
+lost replies, viewer restrictions and the independent file handover.
