@@ -91,7 +91,10 @@ K_ONE_CONN = "home_server_one_conn"
 #: Watch through the server: a served source's live channels through it
 #: (core/server_watch.py) - on unless turned off.
 K_WATCH = "home_server_watch"
-KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN, K_WATCH)
+#: Where Record now records while the server may record it: "server" (the
+#: default), "here" or "both" (ui/mw_rec_now_server.py) - this computer's.
+K_REC_NOW = "home_server_rec_now"
+KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN, K_WATCH, K_REC_NOW)
 DEFAULT_PORT = 3676
 #: An answer is read no further than this; the stored record neither.
 ANSWER_MAX = 4 * 1024 * 1024

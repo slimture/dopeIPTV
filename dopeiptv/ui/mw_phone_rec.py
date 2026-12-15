@@ -196,6 +196,9 @@ class _PhoneRecMixin:
         what plays first - or None; one recorded privately unnamed."""
         jobs = [j for j in getattr(getattr(self, "rec", None), "jobs", []) or []
                 if j.get("status") == "recording"]
+        # What this window records on the server (mw_rec_now_server).
+        live = getattr(self, "_rnow_live", None)
+        jobs += live() if callable(live) else []
         unnamed = self._phone_rec_private()
         if not jobs:
             return None
@@ -238,7 +241,8 @@ class _PhoneRecMixin:
         if it is None:
             return {"ok": False}
         before = {j.get("id") for j in self.rec.jobs}
-        self._record_now(it, None)
+        if self._record_now(it, None) == "server":
+            return {"ok": True}         # the server records it (mw_rec_now_server)
         new = [j for j in self.rec.jobs if j.get("id") not in before]
         if any(j.get("status") == "recording" for j in new):
             return {"ok": True}
@@ -253,6 +257,9 @@ class _PhoneRecMixin:
         """A running recording stopped, or a scheduled one cancelled - as
         the record menu and the Recordings list do."""
         jid = str(params.get("id") or "")
+        stop = getattr(self, "_rnow_stop", None)
+        if callable(stop) and stop(jid):
+            return {"ok": True}         # one this window records on the server
         j = next((k for k in self.rec.jobs if str(k.get("id")) == jid), None)
         if j is None or j.get("status") not in ("recording", "scheduled"):
             return {"ok": False}

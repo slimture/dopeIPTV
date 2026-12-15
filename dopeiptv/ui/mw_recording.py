@@ -230,7 +230,8 @@ class _RecordingMixin(_TimeshiftMixin):
         if callable(phone):
             phone()                     # which the phone names not (begun privately)
         self._rec_held_cards_settle()
-        n = self.rec.active_count()
+        live = getattr(self, "_rnow_live", None)
+        n = self.rec.active_count() + (len(live()) if callable(live) else 0)
         self.rec_indicator.setText(
             f"● REC ({n})" if n > 1 else "● REC")
         self.rec_indicator.setVisible(n > 0)
@@ -551,6 +552,16 @@ class _RecordingMixin(_TimeshiftMixin):
             m.addAction(
                 tr("rec_stop_named_since", title=j['title'], since=since),
                 lambda jid=j["id"]: self.rec.cancel(jid))
+        # What this window records on the server (mw_rec_now_server).
+        live = getattr(self, "_rnow_live", None)
+        there = live() if callable(live) else []
+        for j in there:
+            since = datetime.fromtimestamp(j["start"]).strftime("%H:%M")
+            m.addAction(
+                tr("rec_stop_named_since", title=j["title"], since=since)
+                + f" · {tr('rec_where_server')}",
+                lambda jid=j["id"]: self._rnow_stop(jid))
+        active = active + there
         if active:
             m.addSeparator()
         m.addAction(tr("rec_open_recordings"),
@@ -701,8 +712,19 @@ class _RecordingMixin(_TimeshiftMixin):
             rec_menu.addAction(
                 "■ " + tr("rec_stop_recording") + f": {j['title']}",
                 lambda jid=j["id"]: self.rec.cancel(jid))
+        # What this window records on the server (mw_rec_now_server).
+        live = getattr(self, "_rnow_live", None)
+        for j in live() if callable(live) else []:
+            active.append(j)
+            rec_menu.addAction(
+                "■ " + tr("rec_stop_recording") + f": {j['title']} · {tr('rec_where_server')}",
+                lambda jid=j["id"]: self._rnow_stop(jid))
         if active:
             rec_menu.addSeparator()
+        # Where Record now records, where the server may (mw_rec_now_server).
+        where = getattr(self, "_rnow_menu", None)
+        if callable(where):
+            where(rec_menu, it)
         rec_menu.addAction(tr("rec_record_now_until_stopped"),
                            lambda: self._record_now(it, None))
         for dur_key, mins in (("dur_30min", 30), ("dur_1h", 60),
@@ -1321,9 +1343,16 @@ class _RecordingMixin(_TimeshiftMixin):
         log.info("recording: %s while watching privately", "asked and kept" if idx == 0 else "not made")
         return idx == 0
 
-    def _record_now(self, it, minutes, title_override=None) -> None:
+    def _record_now(self, it, minutes, title_override=None, where=None) -> str | None:
+        """Record *it* from now: for *minutes*, or until stopped (None).
+        On the paired server, here or both as chosen (mw_rec_now_server;
+        *where* HERE: this computer alone) - "server" when it went there
+        alone."""
         if it.get("stream_id") is None:
-            return
+            return None
+        take = getattr(self, "_rnow_take", None)
+        if where is None and callable(take) and take(it, minutes, title_override):
+            return "server"
         if not self._within_storage_cap():
             return
         if not self._rec_private_ok():

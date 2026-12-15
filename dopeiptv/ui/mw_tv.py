@@ -1388,7 +1388,10 @@ class _TvMixin:
     def _tv_rec_job(self) -> dict | None:
         """The recording of what plays running now - the player's own
         (Record's, the record menu's, a scheduled one riding it) - or None."""
-        jobs = getattr(getattr(self, "rec", None), "jobs", None) or []
+        jobs = list(getattr(getattr(self, "rec", None), "jobs", None) or [])
+        # One this window records of it on the server (mw_rec_now_server).
+        live = getattr(self, "_rnow_live", None)
+        jobs += live() if callable(live) else []
         return next((j for j in jobs if j.get("status") == "recording" and j.get("inplayer")),
                     None)
 
@@ -1423,7 +1426,10 @@ class _TvMixin:
                                [(tr("rec_stop_recording"), "danger"), (tr("common_cancel"), "normal")])
             if idx == 0 and job.get("status") == "recording":
                 log.info("tv mode: the recording of what plays stopped from Options")
-                self.rec.cancel(job["id"])
+                if job.get("server"):
+                    self._rnow_stop(str(job["id"]))
+                else:
+                    self.rec.cancel(job["id"])
         else:
             it = self._tv_rec_item()
             if it is not None:
@@ -1448,8 +1454,10 @@ class _TvMixin:
         recording runs; hidden otherwise."""
         p = self.player
         rec = getattr(self, "rec", None)
+        live = getattr(self, "_rnow_live", None)
+        there = bool(callable(live) and live())
         on = bool(self._tv_on and self._tv_watching and p is not None and rec is not None
-                  and rec.active_count() > 0)
+                  and (rec.active_count() > 0 or there))
         mark = self._tv_rec_mark
         if mark is not None and sip.isdeleted(mark):
             mark = self._tv_rec_mark = None
