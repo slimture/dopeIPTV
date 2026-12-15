@@ -393,7 +393,7 @@ def _parser() -> argparse.ArgumentParser:
                       help="the device may not change the channel this computer's window "
                            "plays (a child's device never may)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
-    xt = sub.add_parser("xtream", help="logins for Xtream players (TiviMate, IPTV Smarters...)")
+    xt = sub.add_parser("xtream", help="logins for IPTV apps that take an Xtream login")
     xt.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
     xt.add_argument("arg", nargs="?", metavar="NAME|ID",
                     help="new: the player's name; revoke: the login's ID")

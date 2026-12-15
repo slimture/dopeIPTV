@@ -1016,7 +1016,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     share_on = ToggleSwitch(n.flag("nerd_share"))
     share_on.setAccessibleName(tr("nerd_share"))
     c.row(tr("nerd_share"), share_on, tr("nerd_share_hint"),
-          search="server share M3U XMLTV Kodi TiviMate VLC playlist guide")
+          search="server share M3U XMLTV Kodi VLC playlist guide")
     copy_m3u = QPushButton(tr("nerd_share_copy_m3u"))
     copy_epg = QPushButton(tr("nerd_share_copy_epg"))
     new_share = QPushButton(tr("nerd_share_new_address"))
@@ -1394,7 +1394,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     xtream = ToggleSwitch(n.flag(hs.K_XTREAM))
     xtream.setAccessibleName(tr("srv_xtream"))
     c.row(tr("srv_xtream"), xtream, tr("srv_xtream_hint"),
-          search="Xtream TiviMate IPTV Smarters player login player_api output")
+          search="Xtream IPTV app player login player_api output")
     metrics = ToggleSwitch(n.flag(hs.K_METRICS))
     metrics.setAccessibleName(tr("srv_metrics"))
     c.row(tr("srv_metrics"), metrics, tr("srv_metrics_hint"),

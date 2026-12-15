@@ -110,7 +110,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     tiles_row = tiles_card.widget(tiles, search=" ".join((
         tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_title"), tr("srv_iptv"),
         tr("srv_iptv_sub"), tr("srv_tile_iptv"), tr("srv_xtream"), tr("srv_tile_media"),
-        "pair code QR phone tablet TV computer TiviMate Smarters VLC Kodi Xtream login "
+        "pair code QR phone tablet TV computer IPTV app VLC Kodi Xtream login "
         "password playlist m3u Plex Jellyfin Emby HDHomeRun tuner XMLTV guide")))
     tiles_card.shown_if(tiles_row, on.isChecked)
 
@@ -188,8 +188,8 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     wg_chip.setTextFormat(Qt.TextFormat.PlainText)
     wg_chip.setVisible(False)
     guide_row = c.row(tr("guide_away_title"), guide_btn, tr("guide_away_hint"),
-                      search="phone mobile away travel outside holiday WireGuard TiviMate IPTV "
-                             "Smarters app guide QR step by step", badge=wg_chip)
+                      search="phone mobile away travel outside holiday WireGuard IPTV "
+                             "app guide QR step by step", badge=wg_chip)
     c.shown_if(guide_row, lambda: on.isChecked() and wg_core.program() is not None)
     more = FoldButton(tr("srv_away_more"))
     more_holder = QWidget()
