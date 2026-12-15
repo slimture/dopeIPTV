@@ -921,12 +921,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      guide: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M3 9.5h18M8.5 9.5V20M14.5 9.5V20\"/>",
      library: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21\"/>",
      catchup: "<path d=\"M4.2 13A8 8 0 1 0 6.6 6.3\"/><path d=\"M4 3.8v4.4h4.4\"/><path d=\"M12 8.5V12l2.6 1.8\"/>",
+     home: "<path d=\"M3.5 11 12 4l8.5 7\"/><path d=\"M5.8 9.4V20h12.4V9.4\"/><path d=\"M10 20v-5.2h4V20\"/>",
+     music: "<path d=\"M9 17.5V6.2l10.5-2.2v11.3\"/><circle cx=\"6.6\" cy=\"17.5\" r=\"2.4\"/><circle cx=\"17.1\" cy=\"15.3\" r=\"2.4\"/>",
      icloud: "<path d=\"M7.2 18.5h9.6a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7 1.4 3.4 3.4 0 0 0 .6 6.8z\"/>",
      search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
      providers: "<rect x=\"4\" y=\"4\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><rect x=\"4\" y=\"13.5\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><path d=\"M8 7.25h.01M8 16.75h.01\"/>",
      langs: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5S9.6 6 12 3.5z\"/>"} as $IC
     | "      <ul class=\"ap-does-list\">\n"
-      + ([["live", "guide", "library", "catchup", "icloud", "search", "providers", "langs"][]
+      + ([["live", "guide", "library", "catchup", "home", "music", "icloud", "search", "providers", "langs"][]
           | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("apple_does_" + .) | h)</span></li>\n"]
          | add)
       + "      </ul>\n";

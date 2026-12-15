@@ -810,6 +810,8 @@
     "apple_does_guide": "iPad と Apple TV ではグリッド表示の番組表。Siri Remote 向けに設計",
     "apple_does_library": "映画とシリーズ。プロバイダーが送るポスターと詳細つき",
     "apple_does_catchup": "見逃し配信（キャッチアップ）。プロバイダーがアーカイブを持っている場合",
+    "apple_does_home": "パソコンで動く dopeIPTV のホームサーバーのために作られています。チャンネル、映画、シリーズ、自分のファイルを、家でも外出先でも",
+    "apple_does_music": "iPhone と iPad で、ホームサーバーの音楽を。アルバム、アーティスト、曲、プレイリスト、お気に入り",
     "apple_does_icloud": "続きを見る、お気に入り、最近見たものを、ご自身の iCloud に保存してデバイス間で共有",
     "apple_does_search": "チャンネル、映画、シリーズをまとめて検索",
     "apple_does_providers": "複数のプロバイダーを並べて利用",
