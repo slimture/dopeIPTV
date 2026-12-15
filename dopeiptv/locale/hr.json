@@ -4432,6 +4432,7 @@
   "side_music_failed": "Glazbu nije bilo moguće reproducirati.",
   "side_music_volume": "Glasnoća glazbe",
   "side_music_stop": "Zaustavi glazbu",
+  "side_music_open": "Prikaži pjesmu u Glazbi",
   "setting_music_with_video": "Glazba svira dalje uz videozapis",
   "setting_music_with_video_hint": "Pjesma pokrenuta dok svira videozapis - ili videozapis pokrenut dok svira pjesma - svira uz njega, a videozapis je utišan. Uključite zvuk videozapisa da čujete oboje. Isključeno: jedno po jedno.",
   "srv_web": "Web-player",

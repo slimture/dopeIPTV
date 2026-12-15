@@ -159,6 +159,23 @@ w._sm_strip.toggled.emit()
 out["paused"] = side().paused
 w._sm_strip.toggled.emit()
 
+# 2b. The strip's cover and words open the song in Music - a click, or
+# Enter once Tab reached them; Now playing stays the video's.
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+jumps = []
+real_jump = w._mu_jump
+w._mu_jump = lambda path, queue_at=None: jumps.append((os.path.basename(path), queue_at))
+opener = w._sm_strip.opener
+QTest.mouseClick(opener, Qt.MouseButton.LeftButton)
+opener.setFocus(Qt.FocusReason.TabFocusReason)
+QTest.keyClick(opener, Qt.Key.Key_Return)
+w._mu_jump = real_jump
+out["open"] = {"jumps": jumps, "name": opener.accessibleName(),
+               "says": opener.accessibleDescription(), "tip": opener.toolTip(),
+               "tab_only": opener.focusPolicy() == Qt.FocusPolicy.TabFocus,
+               "cursor": opener.cursor().shape() == Qt.CursorShape.PointingHandCursor}
+
 # 3. Another channel: the music goes on, the channel still muted.
 opened.clear()
 w._start_playback("http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live",
@@ -274,6 +291,17 @@ out["server_let_go"] = {"relay": w._hs_relay is relay, "closed": relay.closed,
                         "last": relay.holds[-1] if relay.holds else None,
                         "muted": bool(player._muted)}
 
+# 10b. Opened for real: the Music place, on the song in its queue - the
+# video still what plays in the player.
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+music(1)
+w._sm_strip.opened.emit()
+for _ in range(5):
+    app.processEvents()
+out["opened_music"] = {"place": w._place, "showing": w._mu_showing(),
+                       "section": w._mu_section(), "player": player.current_url,
+                       "song": os.path.basename(w._sm_song_path() or "")}
+
 # 10. TV mode: one at a time - the music ends, the sound back.
 w.enter_tv_mode()
 state("tv_mode")
@@ -347,6 +375,40 @@ def test_the_mark_is_the_side_song_s_while_a_video_plays():
     finally:
         mm.sip.isdeleted = real
     assert page.view.marked is None
+
+
+def test_the_strip_opens_the_song_in_music(seen):
+    """The cover and words beside the video are one button: a click or
+    Enter opens Music on the song playing there, by its row in the queue."""
+    o = seen["open"]
+    assert o["jumps"] == [["two.mp3", 1], ["two.mp3", 1]], o
+    assert o["name"] == "Show the song in Music" and o["tip"] == o["name"]
+    assert o["says"] == "two · Band" and o["tab_only"] and o["cursor"]
+    m = seen["opened_music"]
+    assert m["place"] == "music" and m["showing"] and m["section"] == "queue", m
+    assert m["song"] == "two.mp3" and m["player"].endswith("/live/u/p/1.ts"), m
+
+
+def test_opening_the_side_song_never_moves_the_player_s_queue_index():
+    """mw_side_music's _sm_open: the song's own row in the window's queue,
+    never the player's index (a local series may hold it)."""
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.mw_side_music import _SideMusicMixin
+    jumps = []
+    fake = SimpleNamespace(
+        _track_index=7, _track_queue=[{"_path": "/m/a.mp3"}, {"_path": "/m/b.mp3"}],
+        _sm_song_path=lambda: "/m/b.mp3", _kids_never_places=lambda: set(),
+        _mu_jump=lambda path, queue_at=None: jumps.append((path, queue_at)))
+    fake._sm_queue_holding = lambda path: _SideMusicMixin._sm_queue_holding(fake, path)
+    _SideMusicMixin._sm_open(fake)
+    assert jumps == [("/m/b.mp3", 1)] and fake._track_index == 7
+    fake._sm_song_path = lambda: None
+    _SideMusicMixin._sm_open(fake)
+    fake._sm_song_path = lambda: "/m/b.mp3"
+    fake._kids_never_places = lambda: {"music"}
+    _SideMusicMixin._sm_open(fake)
+    assert jumps == [("/m/b.mp3", 1)], "nothing with no song, nor for a kids profile"
 
 
 def test_a_song_over_a_channel_plays_beside_it(seen):

@@ -4432,6 +4432,7 @@
   "side_music_failed": "无法播放音乐。",
   "side_music_volume": "音乐音量",
   "side_music_stop": "停止音乐",
+  "side_music_open": "在音乐中显示这首歌",
   "setting_music_with_video": "视频播放时音乐继续",
   "setting_music_with_video_hint": "在视频播放时开始的歌曲——或在歌曲播放时开始的视频——会在旁边一起播放，视频静音。打开视频的声音即可同时听到两者。关闭：一次只播放一个。",
   "srv_web": "网页播放器",

@@ -4432,6 +4432,7 @@
   "side_music_failed": "La musique n'a pas pu être lue.",
   "side_music_volume": "Volume de la musique",
   "side_music_stop": "Arrêter la musique",
+  "side_music_open": "Afficher le morceau dans Musique",
   "setting_music_with_video": "La musique continue à côté d'une vidéo",
   "setting_music_with_video_hint": "Un titre lancé pendant une vidéo - ou une vidéo lancée pendant un titre - joue à côté, et la vidéo est muette. Activez le son de la vidéo pour entendre les deux. Désactivé : un seul à la fois.",
   "srv_web": "Lecteur web",

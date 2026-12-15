@@ -219,6 +219,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "side_music_failed": {"en": "The music could not be played."},
     "side_music_volume": {"en": "Music volume"},
     "side_music_stop": {"en": "Stop the music"},
+    "side_music_open": {"en": "Show the song in Music"},
     "setting_music_with_video": {"en": "Music plays on beside a video"},
     "setting_music_with_video_hint": {"en": "A song started while a video plays - or a video started while a song plays - plays beside it, and the video is muted. Turn the video's sound on to hear both. Off: one at a time."},
     "set_music_cover": {"en": "Show the cover and lyrics"},

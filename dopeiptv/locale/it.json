@@ -4432,6 +4432,7 @@
   "side_music_failed": "Impossibile riprodurre la musica.",
   "side_music_volume": "Volume della musica",
   "side_music_stop": "Ferma la musica",
+  "side_music_open": "Mostra il brano in Musica",
   "setting_music_with_video": "La musica continua accanto a un video",
   "setting_music_with_video_hint": "Un brano avviato mentre è in riproduzione un video - o un video avviato mentre suona un brano - suona accanto, e il video è senza audio. Attiva l'audio del video per sentire entrambi. Disattivato: uno alla volta.",
   "srv_web": "Lettore web",

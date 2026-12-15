@@ -4432,6 +4432,7 @@
   "side_music_failed": "No se pudo reproducir la música.",
   "side_music_volume": "Volumen de la música",
   "side_music_stop": "Detener la música",
+  "side_music_open": "Mostrar la canción en Música",
   "setting_music_with_video": "La música sigue sonando junto a un vídeo",
   "setting_music_with_video_hint": "Una canción que empieza mientras suena un vídeo, o un vídeo que empieza mientras suena una canción, suena a su lado y el vídeo queda en silencio. Activa el sonido del vídeo para oír los dos. Desactivado: uno cada vez.",
   "srv_web": "Reproductor web",

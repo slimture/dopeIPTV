@@ -4432,6 +4432,7 @@
   "side_music_failed": "Không phát được nhạc.",
   "side_music_volume": "Âm lượng nhạc",
   "side_music_stop": "Dừng nhạc",
+  "side_music_open": "Hiện bài hát trong Âm nhạc",
   "setting_music_with_video": "Nhạc tiếp tục phát song song với video",
   "setting_music_with_video_hint": "Bài hát bắt đầu khi video đang phát - hoặc video bắt đầu khi bài hát đang phát - sẽ phát song song, và video bị tắt tiếng. Bật âm thanh video để nghe cả hai. Tắt: mỗi lần một thứ.",
   "srv_web": "Trình phát web",

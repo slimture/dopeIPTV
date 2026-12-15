@@ -4432,6 +4432,7 @@
   "side_music_failed": "De muziek kon niet worden afgespeeld.",
   "side_music_volume": "Muziekvolume",
   "side_music_stop": "Muziek stoppen",
+  "side_music_open": "Toon het nummer in Muziek",
   "setting_music_with_video": "Muziek speelt door naast een video",
   "setting_music_with_video_hint": "Een nummer dat start terwijl een video speelt - of een video die start terwijl een nummer speelt - speelt ernaast, en de video staat op stil. Zet het geluid van de video aan om allebei te horen. Uit: één tegelijk.",
   "srv_web": "Webspeler",

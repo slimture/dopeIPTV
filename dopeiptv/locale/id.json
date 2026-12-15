@@ -4432,6 +4432,7 @@
   "side_music_failed": "Musik tidak dapat diputar.",
   "side_music_volume": "Volume musik",
   "side_music_stop": "Hentikan musik",
+  "side_music_open": "Tampilkan lagu di Musik",
   "setting_music_with_video": "Musik terus diputar di samping video",
   "setting_music_with_video_hint": "Lagu yang dimulai saat video diputar - atau video yang dimulai saat lagu diputar - diputar di sampingnya, dan video dibisukan. Nyalakan suara video untuk mendengar keduanya. Mati: satu per satu.",
   "srv_web": "Pemutar web",

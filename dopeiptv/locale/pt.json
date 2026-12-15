@@ -4432,6 +4432,7 @@
   "side_music_failed": "Não foi possível tocar a música.",
   "side_music_volume": "Volume da música",
   "side_music_stop": "Parar a música",
+  "side_music_open": "Mostrar a faixa em Música",
   "setting_music_with_video": "A música continua ao lado de um vídeo",
   "setting_music_with_video_hint": "Uma música iniciada enquanto um vídeo toca - ou um vídeo iniciado enquanto uma música toca - toca ao lado, e o vídeo fica sem som. Ligue o som do vídeo para ouvir os dois. Desligado: um de cada vez.",
   "srv_web": "Player web",

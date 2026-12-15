@@ -4432,6 +4432,7 @@
   "side_music_failed": "Muziki haukuweza kuchezwa.",
   "side_music_volume": "Sauti ya muziki",
   "side_music_stop": "Simamisha muziki",
+  "side_music_open": "Onyesha wimbo kwenye Muziki",
   "setting_music_with_video": "Muziki unaendelea kando ya video",
   "setting_music_with_video_hint": "Wimbo unaoanzishwa video ikicheza - au video inayoanzishwa wimbo ukicheza - hucheza kando yake, na video inanyamazishwa. Washa sauti ya video kusikia vyote viwili. Imezimwa: kimoja kwa wakati.",
   "srv_web": "Kicheza wavuti",

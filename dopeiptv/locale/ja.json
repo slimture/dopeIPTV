@@ -4432,6 +4432,7 @@
   "side_music_failed": "音楽を再生できませんでした。",
   "side_music_volume": "音楽の音量",
   "side_music_stop": "音楽を停止",
+  "side_music_open": "ミュージックでこの曲を表示",
   "setting_music_with_video": "動画を再生しても音楽を流し続ける",
   "setting_music_with_video_hint": "動画の再生中に始めた曲、または曲の再生中に始めた動画は、並行して再生され、動画は消音になります。動画の音をオンにすると両方が聞こえます。オフ: 一度に一つずつ。",
   "srv_web": "ウェブプレーヤー",

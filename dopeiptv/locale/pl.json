@@ -4432,6 +4432,7 @@
   "side_music_failed": "Nie udało się odtworzyć muzyki.",
   "side_music_volume": "Głośność muzyki",
   "side_music_stop": "Zatrzymaj muzykę",
+  "side_music_open": "Pokaż utwór w Muzyce",
   "setting_music_with_video": "Muzyka gra dalej obok wideo",
   "setting_music_with_video_hint": "Utwór uruchomiony podczas odtwarzania wideo - albo wideo uruchomione podczas odtwarzania utworu - gra obok, a wideo jest wyciszone. Włącz dźwięk wideo, aby słyszeć oba. Wyłączone: jedno naraz.",
   "srv_web": "Odtwarzacz w przeglądarce",

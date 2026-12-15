@@ -4432,6 +4432,7 @@
   "side_music_failed": "Müzik çalınamadı.",
   "side_music_volume": "Müzik sesi",
   "side_music_stop": "Müziği durdur",
+  "side_music_open": "Şarkıyı Müzik'te göster",
   "setting_music_with_video": "Müzik bir videonun yanında çalmaya devam eder",
   "setting_music_with_video_hint": "Bir video oynarken başlatılan şarkı - ya da bir şarkı çalarken başlatılan video - onun yanında çalar ve videonun sesi kapanır. İkisini de duymak için videonun sesini aç. Kapalı: aynı anda bir tane.",
   "srv_web": "Web oynatıcı",

@@ -1,9 +1,11 @@
 """The strip under the video while music plays beside it, pure presentation
 (ui/mw_side_music.py fills it and hears its buttons): the song's cover - or
 a note on a tile -, its title, its artist and how far it got, previous,
-play / pause and next, its own volume, and Stop. Drawn in P's colours on
-the same calm surface as Watch together's strip; every control named for a
-screen reader; mirrored right to left by the layout."""
+play / pause and next, its own volume, and Stop. The cover and the words
+one button (`opened`): the Music place on the song, as Now playing opens
+what the player plays. Drawn in P's colours on the same calm surface as
+Watch together's strip; every control named for a screen reader; mirrored
+right to left by the layout."""
 
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QSlider, QToolBut
 from ..i18n import tr
 from ..media.control_icons import _control_icon
 from .theme import P
+from .widgets import _ClickableWidget
 
 COVER = 40
 ICON = 18
@@ -86,6 +89,7 @@ class SideMusicStrip(QWidget):
     next = pyqtSignal()
     stopped = pyqtSignal()
     volume = pyqtSignal(int)
+    opened = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, objectName="SideMusicStrip")
@@ -93,11 +97,26 @@ class SideMusicStrip(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.setAccessibleName(tr("side_music_label"))
         self.setToolTip(tr("side_music_tip"))
+        # The opener's own margins and the row's add up to the room the
+        # strip always had round its cover and words.
         row = QHBoxLayout(self)
-        row.setContentsMargins(8, 6, 8, 6)
-        row.setSpacing(8)
-        self.cover = _Cover(self)
-        row.addWidget(self.cover)
+        row.setContentsMargins(4, 4, 8, 4)
+        row.setSpacing(4)
+        # The cover and the words: one button to the song in Music - Tab
+        # reaches it, a click never leaves the keyboard's ring on it.
+        self.opener = _ClickableWidget(self)
+        self.opener.setObjectName("SideMusicOpen")
+        self.opener.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.opener.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.opener.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.opener.setToolTip(tr("side_music_open"))
+        self.opener.setAccessibleName(tr("side_music_open"))
+        self.opener.clicked.connect(self.opened.emit)
+        inner = QHBoxLayout(self.opener)
+        inner.setContentsMargins(4, 2, 4, 2)
+        inner.setSpacing(8)
+        self.cover = _Cover(self.opener)
+        inner.addWidget(self.cover)
         words = QVBoxLayout()
         words.setContentsMargins(0, 0, 0, 0)
         words.setSpacing(1)
@@ -111,21 +130,26 @@ class SideMusicStrip(QWidget):
         self.line.setMinimumWidth(40)
         self.line.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         words.addWidget(self.line)
-        row.addLayout(words, 1)
+        inner.addLayout(words, 1)
+        row.addWidget(self.opener, 1)
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(8)
+        row.addLayout(controls)
         self.prev_btn = self._button("prev", tr("music_previous"), self.previous)
         self.play_btn = self._button("pause", tr("btn_pause"), self.toggled)
         self.next_btn = self._button("next", tr("tooltip_next_song"), self.next)
         for b in (self.prev_btn, self.play_btn, self.next_btn):
-            row.addWidget(b)
+            controls.addWidget(b)
         self.vol = QSlider(Qt.Orientation.Horizontal)
         self.vol.setRange(0, 100)
         self.vol.setFixedWidth(72)
         self.vol.setAccessibleName(tr("side_music_volume"))
         self.vol.setToolTip(tr("side_music_volume"))
         self.vol.valueChanged.connect(self.volume.emit)
-        row.addWidget(self.vol)
+        controls.addWidget(self.vol)
         self.stop_btn = self._button("stop", tr("side_music_stop"), self.stopped)
-        row.addWidget(self.stop_btn)
+        controls.addWidget(self.stop_btn)
         self._paused = False
         self._words = ("", "", "")
         self.restyle()
@@ -183,6 +207,7 @@ class SideMusicStrip(QWidget):
                                         max(40, self.line.width())))
         self.title.setAccessibleName(title)
         self.line.setAccessibleName(line)
+        self.opener.setAccessibleDescription(" · ".join(x for x in (title, artist) if x))
 
     def resizeEvent(self, e) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(e)
@@ -192,8 +217,11 @@ class SideMusicStrip(QWidget):
     def restyle(self) -> None:
         if sip.isdeleted(self):
             return
+        ink = QColor(P["text"])
+        wash = f"rgba({ink.red()},{ink.green()},{ink.blue()},0.07)"
         self.setStyleSheet(
             f"QWidget#SideMusicStrip {{ background:{P['sel']}; border-radius:10px; }}"
+            f"QWidget#SideMusicOpen:hover {{ background:{wash}; border-radius:8px; }}"
             f"QToolButton {{ background:transparent; border:none; border-radius:15px; }}"
             f"QToolButton:hover {{ background:{P['hover']}; }}"
             f"QToolButton:focus {{ border:2px solid {P['accent']}; }}")

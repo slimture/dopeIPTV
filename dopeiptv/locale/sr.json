@@ -4432,6 +4432,7 @@
   "side_music_failed": "Muziku nije bilo moguće pustiti.",
   "side_music_volume": "Jačina muzike",
   "side_music_stop": "Zaustavi muziku",
+  "side_music_open": "Prikaži pesmu u Muzici",
   "setting_music_with_video": "Muzika svira dalje uz video",
   "setting_music_with_video_hint": "Pesma pokrenuta dok ide video - ili video pokrenut dok svira pesma - svira uz njega, a video je utišan. Uključite zvuk videa da čujete oboje. Isključeno: jedno po jedno.",
   "srv_web": "Veb-plejer",

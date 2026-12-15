@@ -303,9 +303,11 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             self._mu_render()
         self._mu_focus(focus, top)
 
-    def _mu_jump(self, path: str) -> None:
+    def _mu_jump(self, path: str, queue_at: int | None = None) -> None:
         """A song started in Music belongs to its album, Songs or the queue
-        - in the library it is of."""
+        - in the library it is of. *queue_at*: its row in the window's
+        queue where that is not the player's (the music beside a video,
+        mw_side_music; -1 none)."""
         self._show_place("music")
         self._mu_library_for(path)
         page, lib = self._mu_page, self._mu_lib
@@ -316,7 +318,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         if section == "queue" or album is None:
             if section != "queue":
                 self._mu_section_picked("queue")
-            self._mu_focus(f"q{self._track_index}")
+            self._mu_focus(f"q{self._track_index if queue_at is None else queue_at}")
             return
         if section == "lists" and self._mu_open and self._mu_open[0] == "list" and any(
                 t.path == path for t in self._mu_open_tracks()):

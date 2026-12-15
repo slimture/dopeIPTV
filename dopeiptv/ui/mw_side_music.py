@@ -21,6 +21,9 @@ that made the window's queue its own (a local series) leaves the side its
 own copy. The player's own previous / next and a local video's next file
 never step the music: `_local_is_playing` is False for a video beside it.
 
+The strip's cover and words open Music on the song (`_sm_open`); Now
+playing stays the video's.
+
 What stops it: its strip's Stop, the last song played, a station, a podcast
 or a song played in the player (one at a time), TV mode, another profile,
 the window closing. Nothing of it is kept - no History, no resume point -
@@ -255,6 +258,17 @@ class _SideMusicMixin:
         path = self._sm_queue[self._sm_index].get("_path")
         return str(path) if path else None
 
+    def _sm_open(self) -> None:
+        """The strip's cover and words: the Music place on the song beside
+        the video - its album, Songs or the queue -, as Now playing opens a
+        song the player plays (mw_music's _mu_jump). Now playing itself
+        stays the video's."""
+        path = self._sm_song_path()
+        if not path or "music" in self._kids_never_places():
+            return
+        _rows, at = self._sm_queue_holding(path)
+        self._mu_jump(path, queue_at=at)
+
     def _sm_mark(self) -> None:
         """The Music place marks the song beside the video, as it marks the
         player's (mw_music's _mu_mark_playing)."""
@@ -400,6 +414,7 @@ class _SideMusicMixin:
         strip.toggled.connect(self._sm_toggle)
         strip.stopped.connect(self._sm_end)
         strip.volume.connect(self._sm_set_level)
+        strip.opened.connect(self._sm_open)
         self._sm_strip = strip
         return strip
 

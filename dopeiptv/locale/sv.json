@@ -4432,6 +4432,7 @@
   "side_music_failed": "Musiken kunde inte spelas.",
   "side_music_volume": "Musikens volym",
   "side_music_stop": "Stoppa musiken",
+  "side_music_open": "Visa låten i Musik",
   "setting_music_with_video": "Musiken spelar vidare vid sidan av en video",
   "setting_music_with_video_hint": "En låt som startas medan en video spelar - eller en video som startas medan en låt spelar - spelar vid sidan av, och videon blir tyst. Slå på videons ljud så hörs båda. Av: en sak i taget.",
   "srv_web": "Webbspelare",

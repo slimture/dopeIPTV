@@ -4432,6 +4432,7 @@
   "side_music_failed": "Die Musik konnte nicht abgespielt werden.",
   "side_music_volume": "Musiklautstärke",
   "side_music_stop": "Musik stoppen",
+  "side_music_open": "Titel in Musik zeigen",
   "setting_music_with_video": "Musik läuft neben einem Video weiter",
   "setting_music_with_video_hint": "Ein Titel, der startet, während ein Video läuft - oder ein Video, das startet, während ein Titel läuft -, spielt daneben, und das Video ist stumm. Schalte den Ton des Videos ein, um beides zu hören. Aus: eins nach dem anderen.",
   "srv_web": "Web-Player",

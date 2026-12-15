@@ -4432,6 +4432,7 @@
   "side_music_failed": "음악을 재생할 수 없습니다.",
   "side_music_volume": "음악 음량",
   "side_music_stop": "음악 정지",
+  "side_music_open": "음악에서 이 곡 보기",
   "setting_music_with_video": "동영상과 함께 음악 계속 재생",
   "setting_music_with_video_hint": "동영상 재생 중 시작한 노래, 또는 노래 재생 중 시작한 동영상은 함께 재생되고 동영상은 음소거됩니다. 둘 다 들으려면 동영상 소리를 켜세요. 끄면: 한 번에 하나씩.",
   "srv_web": "웹 플레이어",
