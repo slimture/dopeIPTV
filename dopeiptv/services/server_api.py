@@ -1225,6 +1225,65 @@ class ApiServer:
         return 201, {"device_id": dev.id, "kids": dev.kids, "nonce": sp.b64(n_s),
                      "proof": sp.b64(p_s), "server": {"id": self.sid, "name": self.name}}
 
+    def admit_web(self, granted: Any) -> tuple[sd.Device, str]:
+        """A browser the person allowed to watch (services/web_asks.py), as
+        its wait takes it: its device made - kind ``browser``, ``watch``
+        alone, a kids device of the kids profile chosen - and its key, 32
+        bytes from ``secrets`` as 64 hex digits, which the caller hands that
+        browser once. Never turns reach from away on."""
+        profile = str(getattr(granted, "profile", "") or "")
+        kids = bool(getattr(granted, "kids", False))
+        if kids and self.kids_profile(profile) is None:
+            raise ApiError(410, "gone", "that kids profile is gone - ask again")
+        key = secrets.token_hex(32)
+        register_secrets(key)
+        try:
+            dev = self.store.add_browser(getattr(granted, "browser", "") or None, kids,
+                                         profile if kids else "", key)
+        except (sd.Full, ValueError) as e:
+            raise ApiError(409, "conflict", str(e)) from e
+        log.info("server: a web browser was let in to watch - %s%s", dev.name,
+                 " (kids)" if dev.kids else "")
+        self.events.publish("device.paired", {"device": _device_brief(dev)})
+        return dev, key
+
+    def web_requests(self) -> dict[str, Any]:
+        """The browsers waiting to watch in the web player (an admin's view:
+        ``GET /api/v1/web_requests``) - their code, address, time left and
+        what they say they are -, the household's kids profiles one may be
+        allowed for, and the web player's addresses. None while it is off."""
+        from .web_player import web_addresses, web_of
+        home = self.home
+        on = bool(getattr(home.config, "web", False))
+        asks = web_of(home).asks.pending() if on else []
+        return {"items": [{"code": a.code, "from": a.who, "seconds": a.left,
+                           "browser": a.browser} for a in asks],
+                "profiles": [{"id": p.id, "name": p.name} for p in self.kids_profiles()],
+                "web": web_addresses(home) if on else []}
+
+    def decide_web(self, code: Any, allow: Any, profile: Any, by: str) -> bool:
+        """An admin's answer for the browser showing *code*: allowed (for
+        kids *profile*, one of the household's, when named) or denied.
+        False when none waits with that code; ApiError for a profile that
+        is no kids profile."""
+        from .web_player import web_of
+        if not isinstance(code, str) or not isinstance(allow, bool):
+            raise ApiError(422, "invalid", "code (a browser's) and allow (true or false)",
+                           field="code")
+        pid = ""
+        if allow and profile not in (None, ""):
+            if not isinstance(profile, str) or self.kids_profile(profile) is None:
+                raise ApiError(422, "invalid", "profile: one of the household's kids profiles",
+                               field="profile")
+            pid = profile
+        if not getattr(self.home.config, "web", False):
+            return False
+        if not web_of(self.home).asks.decide(code, allow, pid):
+            return False
+        log.info("server: a browser %s to watch by %s%s", "allowed" if allow else "denied",
+                 by, " (for a kids profile)" if pid else "")
+        return True
+
     # -- what is served --------------------------------------------------------------------
     def lineup_for(self, dev: sd.Device) -> list[Any]:
         """What *dev* is served: the tuner's lineup; for a kids device the
@@ -2257,6 +2316,22 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             log.info("server: a browser %s on its page by dopeiptvctl",
                      "allowed" if allow else "denied")
             self._send(200, {"allowed": allow})
+        elif route == "web_requests":
+            # The browsers asking to watch in the web player (services/
+            # web_asks.py), allowed or denied by an admin - a paired admin
+            # computer, dopeiptvctl web.
+            self._only(method, "GET", "POST")
+            self._need(dev, "admin")
+            if method == "GET":
+                self._send(200, api.web_requests())
+                return
+            body = self._read_body() or {}
+            if not isinstance(body, dict):
+                raise ApiError(422, "invalid", "a JSON object", field="code")
+            allow = body.get("allow")
+            if not api.decide_web(body.get("code"), allow, body.get("profile"), dev.name):
+                raise ApiError(404, "not_found", "no browser waits with that code")
+            self._send(200, {"allowed": allow, "kids": bool(allow and body.get("profile"))})
         elif route == "profiles":
             self._only(method, "GET")
             self._need(dev, "admin")

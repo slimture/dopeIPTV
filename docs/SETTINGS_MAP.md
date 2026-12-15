@@ -322,6 +322,11 @@ docs/design/server-api.md, steps 2 and 3)
   step 5); under a device that watches and is no child's, May control what
   plays on the server computer - a switch, the server's own record of that
   device (`PATCH /api/v1/devices/<id>`), nothing kept on this computer
+- Browsers asking to watch (only for a pairing that may run the server,
+  while a browser asks in the web player; under Paired devices): each by
+  its code, address and what it says it is, with Allow, Allow for a child…
+  and Deny - actions, the server's answer (`/api/v1/web_requests`), nothing
+  kept anywhere
 - The server's settings (only for a pairing that may run the server; step 5,
   ui/mw_home_admin.py over core/server_admin.py): each row the server's own
   setting, kept on the server, not on this computer: tuners (server mode's `nerd_server_tuners`, 0 what the accounts
@@ -594,10 +599,12 @@ while Nerd is on, and so are the link rows that lead to them.
   when empty, kept in a backup, never synced), `nerd_server_adult` (channels for adults
   in the lineup and the shared playlist; off), `nerd_server_xtream` (the
   Xtream output for third-party players, live channels; off),
-  `nerd_server_web` (the web player at `/web/`: a web browser paired with a
-  pairing code watches there, on this computer's own networks and through
-  WireGuard; off), `nerd_server_metrics` (`/metrics` for Prometheus; off) -
-  a browser pairs with a code made where devices are paired, the players'
+  `nerd_server_web` (the web player at `/web/`: a web browser allowed when
+  it asks to watch, or paired with a pairing code, watches there, on this
+  computer's own networks and through WireGuard; off), `nerd_server_metrics`
+  (`/metrics` for Prometheus; off) - a browser asking to watch is allowed on
+  a card in the window, a paired admin computer or with `dopeiptvctl web`,
+  or pairs with a code made where devices are paired, the players'
   logins and the tokens are made on the server's page or with
   `dopeiptvctl xtream` / `metrics`, all kept in `nerd_server_devices` -, `nerd_server_open` (who uses
   the tuner without its token: nobody - the address carries it -, the

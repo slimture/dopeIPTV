@@ -5,7 +5,9 @@ Accept-Language (i18n.language_of), the signing headers of its requests
 (picture_query, picture_signed, the door's ``_fresh``), a pairing request's
 body (core/server_pair.read_request), a request's JSON body, a list's query
 (web_lists.query) and a channel's first bytes as they are read for its plan
-(web_play._ts_plan). Each says "not one" with the error it documents, or
+(web_play._ts_plan), and a browser asking to watch (services/web_asks.py:
+its User-Agent, its request and code; the asks' list as an admin computer
+and dopeiptvctl read it). Each says "not one" with the error it documents, or
 gives values of their type and in range - never another exception, a hang
 or a RecursionError."""
 from __future__ import annotations
@@ -15,12 +17,13 @@ import random
 import secrets
 import time
 
-from dopeiptv import i18n
+from dopeiptv import ctl, i18n
 from dopeiptv.core import phone_remote
+from dopeiptv.core import server_admin as sadm
 from dopeiptv.core import server_pair as sp
 from dopeiptv.services import server_api as sa
 from dopeiptv.services import server_transcode as st
-from dopeiptv.services import web_lists, web_play, web_player
+from dopeiptv.services import web_asks, web_lists, web_play, web_player
 from tests import fuzz_util as fz
 from tests import ts_gen
 
@@ -144,3 +147,63 @@ def test_fuzz_a_channel_s_first_bytes():
             assert plan.audio in ("", "aac") and (plan.video or plan.audio)
         return plan
     fz.fuzz("web-ts-plan", target, make, seeds=[(GEN, 1), (b"", 2), (b"\x47" * 4000, 3)])
+
+
+# -- a browser asking to watch -------------------------------------------------------------------
+
+UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+LABELS = {n for _k, n in web_asks.BROWSERS} | {n for _k, n in web_asks.SYSTEMS}
+
+
+def test_fuzz_what_a_browser_says_it_is():
+    def target(agent: str) -> str:
+        got = web_asks.browser_label(agent)
+        assert all(part in LABELS for part in got.split(" · ") if got), got
+        return got
+    fz.fuzz("web-agent", target,
+            lambda rng: fz.mutate_text(rng, UA, tokens=("Chrome/", "Edg/", "Tizen", "\x00",
+                                                        "\u202e", "·", "<b>")),
+            seeds=[UA, "", "x" * 100_000, "Firefox/" * 5000])
+
+
+def test_fuzz_a_waiting_browser_s_request_and_an_answer_s_code():
+    """What a browser sends as its request and what an admin sends as a
+    code: a Look of a known state, a yes or no - never another's grant."""
+    asks = web_asks.WebAsks()
+    mine, code = asks.ask("192.168.1.20", UA)
+
+    def target(arg: tuple) -> object:
+        request, who, code_, profile = arg
+        look = asks.wait(request, who)
+        assert look.state in (web_asks.WAITING, web_asks.DENIED, web_asks.GONE,
+                              web_asks.ALLOWED)
+        assert look.granted is None or (request == mine and who == "192.168.1.20")
+        assert asks.cancel(request, who) in (True, False)
+        assert asks.decide(code_, False, profile) in (True, False)
+        return look
+
+    def make(rng: random.Random) -> tuple:
+        request = fz.mutate_text(rng, mine, tokens=("-", "_", "=", "\x00", "A" * 40))
+        who = rng.choice(("192.168.1.20", "192.168.1.21", "", "::1"))
+        return (request if rng.random() < 0.9 else fz.odd_value(rng), who,
+                fz.mutate_text(rng, code) if rng.random() < 0.9 else fz.odd_value(rng),
+                rng.choice(("", "k1d5a0b1", "../x", "a" * 70)))
+    fz.fuzz("web-ask", target, make, seeds=[("", "", "", ""), (None, "x", None, "")])
+
+
+def test_fuzz_the_asks_as_an_admin_computer_and_dopeiptvctl_read_them():
+    good = {"items": [{"code": "7K3F", "from": "192.168.1.20", "seconds": 90,
+                       "browser": "Firefox · Linux"}],
+            "profiles": [{"id": "k1d5a0b1", "name": "Lisa"}],
+            "web": ["http://192.168.1.20:3675/web/"]}
+
+    def target(doc: object) -> tuple:
+        got = sadm.read_web_asks(doc)
+        assert len(got.items) <= sadm.ASKS_MAX and len(got.profiles) <= sadm.PROFILES_MAX
+        for a in got.items:
+            assert 0 <= a.seconds <= 3600 and isinstance(a.browser, str)
+        rows = ctl.web_requests(doc)
+        assert len(rows) <= 8 and all(isinstance(x, str) for r in rows for x in r)
+        return got, rows
+    fz.fuzz("web-asks-read", target, lambda rng: fz.mutate_json(rng, good),
+            seeds=[good, None, [], {"items": [good] * 50}])

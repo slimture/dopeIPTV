@@ -49,6 +49,20 @@ tuners are chosen, as on Nerd > Remote and automation in the app. The page's
 own token (`nerd_server_admin_token` in the settings) still opens it typed
 or bookmarked; neither it nor a code is ever in the log.
 
+The web player, once turned on among the server's outputs, is at
+`http://<the server's address>:3675/web/`. A browser there chooses **Ask to
+watch** and shows a short code; allow it on the computer the container runs
+on with:
+
+```sh
+docker exec -it dopeiptv dopeiptvctl web
+```
+
+It asks y/N for each browser that waits, by its address and its code
+(`--profile NAME` lets it watch as that kids profile). The browser's key is
+handed to it once, over the home network's plain http; a pairing code typed
+under *Have a pairing code?* never sends it.
+
 A container has no window to add a source in. A source comes from a terminal
 in the container, in one of two ways, and neither sends a login over the
 network in the clear:

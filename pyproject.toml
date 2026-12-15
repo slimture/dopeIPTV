@@ -359,6 +359,7 @@ files = [
     "dopeiptv/services/server_art.py",
     "dopeiptv/services/server_transcode.py",
     "dopeiptv/services/web_player.py",
+    "dopeiptv/services/web_asks.py",
     "dopeiptv/services/web_play.py",
     "dopeiptv/services/web_lists.py",
     "dopeiptv/services/server_subtitles.py",

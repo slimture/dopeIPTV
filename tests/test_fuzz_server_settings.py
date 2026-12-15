@@ -118,6 +118,7 @@ SETTINGS = {
          "value": ["192.168.1.30"], "max_items": 32},
         {"key": "metrics", "group": "outputs", "type": "boolean", "value": False},
         {"key": "xtream", "group": "outputs", "type": "boolean", "value": True},
+        {"key": "web", "group": "outputs", "type": "boolean", "value": False},
         {"key": "name", "group": "system", "type": "text", "value": "dopeIPTV",
          "read_only": True},
         {"key": "port", "group": "system", "type": "integer", "value": 5004, "min": 1024,

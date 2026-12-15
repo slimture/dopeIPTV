@@ -299,8 +299,9 @@ synced: sync denies `nerd_`; never in a backup):
   characters, control characters removed, always shown as plain text.
 - `kind`: `desktop`, `phone`, `tablet`, `apple-tv`, `android-tv`, `web`,
   `cli`, `xtream`, `metrics`, `browser`, `other`. `browser` is only ever
-  made by the web player's own pairing (22.2): a device that names it
-  pairing over the API is kept as `other`.
+  made by the web player - a browser allowed to watch (22.2) or paired
+  with a code there (22.3): a device that names it pairing over the API is
+  kept as `other`.
 - `seen`: the **day** it last asked, nothing finer, and no address.
 
 ### 6.2 The token
@@ -3477,7 +3478,8 @@ rows a request (`size`, `*Count`; `offset`, `*Offset`).
 
 The home server watched in a web browser, at `/web/` on server mode's own
 port (3675) - issue #28, decision 8. *Built:* `services/web_player.py` (the
-door, pairing, the signed requests, the pictures), `services/web_play.py`
+door, pairing, the signed requests, the pictures), `services/web_asks.py`
+(a browser asking to watch), `services/web_play.py`
 (what a browser plays), `services/web_lists.py` (what it lists),
 `core/web_page.py` with `core/web_page_js.py` and `core/web_page_hls.py`
 (the page).
@@ -3497,17 +3499,67 @@ door, pairing, the signed requests, the pictures), `services/web_play.py`
   page's public name; a web page of another site refused (Fetch Metadata,
   an Origin not the server's own) - both 403, before anything is counted.
 - `home_gate.front`'s budgets: the page's requests, the media and pictures,
-  and pairing each a bucket per address and one for every address together
-  (`RATE`, `MEDIA_RATE`, `PAIR_RATE`; 429); the lock-out after wrong tries is
+  and pairing and asking to watch each a bucket per address and one for
+  every address together (`RATE`, `MEDIA_RATE`, `PAIR_RATE`; 429); the
+  lock-out after wrong tries is
   the one the server's other doors share - a wrong pairing proof, a wrong
   signature, a wrong play key or a signed picture address that is wrong in
   time each count as a wrong token, never this computer's.
 
-### 22.2 Pairing a browser
+### 22.2 A browser asks to watch
 
-A browser is a paired device, made with the same live code a device would
-use (7.1) - typed on the page, which the person opens from the link shown
-beside the code where devices are added. The page asks `GET
+The first thing the page offers a browser that is not paired is **Ask to
+watch** - nothing to type on a TV. It is let in the way the server's page
+lets a browser in (`home_server.PageKeys`), and the person decides where
+the server is run:
+
+1. `POST /web/api/ask` (no body; the pairing budget) answers `{"request",
+   "code", "seconds"}`: a request of 24 bytes from `secrets` (32 characters
+   of base64url) the browser holds, and a short code it shows large -
+   `CODE_LEN` (4) characters of `CODE_ALPHABET`, no look-alikes. The code
+   lives `ASK_S` (120 s); at most `ASKS_MAX` (4) wait at once (503 with
+   `Retry-After` past them; this computer's own browser never kept out),
+   one per address - a new ask from an address puts its last one away. The
+   server keeps the request's SHA-256 alone, in memory alone; neither it nor
+   the code is logged.
+2. The person is asked, never the browser's own word: the server's window
+   (a decision card naming the browser's address; its *Review…* asks
+   "Let the browser showing 7K3F watch?" with what its User-Agent says it
+   is - a name from the server's own short list, said as unproven -, Deny
+   the default and Escape's, Allow, and *Allow for a child…* while the
+   household has kids profiles; never in a kids profile), a paired admin
+   computer (`GET /api/v1/web_requests` lists `{"items": [{"code", "from",
+   "seconds", "browser"}], "profiles": [{"id", "name"}], "web": [the web
+   player's addresses]}`; `POST` `{"code", "allow", "profile"?}` answers
+   `{"allowed", "kids"}`, 404 for no ask with that code, 422 for a profile
+   that is no kids profile; `admin` scope alone), or `dopeiptvctl web`
+   (`--profile NAME` for a child): each waiting browser by its address and
+   code, allowed on `y` alone. A server without a window says in its log
+   that a browser asks, and the command that answers it.
+3. The page looks again every 2 s: `GET /web/api/wait` with the request in
+   `X-Dopeiptv-Request`, from the address it asked from alone (another
+   address's look is a 410 and leaves the ask be). Waiting: `{"state":
+   "waiting", "seconds"}`; denied: `{"state": "denied"}`, once; run out,
+   cancelled, never made: 410 `{"state": "gone"}`. Allowed - once, the ask
+   then gone -: the device is made at that moment (`ApiServer.admit_web`;
+   a browser that never comes back for it leaves no device) and the answer,
+   `no-store`, hands its key over: `{"state": "allowed", "device_id",
+   "key", "kids", "server"}`. The key is 32 bytes from `secrets`, 64 hex
+   digits, kept and used as a paired browser's `K_web` (22.4).
+   `POST /web/api/cancel` with the same header takes the ask back.
+
+The device is the same as a paired browser's: kind `browser`, `watch`
+alone, a kids device of the kids profile chosen; named by what its
+User-Agent says ("Firefox · Linux"), else *Web browser*. Allowed over plain
+http, its key crosses the home network once, in that answer (22.7); the
+pairing code's way (22.3) never sends it.
+
+### 22.3 Pairing a browser with a code
+
+The page's second way, under *Have a pairing code?*: a browser is a paired
+device, made with the same live code a device would use (7.1) - typed on
+the page, which the person opens from the link shown beside the code where
+devices are added. The page asks `GET
 /web/api/hello` (the server's name, `sid`, the rounds; nothing secret) and
 works out the keys as a device does (7.2: PBKDF2-HMAC-SHA256 and HKDF, in
 plain script - a browser's own crypto is there only over https). A browser
@@ -3536,9 +3588,10 @@ Browsers are listed and removed where the server's devices are: removed,
 its next request - a list, a picture, a segment - is refused and its plays
 end. The page's *Forget this browser* removes its own device.
 
-### 22.3 Signed requests
+### 22.4 Signed requests
 
-Every request under `/web/api/` but `hello` and `pair` is signed as the
+Every request under `/web/api/` but `hello`, `pair`, `ask`, `wait` and
+`cancel` is signed as the
 phone remote's are (`core/phone_remote.check_signed`): HMAC-SHA256 under
 `K_web` of the method, the address as sent, the time, a nonce and the body,
 in `X-Remote-Time`, `X-Remote-Nonce` and `X-Remote-Sign`, the device in
@@ -3550,15 +3603,16 @@ signed until a quarter of an hour on.
 
 | Route | What it answers |
 |---|---|
-| `GET /web/` | the page (22.5) |
-| `GET /web/api/hello`, `POST /web/api/pair` | 22.2, unsigned |
+| `GET /web/` | the page (22.6) |
+| `POST /web/api/ask`, `GET /web/api/wait`, `POST /web/api/cancel` | 22.2, unsigned |
+| `GET /web/api/hello`, `POST /web/api/pair` | 22.3, unsigned |
 | `GET /web/api/info` | the server's name, the device, the sections it may see |
 | `GET /web/api/channels`, `now` | the device's lineup a page at a time, what is on (a kids device its kids profile's) |
 | `GET /web/api/sources`, `films`, `series`, `films/<source>/<id>`, `series/<source>/<id>` | the served sources' films and series (9.5) |
 | `GET /web/api/files`, `files/item/<id>`, `files/series/<id>` | the shared folders (19; a kids device the folders for kids) |
 | `GET /web/api/recordings` | the recordings (never a kids device's) |
 | `GET /web/api/viewers`, `POST /web/api/viewer` | who is watching (9.6) |
-| `POST /web/api/play`, `keep`, `stop` | a play begun, kept, ended (22.4) |
+| `POST /web/api/play`, `keep`, `stop` | a play begun, kept, ended (22.5) |
 | `POST /web/api/forget` | the browser's own device removed |
 | `GET /web/pic/<device>/…` | a logo, a poster, a file's picture, signed |
 | `GET /web/media/<play>/<key>/<name>` | a play's file, playlist or segment |
@@ -3568,7 +3622,7 @@ sees what any device of its kind and profile sees; every picture's API
 address in it is turned into the web player's own. Music is left out on
 purpose: the page is for watching.
 
-### 22.4 Playing
+### 22.5 Playing
 
 Nothing here opens a connection to a provider of its own:
 
@@ -3608,7 +3662,7 @@ copying H.264, 5.6 s making MPEG-2 into H.264; the master says
 `CODECS="avc1.64001f,mp4a.40.2"`. In Chromium a live MPEG-2 channel showed
 its first picture after about 6 s through the MSE player.
 
-### 22.5 The page
+### 22.6 The page
 
 One answer: HTML, CSS and script, nothing from anywhere else, with a
 Content-Security-Policy of its own script's and style's hashes, pictures and
@@ -3620,13 +3674,22 @@ TV, Movies, Series, My files, Recordings, each only when the device may see
 it and the server has it -, a list or a grid of posters, a filter, and the
 browser's own `<video controls>`.
 
-### 22.6 What it does not protect
+### 22.7 What it does not protect
 
 - Plain http: someone who reads the home network's traffic sees what plays
   and the lists, and could play a play's segments while it lasts; they
   cannot sign a request or make a pairing of their own (the code never
   crosses the network, nor `K_web`). A self-made certificate would bring a
   browser's warning that proves nothing to the person (13.3).
+- A browser allowed to watch (22.2) is handed its key over that plain
+  http, once: someone reading the home network's traffic at that very
+  moment can take it and watch as that browser - what the server's page's
+  session has as well. The person sees the browser in the server's
+  devices and removes it there. The pairing code's way (22.3) never sends
+  the key; a household that cares picks it.
+- Who asks is told by its address and the code it shows, nothing more:
+  what its User-Agent says it is any browser can say. Allow only a browser
+  that is yours and shows that code; an ask is never answered by itself.
 - The browser's key is in its localStorage, readable by anything that runs
   in the page's origin - only the page's own script runs there (its CSP) -
   and by whoever has the browser's profile.

@@ -17,9 +17,17 @@ per address and one for every address together - ``Web``). The paired
 API (services/server_api.py) must be on: its devices and pairing are the
 web player's.
 
-**A browser is let in as a device is**: the person makes a pairing code
-where devices are added (the app, the server's page, dopeiptvctl), opens
-``/web/`` and types it. The page works out the keys from the code
+**A browser asks to watch** (services/web_asks.py), as the server's page
+lets a browser in: *Ask to watch* shows a short code, and the person allows
+the browser that shows it where the server is run - its window, a paired
+admin computer, ``dopeiptvctl web`` - for a grown-up or a child, never by
+itself. Allowed, the browser's next look (``GET /web/api/wait``, from the
+address that asked) makes its device (``ApiServer.admit_web``) and hands it
+its key once, in that answer - over plain http (docs/SECURITY.md).
+
+**Or it is paired as a device is**, the second way: the person makes a
+pairing code where devices are added (the app, the server's page,
+dopeiptvctl), opens ``/web/`` and types it. The page works out the keys from the code
 (core/server_pair: PBKDF2 and HKDF, in plain script - the browser's own
 crypto is there only over https), proves it knows it over ``F_WEB``
 (``POST /web/api/pair``, ``ApiServer.pair_web``) and checks the server's
@@ -58,12 +66,19 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ..core import home_gate
+from ..core.log import log
 
 #: The web player's own paths.
 ROOT = "/web"
 API = ROOT + "/api/"
 PAIR = API + "pair"
 HELLO = API + "hello"
+ASK = API + "ask"
+WAIT = API + "wait"
+CANCEL = API + "cancel"
+#: The header an asking browser names its ask by (home_server's own: a
+#: header of its own, which a page of another site cannot send).
+REQUEST_HEADER = "X-Dopeiptv-Request"
 MEDIA = ROOT + "/media/"
 PICTURE = ROOT + "/pic/"
 #: The header naming the browser's device on a signed request.
@@ -107,6 +122,9 @@ class Web:
                                            total_burst=MEDIA_TOTAL_BURST, spare=spare)
         self.pairing = home_gate.RateLimiter(rate=PAIR_RATE, burst=PAIR_BURST)
         from ..core.phone_remote import Nonces
+        from .web_asks import WebAsks
+        #: The browsers asking to watch (services/web_asks.py).
+        self.asks = WebAsks()
         self.nonces = Nonces()
         self._lock = threading.Lock()
         self._pages: dict[tuple, tuple[bytes, str]] = {}
@@ -131,7 +149,21 @@ def web_of(server: Any) -> Web:
         got = getattr(server, "_web_player", None)
         if not isinstance(got, Web):
             got = server._web_player = Web()
+            got.asks.on_ask = lambda who, browser: _heard(server, who, browser)
         return got
+
+
+def _heard(server: Any, who: str, browser: str) -> None:
+    """(the server's thread) A browser asks to watch: the host's window asks
+    the person (``on_web_ask``); a server without one says it in the log -
+    never its code."""
+    tell = getattr(server, "on_web_ask", None)
+    if callable(tell):
+        tell(who, browser)
+        return
+    from .home_server import ctl_command
+    log.info("web player: a browser at %s asks to watch - allowed in dopeIPTV's window, on a "
+             "computer that runs the server, or with: %s", who, ctl_command("web"))
 
 
 def admits(server: Any, handler: Any) -> Any:
@@ -140,6 +172,17 @@ def admits(server: Any, handler: Any) -> Any:
     def judge(who: str, own: str) -> bool:
         return home_gate.from_away(handler) or bool(server.local.allows(who, own))
     return judge
+
+
+def web_addresses(home: Any) -> list[str]:
+    """The web player's addresses: on the home network first (this
+    computer's address there), then this computer's own loopback."""
+    from ..core.remote_api import lan_addresses
+    port = int(home.port)
+    hosts = [] if home_gate.this_computer(str(getattr(home, "bind", "0.0.0.0"))) \
+        else list(lan_addresses())
+    hosts.append("127.0.0.1")
+    return [f"http://{f'[{h}]' if ':' in h else h}:{port}{ROOT}/" for h in hosts]
 
 
 def wanted(path: str) -> bool:
@@ -160,7 +203,7 @@ def serve(h: Any, server: Any, method: str, who: str) -> None:
         web = web_of(server)
         host = h.headers.get("Host")
         bucket = (web.media if path.startswith((MEDIA, PICTURE))
-                  else web.pairing if path == PAIR else web.rate)
+                  else web.pairing if path in (PAIR, ASK) else web.rate)
         said = home_gate.front(who, home_gate.own_address(h), host, server.limiter, bucket,
                                admits=admits(server, h),
                                foreign=home_gate.cross_site(h.headers, host))
@@ -191,6 +234,9 @@ def serve(h: Any, server: Any, method: str, who: str) -> None:
             return
         if path == HELLO and method == "GET":
             _hello(h, api)
+            return
+        if path in (ASK, WAIT, CANCEL):
+            _asking(h, server, api, web, method, path, who)
             return
         if path == PAIR:
             if method != "POST":
@@ -261,6 +307,46 @@ def signed_device(h: Any, server: Any, web: Web, method: str, who: str, body: by
         raise Refused(401, "this browser is not paired with the server",
                       {"X-Remote-Now": str(int(time.time() * 1000))})
     return dev
+
+
+def _asking(h: Any, server: Any, api: Any, web: Web, method: str, path: str,
+            who: str) -> None:
+    """``POST /web/api/ask``, ``GET /web/api/wait``, ``POST
+    /web/api/cancel``: a browser that is not paired asks to watch, looks
+    again, takes its ask back (services/web_asks.py)."""
+    from . import web_asks as wa
+    from .home_server import ASK_S
+    if path == ASK:
+        if method != "POST":
+            raise Refused(405, "use POST", {"Allow": "POST"})
+        got = web.asks.ask(who, h.headers.get("User-Agent") or "",
+                           here=home_gate.this_computer(who))
+        if got is None:
+            raise Refused(503, "too many browsers are asking - try again in a minute",
+                          {"Retry-After": "60"})
+        _answer(h, 200, {"request": got[0], "code": got[1], "seconds": int(ASK_S)})
+        return
+    request = (h.headers.get(REQUEST_HEADER) or "").strip()
+    if path == CANCEL:
+        if method != "POST":
+            raise Refused(405, "use POST", {"Allow": "POST"})
+        _answer(h, 200, {"cancelled": web.asks.cancel(request, who)})
+        return
+    if method not in ("GET", "HEAD"):
+        raise Refused(405, "use GET", {"Allow": "GET"})
+    look = web.asks.wait(request, who)
+    if look.state == wa.WAITING:
+        _answer(h, 200, {"state": wa.WAITING, "seconds": look.left})
+    elif look.state == wa.DENIED:
+        _answer(h, 200, {"state": wa.DENIED})
+    elif look.granted is None:
+        _answer(h, 410, {"state": wa.GONE})
+    else:
+        dev, key = api.admit_web(look.granted)
+        # In this answer alone (no-store), once: the page keeps it in the
+        # browser's localStorage and signs with it as a paired one does.
+        _answer(h, 200, {"state": wa.ALLOWED, "device_id": dev.id, "key": key,
+                         "kids": dev.kids, "server": {"id": api.sid, "name": api.name}})
 
 
 def _hello(h: Any, api: Any) -> None:

@@ -5,7 +5,9 @@ and 17: the code, and its QR drawn in the terminal - 7.3), ``xtream`` and ``metr
 a player's Xtream login, a token for Prometheus - its secret printed once,
 as it is made), ``events`` (the event stream followed, a line an event) and
 ``page``: a browser that asks to open the server's page, shown
-by the code it shows and allowed on y alone; ``--demo-folder DIR`` speaks
+by the code it shows and allowed on y alone; ``web`` the same for a browser
+that asks to watch in the web player (``--profile NAME``: for a child, as
+that kids profile); ``--demo-folder DIR`` speaks
 to the throwaway demo server (``dopeiptv --server --demo``) whose folder
 that is. Installed beside ``dopeiptv`` as a command of its own, and run by
 the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
@@ -393,6 +395,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="the device may not change the channel this computer's window "
                            "plays (a child's device never may)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
+    web = sub.add_parser("web", help="allow a browser that asks to watch in the web player")
+    web.add_argument("--profile", metavar="NAME",
+                     help="for a child: the kids profile the browser watches as (its name)")
     xt = sub.add_parser("xtream", help="logins for IPTV apps that take an Xtream login")
     xt.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
     xt.add_argument("arg", nargs="?", metavar="NAME|ID",
@@ -491,6 +496,13 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
                                  indent=2) + "\n")
         else:
             return run_page(cred, out, inp)
+    elif args.command == "web":
+        if args.json:
+            out.write(json.dumps(_ok(*call(cred, "GET", "/api/v1/web_requests"), 200),
+                                 indent=2) + "\n")
+        else:
+            kid = _kids_profile(cred, args.profile) if args.profile else None
+            return run_web(cred, out, inp, kid)
     elif args.command in ("xtream", "metrics"):
         return run_logins(args, cred, out)
     elif args.command == "events":
@@ -736,6 +748,84 @@ def run_page(cred: Credential, out: IO[str], inp: IO[str] | None,
         _ok(status, answer, 200)
         out.write("Allowed: that browser opens the server's page now.\n" if allow
                   else "Denied: that browser opens nothing.\n")
+    return 0
+
+
+_WEB = re.compile(r"http://[0-9A-Fa-f.:\[\]]{3,47}:[0-9]{1,5}/web/")
+#: What a browser says it is, as the server names it (services/web_asks.
+#: browser_label): its own list's words alone.
+_LABEL = re.compile(r"[A-Za-z0-9 .\u00b7-]{1,40}")
+
+
+def web_requests(doc: Any) -> list[tuple[str, str, str]]:
+    """(code, address, what it says it is) of each browser an answer says
+    asks to watch - only a code of the page's own form, at most 8, the
+    address printable, a label of the server's own form or none."""
+    out = []
+    for r in _rows(_dict(doc).get("items"))[:8]:
+        code, who, said = r.get("code"), r.get("from"), r.get("browser")
+        if isinstance(code, str) and _CODE.fullmatch(code):
+            label = said if isinstance(said, str) and _LABEL.fullmatch(said) else ""
+            out.append((code, _plain(who[:64]) if isinstance(who, str) else "?", label))
+    return out
+
+
+def run_web(cred: Credential, out: IO[str], inp: IO[str] | None,
+            kid: tuple[str, str] | None = None, clock: Any = None, sleep: Any = None) -> int:
+    """``dopeiptvctl web``: the browsers asking to watch in the web player,
+    each asked about here - allowed only on y (No by default, and when no
+    answer can be read); *kid* (id, name): allowed for that kids profile.
+    With none waiting, the web player's address, and a wait for one to ask
+    (PAGE_WAIT_S)."""
+    import time
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    doc = _ok(*call(cred, "GET", "/api/v1/web_requests"), 200)
+    waiting = web_requests(doc)
+    if not waiting:
+        given = _dict(doc).get("web")
+        where = [x for x in (given[:8] if isinstance(given, list) else [])
+                 if isinstance(x, str) and _WEB.fullmatch(x)]
+        if not where:
+            raise CtlError("The web player is off: turn it on among the server's outputs "
+                           "first.", 1)
+        out.write("No browser asks to watch. Open the web player in a browser on the home "
+                  "network and choose Ask to watch - it shows a code:\n")
+        for w in where:
+            out.write(f"  {w}\n")
+        out.write("Waiting for it for 2 minutes (Ctrl+C to stop)...\n")
+        out.flush()
+        end = clock() + PAGE_WAIT_S
+        while not waiting and clock() < end:
+            sleep(PAGE_LOOK_S)
+            waiting = web_requests(_ok(*call(cred, "GET", "/api/v1/web_requests"), 200))
+        if not waiting:
+            raise CtlError("No browser asked within 2 minutes.", 1)
+    for code, who, said in waiting:
+        where_ = "localhost (127.0.0.1)" if who in ("127.0.0.1", "::1") else who
+        says = f" - it says it is {said}, which any browser can say" if said else ""
+        whom = f" for {_plain(kid[1])}" if kid else ""
+        out.write(f"Allow the browser at {where_} that shows {code} to watch{whom}{says}? "
+                  "[y/N] ")
+        out.flush()
+        try:
+            line = inp.readline(64) if inp is not None else ""
+        except (OSError, ValueError):
+            line = ""
+        allow = str(line).strip().lower() in ("y", "yes")
+        body: dict[str, Any] = {"code": code, "allow": allow}
+        if allow and kid:
+            body["profile"] = kid[0]
+        status, answer = call(cred, "POST", "/api/v1/web_requests", body)
+        if status == 404:
+            out.write("Its code ran out meanwhile - nothing allowed.\n")
+            continue
+        _ok(status, answer, 200)
+        if not allow:
+            out.write("Denied: that browser opens nothing.\n")
+        elif kid:
+            out.write(f"Allowed: that browser watches now, as {_plain(kid[1])}.\n")
+        else:
+            out.write("Allowed: that browser watches now.\n")
     return 0
 
 
