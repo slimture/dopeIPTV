@@ -573,6 +573,8 @@ OWN_PROGRAMS = {
     "__init__.py": (None, "git describe in a checkout"),
     "core/_alloc.py": (None, "the app itself again, with another allocator"),
     "core/desktop_entry.py": (None, "the desktop's own tools for the app's menu entry"),
+    "core/dvb_tuner.py": (None, "dvbv5-scan and dvbv5-zap on this computer's own DVB tuner - "
+                                "no address, nothing on the network"),
     "core/host_libs.py": (None, "ldconfig and ldd on this computer's own libmpv"),
     "core/macupdate.py": (None, "hdiutil and codesign on the update already downloaded"),
     "core/nerd.py": (None, "the system's own network tools, read for the VPN guard"),

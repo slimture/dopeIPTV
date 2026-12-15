@@ -386,6 +386,10 @@ class _OnboardingMixin:
         attempt, self._wtry = self._wtry, None
         if attempt is not None:
             attempt["stop"].set()
+            # A DVB tuner's channel search ends with it (providers/dvb.py).
+            stop = getattr(attempt["client"], "stop_scan", None)
+            if callable(stop):
+                stop()
             log.info("welcome: the try was stopped")
 
     def _wizard_explore(self) -> None:

@@ -52,8 +52,8 @@ from ..i18n import LANGUAGES, tr
 from . import file_pick
 from . import a11y, theme
 from .box_finder import (
-    BOX_KINDS, LOGIN_KINDS, MEDIA_KINDS, PIN_KINDS, PLACEHOLDERS, SHORT_NAMES, FindOnNetwork,
-    KIND_LABELS,
+    BOX_KINDS, LOGIN_KINDS, MEDIA_KINDS, PIN_KINDS, PLACEHOLDERS, SHORT_NAMES, TUNER_KIND,
+    FindOnNetwork, KIND_LABELS,
 )
 from .dialogs import KindOwnFields, PlaylistDialog, stalker_available
 from .media_signin import MediaSignIn
@@ -73,7 +73,9 @@ def family_kinds(family: str) -> tuple[str, ...]:
     if family == MEDIA:
         return MEDIA_KINDS
     if family == BOX:
-        return BOX_KINDS
+        # A DVB tuner of this computer's own, where there is one (Linux).
+        from .dvb_fields import offered
+        return BOX_KINDS + ((TUNER_KIND,) if offered() else ())
     if family == IPTV:
         return ("xtream", "m3u", "stalker") if stalker_available() else ("xtream", "m3u")
     return ()
@@ -632,6 +634,11 @@ class WelcomeOverlay(QWidget):
         self._lbl_mac = QLabel(tr("playlist_mac"))
         form.addRow(self._lbl_kind, self._conn_kind)
         form.addRow(self._lbl_server, server_row)
+        # A DVB tuner of this computer's own: its tuner, reception, region.
+        from .dvb_fields import DvbFields
+        self._dvb = DvbFields(parent=page)
+        self._dvb.setVisible(False)
+        form.addRow(self._dvb)
         # For a box on the home network and a media server.
         self._finder = FindOnNetwork(page)
         self._finder.picked.connect(self._box_found)
@@ -868,6 +875,8 @@ class WelcomeOverlay(QWidget):
             return tr("onb_head_m3u")
         if kind == "stalker":
             return tr("onb_head_stalker")
+        if kind == TUNER_KIND:
+            return tr("playlist_kind_dvb")
         name = SHORT_NAMES.get(kind, kind)
         return tr("onb_head_media", name=name) if kind in MEDIA_KINDS else tr("onb_head_box", name=name)
 
@@ -889,6 +898,8 @@ class WelcomeOverlay(QWidget):
             self._extra, self._extra_kind = {}, ""
         m3u, stalker = kind == "m3u", kind == "stalker"
         box = kind in BOX_KINDS
+        tuner = kind == TUNER_KIND
+        self._dvb.setVisible(tuner)
         media = kind in MEDIA_KINDS
         self._c_title.setText(self._heading(kind))
         tip = self._tip(kind)
@@ -910,10 +921,10 @@ class WelcomeOverlay(QWidget):
             else "http://portal.example.com/c/" if stalker
             else PLACEHOLDERS.get(kind, "http://server:port"))
         for w in (self._lbl_server, self._server_row, self._server):
-            w.setVisible(kind != "plex")
+            w.setVisible(kind not in ("plex", TUNER_KIND))
         self._browse.setVisible(m3u)
-        login = (not (m3u or stalker or box or media) or kind in LOGIN_KINDS
-                 or kind in ("jellyfin", "emby"))
+        login = not tuner and (not (m3u or stalker or box or media) or kind in LOGIN_KINDS
+                               or kind in ("jellyfin", "emby"))
         pin = kind in PIN_KINDS
         for w in (self._lbl_user, self._user):
             w.setVisible(login and not pin)
@@ -1082,6 +1093,15 @@ class WelcomeOverlay(QWidget):
             else:
                 self._show_error(tr("onb_fill_media"))
             return
+        if kind == TUNER_KIND:
+            bad = self._dvb.problem()
+            if bad:
+                self._show_error(tr(bad))
+                return
+            self._hide_error()
+            self._extra, self._extra_kind = {"options": self._dvb.options({})}, kind
+            self._start(self._dvb.server(), "", "", kind, name or self._dvb.default_name())
+            return
         if kind in BOX_KINDS:
             if not server:
                 self._show_error(tr("playlist_box_required"))
@@ -1112,8 +1132,8 @@ class WelcomeOverlay(QWidget):
         """The source tried: the connect step shows, the window tries it."""
         if self._trying:
             return
-        extra = (dict(self._extra) if kind in ("m3u", "satip") and kind == self._extra_kind
-                 else {})
+        extra = (dict(self._extra) if kind in ("m3u", "satip", TUNER_KIND)
+                 and kind == self._extra_kind else {})
         self._last_try = (server, user, pw, kind, name, mac, signed, extra)
         self._trying, self._done = True, False
         from ..core.names import source_name
@@ -1121,7 +1141,8 @@ class WelcomeOverlay(QWidget):
         self._k_title.setText(tr("onb_connecting", name=shown))
         self._k_title.setAccessibleName(self._k_title.text())
         self._k_bar.setVisible(True)
-        self._k_step.setText(tr("ms_signing_in"))
+        # A tuner's first login is its channel search: minutes, not seconds.
+        self._k_step.setText(tr("dvb_scanning" if kind == TUNER_KIND else "ms_signing_in"))
         self._k_step.setVisible(True)
         self._k_text.setVisible(False)
         self._k_go.setVisible(False)
@@ -1134,7 +1155,8 @@ class WelcomeOverlay(QWidget):
     def connect_step(self, step: str) -> None:
         """The window: what the try is doing now (connect_check.STEPS)."""
         if self._trying and step in STEP_WORDS:
-            self._k_step.setText(tr(STEP_WORDS[step]))
+            tuner = step == "login" and self._last_try[3:4] == (TUNER_KIND,)
+            self._k_step.setText(tr("dvb_scanning" if tuner else STEP_WORDS[step]))
             self._k_bar.setAccessibleName(self._k_step.text())
 
     def connect_done(self, channels: int, movies: int | None = None,
@@ -1442,6 +1464,7 @@ class WelcomeOverlay(QWidget):
             self._conn_kind.setItemText(i, tr(KIND_LABELS.get(k, f"playlist_kind_{k}")))
         self._finder.retranslate()
         self._signin.retranslate()
+        self._dvb.retranslate()
         self._presets.setText(tr("nerd_presets"))
         self._c_connect.setText(tr("btn_connect"))
         self._c_back.setText(tr("onb_back"))

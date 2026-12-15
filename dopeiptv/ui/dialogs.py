@@ -162,7 +162,7 @@ class SourceFields:
         self.kind.addItem(tr("playlist_kind_m3u"), "m3u")
         if stalker_available():
             self.kind.addItem(tr("playlist_kind_stalker"), "stalker")
-        add_box_kinds(self.kind)
+        add_box_kinds(self.kind, str(playlist.get("kind") or ""))
         add_media_kinds(self.kind)
         # A box's own options (stream port, profile...) ride along unchanged.
         self._options = dict(playlist.get("options") or {})
@@ -208,6 +208,9 @@ class SourceFields:
         self.server.textChanged.connect(self.signin.form_changed)
         self.user.textChanged.connect(self.signin.form_changed)
         self._build_satip(self._options)
+        # A DVB tuner of this computer's own (ui/dvb_fields.py).
+        from .dvb_fields import DvbFields
+        self.dvb = DvbFields(self._options, str(playlist.get("server") or ""), editing)
         self._kind_own = KindOwnFields(
             self.kind, {"server": self.server, "user": self.user, "pw": self.pw,
                         "mac": self.mac}, self.signin)
@@ -306,6 +309,7 @@ class SourceFields:
         m3u, stalker = kind == "m3u", kind == "stalker"
         box = kind in BOX_KINDS
         media = kind in MEDIA_KINDS
+        tuner = kind == "dvb"
         # M3U needs only a URL, a portal its URL and a MAC address - hide
         # the username/password rows and relabel the address field. A box
         # on the home network takes its address and, if it asks, a login;
@@ -334,15 +338,16 @@ class SourceFields:
                              else tr("playlist_portal_url") if stalker
                              else tr("playlist_box_address") if box or media
                              else tr("login_server")),
-            "server": kind != "plex",
-            "login": (not (m3u or stalker or box or media) or kind in LOGIN_KINDS
-                      or kind in ("jellyfin", "emby")),
+            "server": kind not in ("plex", "dvb"),
+            "login": not tuner and (not (m3u or stalker or box or media) or kind in LOGIN_KINDS
+                                    or kind in ("jellyfin", "emby")),
             # A PIN alone (NextPVR): the password field, named so.
             "user": not pin,
             "pw_label": tr("login_pin") if pin else tr("login_password"),
             "mac": stalker,
             "finder": box or media,
             "satip": kind == "satip",
+            "dvb": tuner,
         }
 
     def _source_now(self) -> dict:
@@ -440,6 +445,9 @@ class SourceFields:
             return tr("playlist_msg_title"), tr("playlist_portal_required"), ""
         if kind in BOX_KINDS:
             return None if server else (tr("playlist_msg_title"), tr("playlist_box_required"), "")
+        if kind == "dvb":
+            why = self.dvb.problem()
+            return None if why is None else (tr("playlist_msg_title"), tr(why), "")
         if kind in MEDIA_KINDS:
             return None if self.signin.signed_in() else (
                 tr("playlist_msg_title"), tr("ms_sign_in_needed"), "")
@@ -508,6 +516,11 @@ class SourceFields:
                 options[connections.REC_MORE_KEY] = "true"
         if out["kind"] == "satip":
             options = self._satip_options(options)
+        if out["kind"] == "dvb":
+            out.update(server=self.dvb.server(), username="", password="")
+            options = self.dvb.options(options)
+            if not self.name.text().strip():
+                out["name"] = self.dvb.default_name()
         if out["kind"] in MEDIA_KINDS:
             # What the sign-in left: the token and the ids, never a password.
             got = self.signin.values()
@@ -583,6 +596,7 @@ class PlaylistDialog(SourceFields, QDialog):
         form.addRow("", self.signin)
         form.addRow(self._mac_lbl, self.mac)
         form.addRow(self._satip_lbl, self.satip_m3u)
+        form.addRow(self.dvb)
         form.addRow(tr("playlist_custom_epg_url"), self.epg_url)
         form.addRow(tr("playlist_auto_refresh"), self.refresh)
         lay.addLayout(form)
@@ -627,6 +641,7 @@ class PlaylistDialog(SourceFields, QDialog):
             w.setVisible(shown["mac"])
         for w in (self._satip_lbl, self.satip_m3u):
             w.setVisible(shown["satip"])
+        self.dvb.setVisible(shown["dvb"])
         self.finder.row.setVisible(shown["finder"])
         self._fit()
 

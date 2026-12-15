@@ -44,7 +44,8 @@ from .widgets import PARTS_SEP, parts_line
 KIND_NAMES = {"xtream": "Xtream", "m3u": "M3U", "stalker": "Stalker", "enigma2": "Enigma2",
               "tvheadend": "Tvheadend", "hdhomerun": "HDHomeRun", "vdr": "VDR",
               "dvbviewer": "DVBViewer", "nextpvr": "NextPVR", "mythtv": "MythTV",
-              "satip": "SAT>IP", "jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex"}
+              "satip": "SAT>IP", "dvb": "DVB", "jellyfin": "Jellyfin", "emby": "Emby",
+              "plex": "Plex"}
 TABS = ("conn", "net", "streams", "guide", "adv")
 #: A kind's switches that are about its streams or its guide; the rest are
 #: on Advanced.
@@ -508,6 +509,8 @@ class SourcePage(SourceFields, QScrollArea):
         c.shown_if(c.row(tr("satip_m3u"), self.satip_m3u, tr("satip_m3u_hint"), stretch_control=True,
                          search="SAT>IP M3U channel list"),
                    lambda: self._parts.get("satip", False))
+        # A DVB tuner of this computer's: its tuner, reception and region.
+        c.shown_if(c.widget(self.dvb), lambda: self._parts.get("dvb", False))
         # What a provider's whole lists load (core/source_load.py): TV,
         # Movies and Series each on or off, one always on.
         off = source_load.off(self._options)

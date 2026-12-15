@@ -173,13 +173,16 @@ def counted(kinds: Iterable[str]) -> list[tuple[str, int]]:
 
 def is_network(url: str | None) -> bool:
     """A stream from the network that a provider counts - not a file of
-    this computer's, nor the rewind buffer's own server on the loopback."""
+    this computer's, nor the rewind buffer's own server on the loopback. A
+    DVB tuner's channel counts as one: the tuner plays one at a time."""
     u = (url or "").strip().lower()
     if not u or "://" not in u:
         return False
     scheme, rest = u.split("://", 1)
     if scheme == "file":
         return False
+    if scheme == "dvbtuner":
+        return True
     host = rest.split("/", 1)[0].rsplit("@", 1)[-1]
     host = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
     return host not in ("127.0.0.1", "localhost", "[::1]") and not host.startswith("127.")

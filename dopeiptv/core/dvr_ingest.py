@@ -600,7 +600,11 @@ class Ingest:
 
 def open_for(src: dict | None, url: str, **kw: Any) -> Any:
     """The provider stream *url* of source *src* (its options and kind, as
-    core/nerd.set_source keeps them), opened as the player opens it."""
+    core/nerd.set_source keeps them), opened as the player opens it - a DVB
+    tuner's channel by the system's dvbv5-zap (core/dvb_tuner.py)."""
+    from . import dvb_tuner
+    if dvb_tuner.is_tuner(url):
+        return dvb_tuner.open_stream(url)
     return Ingest._open_source(src, url, **kw)
 
 
