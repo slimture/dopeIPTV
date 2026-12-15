@@ -56,7 +56,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "nav_movies", "nav_series", "nav_local",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
-         "problem_copy", "problem_copied", "settings_title",
+         "problem_copy", "problem_copied", "settings_title", "srv_name", "srv_name_hint",
          "nerd_remote_port", "srv_port_hint", "srv_tuners", "srv_tuners_hint", "srv_sources",
          "srv_sources_hint", "srv_all_categories", "common_save", "srv_saved", "srv_start",
          "srv_start_hint", "srv_offline", "srv_no_sources", "common_loading", "srv_minutes",
@@ -257,6 +257,9 @@ _HTML = """<!doctype html>
   <details class="fold" id="fAdv"><summary id="hAdv"></summary>
   <section><h2 id="hSet"></h2>
     <div class="card">
+      <div class="row"><div class="what"><b id="lName"></b><small id="lNameHint"></small></div>
+        <input type="text" id="srvName" maxlength="40" autocomplete="off" spellcheck="false"
+               placeholder="dopeIPTV" aria-labelledby="lName" aria-describedby="lNameHint"></div>
       <div class="row"><div class="what"><b id="lPort"></b><small id="lPortHint"></small></div>
         <input type="number" id="port" min="1024" max="65535" inputmode="numeric"></div>
       <div class="row"><div class="what"><b id="lTuners"></b><small id="lTunersHint"></small></div>
@@ -914,6 +917,7 @@ function drawCats(src, wrap) {
 
 function showSettings(s) {
   settings = s;
+  $("srvName").value = s.name || "";
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
   $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics;
   loginsShown();
@@ -943,11 +947,14 @@ function showSettings(s) {
 async function save() {
   const sources = {};
   for (const src of settings.sources) if (src.served) sources[src.id] = src.categories || [];
-  const body = {port: Number($("port").value), tuners: Number($("tuners").value), sources: sources,
+  const body = {name: $("srvName").value, port: Number($("port").value),
+                tuners: Number($("tuners").value), sources: sources,
                 adult: $("adult").checked, xtream: $("xtream").checked,
                 metrics: $("metrics").checked};
   try {
     const r = await api("api/settings", body);
+    // The name as the server keeps it: made plain, the default for none.
+    if (typeof r.name === "string") { $("srvName").value = r.name; settings.name = r.name; }
     $("savedNote").textContent = W.srv_saved; $("savedNote").hidden = false;
     setTimeout(() => { $("savedNote").hidden = true; }, 2500);
     if (r.port && r.port !== Number(location.port || 80)) {
@@ -1145,6 +1152,7 @@ function init() {
   $("hSet").textContent = W.settings_title; $("hStart").textContent = W.srv_start;
   $("hAdd").textContent = W.srv_add_title; $("lAddHint").textContent = W.srv_add_hint;
   $("lAddPair").textContent = W.srv_add_pair; $("lAddRestore").textContent = W.srv_add_restore;
+  $("lName").textContent = W.srv_name; $("lNameHint").textContent = W.srv_name_hint;
   $("lPort").textContent = W.nerd_remote_port; $("lPortHint").textContent = W.srv_port_hint;
   $("lTuners").textContent = W.srv_tuners; $("lSources").textContent = W.srv_sources;
   $("lSourcesHint").textContent = W.srv_sources_hint;

@@ -34,6 +34,7 @@ import socket
 import struct
 import sys
 import threading
+import unicodedata
 import zlib
 from collections.abc import Callable
 from typing import Any
@@ -55,12 +56,38 @@ DEVICE_TYPE_TUNER = 0x00000001
 WILDCARD = 0xFFFFFFFF
 
 FRIENDLY_NAME = "dopeIPTV"
+#: The longest name the admin may give the server (``own_name``).
+NAME_MAX = 40
 MANUFACTURER = "dopeIPTV"
 MODEL = "HDTC-2US"
 FIRMWARE_NAME = "hdhomeruntc_atsc"
 FIRMWARE_VERSION = "20150826"
 
 _LOOKUP = (0xA, 0x5, 0xF, 0x6, 0x7, 0xC, 0x1, 0xB, 0x9, 0x2, 0x8, 0xD, 0x4, 0x3, 0xE, 0x0)
+
+
+# -- the server's name -----------------------------------------------------------------
+
+def own_name(text: Any) -> str:
+    """The name the server's admin gave it, as every device is told it: plain
+    text with no control, format or private-use character, a line break or
+    any other space a space, spaces in a row one, trimmed, at most
+    ``NAME_MAX`` characters - read as from outside, whoever wrote it.
+    Nothing left, or no text at all, is ``FRIENDLY_NAME``. Never the
+    computer's own name (services/server_api.server_name)."""
+    if not isinstance(text, str):
+        return FRIENDLY_NAME
+    out: list[str] = []
+    for ch in text[:NAME_MAX * 4]:
+        kind = unicodedata.category(ch)
+        if ch.isspace() or kind[0] == "Z":
+            if out and out[-1] != " ":
+                out.append(" ")
+        elif kind[0] != "C":
+            out.append(ch)
+    # One form once what was left out is gone: a mark it held apart from
+    # its letter composes with it now, as a second reading would.
+    return unicodedata.normalize("NFC", "".join(out))[:NAME_MAX].strip() or FRIENDLY_NAME
 
 
 # -- the device id -------------------------------------------------------------------

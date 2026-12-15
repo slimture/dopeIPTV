@@ -660,3 +660,13 @@ def test_a_server_id_that_is_no_text_lays_out_no_songs():
     for bad in (10 ** 30, None, b"c" * 32, ["c" * 32]):
         assert ss.tracks_of(bad, [], [row]) == []    # type: ignore[arg-type]
     assert len(ss.tracks_of("c" * 32, [], [row])) == 1
+
+
+def test_a_mark_a_left_out_character_held_apart_composes_in_the_server_s_name():
+    """Found by server-name: a lone surrogate between a letter and its
+    accent, normalized before it was left out, gave a name a second reading
+    would change ("e" and U+0301 not yet "é") - one form once what is left
+    out is gone."""
+    from dopeiptv.core import hdhr
+    name = hdhr.own_name("e\ud800́")
+    assert name == "é" and hdhr.own_name(name) == name

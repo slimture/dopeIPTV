@@ -16,11 +16,15 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
     dopeiptv-3f9c0b5e.local.                AAAA  its unique local and link-local IPv6 ones there
 
 - **Names of its own**, made from the server id's first eight digits
-  (``instance``, ``host``): never the computer's name - a device without a
-  token learns only "dopeIPTV" and the id, as from the UDP answer
-  (core/server_find.py) and ``info``. The TXT record holds ``id`` and
-  ``api`` and nothing else. Nothing in any of it is trusted: pairing proves
-  the server (core/server_pair.py).
+  (``instance``, ``host``) and the instance from the name its admin gave
+  it on the server's page (core/hdhr.own_name, "dopeIPTV" by default; cut
+  so the label stays within 63 bytes, ``instance_label``): never the
+  computer's name - a device without a token learns only that name and the
+  id, as from the UDP answer (core/server_find.py) and ``info``. Renamed
+  while it runs, the old instance's records are said goodbye to and the
+  new one announced (``Responder._renamed``); the host's name stays. The
+  TXT record holds ``id`` and ``api`` and nothing else. Nothing in any of
+  it is trusted: pairing proves the server (core/server_pair.py).
 - **Only its own questions** (``plan``): PTR (or ANY) for the service, SRV
   and TXT for its instance, A and AAAA for its host - class IN or ANY;
   every other question, the service enumeration
@@ -109,7 +113,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ..core import home_gate, home_net
+from ..core import hdhr, home_gate, home_net
 from ..core.log import log
 from ..providers import mdns
 
@@ -146,8 +150,15 @@ MULTICAST_GAP_S = 1.0
 ADDRESSES_S = 30.0
 #: The announcement is sent again this long after the first (RFC 6762, 8.3).
 ANNOUNCE_AGAIN_S = 1.0
+#: A DNS label's bytes at most (RFC 1035, 2.3.4).
+LABEL_MAX = 63
+#: The records of the instance's own name - what a rename says goodbye to.
+INSTANCE_KINDS = ("ptr", "srv", "txt")
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
+#: What the server is told by (``Responder``'s *who*): its id, its API's
+#: port, its name.
+Who = tuple[str, int, str]
 #: What an answer may hold.
 KINDS = ("ptr", "srv", "txt", "a", "aaaa")
 
@@ -158,10 +169,22 @@ class _Bad(Exception):
 
 # -- the names ------------------------------------------------------------------------------
 
+def instance_label(name: Any, short: str) -> str:
+    """The instance's label: the server's name (hdhr.own_name) and *short*,
+    the name cut by characters until the whole is at most LABEL_MAX bytes."""
+    text = hdhr.own_name(name)
+    room = LABEL_MAX - len(short.encode("utf-8")) - 1
+    while len(text.encode("utf-8")) > room:
+        text = text[:-1]
+    return f"{text.rstrip() or hdhr.FRIENDLY_NAME} {short}"
+
+
 @dataclass(frozen=True)
 class Names:
-    """The service's, the instance's and the host's names for server *sid*."""
+    """The service's, the instance's and the host's names for server *sid*
+    called *name*."""
     sid: str
+    name: str = hdhr.FRIENDLY_NAME
 
     @property
     def short(self) -> str:
@@ -173,11 +196,19 @@ class Names:
 
     @property
     def instance(self) -> tuple[str, ...]:
-        return (f"dopeIPTV {self.short}",) + SERVICE
+        return (instance_label(self.name, self.short),) + SERVICE
 
     @property
     def host(self) -> tuple[str, ...]:
         return (f"dopeiptv-{self.short}", "local")
+
+
+def _whole(got: Any) -> Who | None:
+    """*who()*'s answer as (server id, API port, name): a name not given
+    the default, any name made plain (hdhr.own_name)."""
+    if not got:
+        return None
+    return (str(got[0]), int(got[1]), hdhr.own_name(got[2] if len(got) > 2 else None))
 
 
 def _key(name: Iterable[str]) -> tuple[bytes, ...]:
@@ -513,7 +544,8 @@ _IP_MULTICAST_ALL, _IPV6_MULTICAST_ALL = 49, 29
 
 class Responder:
     """Answers mDNS questions for the server's own service while it runs.
-    *who()* gives (server id, API port), or None to stay quiet; *bind* is
+    *who()* gives (server id, API port) or (server id, API port, its name),
+    or None to stay quiet; *bind* is
     where the API listens (its addresses alone are told when it is one);
     *addresses* this computer's own (core/home_net.own_addresses), *others*
     Nerd's other networks (core/home_net.configured); only a sender on one
@@ -522,7 +554,7 @@ class Responder:
 
     ERRORS_MOST = 20
 
-    def __init__(self, who: Callable[[], tuple[str, int] | None], bind: str = "",
+    def __init__(self, who: Callable[[], tuple[Any, ...] | None], bind: str = "",
                  port: int = PORT,
                  addresses: Callable[[], list[home_net.OwnAddress]] | None = None,
                  others: Callable[[], Iterable[str]] | None = None,
@@ -548,9 +580,11 @@ class Responder:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
-        #: The last (server id, API port) *who* gave: the goodbye's, said as
-        #: the API has stopped already.
-        self._last: tuple[str, int] | None = None
+        #: The last (server id, API port, name) *who* gave: the goodbye's,
+        #: said as the API has stopped already.
+        self._last: Who | None = None
+        #: What the last announcement told: a rename's goodbye is its own.
+        self._told: Who | None = None
 
     @property
     def running(self) -> bool:
@@ -698,17 +732,29 @@ class Responder:
         self._thread.start()
         got = self._identity()
         if got is not None:
-            log.info("server: announced on the home network as %r (mDNS, _dopeiptv._tcp)",
-                     Names(got[0]).instance[0])
+            log.info("server: announced on the home network (mDNS, _dopeiptv._tcp, "
+                     "dopeiptv-%s.local)", Names(got[0]).short)
         return True
 
-    def _identity(self, goodbye: bool = False) -> tuple[str, int] | None:
-        """(server id, API port) now - or, for a goodbye, as last known."""
-        got = self._who()
+    def _identity(self, goodbye: bool = False) -> Who | None:
+        """(server id, API port, name) now - or, for a goodbye, as last
+        known."""
+        got = _whole(self._who())
         if got is not None:
             self._last = got
             return got
         return self._last if goodbye else None
+
+    def _renamed(self) -> bool:
+        """Whether the server was renamed since its last announcement - then
+        the old instance's records said goodbye to and the new announced."""
+        got, told = self._identity(), self._told
+        if got is None or told is None or (got[0], got[2]) == (told[0], told[2]):
+            return False
+        self.announce(ttl=0, got=told, kinds=INSTANCE_KINDS)
+        self.announce(got=got)
+        log.info("server: renamed - its mDNS announcement made again")
+        return True
 
     def stop(self) -> None:
         """Goodbye said (every record with a TTL of 0), then closed."""
@@ -740,6 +786,8 @@ class Responder:
             if again and self._clock() >= again:
                 again = 0.0
                 self.announce()
+            elif self._renamed():
+                again = self._clock() + ANNOUNCE_AGAIN_S
             self._read_own()
             try:
                 ready, _w, _x = select.select(socks, [], [], 0.25)
@@ -783,7 +831,7 @@ class Responder:
         got = self._identity()
         if got is None:
             return False
-        names = Names(got[0])
+        names = Names(got[0], got[2])
         asked = plan(query, names)
         if asked is None or not self._rate.allow(ip):
             return False
@@ -847,21 +895,24 @@ class Responder:
                             socket.inet_aton(str(where)))
             self._send(sock, packet, (GROUP4, PORT))
 
-    def announcements(self, ttl: int | None = None) -> list[tuple[bool, Any, bytes]]:
+    def announcements(self, ttl: int | None = None, got: Who | None = None,
+                      kinds: Iterable[str] = KINDS) -> list[tuple[bool, Any, bytes]]:
         """What an announcement (*ttl* None) or a goodbye (0) sends: (IPv6,
         the interface, the packet) for each own home interface, each with
-        that interface's addresses alone."""
-        got = self._identity(goodbye=ttl == 0)
+        that interface's addresses alone. *got*: the identity told (else
+        the one now); *kinds*: the records."""
+        got = got or self._identity(goodbye=ttl == 0)
         if got is None:
             return []
-        names = Names(got[0])
+        kinds = tuple(kinds)
+        names = Names(got[0], got[2])
         own = self._own
         out: list[tuple[bool, Any, bytes]] = []
         for a in own:
             if a.address.version != 4:
                 continue
             v4, v6 = addresses_for(own, on=a)
-            pkt = response(Records(names, got[1], v4, v6), KINDS, ttl=ttl)
+            pkt = response(Records(names, got[1], v4, v6), kinds, ttl=ttl)
             if pkt is not None:
                 out.append((False, str(a.address.ip), pkt))
         seen: set[int] = set()
@@ -871,16 +922,19 @@ class Responder:
                 continue
             seen.add(index)
             v4, v6 = addresses_for(own, on=a)
-            pkt = response(Records(names, got[1], v4, v6), KINDS, ttl=ttl)
+            pkt = response(Records(names, got[1], v4, v6), kinds, ttl=ttl)
             if pkt is not None:
                 out.append((True, index, pkt))
         return out
 
-    def announce(self, ttl: int | None = None) -> int:
-        """Every record told on every own home interface (a goodbye with
-        *ttl* 0); how many packets went."""
+    def announce(self, ttl: int | None = None, got: Who | None = None,
+                 kinds: Iterable[str] = KINDS) -> int:
+        """Every record (of *kinds*) told on every own home interface (a
+        goodbye with *ttl* 0); how many packets went."""
         sent = 0
-        for six, where, pkt in self.announcements(ttl):
+        if ttl is None:
+            self._told = got or self._identity()
+        for six, where, pkt in self.announcements(ttl, got, kinds):
             sock = self._s6 if six else self._s4
             if sock is None:
                 continue
@@ -889,7 +943,7 @@ class Responder:
                 sent += 1
             except OSError as e:
                 log.debug("server: an mDNS announcement not sent on %s (%s)", where or "-", e)
-        if ttl == 0 and sent:
+        if ttl == 0 and sent and kinds == KINDS:
             log.info("server: its mDNS announcement withdrawn")
         return sent
 

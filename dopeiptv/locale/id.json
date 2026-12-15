@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Salin tautan",
   "srv_login_failed": "Login tidak dapat dibuat. Coba lagi.",
   "srv_plex_then_app": "Saat Plex meminta tuner, dopeIPTV menanyakan apakah boleh masuk – hanya alamat itu yang masuk.",
-  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV."
+  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV.",
+  "srv_name": "Nama",
+  "srv_name_hint": "Nama yang dipakai perangkat untuk server ini. Jika dikosongkan, namanya dopeIPTV."
 }

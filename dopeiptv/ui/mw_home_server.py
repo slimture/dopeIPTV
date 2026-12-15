@@ -220,17 +220,20 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
             log.debug("home server: Recordings not drawn again: %s", e)
 
     def _hs_keep_learnt(self, learnt: sl_types.Paired | None) -> None:
-        """What the server said of reaching it from away, and of what this
-        computer may do there, kept with the pairing (core/server_link.learn)
-        - only for the pairing still in place, and only when it changed; the
-        relay told. Rights changed on the server are this computer's from
-        here on, with no pairing again (``_hs_rights_changed``)."""
+        """What the server said of reaching it from away, of what this
+        computer may do there and of its name, kept with the pairing
+        (core/server_link.learn) - only for the pairing still in place, and
+        only when it changed; the relay told. Rights changed on the server
+        are this computer's from here on, with no pairing again, and a new
+        name is shown wherever the server is named - the pill over the
+        picture, its card, Settings (``_hs_rights_changed``)."""
         paired = self._hs_paired()
         sl = _sl()
         if learnt is None or paired is None or not sl.same_pairing(learnt, paired):
             return
         rights = (learnt.scopes, learnt.kids) != (paired.scopes, paired.kids)
-        if not rights and learnt.away == paired.away:
+        renamed = learnt.name != paired.name
+        if not rights and not renamed and learnt.away == paired.away:
             return
         sl.save(self.settings, learnt)
         self._hs_cache = None
@@ -239,13 +242,17 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
         if rights:
             log.info("home server: what this computer may do there changed (%s%s)",
                      ", ".join(learnt.scopes), ", a child's" if learnt.kids else "")
+        if renamed:
+            log.info("home server: the server goes by another name now")
+        if rights or renamed:
             self._hs_rights_changed(paired, learnt)
 
     def _hs_rights_changed(self, old: sl_types.Paired, new: sl_types.Paired) -> None:
-        """The same pairing with other rights. What follows the server goes
-        on under it - a pairing that differs is another pairing to every
-        check here, and would end the follow -, and what shows a right is
-        drawn again: the server's buttons, its card, its recordings."""
+        """The same pairing with other rights, or the server by another
+        name. What follows the server goes on under it - a pairing that
+        differs is another pairing to every check here, and would end the
+        follow -, and what shows a right or the name is drawn again: the
+        server's buttons, its card, its recordings, the pill."""
         for name in ("_hs_media_context", "_hs_movie_follow", "_hs_wait_host"):
             held = getattr(self, name, ())
             if held and held[0] == old:
@@ -981,8 +988,8 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
                 st, devs, srcs, learnt = got[1]
                 self._hs_keep_learnt(learnt)
                 now = paired_now() or p
-                if now != p:
-                    redraw()            # what this computer may do there changed
+                if now != p or now.name != p.name:
+                    redraw()            # what this computer may do there, or its name
                 status.setText(status_words(st, now))
                 if srcs is not None:
                     self._hs_keep_sources(srcs)

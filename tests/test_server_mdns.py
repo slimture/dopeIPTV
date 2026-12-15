@@ -396,9 +396,9 @@ def test_the_api_starts_and_stops_it_with_discovery(monkeypatch, tmp_path):
     monkeypatch.setattr(sm, "Responder", Fake)
 
     class Api:
-        bind, sid, port, running = "0.0.0.0", SID, 3676, True
+        bind, sid, port, running, name = "0.0.0.0", SID, 3676, True, "Living room"
     got = sa.start_announcer(Api())
-    assert got is made[0] and got.who() == (SID, 3676) and got.bind == "0.0.0.0"
+    assert got is made[0] and got.who() == (SID, 3676, "Living room") and got.bind == "0.0.0.0"
     Api.bind = "127.0.0.1"
     assert sa.start_announcer(Api()) is None, "a standby's API on loopback alone: none"
     import inspect

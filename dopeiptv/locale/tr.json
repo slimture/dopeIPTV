@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Bağlantıyı kopyala",
   "srv_login_failed": "Giriş oluşturulamadı. Yeniden deneyin.",
   "srv_plex_then_app": "Plex alıcıyı istediğinde dopeIPTV size içeri alıp almayacağını sorar – yalnızca o adres girer.",
-  "cast_err_server": "Ev sunucusu kanalı TV'ye gönderemedi."
+  "cast_err_server": "Ev sunucusu kanalı TV'ye gönderemedi.",
+  "srv_name": "Ad",
+  "srv_name_hint": "Cihazların bu sunucuya verdiği ad. Boş bırakılırsa adı dopeIPTV olur."
 }

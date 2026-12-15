@@ -583,7 +583,9 @@ comes after the code.
   a server with the API on answers, to home addresses only and at most a
   few times a second, `{"dopeiptv": "server", "v": 1, "id": sid, "name":
   "…", "api": 3676}`. Nothing secret - and nothing in it is trusted:
-  pairing proves the server.
+  pairing proves the server. The name is the server's own (8.4's `info`:
+  the one its admin gave it on the server's page, "dopeIPTV" by default),
+  cut where JSON's escapes would make the answer larger than the question.
 - **A network split in VLANs:** a broadcast does not cross to another part
   of the network, so Find reaches Nerd's other networks (Nerd > Network >
   Other networks) by asking each of their addresses the same question by
@@ -607,10 +609,14 @@ comes after the code.
   dopeiptv-3f9c0b5e.local.                AAAA  its unique local and link-local IPv6 ones
   ```
 
-  The instance and the host are named from the server id's first eight
-  digits, never the computer's name - a device without a token learns
-  "dopeIPTV" and the id, as from the UDP answer and `info` - and the TXT
-  record holds `id` and `api` alone. Only these questions are answered
+  The instance is named by the server's own name - "dopeIPTV" unless its
+  admin gave it another on the server's page, cut to fit one label of 63
+  bytes - and the server id's first eight digits, the host by those digits
+  alone; never the computer's name - a device without a token learns that
+  name and the id, as from the UDP answer and `info` - and the TXT record
+  holds `id` and `api` alone. Renamed while the API runs, the old
+  instance's PTR, SRV and TXT are said goodbye to (TTL 0) and the new
+  instance announced; the host's records stay. Only these questions are answered
   (PTR or ANY for the service, SRV and TXT for the instance, A and AAAA
   for the host; no service enumeration), and only from a sender inside
   one of this computer's own home networks - the network of one of its
@@ -789,6 +795,15 @@ Each with the least scope it needs.
  "device": {"id": "d_7f3a9c2e1b4d5a60", "name": "MacBook", "kind": "desktop",
             "scopes": ["admin"], "kids": false}}
 ```
+
+The server's `name` - here, in a pairing's answer (7.2), in the status
+(11.1), discover.json's FriendlyName and device.xml's friendlyName, the UDP
+answer and the DNS-SD instance (7.6) - is the one its admin gives it on the
+server's page in a browser (`nerd_server_name`: at most 40 characters of
+plain text, "dopeIPTV" when none is given; never the computer's name). It
+is in force at once, with no restart; no paired device renames it (it is
+read-only in 8.5's settings), and a paired device learns a new one at its
+next `info` (the desktop: `core/server_link.learn`).
 
 **Pairing and devices**
 
@@ -2105,8 +2120,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    beside the key) rather than a local socket; its words are English.
    `cryptography` is pinned to 50.0.2 and left out on an Intel Mac (no
    macOS x86_64 wheel since 49.0.0), where the API stays off; the
-   server's name in `info` is discover.json's "dopeIPTV", never the
-   computer's (the maintainer's answer to step 1's report).
+   server's name in `info` is discover.json's - "dopeIPTV", or the name its
+   admin gives it on the server's page - never the computer's (the
+   maintainer's answer to step 1's report).
 2. **The desktop as a remote, reading.** Connect to a server (typed address
    and UDP), pairing, the *Home server* page with the status; the server's
    recordings listed and played.
@@ -2645,7 +2661,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      `PATCH` takes 8.5's flat fields (`{"tuners": 2, "open": "devices"}`)
      and answers the rows again. 8.5's `auto_tuners` is the tuners row's
      `auto`.
-   - *Read-only:* `name` (discover.json's, never the computer's), `api_port`
+   - *Read-only:* `name` (discover.json's, never the computer's - set on
+     the server's page by its admin alone, 8.4), `api_port`
      (moving the API under its own request would cut the device off) and
      `vpn_networks` - Nerd's other networks while Nerd is on, what the
      server takes as home besides its own networks; changed where it runs.

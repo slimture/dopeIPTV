@@ -9,7 +9,9 @@ for adults, who may use the tuner without its token (``open``,
 programme recorded from the guide, each one a row (``view``) with its
 ``group`` (``GROUPS``: watching, recording, outputs, system - the native
 apps lay them out by it), its ``type``, its bounds and ``read_only`` where
-it is: the server's ``name``, the API's own port (changed only where the
+it is: the server's ``name`` (set on the server's page in a browser by
+its admin alone - home_server.K_NAME: no paired device renames it, an
+admin device included), the API's own port (changed only where the
 server runs - a device would cut its own way in) and the networks besides
 its own it takes as home (Nerd's other networks, set in the app on the
 server's computer). ``PATCH`` takes ``{key: value}`` and checks each as the

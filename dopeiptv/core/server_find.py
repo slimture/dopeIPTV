@@ -17,7 +17,9 @@ a forged sender's address gets no larger answer than it sent - ::
 Nothing in it is secret, and nothing in it is trusted: the server is the
 address the answer came from, and pairing (core/server_pair.py) proves it.
 The name is the one server mode's HDHomeRun discover.json gives every
-device already - never the computer's own (services/server_api.server_name).
+device already - the one its admin gave it on the server's page, else
+"dopeIPTV"; never the computer's own (services/server_api.server_name) -,
+cut where JSON's escapes would make the answer larger than the question.
 
 ``search``, the client's side, runs only when the person asks (Settings >
 Home server's Find - AGENTS.md rule 1), off the window's thread: one
@@ -121,10 +123,18 @@ def is_question(data: bytes) -> bool:
 
 
 def answer(sid: str, name: str, api_port: int) -> bytes:
-    """A server's answer: its id, name and API port - nothing secret."""
-    return json.dumps({"dopeiptv": "server", "v": 1, "id": sid, "name": _clean_name(name),
-                       "api": int(api_port)}, ensure_ascii=True,
-                      separators=(",", ":")).encode("ascii")
+    """A server's answer: its id, name and API port - nothing secret. Never
+    larger than DATAGRAM_MAX, the question's size: a name its admin wrote in
+    characters JSON escapes long (an emoji is twelve bytes) cut until it
+    fits."""
+    text = _clean_name(name)
+    while True:
+        out = json.dumps({"dopeiptv": "server", "v": 1, "id": sid, "name": text,
+                          "api": int(api_port)}, ensure_ascii=True,
+                         separators=(",", ":")).encode("ascii")
+        if len(out) <= DATAGRAM_MAX or not text:
+            return out
+        text = text[:-1].rstrip()
 
 
 def read_answer(data: bytes, ip: str) -> Found | None:

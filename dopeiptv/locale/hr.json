@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Kopiraj poveznicu",
   "srv_login_failed": "Prijava nije mogla biti izrađena. Pokušaj ponovno.",
   "srv_plex_then_app": "Kad Plex zatraži tuner, dopeIPTV će te pitati smije li ući – ulazi samo ta adresa.",
-  "cast_err_server": "Kućni poslužitelj nije mogao poslati kanal na televizor."
+  "cast_err_server": "Kućni poslužitelj nije mogao poslati kanal na televizor.",
+  "srv_name": "Naziv",
+  "srv_name_hint": "Ovako uređaji zovu ovaj poslužitelj. Ako polje ostane prazno, zove se dopeIPTV."
 }

@@ -315,8 +315,10 @@ docs/design/server-api.md, steps 2 and 3)
   the recordings' padding (`rec_pad_before_min`, `rec_pad_after_min`), the
   tuner's door and its devices (`nerd_server_open`, `nerd_server_open_hosts`),
   the Xtream output and `/metrics` (`nerd_server_xtream`,
-  `nerd_server_metrics`), its port (`nerd_server_port`); its name, the API's
-  port and its other networks said as facts, changed where it runs; Save (an
+  `nerd_server_metrics`), its port (`nerd_server_port`); its name
+  (`nerd_server_name`: set on the server's page in a browser alone, by its
+  admin - no paired device renames it), the API's port and its other
+  networks said as facts, changed where it runs; Save (an
   action: only what changed is sent; a wider door, channels for adults, the
   Xtream output or `/metrics` turned on each asked first; a port of the
   app's other servers or one in use there refused - the port it has never,
@@ -566,7 +568,9 @@ while Nerd is on, and so are the link rows that lead to them.
   `nerd_server_tuners` (0: the account's limit), `nerd_server_port`,
   `nerd_server_sources` (the sources as chips; the categories in each are
   chosen on the server's page in a browser, which also changes the port, the
-  tuners, channels for adults and the two switches below), `nerd_server_adult` (channels for adults
+  tuners, channels for adults and the two switches below, and alone names the
+  server - `nerd_server_name`, no row here: what devices call it, "dopeIPTV"
+  when empty, kept in a backup, never synced), `nerd_server_adult` (channels for adults
   in the lineup and the shared playlist; off), `nerd_server_xtream` (the
   Xtream output for third-party players, live channels; off),
   `nerd_server_metrics` (`/metrics` for Prometheus; off) - their logins and

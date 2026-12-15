@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Copier le lien",
   "srv_login_failed": "Aucun identifiant n'a pu être créé. Réessayez.",
   "srv_plex_then_app": "Quand Plex demande le tuner, dopeIPTV vous demande s'il peut entrer – seule cette adresse entre.",
-  "cast_err_server": "Le serveur domestique n'a pas pu envoyer la chaîne au téléviseur."
+  "cast_err_server": "Le serveur domestique n'a pas pu envoyer la chaîne au téléviseur.",
+  "srv_name": "Nom",
+  "srv_name_hint": "Le nom que les appareils donnent à ce serveur. Laissé vide, il s'appelle dopeIPTV."
 }

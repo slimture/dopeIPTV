@@ -188,9 +188,11 @@ def _whole(value: Any, lo: int = 0, hi: int = 10 ** 15) -> int | None:
 
 @dataclass(frozen=True)
 class Paired:
-    """The server this computer paired with."""
+    """The server this computer paired with. Its *name* is what the server
+    calls itself (its admin sets it on the server's page) - learnt again
+    with the rest (``learn``), and no part of which pairing it is."""
     sid: str
-    name: str
+    name: str = field(compare=False)
     host: str
     port: int
     pin: bytes
@@ -813,22 +815,23 @@ def _addresses_of(rows: Any) -> tuple[tuple[str, str, int], ...]:
 
 def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
     """``GET /api/v1/info`` with the token: the pairing with what the server
-    says now of reaching it from away (``read_away``) and of what this
+    says now of reaching it from away (``read_away``), of what this
     computer may do there (``read_rights``: they are changed on the server,
-    long after the pairing) - the very pairing when nothing changed.
-    LinkError as ``request``'s, WRONG_SERVER for an answer of another
-    server's id."""
+    long after the pairing) and of its name (its admin renames it on the
+    server's page) - the very pairing when nothing changed. LinkError as
+    ``request``'s, WRONG_SERVER for an answer of another server's id."""
     answer = request(paired, "GET", "/api/v1/info", timeout=timeout)
-    sid, _name = read_info(answer)
+    sid, name = read_info(answer)
     if sid != paired.sid:
         raise LinkError(WRONG_SERVER)
     away = read_away(_dict(answer).get("remote"))
     if away is not None:
         _secret_away(away)
     scopes, kids = read_rights(_dict(answer).get("device"), paired)
-    if away == paired.away and (scopes, kids) == (paired.scopes, paired.kids):
+    if away == paired.away and (scopes, kids) == (paired.scopes, paired.kids) \
+            and name == paired.name:
         return paired
-    return replace(paired, away=away, scopes=scopes, kids=kids)
+    return replace(paired, name=name, away=away, scopes=scopes, kids=kids)
 
 
 def read_rights(device: Any, paired: Paired) -> tuple[tuple[str, ...], bool]:
@@ -851,7 +854,8 @@ def read_rights(device: Any, paired: Paired) -> tuple[tuple[str, ...], bool]:
 
 def same_pairing(a: Paired, b: Paired) -> bool:
     """Whether *a* and *b* are one pairing - the same server, device, token,
-    key and address -, whatever each says this computer may do there."""
+    key and address -, whatever each says this computer may do there and
+    whatever the server is called."""
     return replace(a, scopes=b.scopes, kids=b.kids) == b
 
 
