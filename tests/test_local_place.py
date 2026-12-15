@@ -394,21 +394,29 @@ hl.run_async = lambda _pool, work, done, failed: jobs.append(lambda: done(work()
 assert w._show_place("local")
 place = w._lp_page
 v = place.view
-settle(lambda: w.cat_list.count() >= 3 and listed())
-r = next(i for i in range(w.cat_list.count()) if w.cat_list.item(i).data(Qt.ItemDataRole.UserRole)==hl.ROOT)
-w.cat_list.setCurrentRow(r)
-settle(lambda: jobs)
+# Asked as the place shows: LIBRARY over the column once the server answered.
+settle(lambda: w.cat_list.count() >= 2 and listed() and jobs)
+assert w.cat_list.count() >= 2 and jobs, "the server asked as the place shows"
+assert not any(hl.kind_of(w.cat_list.item(i).data(Qt.ItemDataRole.UserRole))
+               for i in range(w.cat_list.count())), "no row of the server's among the folders"
+libs = w._local_side_libs
+assert not libs.isVisible() and not place.header.badge_shown()
 jobs.pop(0)()
-settle(lambda: len(v.items()) == 2)
-assert "NAS" in place.header.title_text() and tr("hs_title") in w.cat_list.item(r).text()
-v.activated.emit(v.items()[0])
-settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Heat")
+settle(lambda: libs.isVisible() and libs.count() == 2)
+assert libs.item(0).text() == tr("set_card_this_computer")
+assert libs.item(1).text() == tr("hs_title") + " · NAS"
+assert place.header.show_count and tr("set_card_this_computer") in place.header._count_full
+libs.itemClicked.emit(libs.item(1))
+settle(lambda: w.cat_list.count() == 2 and len(v.items()) == 1 and v.items()[0].title == "Heat")
+assert [w.cat_list.item(i).text() for i in range(2)] == [tr("nav_movies"), tr("nav_series")]
+assert place.header.badge_shown() and place.origin.name() == "NAS"
+assert place.header.title_text() == tr("nav_movies")
+assert tr("music_srv_via") in place.header._count_full
 assert w._lw_what() is None and w._lw_target is None
-assert "NAS" in place.header.title_text()
-place.back.click()
-settle(lambda: len(v.items()) == 2)
-v.activated.emit(v.items()[1])
+assert not place._back_row.isVisible()
+w.cat_list.setCurrentRow(1)
 settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
+assert place.header.title_text() == tr("nav_series") and not place._back_row.isVisible()
 v.activated.emit(v.items()[0])
 settle(lambda: jobs and not v.items())
 place.back.click()
@@ -416,11 +424,16 @@ jobs.pop(0)()  # a reply after Back cannot take the user back into a series
 settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
 v.activated.emit(v.items()[0])
 settle(lambda: len(v.items()) == 1 and "Pilot" in v.items()[0].title)
-assert "NAS" in place.header.title_text()
+assert place.header.title_text() == "Bluey" and place.origin.name() == "NAS"
 place.back.click()
-settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey")
-place.back.click()
-settle(lambda: len(v.items()) == 2 and not place._back_row.isVisible())
+settle(lambda: len(v.items()) == 1 and v.items()[0].title == "Bluey"
+       and not place._back_row.isVisible())
+# Back to this computer's folders: no pill, the folders again.
+libs.itemClicked.emit(libs.item(0))
+settle(lambda: not place.header.badge_shown() and any(
+    w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == "__add__"
+    for i in range(w.cat_list.count())))
+assert w.settings.value(hl.LIB_KEY) == hl.OWN
 assert not played
 print("LOCAL_PLACE_OK", flush=True)
 os._exit(0)

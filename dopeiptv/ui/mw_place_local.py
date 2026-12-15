@@ -536,7 +536,9 @@ class _PlaceLocalMixin:
         title, back = self._lp_where()
         h = place.header
         h.set_title(title)
-        h.set_count(self._lp_count())
+        # The library shown, where the home server's is to be had beside
+        # this computer's: its pill and words (mw_home_library).
+        h.set_count(self._local_srv_header(place, self._lp_count()))
         views = [("folders", tr("local_place_folders")), ("series", tr("local_place_library"))]
         if views != [(k, b.text()) for k, b in zip(h.switch.keys(), h.switch.buttons,
                                                     strict=False)]:

@@ -427,6 +427,24 @@ class _BuildMixin(_BuildDetailMixin):
         a11y.show_current(libs)
         libs.hide()
         sl.addWidget(libs)
+        # LIBRARY in Local files, while the paired home server shares its
+        # films and videos: this computer's folders and the server's, one
+        # shown at a time (mw_home_library) - the same rows.
+        self._local_side_lib_title = QLabel(objectName="SectionLabel")
+        self._local_side_lib_title.setMinimumWidth(0)
+        self._local_side_lib_title.hide()
+        sl.addWidget(self._local_side_lib_title)
+        libs = self._local_side_libs = QListWidget(objectName="LocalLibraries")
+        libs.setAccessibleName(tr("local_place_library"))
+        libs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setIconSize(QSize(16, 16))
+        libs.setItemDelegate(CountedRows(libs))
+        libs.itemClicked.connect(self._local_side_lib_pick)
+        libs.itemActivated.connect(self._local_side_lib_pick)
+        a11y.show_current(libs)
+        libs.hide()
+        sl.addWidget(libs)
         # "Categories" header with a small "solo" toggle on the right that
         # collapses the list to just the active category. Kept in a zero-margin
         # row so it takes exactly the label's height - the nav-button spacing

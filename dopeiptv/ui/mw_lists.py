@@ -278,6 +278,9 @@ class _ListsMixin:
         # LIBRARY over Recordings' categories: there in Recordings alone,
         # while the home server's recordings are to be had (mw_rec_server).
         self._rec_side_libs_refresh()
+        # And over Local files' folders, while the home server shares its
+        # films and videos (mw_home_library).
+        self._local_side_libs_refresh()
         # The Search page on screen follows the lists: the lock shut (Lock
         # now), a category hidden or locked - found again at once.
         self._search_rules_check()

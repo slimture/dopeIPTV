@@ -32,7 +32,7 @@ from ..i18n import tr
 # importable from here.
 from .mw_local_library import (  # noqa: F401
     _TAG, _LocalLibraryMixin, clean_title, episode_info, episode_words)
-from .mw_home_library import ROOT as SERVER_ROOT
+from .mw_home_library import kind_of as server_kind
 from .mw_local_nfo import nfo_beside
 
 
@@ -145,6 +145,24 @@ class _LocalFilesMixin(_LocalLibraryMixin):
     # -- category column -----------------------------------------------------
 
     def _load_local_categories(self) -> None:
+        # The paired home server's library, where it is the one shown
+        # (mw_home_library: LIBRARY over the column) - asked as the place
+        # shows, at most every LOOK_S.
+        look = getattr(self, "_local_srv_look", None)
+        if look is not None:
+            look()
+        if getattr(self, "_local_server_shown", lambda: False)():
+            self.cat_list.blockSignals(True)
+            for label, cat in self._hs_lib_categories():
+                it = QListWidgetItem(label)
+                it.setData(Qt.ItemDataRole.UserRole, cat)
+                self.cat_list.addItem(it)
+            self.cat_list.blockSignals(False)
+            if self.cat_list.count():
+                self._select_remembered_cat()
+            else:
+                self._render_rows([], "rec", tr("hs_lib_empty"))
+            return
         self.cat_list.blockSignals(True)
         # The folders added and the system's shares and discs in one list
         # A-Z (#71), "Add folder…" last.
@@ -153,12 +171,6 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             it = QListWidgetItem(label)
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)
-            self.cat_list.addItem(it)
-        lib = getattr(self, "_hs_lib_row", None)    # the paired server's (mw_home_library)
-        server = lib() if lib is not None else None
-        if server is not None:
-            it = QListWidgetItem(server[0])
-            it.setData(Qt.ItemDataRole.UserRole, server[1])
             self.cat_list.addItem(it)
         add = QListWidgetItem(tr("local_add_folder"))
         add.setData(Qt.ItemDataRole.UserRole, "__add__")
@@ -323,8 +335,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         # Whatever was searched or listed before is not what is wanted now.
         self._local_cancel_walk()
         self._local_cancel_listing()
-        if root == SERVER_ROOT:
-            self._hs_lib_show()         # the paired server's (mw_home_library)
+        if server_kind(root):
+            self._hs_lib_enter(root)    # the paired server's (mw_home_library)
             return
         if self._local_view() == "series" and isinstance(root, str) \
                 and not getattr(self, "_local_ctx", None):
@@ -620,7 +632,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             return True
         cat = getattr(self, "_current_cat", None)
         return (self._local_view() == "folders" and isinstance(cat, str)
-                and cat not in ("__add__", SERVER_ROOT))
+                and cat != "__add__" and not server_kind(cat))
 
     def _local_search_hook(self) -> bool:
         """The search box in a folder (main_window._apply_filter): a new
@@ -1071,7 +1083,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         of one of Local files' folders is in that folder's own view - the
         library too, where it is a film's row - never a listing opened over
         it (the library, read again meanwhile, drew itself over that
-        listing and the file was not picked)."""
+        listing and the file was not picked). The home server's library
+        shown there gives way to this computer's first (mw_home_library)."""
+        if getattr(self, "_local_server_shown", lambda: False)():
+            self._local_library_pick("own")
         d = os.path.normpath(os.path.dirname(path))
         root = None
         for cand in list(self._local_dirs()) + \

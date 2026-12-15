@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import pyqtSignal
 
 from ..i18n import tr
-from .list_place import ListPlace, PlaceCard, PlaceCardView, fits_inside, layout_icon
+from .list_place import Libraries, ListPlace, PlaceCard, PlaceCardView, fits_inside, layout_icon
 from .media_cards import CardRow
 
 __all__ = ["LocalCard", "LocalCardView", "LocalPlace", "fits_inside", "layout_icon"]
@@ -47,11 +47,12 @@ class LocalCardView(PlaceCardView):
     OBJECT_NAME = "LocalPlaceView"
 
 
-class LocalPlace(ListPlace):
+class LocalPlace(Libraries, ListPlace):
     """The place: Back over the header; the header with the filter,
-    Rescan, Grid / List (the library) and Folders / Library; Continue; a
-    calm word; the cards. The window fills each part and listens to their
-    signals."""
+    Rescan, Grid / List (the library) and Folders / Library - and, with a
+    paired home server's films and videos to choose from, the pill of the
+    computer the library shown is of (``Libraries``); Continue; a calm word;
+    the cards. The window fills each part and listens to their signals."""
 
     add_requested = pyqtSignal()
 
@@ -68,6 +69,7 @@ class LocalPlace(ListPlace):
         self.restyle()
 
     def _make_tools(self):
+        self._make_origin()
         self.rescan = self.tool_button("LocalRescan")
         return (self.rescan,)
 

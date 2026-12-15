@@ -1,9 +1,11 @@
 """The paired server's library in Local files (ui/mw_home_library.py, on a
-stand-in window - no Qt window, no server): its row only while this computer
-may watch there and never in a kids profile, its films, series and other
-videos as three folders with the way back of a folder's, a series opened on
-its episodes, a file played from the server through the relay as the
-server's recordings are - no History, its resume point under its key."""
+stand-in window - no Qt window, no server): offered only while this computer
+may watch there, never in a kids profile, and only once the server answered
+that it shares something; its films, series and other videos as its
+categories, a series opened on its episodes with a way back, a file played
+from the server through the relay as the server's recordings are - no
+History, its resume point under its key; the library shown last shown
+again, this computer's once the server shares nothing."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -27,10 +29,21 @@ class Relay:
         return f"http://127.0.0.1:1/k/{lid}.{fmt}"
 
 
+class Settings(dict):
+    def value(self, key: str, default: Any = None) -> Any:
+        return self.get(key, default)
+
+    def setValue(self, key: str, value: Any) -> None:  # noqa: N802 - Qt's name
+        self[key] = value
+
+
 class Window(hl._HomeLibraryMixin):
     def __init__(self, paired: Any, kids: bool = False) -> None:
         self.paired, self.kids = paired, kids
-        self.mode, self._current_cat = "local", hl.ROOT
+        self.mode, self._current_cat = "local", hl.cat_of(hl.FILMS)
+        self.settings = Settings()
+        self._last_cat: dict = {}
+        self.loaded = 0
         self.all_items: list = []
         self.rendered: list = []
         self.played: list = []
@@ -72,6 +85,14 @@ class Window(hl._HomeLibraryMixin):
     def _kids_may_play(self, _kind: str, _it: dict) -> bool:
         return not self.kids
 
+    def _load_categories(self) -> None:
+        self.loaded += 1
+
+    def pick(self, kind: str) -> None:
+        """A category of the server's picked, as Local files' column does."""
+        self._current_cat = hl.cat_of(kind)
+        self._hs_lib_enter(self._current_cat)
+
 
 @pytest.fixture(autouse=True)
 def now(monkeypatch):
@@ -95,55 +116,80 @@ def test_the_row_only_where_this_computer_may_watch_and_never_for_kids():
     assert Window(child)._hs_lib_row() is None, "a child's device"
 
 
-def test_three_folders_then_their_files_and_back_as_a_folder_s():
+def test_offered_once_the_server_answered_and_shares_something(monkeypatch):
     w = Window(_paired())
-    w._hs_lib_show()
-    top = w.rendered[-1][0]
-    assert [r["name"] for r in top] == [tr("nav_movies"), tr("nav_series"), tr("hs_lib_videos")]
-    assert not w.back_btn.shown
-    w._hs_lib_activate(top[1])
+    assert not w._local_srv_offered(), "a server that never answered: nothing said of it"
+    w._local_srv_look()
+    assert w._local_srv_offered()
+    assert w._hs_lib_categories() == [(tr("nav_movies"), hl.cat_of(hl.FILMS)),
+                                      (tr("nav_series"), hl.cat_of(hl.SERIES)),
+                                      (tr("hs_lib_videos"), hl.cat_of(hl.VIDEOS))]
+    assert hl.kind_of(hl.cat_of(hl.SERIES)) == hl.SERIES
+    assert hl.kind_of("/home/me/Videos") == "" and hl.kind_of(hl.ROOT + ":x") == ""
+    monkeypatch.setattr(sl, "library", lambda _p: (False, [], [], []))
+    w._local_srv_look()
+    assert w._local_srv_offered(), "asked again only every LOOK_S"
+    w._local_srv_look(force=True)
+    assert not w._local_srv_offered(), "sharing nothing: no LIBRARY"
+    assert not Window(_paired(), kids=True)._local_srv_offered()
+
+
+def test_the_library_shown_last_comes_back_and_gives_way_when_nothing_is_shared(monkeypatch):
+    w = Window(_paired())
+    w._local_srv_look()
+    w._local_library_pick(hl.SERVER)
+    assert w._local_at == hl.SERVER and w.settings[hl.LIB_KEY] == hl.SERVER and w.loaded == 1
+    again = Window(_paired())
+    again.settings[hl.LIB_KEY] = hl.SERVER
+    again._local_srv_look()
+    assert again._local_at == hl.SERVER, "the one shown last, once the server answered"
+    monkeypatch.setattr(sl, "library", lambda _p: (False, [], [], []))
+    w._local_srv_look(force=True)
+    assert w._local_at == hl.OWN and w.loaded == 2, "this computer's, the server sharing nothing"
+    w._local_library_pick(hl.SERVER)
+    assert w._local_at == hl.OWN, "nothing to pick"
+
+
+def test_series_then_their_episodes_and_back():
+    w = Window(_paired())
+    w.pick(hl.SERIES)
     shows = w.rendered[-1][0]
-    assert [r["name"] for r in shows] == ["Bluey"] and w.back_btn.shown
+    assert [r["name"] for r in shows] == ["Bluey"] and not w.back_btn.shown
+    assert w._hs_lib_where() == (tr("nav_series"), None)
     w._hs_lib_activate(shows[0])
     eps = w.rendered[-1][0]
     assert [r["name"] for r in eps] == [tr("hs_lib_episode", season=1, episode=1,
                                            title="Magic Xylophone")]
-    assert w._hs_lib_where()[0] == f"Bluey · {tr('hs_title')} · NAS"
+    assert w.back_btn.shown
+    assert w._hs_lib_where() == ("Bluey", tr("fp_back_to", name=tr("nav_series")))
     assert w._hs_lib_up() and [r["name"] for r in w.rendered[-1][0]] == ["Bluey"]
-    assert w._hs_lib_up() and not w.back_btn.shown
-    assert not w._hs_lib_up(), "at its top: the way back is Local files' own"
+    assert not w.back_btn.shown
+    assert not w._hs_lib_up(), "at a category's top: no way back"
+    w._hs_lib_activate(shows[0])
+    w.pick(hl.FILMS)
+    assert [r["name"] for r in w.rendered[-1][0]] == ["Heat"]
+    w.pick(hl.SERIES)
+    assert [r["name"] for r in w.rendered[-1][0]] == ["Bluey"], "a category anew at its top"
 
 
 def test_a_file_plays_from_the_server_through_the_relay_and_nothing_in_history():
     w = Window(_paired())
-    w._hs_lib_show()
-    w._hs_lib_activate(w.rendered[-1][0][0])
+    w.pick(hl.FILMS)
     heat = w.rendered[-1][0][0]
-    assert w._hs_lib_line(heat).endswith(tr("hs_rec_where")) and "1995" in w._hs_lib_line(heat)
+    assert "1995" in w._hs_lib_line(heat)
+    assert tr("hs_rec_where") not in w._hs_lib_line(heat), "its library's header says it"
     w._hs_lib_activate(heat)
     url, title, key, kind, record = w.played[-1]
     assert url == f"http://127.0.0.1:1/k/{FILM.id}.mkv" and title == "Heat"
     assert kind == "recording" and record is False and key == f"srvlib:{'f' * 32}:{FILM.id}"
 
 
-def test_nothing_shared_is_said_as_such(monkeypatch):
-    monkeypatch.setattr(sl, "library", lambda _p: (False, [], [], []))
+def test_rescan_asks_the_server_again(monkeypatch):
     w = Window(_paired())
-    w._hs_lib_show()
-    assert w.rendered[-1] == ([], tr("hs_lib_off"))
-
-
-def test_rescan_asks_the_server_again_and_the_folders_say_what_they_hold(monkeypatch):
-    w = Window(_paired())
-    w._hs_lib_show()
-    films, shows, videos = w.rendered[-1][0]
-    assert w._hs_lib_line(films) == tr("count_movies_one", n=1)
-    assert w._hs_lib_line(shows) == tr("count_series_one", n=1)
-    assert w._hs_lib_line(videos) == tr("count_files", n=1)
+    w.pick(hl.FILMS)
+    assert [r["name"] for r in w.rendered[-1][0]] == ["Heat"]
     more = sl.LibItem("l_" + "e" * 20, "film", "Alien", "1979", 4000, "mkv", False)
     monkeypatch.setattr(sl, "library", lambda _p: (True, [FILM, more], [SHOW], [VIDEO]))
-    w._hs_lib_activate(films)
-    assert [r["name"] for r in w.rendered[-1][0]] == ["Heat"]
     assert w._hs_lib_rescan()
     assert [r["name"] for r in w.rendered[-1][0]] == ["Heat", "Alien"], "where it stands"
     w._current_cat = "/home/me/Videos"
@@ -152,12 +198,11 @@ def test_rescan_asks_the_server_again_and_the_folders_say_what_they_hold(monkeyp
 
 def test_the_count_names_what_is_counted():
     w = Window(_paired())
-    w._hs_lib_show()
-    assert w._hs_lib_count(3) == tr("hs_lib_where", name="NAS")
-    w._hs_lib_activate(w.rendered[-1][0][0])
+    w.pick(hl.FILMS)
     assert w._hs_lib_count(8) == tr("count_movies", n=8)
-    w._hs_lib_up()
-    w._hs_lib_activate(w.rendered[-1][0][1])
+    w.pick(hl.SERIES)
     assert w._hs_lib_count(1) == tr("count_series_one", n=1)
     w._hs_lib_activate(w.rendered[-1][0][0])
     assert w._hs_lib_count(2) == tr("count_episodes", n=2)
+    w.pick(hl.VIDEOS)
+    assert w._hs_lib_count(1) == tr("count_files", n=1)

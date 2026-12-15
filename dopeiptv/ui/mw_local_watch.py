@@ -40,6 +40,7 @@ from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from .mw_home_library import ROOT as SERVER_ROOT
+from .mw_home_library import kind_of as server_kind
 
 #: How often the light re-walk looks whether it is due.
 POLL_TICK_MS = 30_000
@@ -106,7 +107,8 @@ class _LocalWatchMixin:
         root = getattr(self, "_current_cat", None)
         # A server catalogue is not a directory on this machine. A quiet
         # rescan of the sidebar sentinel would replace its rows with [].
-        if not isinstance(root, str) or not root or root in ("__add__", SERVER_ROOT):
+        if (not isinstance(root, str) or not root or root in ("__add__", SERVER_ROOT)
+                or server_kind(root)):
             return None
         if self._local_search_text() or getattr(self, "_local_series", None):
             return None

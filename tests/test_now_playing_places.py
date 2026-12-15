@@ -10,7 +10,7 @@ folder, a recording in Recordings, a download in Downloaded (the source's
 own film there too when it was started there, in Movies when started
 there), a podcast's episode among its podcast's, a station in Radio, a song
 in Music - and, paired with a home server, a file of the server's library
-under the server's own row in Local files, never among the recordings. A
+in the server's library in Local files (LIBRARY), never among the recordings. A
 web stream is in no list: it is said, and nothing moves. With Local files
 shown as a library, a film at the top of a folder is picked in that
 folder's library, from another folder too.
@@ -161,6 +161,7 @@ def local_idle():
 def stand_local(root):
     w._show_place("local")
     assert settle(lambda: w._place == "local")
+    w._local_library_pick(hl.OWN)       # this computer's, under LIBRARY
     w.cat_list.setCurrentRow(cat_row(root))
     while getattr(w, "_local_ctx", None) or getattr(w, "_local_series", None):
         w._local_up()
@@ -288,23 +289,23 @@ def a_web_stream():
     started("a web stream")
     return None, url
 
-def server_library():
+def server_library(kind=hl.FILMS):
     w._show_place("local")
     assert settle(lambda: w._place == "local")
-    w.cat_list.setCurrentRow(cat_row(hl.ROOT))
-    if w._hs_lib_at:
-        w._hs_lib_go(())
+    assert settle(w._local_srv_offered, 20), "the server's library under LIBRARY"
+    w._local_library_pick(hl.SERVER)
+    w.cat_list.setCurrentRow(cat_row(hl.cat_of(kind)))
+    if len(w._hs_lib_at) > 1:
+        w._hs_lib_go(w._hs_lib_at[:1])
 
 def a_server_film():
-    server_library()
-    row_where(lambda r: r.get("_srvlib_dir") == "films", "the server's films"); w.play(); pump(10)
+    server_library(hl.FILMS)
     row_where(lambda r: r.get("_kind") == "srvlib", "a film of the server's"); w.play()
     started("a film of the server's library")
     return "local", str(w._playing_key)
 
 def a_server_episode():
-    server_library()
-    row_where(lambda r: r.get("_srvlib_dir") == "series", "the server's series"); w.play(); pump(10)
+    server_library(hl.SERIES)
     row_where(lambda r: r.get("_kind") == "srvlibseries", "a series of the server's"); w.play(); pump(10)
     row_where(lambda r: r.get("_kind") == "srvlib", "its episode"); w.play()
     started("an episode of the server's library")

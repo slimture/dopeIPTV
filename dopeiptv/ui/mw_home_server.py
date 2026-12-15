@@ -214,6 +214,7 @@ class _HomeServerMixin(_HomeActivityMixin):
                 relay.paired = paired
         try:
             self._rec_srv_paired_changed()      # Recordings' LIBRARY (mw_rec_server)
+            self._local_srv_paired_changed()    # Local files' (mw_home_library)
         except Exception as e:  # noqa: BLE001 - the list as it was
             log.debug("home server: Recordings not drawn again: %s", e)
 
