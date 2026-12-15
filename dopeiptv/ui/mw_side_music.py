@@ -24,6 +24,14 @@ never step the music: `_local_is_playing` is False for a video beside it.
 The strip's cover and words open Music on the song (`_sm_open`); Now
 playing stays the video's.
 
+The video gone - its Stop, or played to its end with nothing after it -
+the song goes back into the player from where it is, paused if it was, and
+the strip goes (`_sm_video_stopped`, `_sm_video_ended`, `_sm_take_back`):
+the player is the music's again, as if the song had been started there. Not
+while the window waits to follow the home server's next title, nor for a
+Stop made so the server can open a channel here (`_sm_held`, mw_home_watch)
+- unless nothing came in its place (`HELD_MS`).
+
 What stops it: its strip's Stop, the last song played, a station, a podcast
 or a song played in the player (one at a time), TV mode, another profile,
 the window closing. Nothing of it is kept - no History, no resume point -
@@ -52,6 +60,13 @@ TICK_MS = 1000
 #: Previous within this many seconds of a song's start goes to the song
 #: before; later, back to its start.
 RESTART_S = 3.0
+#: After a video's own end, how long the window waits before the music takes
+#: the player back: what comes next there (the next episode, the next file)
+#: begins in that time, and the music stays beside it.
+END_LOOK_MS = 1500
+#: A Stop made so the home server can open a channel here (_sm_held): the
+#: music stays beside it, unless nothing came in the player's place by then.
+HELD_MS = 10000
 
 
 class _SideMusicMixin:
@@ -66,6 +81,9 @@ class _SideMusicMixin:
     _sm_timer: Any = None
     _sm_level: int | None = None
     _sm_tries: int = 0
+    #: The next Stop is made for something else to start (mw_home_watch's
+    #: _hsw_stop_first): the music waits beside it.
+    _sm_held: bool = False
 
     # -- what is so now --------------------------------------------------------------------
     def _sm_wanted(self) -> bool:
@@ -163,6 +181,107 @@ class _SideMusicMixin:
         hub = self._sm_hub()
         if hub is not None:
             hub.note(tr("side_music_note"))
+
+    # -- the video gone: the player the music's again ------------------------------------------
+    def _sm_video_stopped(self) -> None:
+        """(the player's stopped) Once the window's own handlers are through,
+        the music takes the player back - later for a Stop made so something
+        else can start there (`_sm_held`)."""
+        held, self._sm_held = self._sm_held, False
+        if not self._sm_on():
+            return
+        QTimer.singleShot(HELD_MS if held else 0, self._sm_back_if_idle)
+
+    def _sm_video_ended(self) -> None:
+        """(the player's finished) A video played to its end: the music takes
+        the player back unless what comes next began meanwhile. A live
+        channel's end is a drop the window reconnects."""
+        if not self._sm_on():
+            return
+        lp = getattr(self, "_last_playback", None)
+        if not lp or lp.get("kind") == "live":
+            return
+        QTimer.singleShot(END_LOOK_MS, lambda lp=lp: self._sm_back_if_idle(lp))
+
+    def _sm_following_server(self) -> bool:
+        """The window follows the home server: it waits for its next title,
+        or plays the server's own and takes what it plays next."""
+        if getattr(self, "_hs_wait_host", None):
+            return True
+        ctx = getattr(self, "_hs_media_context", None) or ()
+        try:
+            current = getattr(self, "_hs_media_current", None)
+            return bool(len(ctx) > 4 and ctx[4] and callable(current) and current())
+        except Exception:
+            return False
+
+    def _sm_back_if_idle(self, ended: Any = None) -> None:
+        """The music back in the player where nothing took the video's place:
+        after a Stop the player empty; after an end (*ended*, the playback
+        that ended) that playback still at its end, then stopped."""
+        if not self._sm_on() or getattr(self, "_tv_on", False):
+            return
+        if self._sm_following_server():
+            return
+        p = getattr(self, "player", None)
+        if p is None:
+            return
+        if ended is not None:
+            if getattr(self, "_last_playback", None) is not ended \
+                    or not getattr(p, "_eof_seen", False):
+                return          # played again, sought back, or the next began
+            # The video at its end still holds the player: it goes as Stop
+            # ends it (where it got to, watched), and Stop's way hands the
+            # music back (_sm_video_stopped).
+            p.stop_btn.click()
+            return
+        if getattr(p, "current_url", None) or self._sm_video_plays():
+            return
+        self._sm_take_back()
+
+    def _sm_take_back(self) -> bool:
+        """The song beside the video goes on in the player from where it is -
+        paused if it was -, its strip gone: the player is the music's again,
+        as a song started in it (Now playing, the Music place, the media
+        keys). Its listen goes with it (ListenBrainz); its level is the
+        player's; what was heard is heard (the player's mute lifted)."""
+        side = self._sm
+        if not self._sm_on() or not (0 <= self._sm_index < len(self._sm_queue)):
+            return False
+        self._sm_adopt()
+        rows, index = list(self._sm_queue), self._sm_index
+        path = rows[index].get("_path")
+        at, paused, level = max(0.0, side.position()), side.paused, self._sm_volume()
+        away = getattr(self, "_lb_side_away", None)
+        if callable(away):
+            away()
+        self._sm_end(lift=True)
+        _wq, wi = self._sm_queue_holding(path)
+        if wi < 0:
+            self._track_queue, wi = rows, index
+        p = self.player
+        try:
+            if getattr(p, "_muted", False):
+                p.toggle_mute()
+            if int(p.vol.value()) != int(level):
+                p.vol.setValue(int(level))
+        except Exception as e:
+            log.debug("side music: the player's level not set (%s)", type(e).__name__)
+        # Where it got to, without the resume question (_play_start_at).
+        self._sp_start_once = (path, at)
+        try:
+            went = self._play_queued(wi)
+        finally:
+            self._sp_start_once = None
+        if not went:
+            self._lb_coming_back = None
+            log.info("side music: the song could not go back to the player")
+            return False
+        if paused and getattr(p, "current_url", None) and not getattr(p, "_paused", False):
+            p.toggle_pause()
+        self._sm_mark()                 # the Music place marks it in the player now
+        log.info("side music: back in the player")
+        return True
 
     # -- the queue ---------------------------------------------------------------------------
     def _sm_queue_holding(self, path: Any) -> tuple[list, int]:

@@ -95,8 +95,12 @@ player = w.player
 opened = []
 
 
+starts = []
+
+
 def play(url, title, *a, **k):
     opened.append(url)
+    starts.append(k.get("start", a[0] if a else 0.0))
     player.current_url = url
     player._paused = False          # as play() leaves it (its _play_sound)
     return True
@@ -302,6 +306,88 @@ out["opened_music"] = {"place": w._place, "showing": w._mu_showing(),
                        "section": w._mu_section(), "player": player.current_url,
                        "song": os.path.basename(w._sm_song_path() or "")}
 
+# 11. The video gone, the music takes the player back: the song beside it
+# goes on in the player from where it is, at the strip's level, the strip
+# gone, the player's sound on.
+from dopeiptv.ui import mw_side_music
+mw_side_music.HELD_MS = 200
+mw_side_music.END_LOOK_MS = 200
+w._sm_strip.stopped.emit()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+music(1)
+side()._pos = 73.0
+w._sm_set_level(35)
+opened.clear()
+starts.clear()
+player.stop_btn.click()
+QTest.qWait(50)
+state("back_after_stop")
+out["back_after_stop"].update(start=starts[-1] if starts else None, level=player.vol.value(),
+                              kind=(w._last_playback or {}).get("kind"),
+                              strip_on=bool(w._sm_timer and w._sm_timer.isActive()))
+
+# 12. Paused beside the video, it comes back paused - here a film over the
+# song in the player takes it beside again first (a round trip).
+w._start_playback("http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live",
+                  item={"name": "Two", "stream_id": 2, "category_id": "1"})
+state("round_trip")
+side().set_paused(True)
+toggles = []
+player.toggle_pause = lambda: toggles.append(1)
+opened.clear()
+player.stop_btn.click()
+QTest.qWait(50)
+del player.toggle_pause
+state("back_paused")
+out["back_paused"]["toggles"] = len(toggles)
+
+# 13. Waiting to follow the home server's next title: the music stays beside.
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+state("beside_again")
+opened.clear()
+player.stop_btn.click()
+w._hs_wait_host = ("paired", 1)
+QTest.qWait(50)
+state("waits_for_server")
+w._hs_wait_host = None
+w._sm_strip.stopped.emit()
+
+# 14. A Stop made so the home server can open a channel here: the music
+# waits beside it - and comes back if nothing came.
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+music(0)
+w._sm_held = True
+player.stop_btn.click()
+QTest.qWait(50)
+w._start_playback("http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live",
+                  item={"name": "Two", "stream_id": 2, "category_id": "1"})
+QTest.qWait(300)
+state("held_channel_came")
+w._sm_held = True
+opened.clear()
+player.stop_btn.click()
+QTest.qWait(50)
+state("held_waiting")
+QTest.qWait(300)
+state("held_nothing_came")
+
+# 15. A film played to its end: the music back once nothing came after it;
+# the next thing that begins meanwhile keeps it beside.
+film_row = {"name": "Film", "stream_id": 77, "category_id": "1"}
+w._start_playback("http://192.0.2.1/movie/u/p/77.mkv", "Film", None, 77, "movie", item=film_row)
+state("film_over_song")
+player._eof_seen = True
+opened.clear()
+player.finished.emit()
+QTest.qWait(400)
+state("back_after_end")
+w._start_playback("http://192.0.2.1/movie/u/p/77.mkv", "Film", None, 77, "movie", item=film_row)
+player._eof_seen = True
+player.finished.emit()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+QTest.qWait(400)
+state("next_came_after_end")
+
 # 10. TV mode: one at a time - the music ends, the sound back.
 w.enter_tv_mode()
 state("tv_mode")
@@ -488,6 +574,50 @@ def test_the_home_servers_music_plays_beside_a_channel(seen):
     gone = seen["server_let_go"]
     assert gone["last"] is False and gone["closed"] and not gone["relay"]
     assert not gone["muted"]
+
+
+def test_stop_gives_the_player_back_to_the_music(seen):
+    """The video stopped: the song beside it goes on in the player from where
+    it was, at the strip's level, its strip gone, the player's sound on."""
+    s = seen["back_after_stop"]
+    assert s["opened"] and s["opened"][-1].endswith("two.mp3")
+    assert s["start"] == 73.0 and s["kind"] == "local"
+    assert not s["on"] and not s["strip"] and not s["strip_on"]
+    assert not s["muted"] and not s["app_muted"]
+    assert s["level"] == 35
+    assert s["local_playing"] is True                 # the player's queue steps it again
+    assert s["queue"] == ["one.mp3", "two.mp3", "three.mp3"]
+
+
+def test_paused_beside_the_video_it_comes_back_paused(seen):
+    trip = seen["round_trip"]
+    assert trip["on"] and trip["side"][-1] == ["two.mp3", 42.0]
+    s = seen["back_paused"]
+    assert s["opened"] and s["opened"][-1].endswith("two.mp3")
+    assert not s["on"] and s["toggles"] == 1
+
+
+def test_waiting_for_the_home_server_keeps_the_music_beside(seen):
+    assert seen["beside_again"]["on"]
+    s = seen["waits_for_server"]
+    assert s["opened"] == [] and s["on"] and s["strip"]
+
+
+def test_a_stop_for_the_servers_channel_keeps_the_music_beside_it(seen):
+    came = seen["held_channel_came"]
+    assert came["on"] and came["opened"][-1].endswith("2.ts")
+    waiting = seen["held_waiting"]
+    assert waiting["opened"] == [] and waiting["on"]
+    s = seen["held_nothing_came"]
+    assert s["opened"] and s["opened"][-1].endswith(".mp3") and not s["on"]
+
+
+def test_a_film_played_to_its_end_gives_the_player_back(seen):
+    assert seen["film_over_song"]["on"]
+    s = seen["back_after_end"]
+    assert s["opened"] and s["opened"][-1].endswith(".mp3") and not s["on"]
+    nxt = seen["next_came_after_end"]
+    assert nxt["on"] and nxt["opened"][-1].endswith("1.ts")
 
 
 def test_tv_mode_is_one_at_a_time(seen):

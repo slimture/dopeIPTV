@@ -59,6 +59,9 @@ class _ListenBrainzMixin:
     _lb_side_listening: lb.Listening | None = None
     _lb_side_gen = 0
     _lb_side_paused_was = False
+    #: The listen of a song going back from beside a video to the player
+    #: (`_lb_side_away`), for the player's start of that very song.
+    _lb_coming_back: lb.Listening | None = None
     #: The clock the time played is counted by (a test's own).
     _lb_clock = staticmethod(time.monotonic)
 
@@ -101,10 +104,21 @@ class _ListenBrainzMixin:
         try:
             self._lb_end(side=side)
             gen = self._lb_bump(side)
+            back = None
+            if not side:
+                back, self._lb_coming_back = self._lb_coming_back, None
             if catchup or not self._lb_on():
                 return
             what = _lb().what_plays(kind, key, item)
             if what is None or not _lb().allowed(kind, key):
+                return
+            if back is not None and back.key == str(key):
+                # The song beside a video back in the player: its listen goes
+                # on - the time played and whether it was told kept.
+                self._lb_listening = back
+                self._lb_timer_sync()
+                if back.track is None:
+                    self._lb_learn(what, gen, False)
                 return
             now = self._lb_clock()
             self._lb_put(side, _lb().Listening(kind, str(key), time.time(), now))
@@ -138,6 +152,20 @@ class _ListenBrainzMixin:
             return
         self._lb_side_paused_was = False
         self._lb_started(key, "", item, "local", side=True)
+
+    def _lb_side_away(self) -> None:
+        """(mw_side_music) The song beside the video goes back to the player:
+        its listen, counted to now, taken from the side - nothing of it ended
+        or told - for the player's start of that song to take up
+        (`_lb_started`); any other start lets it go (`_lb_coming_back`)."""
+        cur = self._lb_side_listening
+        if cur is not None:
+            self._lb_count(True)
+        self._lb_side_listening = None
+        self._lb_bump(True)
+        self._lb_side_paused_was = False
+        self._lb_coming_back = cur
+        self._lb_timer_sync()
 
     def _lb_side_paused(self, paused: bool) -> None:
         """Music beside a video paused or went on (its 1 s look)."""

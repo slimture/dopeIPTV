@@ -173,6 +173,11 @@ class _BuildDetailMixin:
             # to its end (mw_home_watch) - the next episode asked for there
             # takes its place.
             self.player.finished.connect(self._hsw_finished)
+            # Music beside the video (mw_side_music): the video gone - Stop,
+            # or played to its end with nothing after it - the song goes
+            # back into the player.
+            self.player.stopped.connect(self._sm_video_stopped)
+            self.player.finished.connect(self._sm_video_ended)
             self.player.next_episode.connect(self._play_next_episode)
             # Keep the poster overlay's play/pause/stop glyph in sync with the
             # player (guarded: the overlay is built later in this constructor).

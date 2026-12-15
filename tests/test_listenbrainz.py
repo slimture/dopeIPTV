@@ -500,6 +500,29 @@ def test_a_song_moved_beside_a_video_keeps_its_listen(app):
     assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW, lb.SINGLE]
 
 
+def test_a_song_back_in_the_player_keeps_its_listen(app):
+    """The video gone, the song beside it goes back into the player: its
+    listen with it - not told as playing again, the seconds on both sides of
+    the move counted as one listen, told once."""
+    w, clock = _on(app)
+    w._lb_side_song(SONG, _row())
+    _play(w, clock, 30)
+    cur = w._lb_side_listening
+    w._lb_side_away()
+    assert w._lb_side_listening is None
+    w._lb_started(SONG, "x", _row(), "local")       # the player's start of it
+    assert w._lb_listening is cur and w._lb_coming_back is None
+    assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW]
+    _play(w, clock, 25)                             # 55 s of a 100 s song in all
+    assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW, lb.SINGLE]
+    # Another song started in the player meanwhile: a listen of its own.
+    w._lb_side_song(SIDE, _row(_title="Hang With Me", name="Hang With Me"))
+    other = w._lb_side_listening
+    w._lb_side_away()
+    w._lb_started(SONG, "x", _row(), "local")
+    assert w._lb_listening is not other and w._lb_coming_back is None
+
+
 def test_a_song_beside_a_video_is_not_told_while_viewing_privately(app, monkeypatch):
     w, clock = _on(app)
     monkeypatch.setattr(lb, "allowed", lambda kind, key: False)

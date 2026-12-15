@@ -2215,6 +2215,8 @@ class _HomeWatchMixin:
 
     def _hsw_stop_first(self, plan: _Plan) -> None:
         log.info("home server: what plays here stops before the server opens the channel")
+        # Music beside what plays waits beside the channel (mw_side_music).
+        self._sm_held = True
         try:
             self.player.stop()
         except Exception as e:  # noqa: BLE001
