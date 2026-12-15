@@ -355,14 +355,17 @@ class MusicServer:
 
     # -- picking a library ------------------------------------------------------------------
     def _mu_library_pick(self, which: str) -> None:
-        """This computer's library or the server's shown - each from its
-        top, its own filter."""
+        """This computer's library or the server's shown - each where its
+        list was left (mw_music's `_mu_spots`), the filter emptied."""
         if which == SERVER and not self._mu_srv_offered():
             which = OWN
         self._mu_srv_picked = True
         if which == self._mu_at:
             self._mu_side_libs_refresh()
             return
+        keep = getattr(self, "_mu_spot_keep", None)
+        if callable(keep):
+            keep()                          # where this library's list was
         self._mu_at = which
         self.settings.setValue(LIB_KEY, which)
         self._mu_parents.clear()
@@ -378,6 +381,9 @@ class MusicServer:
             self._mu_srv_fresh()
             self._mu_srv_walk_watch()
         self._mu_render()
+        back = getattr(self, "_mu_spot_back", None)
+        if callable(back):
+            back()                          # ...and the other's where it was left
 
     def _mu_library_for(self, path: Any) -> None:
         """The library *path*'s song is in shown (Now playing's jump)."""

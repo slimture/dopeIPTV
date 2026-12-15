@@ -22,6 +22,15 @@ nudged, a song taken out, Clear queue - and what the old queue window was
 (``open_queue`` opens it). My stations over it as on Radio. A kids profile
 never has it (mw_profiles' ``_kids_never_places``).
 
+Each section's list - Albums, Artists, Songs, Playlists, the queue, in
+each library - is found where it was left: Back, its tab picked again (also
+from inside an album, as Back to the list) and the other library picked
+come back to where its list was scrolled and the card the keys were on
+(``_mu_spots``, the session's). Now playing and the strip of music beside a
+video open the song's album - from the queue too -, the queue only for a
+song no album holds; a library still being read is waited for
+(``_mu_jump_wait``, ``JUMP_WAIT_S``).
+
 Beside one's own library the paired home server's, where it shares music
 with this computer (ui/mw_music_server.py, a base of this mixin): each on
 a shelf of its own (``_mu_shelves``), the one shown read through
@@ -59,6 +68,9 @@ VIEW_KEY = "music_view"
 RESCAN_S = 10 * 60
 #: How long one slice of a walk runs on the pool.
 SLICE_S = 0.4
+#: How long Now playing's way into Music waits for the song's library while
+#: it is still being read (the index from before, a walk, the server's).
+JUMP_WAIT_S = 20.0
 
 
 def _today() -> int:
@@ -121,7 +133,12 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         self._mu_shelves: dict[str, Shelf] = {OWN: Shelf()}
         self._mu_at = OWN
         self._mu_open: tuple[str, str] | None = None
-        self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int]] = []
+        self._mu_parents: list[tuple[tuple[str, str] | None, str, str, int | None]] = []
+        #: Where each section's list was, per library: (its card's key, scroll;
+        #: None: the card alone is shown again).
+        self._mu_spots: dict[tuple[str, str], tuple[str, int | None]] = {}
+        #: Now playing's way in, waiting for its library (path, queue_at, since).
+        self._mu_jump_wait: tuple[str, int | None, float] | None = None
         self._mu_scan: music.Scan | None = None
         # The songs a walk did not find, remembered a while (core/music.py's
         # away_after); None until a walk has read them from the cache.
@@ -231,6 +248,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             return
         if self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
             return
+        self._mu_spot_keep()
         self.settings.setValue(SECTION_KEY, "lists")
         self._mu_parents.clear()
         self._mu_open = None
@@ -248,15 +266,63 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         return v if v in ("square", "list") else "square"
 
     def _mu_section_picked(self, key: str) -> None:
-        if key in SECTIONS:
-            self._mu_srv_picked = True      # the library shown is the one meant
-            self.settings.setValue(SECTION_KEY, key)
-            self._mu_parents.clear()
-            self._mu_open = None
-            self._mu_render()
-            page = self._mu_page
-            if page is not None and page.area is not None:
-                page.area.verticalScrollBar().setValue(0)
+        """A section's tab: its list where it was left (`_mu_spots`). The tab
+        of the section an album, an artist or a playlist was opened from is
+        Back to that list."""
+        if key not in SECTIONS:
+            return
+        self._mu_srv_picked = True          # the library shown is the one meant
+        self._mu_jump_wait = None
+        if key == self._mu_section() and self._mu_open is not None and self._mu_parents:
+            del self._mu_parents[1:]
+            self._mu_back()
+            return
+        self._mu_spot_keep()
+        self.settings.setValue(SECTION_KEY, key)
+        self._mu_parents.clear()
+        self._mu_open = None
+        self._mu_render()
+        self._mu_spot_back()
+
+    # -- where each list was ------------------------------------------------------------------
+    def _mu_view_key(self, view) -> str:
+        """The key of the card the keys are on in *view* ("" none)."""
+        try:
+            idx = view.currentIndex()
+            items = view.items()
+            if idx.isValid() and 0 <= idx.row() < len(items):
+                return str(getattr(items[idx.row()], "key", "") or "")
+        except Exception:
+            pass
+        return ""
+
+    def _mu_spot_keep(self) -> None:
+        """Where the section's own list is, kept for its tab and library: as
+        it shows, or - inside what was opened from it - where it was then."""
+        page = self._mu_page
+        if page is None or sip.isdeleted(page) or page.area is None:
+            return
+        section = self._mu_section()
+        if self._mu_open is None:
+            view = page.queue if section == "queue" else page.view
+            spot = (self._mu_view_key(view), page.area.verticalScrollBar().value())
+        elif self._mu_parents and self._mu_parents[0][0] is None:
+            _opened, _words, key, top = self._mu_parents[0]
+            spot = (key, top)
+        else:
+            return
+        self._mu_spots[(self._mu_at, section)] = spot
+
+    def _mu_spot_back(self) -> None:
+        """The section's list shown where it was left, else from its top."""
+        page = self._mu_page
+        if page is None or sip.isdeleted(page) or page.area is None:
+            return
+        key, top = self._mu_spots.get((self._mu_at, self._mu_section()), ("", 0))
+        if key or top is None or top:
+            self._mu_focus(key, top)
+        else:
+            page.area.verticalScrollBar().setValue(0)
 
     def _mu_layout_picked(self, layout: str) -> None:
         if layout in ("square", "list"):
@@ -274,7 +340,8 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             view = page.queue if section == "queue" else page.view
             view.doItemsLayout()
             page.body.layout().activate()
-            view.focus_key(key)
+            if key:
+                view.focus_key(key)
             if top is not None and page.area is not None:
                 page.area.verticalScrollBar().setValue(top)
         QTimer.singleShot(0, reveal)
@@ -283,6 +350,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         page = self._mu_page
         if page is None:
             return
+        self._mu_jump_wait = None
         top = page.area.verticalScrollBar().value() if page.area is not None else 0
         self._mu_parents.append((self._mu_open, page.filter.text(), f"{kind}:{key}", top))
         self._mu_open = (kind, key)
@@ -296,6 +364,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         page = self._mu_page
         if self._mu_open is None or page is None:
             return
+        self._mu_jump_wait = None
         self._mu_open, words, focus, top = self._mu_parents.pop() if self._mu_parents else (None, "", "", 0)
         if page.filter.text() != words:
             page.filter.setText(words)
@@ -303,11 +372,12 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             self._mu_render()
         self._mu_focus(focus, top)
 
-    def _mu_jump(self, path: str, queue_at: int | None = None) -> None:
-        """A song started in Music belongs to its album, Songs or the queue
-        - in the library it is of. *queue_at*: its row in the window's
-        queue where that is not the player's (the music beside a video,
-        mw_side_music; -1 none)."""
+    def _mu_jump(self, path: str, queue_at: int | None = None, waited: bool = False) -> None:
+        """A song started in Music belongs to its album - or Songs, or the
+        playlist open - in the library it is of; the queue only for a song no
+        album holds. *queue_at*: its row in the window's queue where that is
+        not the player's (the music beside a video, mw_side_music; -1 none).
+        A library still being read is waited for (`_mu_jump_wait`)."""
         self._show_place("music")
         self._mu_library_for(path)
         page, lib = self._mu_page, self._mu_lib
@@ -315,11 +385,22 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             return
         section = self._mu_section()
         album = lib.album_of.get(path) if lib else None
-        if section == "queue" or album is None:
-            if section != "queue":
-                self._mu_section_picked("queue")
-            self._mu_focus(f"q{self._track_index if queue_at is None else queue_at}")
+        if album is None and not waited and self._mu_reading(path):
+            self._mu_jump_wait = (path, queue_at, time.monotonic())
             return
+        if album is None:
+            if section != "queue" or self._mu_open is not None:
+                self._mu_section_picked("queue")
+            at = getattr(self, "_track_index", -1) if queue_at is None else queue_at
+            self._mu_focus(f"q{at}")
+            return
+        # Where a list was is known only while it was the one shown: a level
+        # opened here after a section or a level left on the way says no
+        # scroll, and Back to it shows the card it was opened from.
+        depth, moved = len(self._mu_parents), False
+        if section == "queue":
+            self._mu_section_picked("albums")
+            section, moved = "albums", True
         if section == "lists" and self._mu_open and self._mu_open[0] == "list" and any(
                 t.path == path for t in self._mu_open_tracks()):
             key = "song:" + path
@@ -328,20 +409,55 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         else:
             if section == "lists":
                 self._mu_section_picked("albums")
+                moved = True
             if self._mu_open != ("album", album.key):
                 if self._mu_open is not None and self._mu_open[0] == "album":
                     self._mu_back()
+                    moved = True
                 if section == "artists" and lib:
                     artist = next((a for a in lib.artists if album in a.albums), None)
                     if artist and self._mu_open != ("artist", artist.key):
                         if self._mu_open is not None:
                             self._mu_back()
+                            moved = True
+                        depth = min(depth, len(self._mu_parents))
                         self._mu_enter("artist", artist.key)
+                depth = min(depth, len(self._mu_parents))
                 self._mu_enter("album", album.key)
+            if moved:
+                self._mu_parents[depth:] = [(o, w, f, None)
+                                            for o, w, f, _t in self._mu_parents[depth:]]
             key = "track:" + path
         if page.view.row_of(key) < 0:
             page.filter.clear()
         self._mu_focus(key)
+
+    def _mu_reading(self, path: str) -> bool:
+        """The library *path*'s song is of still being read: this computer's
+        index from before or its walk, the paired server's catalogue."""
+        if server_song(path):
+            if self._mu_srv_paired() is None:
+                return False
+            shelf = self.__dict__.get("_mu_shelves", {}).get(SERVER)
+            return (shelf is None or shelf.lib is None
+                    or bool(getattr(self, "_mu_srv_loading", False)))
+        return bool(self._mu_loading or not self._mu_loaded
+                    or (self._mu_scan is not None and not self._mu_scan.done))
+
+    def _mu_jump_settle(self) -> None:
+        """(_mu_render) Now playing's way in, waiting for its library: taken
+        once the library is read - while Music still shows, not too late."""
+        wait = self.__dict__.get("_mu_jump_wait")
+        if wait is None:
+            return
+        path, queue_at, since = wait
+        if not self._mu_showing() or time.monotonic() - since > JUMP_WAIT_S:
+            self._mu_jump_wait = None
+            return
+        if self._mu_reading(path):
+            return
+        self._mu_jump_wait = None
+        self._mu_jump(path, queue_at, waited=True)
 
     def _mu_player_action(self, action: str, offset: int) -> None:
         """Only act on the currently playing Music row, even after browsing away."""
@@ -669,6 +785,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             self._mu_mark_playing()
         except Exception:
             log.exception("music: the place was not drawn")
+        self._mu_jump_settle()
 
     def _mu_render_cards(self) -> None:
         page = self._mu_page
