@@ -27,7 +27,7 @@
     "srv_b_h": "Diğer uygulamalarınız da",
     "srv_b_p": "Diğer IPTV uygulamaları, herhangi bir sağlayıcıdaki gibi oturum açar. Plex, Jellyfin ve Emby sunucuyu bir TV tuner olarak görür.",
     "srv_c_h": "Evden uzakta da",
-    "srv_c_p": "WireGuard yerleşik: telefonunuzla bir QR kodu tarayın ve mobil veriyle izleyin.",
+    "srv_c_p": "iPhone ve iPad için dopeIPTV, evde bir kez eşleştirildikten sonra mobil veride oynatmaya devam eder – başka bir şey kurmanız gerekmez. Diğer uygulamalar için WireGuard yerleşik: telefonunuzla bir QR kodu tarayın.",
     "srv_d_h": "Kendi dosyalarınız TV'de",
     "srv_d_p": "Film ve dizi klasörlerinizi paylaşın; TV'deki ve telefonunuzdaki uygulamalarda görünsünler.",
     "srv_more": "Nasıl başlanır",

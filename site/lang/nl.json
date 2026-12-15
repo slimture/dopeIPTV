@@ -27,7 +27,7 @@
     "srv_b_h": "Ook je andere apps",
     "srv_b_p": "Andere IPTV‑apps loggen in zoals bij elke aanbieder. Plex, Jellyfin en Emby zien de server als tv‑tuner.",
     "srv_c_h": "Ook buitenshuis",
-    "srv_c_p": "WireGuard zit ingebouwd: scan een QR‑code met je telefoon en kijk via mobiele data.",
+    "srv_c_p": "Eenmaal thuis gekoppeld speelt dopeIPTV voor iPhone en iPad gewoon door via mobiele data – verder niets te installeren. Voor andere apps zit WireGuard ingebouwd: scan een QR‑code met je telefoon.",
     "srv_d_h": "Je eigen bestanden op de tv",
     "srv_d_p": "Deel mappen met films en series, dan staan ze in de apps op de tv en je telefoon.",
     "srv_more": "Zo begin je",

@@ -27,7 +27,7 @@
     "srv_b_h": "Dina andra appar också",
     "srv_b_p": "Andra IPTV‑appar loggar in som hos en vanlig leverantör. Plex, Jellyfin och Emby ser servern som en tv‑mottagare.",
     "srv_c_h": "Även hemifrån",
-    "srv_c_p": "WireGuard finns inbyggt: skanna en QR‑kod med mobilen och titta via mobildata.",
+    "srv_c_p": "dopeIPTV för iPhone och iPad fortsätter spela på mobildata när den väl är ihopparad hemma – inget mer att installera. För andra appar finns WireGuard inbyggt: skanna en QR‑kod med mobilen.",
     "srv_d_h": "Dina egna filer på tv:n",
     "srv_d_p": "Dela mappar med filmer och serier, så finns de i apparna på tv:n och i mobilen.",
     "srv_more": "Så kommer du igång",

@@ -27,7 +27,7 @@
     "srv_b_h": "Your other apps too",
     "srv_b_p": "Other IPTV apps sign in as they would with any provider. Plex, Jellyfin and Emby see the server as a TV tuner.",
     "srv_c_h": "Away from home too",
-    "srv_c_p": "WireGuard is built in: scan a QR code with your phone and watch over mobile data.",
+    "srv_c_p": "dopeIPTV for iPhone and iPad keeps playing on mobile data once paired at home – nothing more to install. For other apps WireGuard is built in: scan a QR code with your phone.",
     "srv_d_h": "Your own files on the TV",
     "srv_d_p": "Share folders of films and series, and they show up in the apps on the TV and your phone.",
     "srv_more": "How to get started",

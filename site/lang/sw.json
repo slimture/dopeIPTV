@@ -27,7 +27,7 @@
     "srv_b_h": "Programu zako nyingine pia",
     "srv_b_p": "Programu nyingine za IPTV huingia kama kwa mtoa huduma yeyote. Plex, Jellyfin na Emby huiona seva kama tuner ya TV.",
     "srv_c_h": "Hata ukiwa nje ya nyumbani",
-    "srv_c_p": "WireGuard imejengwa ndani: changanua msimbo wa QR kwa simu yako na utazame kupitia data ya simu.",
+    "srv_c_p": "Ikishaoanishwa nyumbani, dopeIPTV kwa iPhone na iPad inaendelea kucheza kwenye data ya simu – hakuna kingine cha kusakinisha. Kwa programu nyingine, WireGuard imejengwa ndani: changanua msimbo wa QR kwa simu yako.",
     "srv_d_h": "Faili zako mwenyewe kwenye TV",
     "srv_d_p": "Shiriki folda za filamu na mfululizo, nazo zitaonekana kwenye programu za TV na simu yako.",
     "srv_more": "Jinsi ya kuanza",

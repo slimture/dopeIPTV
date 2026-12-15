@@ -27,7 +27,7 @@
     "srv_b_h": "Aplikasi Anda yang lain juga",
     "srv_b_p": "Aplikasi IPTV lain masuk seperti ke penyedia biasa. Plex, Jellyfin, dan Emby melihat server ini sebagai tuner TV.",
     "srv_c_h": "Juga di luar rumah",
-    "srv_c_p": "WireGuard sudah ada di dalamnya: pindai kode QR dengan ponsel dan tonton lewat data seluler.",
+    "srv_c_p": "Setelah dipasangkan di rumah, dopeIPTV untuk iPhone dan iPad tetap memutar lewat data seluler – tak perlu memasang apa-apa lagi. Untuk aplikasi lain, WireGuard sudah ada di dalamnya: pindai kode QR dengan ponsel.",
     "srv_d_h": "File Anda sendiri di TV",
     "srv_d_p": "Bagikan folder film dan serial, dan semuanya muncul di aplikasi di TV dan ponsel Anda.",
     "srv_more": "Cara memulai",

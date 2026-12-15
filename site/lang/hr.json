@@ -27,7 +27,7 @@
     "srv_b_h": "I vaše druge aplikacije",
     "srv_b_p": "Druge IPTV aplikacije prijavljuju se kao kod bilo kojeg pružatelja. Plex, Jellyfin i Emby vide poslužitelj kao TV tuner.",
     "srv_c_h": "I izvan kuće",
-    "srv_c_p": "WireGuard je ugrađen: skenirajte QR kod mobitelom i gledajte preko mobilnih podataka.",
+    "srv_c_p": "Kad ga jednom uparite kod kuće, dopeIPTV za iPhone i iPad nastavlja reproducirati na mobilnim podacima – bez ikakve dodatne instalacije. Za druge aplikacije WireGuard je ugrađen: skenirajte QR kod mobitelom.",
     "srv_d_h": "Vaše datoteke na televizoru",
     "srv_d_p": "Dijelite mape s filmovima i serijama i pojavit će se u aplikacijama na televizoru i mobitelu.",
     "srv_more": "Kako započeti",

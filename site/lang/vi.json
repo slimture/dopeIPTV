@@ -27,7 +27,7 @@
     "srv_b_h": "Cả các ứng dụng khác của bạn",
     "srv_b_p": "Các ứng dụng IPTV khác đăng nhập như với mọi nhà cung cấp. Plex, Jellyfin và Emby nhận máy chủ như một bộ thu TV.",
     "srv_c_h": "Cả khi ra khỏi nhà",
-    "srv_c_p": "WireGuard có sẵn bên trong: quét mã QR bằng điện thoại và xem qua dữ liệu di động.",
+    "srv_c_p": "Sau khi ghép đôi ở nhà, dopeIPTV cho iPhone và iPad tiếp tục phát trên dữ liệu di động – không cần cài thêm gì. Với các ứng dụng khác, WireGuard có sẵn bên trong: quét mã QR bằng điện thoại.",
     "srv_d_h": "Tệp của riêng bạn trên TV",
     "srv_d_p": "Chia sẻ thư mục phim và loạt phim, chúng sẽ hiện trong ứng dụng trên TV và điện thoại.",
     "srv_more": "Cách bắt đầu",
