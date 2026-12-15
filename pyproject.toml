@@ -220,6 +220,7 @@ files = [
     "dopeiptv/core/events.py",
     "dopeiptv/core/mqtt.py",
     "dopeiptv/core/mqtt_control.py",
+    "dopeiptv/core/multicast.py",
     "dopeiptv/core/qr.py",
     "dopeiptv/core/ical.py",
     "dopeiptv/core/phone_remote.py",

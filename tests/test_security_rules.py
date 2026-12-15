@@ -457,6 +457,9 @@ OWN_WAYS_OUT = {
     "core/hdhr.py": (None, "server mode's answer to a discover on the home network"),
     "core/home_net.py": (None, "a UDP socket's route asked of the system: no packet sent"),
     "core/mqtt.py": ("host_refusal", "the broker by its name, then by where it landed"),
+    "core/multicast.py": (None, "server mode's join of a source's multicast group: the "
+                                "system's IGMP or MLD report on the home network, nothing "
+                                "sent to an address"),
     "core/nerd_check.py": ("host_refusal", "a Nerd setting tried by the person"),
     "core/net_bridge.py": ("host_refusal", "every connection a program the app starts makes"),
     "core/net_route.py": (None, "the connection the adapter and the bridge open - each asks "
@@ -506,6 +509,24 @@ def test_every_way_out_of_its_own_asks_offline_mode_or_stays_at_home():
     for rel, (guard, _why) in OWN_WAYS_OUT.items():
         if guard is not None:
             assert guard in _offline_calls(trees[rel]), f"{rel} does not ask offline.{guard}"
+
+
+#: What joins a multicast group: the system sends a report of its own.
+GROUP_JOINS = {"IP_ADD_MEMBERSHIP", "IPV6_JOIN_GROUP", "IPV6_ADD_MEMBERSHIP",
+               "IP_ADD_SOURCE_MEMBERSHIP", "MCAST_JOIN_GROUP"}
+
+
+def test_every_group_join_is_a_way_out_of_its_own():
+    """A join is a packet on the network too (IGMP, MLD): a module that
+    joins a multicast group is listed among the ways out, with why it stays
+    at home."""
+    found = sorted(rel for rel, tree in _modules()
+                   if any(isinstance(n, ast.Attribute) and n.attr in GROUP_JOINS
+                          or isinstance(n, ast.Constant) and n.value in GROUP_JOINS
+                          for n in ast.walk(tree)))
+    assert "core/multicast.py" in found
+    unlisted = [rel for rel in found if rel not in OWN_WAYS_OUT]
+    assert not unlisted, f"a group joined that offline mode does not know: {unlisted}"
 
 
 def _function(rel: str, name: str) -> ast.AST:

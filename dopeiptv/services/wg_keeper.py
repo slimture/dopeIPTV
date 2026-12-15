@@ -76,6 +76,9 @@ def door_class(base: Any) -> Any:
     class _Door(base):  # type: ignore[misc, valid-type]
         secret = ""
         network: Any = None
+        # Its peers' addresses are private ones: home_gate.from_away reads
+        # this to tell them from a device at home.
+        tunnel = True
 
         def finish_request(self, request: Any, client_address: Any) -> None:
             line = _read_line(request, time.monotonic() + LINE_S)
