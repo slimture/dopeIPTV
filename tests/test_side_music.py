@@ -214,6 +214,66 @@ out["keys_snapshot"] = [snap.get("title"), snap.get("audio"), snap.get("track", 
 w.mpris_command("next")
 out["keys_next"] = os.path.basename(side().url)
 
+# 10a. The home server's music beside a channel: the song through the
+# relay on this computer, the channel muted, the server's pill not put on the
+# channel; the relay held while the song plays beside it, let go once it ends.
+w._sm_strip.stopped.emit()
+from types import SimpleNamespace
+from dopeiptv.core import server_songs
+
+
+class Relay:
+    prefix = "http://127.0.0.1:9/r/k/"
+    running = True
+
+    def __init__(self):
+        self.holds = []
+        self.closed = False
+
+    def owns(self, url):
+        return isinstance(url, str) and url.startswith(self.prefix)
+
+    def music_url(self, tid, fmt):
+        return f"{self.prefix}{tid}.{fmt}"
+
+    def hold(self, on):
+        self.holds.append(bool(on))
+
+    def idle(self):
+        return True
+
+    def watching(self):
+        return False
+
+    def close(self, wait=True):
+        self.closed = True
+
+
+relay = Relay()
+sid = "0" * 32
+w._hs_relay = relay
+w._hs_relay_for = lambda _p: relay
+w._mu_srv_paired = lambda: SimpleNamespace(sid=sid, name="Home", kids=False, may=lambda _w: True)
+srv_rows = [{"name": n, "_path": server_songs.name_of(sid, "al_" + "1" * 20, "t_" + c * 20, "mp3"),
+             "_kind": "local", "_music": True, "_artist": "Band"} for n, c in (("A", "a"), ("B", "b"))]
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+opened.clear()
+w._track_queue = [dict(r) for r in srv_rows]
+w._track_index = -1
+w._queue_explicit = True
+w._play_queued(0)
+state("server_song")
+out["server_song"]["origin"] = player.origin_name()
+out["server_song"]["path"] = w._sm_song_path() or ""
+w._hs_hold_look()
+out["server_held"] = {"relay": w._hs_relay is relay, "closed": relay.closed,
+                      "holds": list(relay.holds)}
+w._sm_strip.stopped.emit()
+w._hs_hold_look()
+out["server_let_go"] = {"relay": w._hs_relay is relay, "closed": relay.closed,
+                        "last": relay.holds[-1] if relay.holds else None,
+                        "muted": bool(player._muted)}
+
 # 10. TV mode: one at a time - the music ends, the sound back.
 w.enter_tv_mode()
 state("tv_mode")
@@ -347,6 +407,25 @@ def test_with_the_setting_off_a_song_replaces_the_video(seen):
 def test_the_media_keys_drive_what_is_heard(seen):
     assert seen["keys_snapshot"] == ["one", True, "side:"]
     assert seen["keys_next"] == "two.mp3"
+
+
+def test_the_home_servers_music_plays_beside_a_channel(seen):
+    """A song of the home server's music started from Music while a channel
+    plays: beside it, from the relay on this computer - no second account
+    connection -, the channel muted and the song marked; the server's pill
+    stays off the channel. The relay is held while the song plays beside the
+    channel and let go once it ends, the channel's sound back."""
+    s = seen["server_song"]
+    assert s["opened"] == []                                   # the player not touched
+    assert s["side"] == [["t_aaaaaaaaaaaaaaaaaaaa.mp3", 0.0]]
+    assert s["on"] and s["muted"] and s["app_muted"] and s["strip"]
+    assert s["path"].startswith("srvmusic:") and s["path"].endswith("/t_aaaaaaaaaaaaaaaaaaaa.mp3")
+    assert s["origin"] != "Home"
+    held = seen["server_held"]
+    assert held["relay"] and not held["closed"] and held["holds"] and all(held["holds"])
+    gone = seen["server_let_go"]
+    assert gone["last"] is False and gone["closed"] and not gone["relay"]
+    assert not gone["muted"]
 
 
 def test_tv_mode_is_one_at_a_time(seen):
