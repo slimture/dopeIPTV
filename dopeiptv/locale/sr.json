@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Kopiraj vezu",
   "srv_login_failed": "Prijava nije mogla da se napravi. Pokušaj ponovo.",
   "srv_plex_then_app": "Kada Plex zatraži tjuner, dopeIPTV će te pitati da li sme da uđe – ulazi samo ta adresa.",
-  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor."
+  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor.",
+  "tvl_no_folders": "Vaši filmovi, serije i video snimci dolaze iz fascikli koje dodate u Lokalnim datotekama.",
+  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde."
 }

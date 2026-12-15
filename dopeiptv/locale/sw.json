@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Nakili kiungo",
   "srv_login_failed": "Kuingia hakukuweza kutengenezwa. Jaribu tena.",
   "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia.",
-  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV."
+  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV.",
+  "tvl_no_folders": "Filamu, mfululizo na video zako zinatoka kwenye folda unazoongeza katika Faili za ndani.",
+  "tvl_no_stations": "Vituo unavyohifadhi kwenye Redio vinaonekana hapa."
 }

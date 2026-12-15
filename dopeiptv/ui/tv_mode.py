@@ -1,10 +1,12 @@
 """TV mode's screens: a full-screen layout of its own, run from a remote.
 
-Along the top the tabs - Home, Channels, Guide, Movies, Series, Search,
-Options - and under them the screen: Home's shelves (continue watching,
-favorites, live now), categories and then their channels with what is on,
-the guide (the app's own, larger), the films and series in posters, a
-search with a keyboard on screen, and the few options that matter on a
+Along the top the tabs - Home, Channels, Guide, Movies, Series, Library,
+Search, Options - and under them the screen: Home's shelves (continue
+watching, favorites, live now), categories and then their channels with
+what is on, the guide (the app's own, larger), the films and series in
+posters, this computer's and the home server's own library
+(ui/tv_library.py), a search with a keyboard on screen, and the few
+options that matter on a
 TV - recording what plays among them. While a stream goes on behind the
 page, what plays is in a row of its own above the tabs (Up from a tab; OK
 there is the picture). Inside safe
@@ -1100,8 +1102,8 @@ class TvPage(QWidget):
 
     TABS: tuple[tuple[str, str], ...] = (
         ("home", "nav_home"), ("channels", "fav_channels"), ("guide", "nav_guide"),
-        ("vod", "nav_movies"), ("series", "nav_series"), ("search", "tv_search"),
-        ("settings", "tv_options"))
+        ("vod", "nav_movies"), ("series", "nav_series"), ("library", "local_place_library"),
+        ("search", "tv_search"), ("settings", "tv_options"))
     # The share of the screen kept clear at each edge: a TV's overscan.
     SAFE = 0.045
 
@@ -1352,6 +1354,9 @@ class TvPage(QWidget):
             elif key == "profiles":
                 from .profiles_ui import tv_profiles_screen
                 scr = tv_profiles_screen(self)
+            elif key == "library":
+                from .tv_library import LibraryScreen
+                scr = LibraryScreen(self)
             else:
                 kind = {"channels": ChannelsScreen, "guide": GuideScreen,
                         "search": SearchScreen, "settings": OptionsScreen}.get(key, HomeScreen)

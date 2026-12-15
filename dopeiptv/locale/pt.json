@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Copiar o link",
   "srv_login_failed": "Não foi possível criar um login. Tente de novo.",
   "srv_plex_then_app": "Quando o Plex pedir o sintonizador, o dopeIPTV pergunta se ele pode entrar – só esse endereço entra.",
-  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV."
+  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV.",
+  "tvl_no_folders": "Seus filmes, séries e vídeos vêm das pastas que você adiciona em Arquivos locais.",
+  "tvl_no_stations": "As estações que você salva em Rádio aparecem aqui."
 }

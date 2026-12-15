@@ -247,6 +247,7 @@ files = [
     "dopeiptv/core/source_load.py",
     "dopeiptv/core/category_order.py",
     "dopeiptv/core/drawn_art.py",
+    "dopeiptv/core/tv_library.py",
     "dopeiptv/core/view_size.py",
     "dopeiptv/core/fav_look.py",
     "dopeiptv/core/playlist_extras.py",

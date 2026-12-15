@@ -141,6 +141,7 @@ from .mw_podcasts import _PodcastsMixin
 from .mw_radio import _RadioMixin
 from .mw_webstreams import _WebStreamsMixin
 from .mw_tv import _TvMixin
+from .mw_tv_library import _TvLibraryMixin
 from .mw_teletext import _TeletextMixin
 from .mw_lists import _UNSET, _ListsMixin
 from .mw_queue import _QueueMixin
@@ -206,7 +207,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
-                 _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin,
+                 _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin, _TvLibraryMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
                  _BuildMixin,
                  QMainWindow):

@@ -4334,5 +4334,7 @@
   "srv_copy_link": "Kopiuj link",
   "srv_login_failed": "Nie udało się utworzyć logowania. Spróbuj ponownie.",
   "srv_plex_then_app": "Gdy Plex zapyta o tuner, dopeIPTV zapyta cię, czy go wpuścić – wejdzie tylko ten adres.",
-  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora."
+  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora.",
+  "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
+  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj."
 }

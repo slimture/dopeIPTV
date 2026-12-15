@@ -3872,6 +3872,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tv_home_empty": {"en": "Nothing here yet - start with the channels:"},
     "tv_categories": {"en": "Categories"},
     "tv_nothing_here": {"en": "Nothing here."},
+    "tvl_no_folders": {"en": "Your films, series and videos come from the folders you add in Local files."},
+    "tvl_no_stations": {"en": "Stations you keep in Radio show up here."},
     "tv_next": {"en": "Next: {time} {title}"},
     "tv_search": {"en": "Search"},
     "tv_search_hint": {"en": "Type a name"},
