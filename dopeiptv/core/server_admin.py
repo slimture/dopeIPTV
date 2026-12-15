@@ -309,6 +309,31 @@ def revoke(paired: sl.Paired, device: str) -> None:
     sl.request(paired, "DELETE", f"/api/v1/devices/{device}", expected=(204,))
 
 
+def set_control(paired: sl.Paired, device: str, on: bool) -> sl.Device:
+    """Whether device *device* may change what plays on the server computer
+    (``control``), as this admin chooses after pairing: its record as the
+    server keeps it now. Never this computer's own (LinkError SCOPE: an
+    admin holds it anyway); the server says INVALID for one that cannot
+    hold it - a kids device, an Xtream login, a metrics token."""
+    if device == paired.device:
+        raise sl.LinkError(sl.SCOPE)
+    if not sl._DEV.fullmatch(device or ""):
+        raise sl.LinkError(sl.NOT_FOUND)
+    got = sl.request(paired, "PATCH", f"/api/v1/devices/{device}", {"control": bool(on)})
+    devs, _next = sl.read_devices({"items": [got]})
+    if len(devs) != 1 or devs[0].id != device:
+        raise sl.LinkError(sl.BAD_ANSWER)
+    return devs[0]
+
+
+def may_get_control(dev: sl.Device) -> bool:
+    """Whether the admin may give device *dev* control or take it away: one
+    that watches and is no child's - an admin holds it anyway, an Xtream
+    login and a metrics token never."""
+    return not dev.kids and "admin" not in dev.scopes and \
+        any(s in ("watch", "record") for s in dev.scopes)
+
+
 def join(paired: sl.Paired, raw: bytes, stale_ok: bool = False) -> int:
     """The household's sync code (*raw*, its 32 bytes) handed to the server,
     in the body alone: how many sources it has once joined."""

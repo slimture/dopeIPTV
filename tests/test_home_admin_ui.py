@@ -268,3 +268,83 @@ def test_a_port_the_server_refuses_is_said_as_such(monkeypatch):
         pending.pop()(got)
         assert cards.save_says.text() == tr(words), got
         assert cards.save_btn.isEnabled() and not cards.busy
+
+
+# -- control, given or taken away after pairing ---------------------------------------------------
+
+def _dev(did: str, scopes: tuple, kids: bool = False, name: str = "Phone", kind: str = "phone"):
+    from dopeiptv.core import server_link as sl
+    return sl.Device("d_" + did * 16, name, kind, scopes, kids, "")
+
+
+def test_control_has_a_switch_on_a_device_that_watches_and_is_no_child_s(monkeypatch):
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.settings_ui import ToggleSwitch
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    paired = cards.paired_now()
+    me = _dev("0", ("admin",), name="Desk", kind="desktop")
+    watch = _dev("1", ("watch", "control"), name="Phone")
+    record = _dev("2", ("record",), name="Tablet", kind="tablet")
+    others = [_dev("3", ("admin",), name="iPad"), _dev("4", ("watch",), kids=True, name="Kid"),
+              _dev("5", ("xtream",), name="TV app", kind="xtream"),
+              _dev("6", ("metrics",), name="Prometheus", kind="metrics")]
+    assert me.id == paired.device
+    cards.devices_in([me, watch, record, *others], paired)
+    switches = cards.dev_box.findChildren(ToggleSwitch)
+    assert sorted(s.accessibleName() for s in switches) == [
+        f"{tr('srv_pair_control')} Phone", f"{tr('srv_pair_control')} Tablet"]
+    by = {s.accessibleName().rsplit(" ", 1)[1]: s for s in switches}
+    assert by["Phone"].isChecked() and not by["Tablet"].isChecked()
+    # Given: the switch held while the server answers; a refusal puts it back.
+    asked: list[tuple] = []
+    from dopeiptv.core import server_admin as sa
+    monkeypatch.setattr(sa, "set_control", lambda p, did, on: asked.append((did, on)))
+    by["Tablet"].setChecked(True)
+    assert not by["Tablet"].isEnabled() and len(pending) == 1
+    pending.pop()(("err", "invalid"))
+    assert not by["Tablet"].isChecked() and by["Tablet"].isEnabled()
+    assert cards.dev_says.text() and not cards.dev_says.isHidden()
+    by["Tablet"].setChecked(True)
+    pending.pop()(("ok", None))
+    assert by["Tablet"].isChecked() and by["Tablet"].isEnabled()
+    # Asked again with control on: the same switch, set where it stands.
+    cards.devices_in([me, watch, _dev("2", ("record", "control"), name="Tablet",
+                                      kind="tablet"), *others], paired)
+    assert set(cards.dev_box.findChildren(ToggleSwitch)) == set(switches)
+    assert by["Tablet"].isChecked()
+    # Taken away elsewhere (dopeiptvctl): the switch follows.
+    cards.devices_in([me, _dev("1", ("watch",), name="Phone"),
+                      _dev("2", ("record", "control"), name="Tablet", kind="tablet"),
+                      *others], paired)
+    assert not by["Phone"].isChecked()
+
+
+def test_set_control_asks_the_server_and_never_for_this_computer(monkeypatch):
+    import pytest
+
+    from dopeiptv.core import server_admin as sa
+    from dopeiptv.core import server_link as sl
+    paired = sl.Paired("0" * 32, "Home", "192.168.1.20", 3676, b"\0" * 32, "d_" + "0" * 16,
+                       ("admin",), False, token="dpt1_x")
+    sent: list[tuple] = []
+    other = "d_" + "1" * 16
+
+    def request(p, method, path, body=None, **_k):
+        sent.append((method, path, body))
+        return {"id": other, "name": "Phone", "kind": "phone", "scopes": ["watch", "control"],
+                "kids": False}
+    monkeypatch.setattr(sl, "request", request)
+    got = sa.set_control(paired, other, True)
+    assert sent == [("PATCH", f"/api/v1/devices/{other}", {"control": True})]
+    assert got.scopes == ("watch", "control")
+    with pytest.raises(sl.LinkError) as e:
+        sa.set_control(paired, paired.device, False)
+    assert e.value.code == sl.SCOPE
+    with pytest.raises(sl.LinkError) as e:
+        sa.set_control(paired, "../settings", False)
+    assert e.value.code == sl.NOT_FOUND
+    monkeypatch.setattr(sl, "request", lambda *_a, **_k: {"id": "d_" + "2" * 16})
+    with pytest.raises(sl.LinkError) as e:
+        sa.set_control(paired, other, False)
+    assert e.value.code == sl.BAD_ANSWER, "an answer about another device"
+    assert len(sent) == 1

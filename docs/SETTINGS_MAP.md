@@ -304,7 +304,9 @@ docs/design/server-api.md, steps 2 and 3)
 - Paired devices: the server's devices (only for a pairing that may run the
   server), each with Revoke… (an action: asked first, No the default; never
   this computer's own device - Forget is the way to leave; ui/mw_home_admin.py,
-  step 5)
+  step 5); under a device that watches and is no child's, May control what
+  plays on the server computer - a switch, the server's own record of that
+  device (`PATCH /api/v1/devices/<id>`), nothing kept on this computer
 - The server's settings (only for a pairing that may run the server; step 5,
   ui/mw_home_admin.py over core/server_admin.py): each row the server's own
   setting, kept on the server, not on this computer: tuners (server mode's `nerd_server_tuners`, 0 what the accounts

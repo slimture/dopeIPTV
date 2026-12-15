@@ -7,7 +7,11 @@ builds the page and, only as it is built, these parts of it
 **The server's devices**, each with Revoke… - asked first, No the default
 (ui/message_box.confirm, *danger*) - never this computer's own: Forget is
 the way to leave. Revoked, what that device watches or follows on the
-server ends within seconds (services/server_api.ApiServer.revoke).
+server ends within seconds (services/server_api.ApiServer.revoke). One
+that watches and is no child's (server_admin.may_get_control) has a switch
+of its own under it, "May control what plays on the server computer" as
+pairing asked it: given or taken away at once (server_admin.set_control),
+put back where the server refused.
 
 **The server's settings** ("The server's settings"): read as the page is
 shown, sent with Save - only what changed (server_admin.changes), each
@@ -108,6 +112,7 @@ class AdminCards:
         self._asking = False
         self._filled: dict[str, Any] | None = None
         self._devs: tuple = ()
+        self._switches: dict[str, Any] = {}
         self._chip_ids: list[str] = []
         self._ChipGroups, self._Chip = ChipGroups, Chip
 
@@ -200,10 +205,22 @@ class AdminCards:
     def devices_in(self, devs: list, p: sl_types.Paired) -> None:
         """The server's devices as last asked: drawn again only when they
         changed, so a button under the keyboard stays where it is."""
-        key = tuple((x.id, x.name, x.kind, x.scopes) for x in devs) + (p.device,)
-        if key == self._devs or sip.isdeleted(self.dev_box):
+        # Control left out of what redraws them: its switch is set where it
+        # stands, so the switch under the keyboard stays where it is.
+        key = tuple((x.id, x.name, x.kind, tuple(s for s in x.scopes if s != "control"))
+                    for x in devs) + (p.device,)
+        if sip.isdeleted(self.dev_box):
+            return
+        if key == self._devs:
+            for x in devs:
+                sw = self._switches.get(x.id)
+                if sw is not None and not sip.isdeleted(sw) and sw.isEnabled():
+                    sw.blockSignals(True)
+                    sw.setChecked("control" in x.scopes)
+                    sw.blockSignals(False)
             return
         self._devs = key
+        self._switches = {}
         while self.dev_lay.count() > 1:
             item = self.dev_lay.takeAt(1)
             w = item.widget() if item is not None else None
@@ -211,11 +228,18 @@ class AdminCards:
                 w.deleteLater()
         self.dev_says.setText("" if devs else tr("hs_adm_no_devices"))
         self.dev_says.setVisible(not devs)
+        sa = _admin()
         for x in devs:
             row = QWidget()
-            h = QHBoxLayout(row)
+            col = QVBoxLayout(row)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(4)
+            h = QHBoxLayout()
             h.setContentsMargins(0, 0, 0, 0)
-            words = f"{x.name} · {x.kind} · {', '.join(x.scopes)}"
+            # Control has a switch of its own where it can be changed.
+            switch = x.id != p.device and sa.may_get_control(x)
+            scopes = [s for s in x.scopes if not (switch and s == "control")]
+            words = f"{x.name} · {x.kind} · {', '.join(scopes)}"
             if x.id == p.device:
                 words += " · " + tr("hs_this_computer")
             lbl = _plain(words)
@@ -225,7 +249,63 @@ class AdminCards:
                 btn.setAccessibleName(f"{tr('hs_adm_revoke')} {x.name}")
                 btn.clicked.connect(lambda _c=False, dev=x: self.do_revoke(dev))
                 h.addWidget(btn, 0)
+            col.addLayout(h)
+            if switch:
+                line, self._switches[x.id] = self._control_line(x)
+                col.addLayout(line)
             self.dev_lay.addWidget(row)
+
+    def _control_line(self, dev: Any) -> tuple[QHBoxLayout, Any]:
+        """"May control what plays on the server computer", changed for
+        *dev* after pairing - the pairing form's words and hint."""
+        from .settings_ui import ToggleSwitch
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        words = _plain(tr("srv_pair_control"))
+        words.setToolTip(tr("srv_pair_control_hint"))
+        words.setStyleSheet("font-size:12px;")
+        on = ToggleSwitch("control" in dev.scopes)
+        on.setAccessibleName(f"{tr('srv_pair_control')} {dev.name}")
+        on.setAccessibleDescription(tr("srv_pair_control_hint"))
+        on.setToolTip(tr("srv_pair_control_hint"))
+        on.toggled.connect(lambda want, d=dev, sw=on: self.do_control(d, want, sw))
+        line.addWidget(words, 1)
+        line.addWidget(on, 0)
+        return line, on
+
+    def do_control(self, dev: Any, want: bool, switch: Any) -> None:
+        """Control given or taken away on the server: the switch held while
+        the server answers, put back where it was refused."""
+        p = self.paired_now()
+        if p is None or dev.id == p.device:
+            return
+        switch.setEnabled(False)
+        sa = _admin()
+
+        def put_back() -> None:
+            if not sip.isdeleted(switch):
+                switch.blockSignals(True)
+                switch.setChecked(not want)
+                switch.blockSignals(False)
+                switch.setEnabled(True)
+
+        def done(got: tuple) -> None:
+            if not self.alive():
+                return
+            if got[0] != "ok":
+                from .mw_home_server import error_words
+                put_back()
+                self.dev_says.setText(error_words(got[1]))
+                self.dev_says.setVisible(True)
+                return
+            log.info("home server: a device's control %s from this computer",
+                     "given" if want else "taken away")
+            if not sip.isdeleted(switch):
+                switch.setEnabled(True)
+            self.dev_says.setVisible(False)
+            self.ask_now()
+        run_async(self.win.pool, self._try(lambda: sa.set_control(p, dev.id, want)), done,
+                  lambda _m: done(("err", "bad_answer")))
 
     def do_revoke(self, dev: Any) -> None:
         p = self.paired_now()
