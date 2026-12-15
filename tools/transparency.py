@@ -523,6 +523,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "itunes.apple.com": ("talks", "itunes"),
     "mzstatic.com": ("talks", "itunes"),
     "api.listenbrainz.org": ("talks", "listenbrainz"),
+    "huggingface.co": ("talks", "whisper"),
     "cph-p2p-msl.akamaized.net": ("talks", "demo"),
     "demo.unified-streaming.com": ("talks", "demo"),
     "test-streams.mux.dev": ("talks", "demo"),
