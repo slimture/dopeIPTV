@@ -437,3 +437,22 @@ def test_a_search_given_up_ends_its_program(here):
     assert not dvb_tuner._LIVE
     assert not [p for p in dvb_tuner.folder().iterdir() if p.name.startswith(".scan-")]
     assert not (dvb_tuner.folder() / "x.conf").exists()
+
+
+def test_the_remote_api_s_share_never_sends_a_tuner_address_on():
+    """Another device cannot open a tuner's channel by its address: the
+    share's redirect gives none (404) rather than a dvbtuner:// one."""
+    from dopeiptv.services.share import Share
+
+    class _Tuner:
+        def live_streams(self, *_a, **_k):
+            return [{"stream_id": "a1", "name": "One", "category_id": "1"}]
+
+        def live_categories(self, *_a, **_k):
+            return [{"category_id": "1", "category_name": "TV"}]
+
+        def live_url(self, sid, _ext="ts"):
+            return dvb_tuner.stream_url(dvb_tuner.server_of(0, 0), "0" * 16, "one")
+
+    sh = Share(lambda: [{"id": "d", "name": "Stick", "kind": "dvb"}], make_client=lambda _pl: _Tuner())
+    assert sh.stream_url("d", "a1") is None
