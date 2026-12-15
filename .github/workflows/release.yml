@@ -528,7 +528,8 @@ jobs:
         run: |
           # core/whisper.program() looks beside the package's own files.
           find dist/dopeiptv -name whisper-cli -type f -perm -u+x | grep . \
-            || echo "::warning::whisper-cli is not in the bundle: subtitles from the sound will not be offered"
+            || { echo "::warning::whisper-cli is not in the bundle: subtitles from the sound will not be offered"
+                 echo "### ⚠️ whisper-cli is not in the bundle: subtitles from the sound will not be offered (\`packaging/whisper/build.sh\` failed - see its step)" >> "$GITHUB_STEP_SUMMARY"; }
       - name: Build manifest - the bundle's own files, signed
         # How the app tells an official build (dopeiptv/core/build_check.py):
         # the bundle's files and modules as it reads them itself, and the
@@ -1305,7 +1306,8 @@ jobs:
       - name: whisper-cli is in the bundle
         run: |
           find dist/dopeIPTV.app -name whisper-cli -type f -perm -u+x | grep . \
-            || echo "::warning::whisper-cli is not in the app: subtitles from the sound will not be offered"
+            || { echo "::warning::whisper-cli is not in the app: subtitles from the sound will not be offered"
+                 echo "### ⚠️ whisper-cli is not in the app: subtitles from the sound will not be offered (\`packaging/whisper/build.sh\` failed - see its step)" >> "$GITHUB_STEP_SUMMARY"; }
       - name: Make libmpv and ffmpeg self-contained
         if: matrix.deps == 'conda'
         # conda-forge's libraries find each other through @rpath; this copies
@@ -1954,7 +1956,8 @@ jobs:
         shell: bash
         run: |
           find dist/dopeiptv -name whisper-cli.exe -type f | grep . \
-            || echo "::warning::whisper-cli.exe is not in the bundle: subtitles from the sound will not be offered"
+            || { echo "::warning::whisper-cli.exe is not in the bundle: subtitles from the sound will not be offered"
+                 echo "### ⚠️ whisper-cli.exe is not in the bundle: subtitles from the sound will not be offered (\`packaging/whisper/build.sh\` failed - see its step)" >> "$GITHUB_STEP_SUMMARY"; }
       - name: Build manifest - the bundle's own files, signed
         # As on Linux (dopeiptv/core/build_check.py): before the installer
         # and the zip are made of dist/dopeiptv.
