@@ -223,15 +223,113 @@ function resumeOf(r) {
   return p > 30 && l > 0 && p < l * 0.95 ? p : 0;
 }
 
-// -- pairing ------------------------------------------------------------------------------
+// -- let in: asking to watch, or a pairing code -------------------------------------------------
 function unpaired(words) {
   stopPlay();
+  askStop();
   DEV = null; KEY = null;
   store.set("web.device", null);
   $("server").textContent = "";
   show("pair");
-  say("pairSay", words || "");
-  $("code").focus();
+  way("ask");
+  say("askSay", words || "");
+  $("askGo").focus();
+}
+// The first way is asking (services/web_asks.py); a pairing code is the
+// second, behind its link.
+function way(which) {
+  $("askWay").hidden = which !== "ask";
+  $("codeWay").hidden = which !== "code";
+  if (which === "code") { say("pairSay", ""); $("code").focus(); }
+  else { askView("start"); $("askGo").textContent = W.webp_ask_go; }
+}
+function askView(which) {
+  $("askStart").hidden = which !== "start";
+  $("askWait").hidden = which !== "wait";
+  $("haveCode").hidden = which !== "start";
+}
+function keepDevice(d) {
+  DEV = d; KEY = enc.encode(d.key);
+  store.set("web.device", JSON.stringify(d));
+}
+let asking = null;
+function askStop() {
+  if (asking) { clearInterval(asking.tick); clearTimeout(asking.look); }
+  asking = null;
+}
+function askLeft() {
+  if (!asking) return;
+  const left = Math.max(0, Math.ceil((asking.until - Date.now()) / 1000));
+  $("askLeft").textContent = W.webp_ask_left.replace("{time}", at(left));
+  if (left <= 0) askOver(W.webp_ask_expired);
+}
+function askOver(words) {
+  askStop();
+  askView("start");
+  $("askGo").textContent = W.webp_ask_again;
+  say("askSay", words, true);
+  $("askGo").focus();
+}
+async function askToWatch() {
+  askStop();
+  say("askSay", "");
+  $("askGo").disabled = true;
+  try {
+    const r = await fetch("/web/api/ask", {method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"}, body: "{}"});
+    if (r.status === 503 || r.status === 429) { say("askSay", W.webp_busy, true); return; }
+    if (!r.ok) throw new Error(String(r.status));
+    const a = await r.json(), request = String(a.request || ""), code = String(a.code || "");
+    if (!/^[A-Za-z0-9_-]{32}$/.test(request) || !/^[2-9A-Z]{4,6}$/.test(code)) throw new Error("ask");
+    const secs = Math.min(600, Math.max(10, Number(a.seconds) || 120));
+    asking = {request, until: Date.now() + secs * 1000, tick: setInterval(askLeft, 1000), look: 0};
+    $("askCode").textContent = code;
+    $("askCode").setAttribute("aria-label", code.split("").join(" "));
+    askView("wait");
+    askLeft();
+    $("askCancel").focus();
+    asking.look = setTimeout(askLook, 2000);
+  } catch (e) {
+    say("askSay", e instanceof TypeError ? W.webp_offline : W.webp_failed, true);
+  } finally { $("askGo").disabled = false; }
+}
+async function askLook() {
+  const mine = asking;
+  if (!mine) return;
+  let r = null, a = null;
+  try {
+    r = await fetch("/web/api/wait", {cache: "no-store", headers: {"X-Dopeiptv-Request": mine.request}});
+    a = await r.json();
+  } catch (e) { r = null; }
+  if (asking !== mine) return;
+  if (r && r.status === 410) { askOver(W.webp_ask_expired); return; }
+  const state = a && a.state;
+  if (r && r.ok && state === "denied") { askOver(W.webp_ask_denied); return; }
+  if (r && r.ok && state === "allowed") {
+    const id = String(a.device_id || ""), key = String(a.key || "");
+    if (/^d_[0-9a-f]{16}$/.test(id) && /^[0-9a-f]{64}$/.test(key)) {
+      askStop();
+      keepDevice({device: id, key});
+      say("askSay", "");
+      begin();
+      return;
+    }
+    askOver(W.webp_failed);
+    return;
+  }
+  // Waiting, or a look that did not come back: looked at again while the
+  // code lasts.
+  mine.look = setTimeout(askLook, 2000);
+}
+async function askCancel() {
+  const mine = asking;
+  askStop();
+  askView("start");
+  $("askGo").textContent = W.webp_ask_go;
+  say("askSay", "");
+  $("askGo").focus();
+  if (!mine) return;
+  try { await fetch("/web/api/cancel", {method: "POST", cache: "no-store", headers: {"X-Dopeiptv-Request": mine.request}}); }
+  catch (e) { /* it runs out by itself */ }
 }
 async function pair(ev) {
   ev.preventDefault();
@@ -255,9 +353,7 @@ async function pair(ev) {
     if (!r.ok) throw new Error(String(r.status));
     const a = await r.json(), ns = unb64(a.nonce), id = String(a.device_id || "");
     if (!/^d_[0-9a-f]{16}$/.test(id) || ns.length !== 32 || !same(unb64(a.proof), serverProof(k, sid, nd, ns, id))) throw new Error("proof");
-    DEV = {device: id, key: webKey(k, sid, nd, ns)};
-    KEY = enc.encode(DEV.key);
-    store.set("web.device", JSON.stringify(DEV));
+    keepDevice({device: id, key: webKey(k, sid, nd, ns)});
     $("code").value = "";
     say("pairSay", "");
     begin();
@@ -644,6 +740,12 @@ async function forget() {
 
 // -- the keys and the controls ----------------------------------------------------------------
 $("pairTitle").textContent = W.webp_pair_title;
+$("askHint").textContent = W.webp_ask_hint;
+$("askGo").textContent = W.webp_ask_go;
+$("askWaitHint").textContent = W.webp_ask_wait_hint;
+$("askCancel").textContent = W.common_cancel;
+$("haveCode").textContent = W.webp_have_code;
+$("askInstead").textContent = W.webp_ask_instead;
 $("pairHint").textContent = W.webp_pair_hint;
 $("codeLabel").textContent = W.webp_code;
 $("pairGo").textContent = W.webp_pair_go;
@@ -654,6 +756,10 @@ $("up").setAttribute("aria-label", W.btn_back); $("back").setAttribute("aria-lab
 $("menuBtn").setAttribute("aria-label", W.webp_menu);
 $("more").textContent = W.card_scroll_on;
 $("pairForm").addEventListener("submit", pair);
+$("askGo").addEventListener("click", askToWatch);
+$("askCancel").addEventListener("click", askCancel);
+$("haveCode").addEventListener("click", () => way("code"));
+$("askInstead").addEventListener("click", () => { way("ask"); $("askGo").focus(); });
 $("menuBtn").addEventListener("click", () => { if ($("menu").hidden) mainMenu(); else closeMenu(); });
 $("back").addEventListener("click", back);
 $("up").addEventListener("click", up);
@@ -669,6 +775,8 @@ document.addEventListener("click", (ev) => { if (!$("menu").hidden && !$("menu")
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
   if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
+  else if (asking) askCancel();
+  else if (!$("codeWay").hidden && !$("pair").hidden) { way("ask"); $("askGo").focus(); }
   else if (!$("player").hidden) back();
   else if (view) up();
   else return;

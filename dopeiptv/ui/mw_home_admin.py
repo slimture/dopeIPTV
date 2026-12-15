@@ -13,6 +13,12 @@ of its own under it, "May control what plays on the server computer" as
 pairing asked it: given or taken away at once (server_admin.set_control),
 put back where the server refused.
 
+**Browsers asking to watch** in the server's web player (services/
+web_asks.py), over the devices: each by the code it shows, its address and
+what it says it is - unproven -, with Allow, Allow for a child… (while the
+household has kids profiles: which one asked) and Deny; asked again with
+the devices while the page shows, never answered by itself.
+
 **The server's settings** ("The server's settings"): read as the page is
 shown, sent with Save - only what changed (server_admin.changes), each
 source by whether it is served, so the server keeps each one's own
@@ -129,6 +135,23 @@ class AdminCards:
         self.dev_lay.addWidget(self.dev_says)
         self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke")
         devices_card.shown_if(self.dev_row, self._is_admin)
+
+        # -- browsers asking to watch in the web player, over the devices
+        self.dev_card = devices_card
+        self._asks: tuple = ()
+        self.ask_box = QWidget()
+        self.ask_lay = QVBoxLayout(self.ask_box)
+        self.ask_lay.setContentsMargins(0, 0, 0, 0)
+        self.ask_lay.setSpacing(6)
+        head = _plain(tr("webp_adm_asks"))
+        head.setStyleSheet("font-weight:600;")
+        self.ask_lay.addWidget(head)
+        self.ask_lay.addWidget(_plain(tr("webp_adm_asks_hint")))
+        self.ask_says = _plain()
+        self.ask_says.setVisible(False)
+        self.ask_lay.addWidget(self.ask_says)
+        self.ask_row = devices_card.widget(self.ask_box, search="browser web player ask watch")
+        devices_card.shown_if(self.ask_row, lambda: self._is_admin() and bool(self._asks))
 
         # -- the server's settings
         c = self.card = page.card(tr("hs_adm_card"))
@@ -265,6 +288,83 @@ class AdminCards:
                 line, self._switches[x.id] = self._control_line(x)
                 col.addLayout(line)
             self.dev_lay.addWidget(row)
+
+    # -- browsers asking to watch ---------------------------------------------------------------
+    def web_asks_in(self, asks: sa_types.WebAsks | None) -> None:
+        """The browsers asking to watch as last asked (None: a server from
+        before the web player): drawn again only when they changed."""
+        if sip.isdeleted(self.ask_box):
+            return
+        items = asks.items if asks is not None else ()
+        profiles = asks.profiles if asks is not None else ()
+        key = tuple((a.code, a.who, a.browser) for a in items) + (profiles,)
+        if key == self._asks or (not items and not self._asks):
+            return
+        self._asks = key if items else ()
+        while self.ask_lay.count() > 3:
+            item = self.ask_lay.takeAt(3)
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.deleteLater()
+        for a in items:
+            self.ask_lay.addWidget(self._ask_line(a, profiles))
+        self.dev_card.refresh()
+
+    def _ask_line(self, a: Any, profiles: tuple) -> QWidget:
+        from .widgets import parts_line
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        where = "localhost (127.0.0.1)" if a.who in ("127.0.0.1", "::1") else a.who
+        # Its code and address kept whole; what it says it is on a line of
+        # its own, free to wrap.
+        said = "\n" + tr("webp_ask_says", browser=a.browser) if a.browser else ""
+        lbl = _plain(parts_line([a.code, where]) + said)
+        h.addWidget(lbl, 1)
+        buttons = [(tr("srv_allow"), lambda _c=False: self.do_decide(a, True))]
+        if profiles:
+            buttons.append((tr("webp_ask_allow_kid"),
+                            lambda _c=False: self.do_decide(a, True, profiles)))
+        buttons.append((tr("srv_deny"), lambda _c=False: self.do_decide(a, False)))
+        for words, act in buttons:
+            btn = QPushButton(words)
+            btn.setAccessibleName(f"{words} {a.code}")
+            btn.clicked.connect(act)
+            h.addWidget(btn, 0)
+        return row
+
+    def do_decide(self, a: Any, allow: bool, profiles: tuple = ()) -> None:
+        """This admin's answer for the browser showing *a*'s code - for a
+        child, the kids profile picked first (none picked: nothing sent)."""
+        p = self.paired_now()
+        if p is None or not self._is_admin():
+            return
+        profile = ""
+        if allow and profiles:
+            names = [name for _pid, name in profiles]
+            got, ok = message_box.get_item(self.d, tr("webp_ask_kid_title"),
+                                           tr("webp_ask_kid_label"), names)
+            if not ok or got not in names:
+                return
+            profile = profiles[names.index(got)][0]
+        sa = _admin()
+
+        def done(got: tuple) -> None:
+            if not self.alive() or sip.isdeleted(self.ask_says):
+                return
+            if got[0] != "ok":
+                from .mw_home_server import error_words
+                self.ask_says.setText(error_words(got[1]))
+            elif not got[1]:
+                self.ask_says.setText(tr("webp_ask_ran_out"))
+            else:
+                log.info("home server: a browser %s to watch from this computer%s",
+                         "allowed" if allow else "denied", " (for a kids profile)" if profile else "")
+                self.ask_says.setText("")
+            self.ask_says.setVisible(bool(self.ask_says.text()))
+            self.ask_now()
+        run_async(self.win.pool, self._try(lambda: sa.decide_web(p, a.code, allow, profile)),
+                  done, lambda _m: done(("err", "bad_answer")))
 
     def _control_line(self, dev: Any) -> tuple[QHBoxLayout, Any]:
         """"May control what plays on the server computer", changed for

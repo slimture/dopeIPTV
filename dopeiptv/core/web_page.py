@@ -33,6 +33,9 @@ WORDS = ("btn_back", "card_scroll_on", "common_cancel", "common_loading", "commo
          "webp_cant_play", "webp_code", "webp_code_bad", "webp_continue", "webp_failed",
          "webp_forget", "webp_forget_ask", "webp_from_start", "webp_grid", "webp_menu",
          "webp_minutes", "webp_next", "webp_nothing", "webp_offline",
+         "webp_ask_again", "webp_ask_denied", "webp_ask_expired", "webp_ask_go",
+         "webp_ask_hint", "webp_ask_instead", "webp_ask_left", "webp_ask_wait_hint",
+         "webp_have_code",
          "webp_pair_failed", "webp_pair_go", "webp_pair_gone", "webp_pair_hint",
          "webp_pair_title", "webp_pair_wrong", "webp_pairing", "webp_pin",
          "webp_pin_wrong", "webp_source", "webp_starting", "webp_unpaired",
@@ -98,15 +101,32 @@ _HTML = """<!doctype html>
 <main>
 <section id="pair" class="pair" hidden>
   <h1 id="pairTitle"></h1>
-  <p id="pairHint" class="muted"></p>
-  <form id="pairForm" autocomplete="off" novalidate>
-    <label for="code" id="codeLabel"></label>
-    <div class="row">
-      <input id="code" autocapitalize="characters" spellcheck="false" maxlength="24" autocomplete="off" dir="ltr">
-      <button id="pairGo" class="primary" type="submit"></button>
+  <div id="askWay">
+    <div id="askStart">
+      <p id="askHint" class="muted"></p>
+      <button id="askGo" class="primary" type="button"></button>
     </div>
-  </form>
-  <p id="pairSay" class="say" role="status" aria-live="polite"></p>
+    <div id="askWait" hidden>
+      <p id="askWaitHint" class="muted"></p>
+      <p id="askCode" class="bigcode" dir="ltr"></p>
+      <p id="askLeft" class="muted"></p>
+      <button id="askCancel" class="second" type="button"></button>
+    </div>
+    <p id="askSay" class="say" role="status" aria-live="polite"></p>
+    <button id="haveCode" class="link" type="button"></button>
+  </div>
+  <div id="codeWay" hidden>
+    <p id="pairHint" class="muted"></p>
+    <form id="pairForm" autocomplete="off" novalidate>
+      <label for="code" id="codeLabel"></label>
+      <div class="row">
+        <input id="code" autocapitalize="characters" spellcheck="false" maxlength="24" autocomplete="off" dir="ltr">
+        <button id="pairGo" class="primary" type="submit"></button>
+      </div>
+    </form>
+    <p id="pairSay" class="say" role="status" aria-live="polite"></p>
+    <button id="askInstead" class="link" type="button"></button>
+  </div>
 </section>
 <section id="browse" hidden>
   <nav class="tabs" id="tabs" role="tablist"></nav>
@@ -180,6 +200,11 @@ input,select{min-height:44px;border:0;border-radius:10px;background:var(--input)
 #code{flex:1 1 200px;font-size:1.3em;letter-spacing:.08em;text-transform:uppercase}
 .primary{min-height:44px;padding:0 22px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:600}
 .primary:disabled{opacity:.6;cursor:default}
+.second{min-height:44px;padding:0 22px;border-radius:10px;background:var(--btn);color:var(--text)}
+.second:hover{background:var(--btn-hover)}
+.link{min-height:44px;margin-top:8px;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.bigcode{margin:18px 0 6px;font-size:clamp(56px,16vmin,168px);font-weight:700;line-height:1.05;
+  letter-spacing:.14em;font-variant-numeric:tabular-nums;color:var(--text)}
 .say{min-height:1.4em;color:var(--text2);margin:12px 0}
 .say.bad{color:var(--error)}
 #listSay:empty{display:none}

@@ -123,10 +123,9 @@ def web_address(api: Any) -> str:
     home = getattr(api, "home", None)
     if home is None or not getattr(getattr(home, "config", None), "web", False):
         return ""
-    from ..core.remote_api import lan_addresses
-    host = (lan_addresses() or ["127.0.0.1"])[0]
-    host = f"[{host}]" if ":" in host else host
-    return f"http://{host}:{int(home.port)}/web/"
+    from ..services.web_player import web_addresses
+    return web_addresses(home)[0]
+
 
 class _Window(QDialog):
     """The look the three windows share: a heading, the body, the buttons

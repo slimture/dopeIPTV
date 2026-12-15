@@ -971,7 +971,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 return
             state["asking"] = True
 
-            def work() -> tuple[Any, Any, Any, Any]:
+            def work() -> tuple[Any, ...]:
                 st = sl.watching(p)
                 try:
                     devs = sl.devices(p) if p.may("admin") else None
@@ -983,7 +983,14 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                     srcs = sl.sources(p)
                 except sl.LinkError:
                     srcs = None
-                return st, devs, srcs, _learnt(p), wake_learnt(p)
+                asks = None
+                if devs is not None:
+                    from ..core import server_admin
+                    try:
+                        asks = server_admin.web_asks(p)
+                    except sl.LinkError:
+                        asks = None
+                return st, devs, srcs, _learnt(p), wake_learnt(p), asks
 
             def done(got: tuple[str, Any]) -> None:
                 state["asking"] = False
@@ -1003,7 +1010,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 if state["reached"] is not True:
                     state["reached"] = True
                     redraw()
-                st, devs, srcs, learnt, wake = got[1]
+                st, devs, srcs, learnt, wake, asks = got[1]
                 self._hs_keep_learnt(learnt)
                 self._hs_wake_keep(p, wake)
                 now = paired_now() or p
@@ -1016,6 +1023,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                     show_watching(st)
                 if devs is not None and now.may("admin"):
                     admin.devices_in(devs, now)
+                    admin.web_asks_in(asks)
 
             def failed(_m: str) -> None:
                 state["asking"] = False

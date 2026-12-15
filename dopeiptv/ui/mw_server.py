@@ -302,6 +302,8 @@ class _ServerMixin:
     #: about at once: the person pressed Open in the browser (0: not now).
     _page_armed: float = 0.0
     _page_asking: bool = False
+    #: A browser asking to watch is being asked about (ui/web_asks_ui.py).
+    _web_asking: bool = False
 
     # -- on and off (the window's thread) -----------------------------------------------
     def _server_apply(self, wanted: bool | None = None) -> dict[str, Any]:
@@ -380,6 +382,7 @@ class _ServerMixin:
             return
         self._home, self._home_error, self._home_taken = srv, "", 0
         srv.page_keys.on_ask = self._server_page_heard
+        srv.on_web_ask = self._server_web_heard
         srv.on_tuner_ask = self._server_tuner_heard
         self._server_host_listen()
         self._server_api_start(srv)
@@ -824,6 +827,18 @@ class _ServerMixin:
         log.info("server: a browser at %s asks to open the page - allowed here, or with: %s",
                  who, ctl_command("page"))
         on_gui_thread(self._server_page_asked)
+
+    def _server_web_heard(self, who: str, browser: str) -> None:
+        """(the server's thread) A browser asks to watch in the web player:
+        said in the log - never its code - and asked about on the window's
+        thread (ui/web_asks_ui.py)."""
+        from ..core.workers import on_gui_thread
+        log.info("web player: a browser at %s asks to watch - allowed here", who)
+        on_gui_thread(self._server_web_asked)
+
+    def _server_web_asked(self) -> None:
+        from . import web_asks_ui
+        web_asks_ui.asked(self)
 
     def _server_page_asked(self) -> None:
         """A browser waits to be allowed on the page: asked about now when

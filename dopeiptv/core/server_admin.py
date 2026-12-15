@@ -17,8 +17,11 @@ read is left out, the rest kept. The window shows all of it as plain text.
 - a source by its id and whether it is served, never its categories, so
 the server keeps each one's own -, and ``widens`` says what of it opens
 the server to more (the tuner to more devices, channels for adults, the
-Xtream output or /metrics on) so the window asks first. ``revoke`` refuses this computer's own device: Forget
-is the way to leave. ``join`` sends the sync code in the request's body -
+Xtream output, the web player or /metrics on) so the window asks first.
+``revoke`` refuses this computer's own device: Forget is the way to leave.
+``web_asks`` and ``decide_web`` are the browsers asking to watch in the web
+player (services/web_asks.py), read as from outside and answered by their
+code. ``join`` sends the sync code in the request's body -
 never in an address - and waits ``JOIN_TIMEOUT``, longer than the server's
 own bound on the round (services/server_settings.JOIN_S), connecting within
 server_link.CONNECT_TIMEOUT as watching does.
@@ -26,6 +29,7 @@ server_link.CONNECT_TIMEOUT as watching does.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,7 +41,8 @@ GROUPS = ("watching", "recording", "outputs", "system")
 KNOWN = {"tuners": "integer", "adult": "boolean", "sources": "sources",
          "padding_before": "integer", "padding_after": "integer", "open": "choice",
          "open_hosts": "addresses", "metrics": "boolean", "xtream": "boolean",
-         "name": "text", "port": "integer", "api_port": "integer", "vpn_networks": "networks"}
+         "web": "boolean", "name": "text", "port": "integer", "api_port": "integer",
+         "vpn_networks": "networks"}
 #: The app's own bounds on what a server may say a number is.
 LIMITS = {"tuners": (0, 64), "padding_before": (0, 30), "padding_after": (0, 120),
           "port": (1, 65535), "api_port": (1, 65535)}
@@ -56,9 +61,9 @@ JOIN_TIMEOUT = 135.0
 CODES = ("window_host", "standby", "demo", "window_runs", "offline", "sync_on", "busy",
          "sync_stale", "sync_failed", "sync_timeout", "pair_code", "port_taken")
 #: What the server says back of what it opens (services/server_settings.warnings).
-WARNINGS = ("open_home", "open_devices", "adult", "xtream", "metrics")
+WARNINGS = ("open_home", "open_devices", "adult", "xtream", "metrics", "web")
 #: What of a change opens the server to more, in the order the window asks.
-WIDER = ("open", "adult", "xtream", "metrics")
+WIDER = ("open", "adult", "xtream", "metrics", "web")
 #: Why a join failed (core/sync.SyncError's kinds, as the server says them).
 SYNC_KINDS = ("net", "busy", "refused", "full", "big", "none", "read", "newer", "modified",
               "stale", "fail")
@@ -348,3 +353,87 @@ def join(paired: sl.Paired, raw: bytes, stale_ok: bool = False) -> int:
                      connect_timeout=sl.CONNECT_TIMEOUT)     # a server at home answers at once
     n = got.get("sources") if isinstance(got, dict) else None
     return num.whole(n, 0, lo=0, hi=10 ** 4) if type(n) is int else 0
+
+
+# -- browsers asking to watch (the web player) ------------------------------------------------
+
+#: At most so many asks and kids profiles are read from an answer.
+ASKS_MAX = 8
+PROFILES_MAX = 32
+_ASK_CODE = re.compile(r"[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4,6}")
+_BROWSER = re.compile(r"[A-Za-z0-9 .·-]{1,40}")
+_PROFILE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+@dataclass(frozen=True)
+class WebAsk:
+    """A browser asking to watch in the server's web player: the *code* it
+    shows, its address (*who*), the seconds its code has left, and what it
+    says it is (*browser*: the server's own words for it, "" for none -
+    unproven)."""
+    code: str
+    who: str
+    seconds: int
+    browser: str = ""
+
+
+@dataclass(frozen=True)
+class WebAsks:
+    """The browsers waiting, and the household's kids profiles - (id,
+    name) - one may be allowed for."""
+    items: tuple[WebAsk, ...] = ()
+    profiles: tuple[tuple[str, str], ...] = ()
+
+
+def read_web_asks(answer: Any) -> WebAsks:
+    """``GET /api/v1/web_requests``'s answer, read as from outside: a code
+    of the page's own form, an address read again as one, a browser's name
+    of the server's own words or none, numbers in range; at most ASKS_MAX
+    and PROFILES_MAX."""
+    d = answer if isinstance(answer, dict) else {}
+    items, profiles = d.get("items"), d.get("profiles")
+    asks = []
+    for r in (items[:ASKS_MAX] if isinstance(items, list) else []):
+        if not isinstance(r, dict):
+            continue
+        code, who, said = r.get("code"), _address(r.get("from")), r.get("browser")
+        if not (isinstance(code, str) and _ASK_CODE.fullmatch(code)) or who is None:
+            continue
+        secs = r.get("seconds")
+        asks.append(WebAsk(code, who,
+                           num.whole(secs, 0, lo=0, hi=3600) if type(secs) is int else 0,
+                           said if isinstance(said, str) and _BROWSER.fullmatch(said) else ""))
+    kids = []
+    for p in (profiles[:PROFILES_MAX] if isinstance(profiles, list) else []):
+        pid = p.get("id") if isinstance(p, dict) else None
+        name = sl.text(p.get("name")) if isinstance(p, dict) else ""
+        if isinstance(pid, str) and _PROFILE_ID.fullmatch(pid) and name:
+            kids.append((pid, name))
+    return WebAsks(tuple(asks), tuple(kids))
+
+
+def web_asks(paired: sl.Paired) -> WebAsks | None:
+    """The browsers asking to watch on the server - None for a server from
+    before the web player, which has no such list."""
+    try:
+        return read_web_asks(sl.request(paired, "GET", "/api/v1/web_requests"))
+    except sl.LinkError as e:
+        if e.code == sl.NOT_FOUND:
+            return None
+        raise
+
+
+def decide_web(paired: sl.Paired, code: str, allow: bool, profile: str = "") -> bool:
+    """This admin's answer for the browser showing *code*: allowed (for
+    kids *profile* when one is named) or denied. False when none waits
+    with that code any more (its code ran out)."""
+    body: dict[str, Any] = {"code": code, "allow": bool(allow)}
+    if allow and profile:
+        body["profile"] = profile
+    try:
+        sl.request(paired, "POST", "/api/v1/web_requests", body)
+    except sl.LinkError as e:
+        if e.code == sl.NOT_FOUND:
+            return False
+        raise
+    return True

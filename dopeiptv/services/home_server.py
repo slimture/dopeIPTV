@@ -718,11 +718,11 @@ def ctl_command(rest: str) -> str:
     import shutil
 
     from ..core import demo_folder, standby
-    page = rest.split(" ", 1)[0] == "page"
+    page = rest.split(" ", 1)[0] in ("page", "web")
     if demo_folder.ACTIVE is not None:
         rest = f"--demo-folder {demo_folder.shown(demo_folder.ACTIVE)} {rest}"
     if in_container():
-        # page asks y/N in the terminal: -it gives it one.
+        # page and web ask y/N in the terminal: -it gives it one.
         it = "-it " if page else ""
         return f"docker exec {it}dopeiptv dopeiptvctl {rest}"
     # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
@@ -884,6 +884,10 @@ class HomeServer:
         #: without a window to ask, a new one is said in the log (no code).
         self.page_keys = PageKeys()
         self.page_keys.on_ask = self._asked_note
+        #: The window's ear for a browser asking to watch in the web player
+        #: (services/web_asks.py): *(who, browser)* on the server's thread;
+        #: None - a server without a window - and the ask is said in the log.
+        self.on_web_ask: Callable[[str, str], None] | None = None
         # This computer's own browser paced by its own bucket alone: never
         # by what every address at home asks together.
         self.ask_rate = RateLimiter(rate=ASK_RATE, burst=ASK_BURST, total_rate=ASK_TOTAL_RATE,
