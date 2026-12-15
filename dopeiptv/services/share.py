@@ -25,7 +25,7 @@ import time
 import zlib
 from typing import Any, Callable, Iterator
 
-from ..core import dvb_tuner, safe_xml, source_load
+from ..core import safe_xml, source_load
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.remote_api import stream_path
@@ -201,6 +201,7 @@ class Share:
         if row is None:
             return None
         url = self._client(pl).live_url(row["stream_id"], "ts")
+        from ..core import dvb_tuner
         if dvb_tuner.is_tuner(url):
             return None
         log.info("share: %s from %s to a player", for_log(row.get("name")), pl.get("name"))

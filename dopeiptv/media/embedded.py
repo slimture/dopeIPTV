@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import (
-    channel_prefs, deinterlace, dvb_tuner, hwdec, night_mode, player_info, stream_address,
+    channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address,
     stream_extras,
 )
 from ..core.log import log, note_web
@@ -2272,6 +2272,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 log.debug("server mode's hook: %s", e)
         # A DVB tuner's channel only the buffer reads (core/dvb_tuner.py):
         # one that cannot be tuned now is said, nothing opened for it.
+        from ..core import dvb_tuner
         tuner = source is None and dvb_tuner.is_tuner(url)
         why = dvb_tuner.refusal(url) if tuner and live else ""
         if why:

@@ -23,7 +23,6 @@ from urllib.parse import urlsplit
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import rec_mp4
-from .dvb_tuner import is_tuner
 from .log import log
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
@@ -34,6 +33,13 @@ from .rec_extras import not_a_device
 
 #: What the player sends, so a panel that plays a channel also records it.
 RECORD_UA = "dopeIPTV/1.0"
+
+
+def is_tuner(url: Any) -> bool:
+    """A DVB tuner's channel (core/dvb_tuner.py) - its module loaded the
+    first time a recording asks, never at the window's start."""
+    from .dvb_tuner import is_tuner as tuner
+    return tuner(url)
 
 
 def piped(url: str) -> bool:

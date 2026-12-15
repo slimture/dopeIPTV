@@ -25,9 +25,8 @@ from urllib.parse import urlparse
 
 from PyQt6.QtCore import QTimer
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from ..core.dvb_tuner import is_tuner
 from ..core.local_buffer import BufferWindow, buffer_window, own_buffer
 from ..core.log import log
 from ..core.privacy import url_for_log
@@ -44,6 +43,13 @@ if TYPE_CHECKING:
 #: Space choices for the buffer, in GB (Settings -> Playback).
 DVR_SPACE_GB = ("1", "2", "5", "10", "20")
 _swept = False
+
+
+def is_tuner(url: Any) -> bool:
+    """A DVB tuner's channel (core/dvb_tuner.py) - its module loaded the
+    first time the player asks, never at the window's start."""
+    from ..core.dvb_tuner import is_tuner as tuner
+    return tuner(url)
 
 
 def dvr_base() -> Path:

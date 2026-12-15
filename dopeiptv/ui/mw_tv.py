@@ -1451,6 +1451,18 @@ class _TvMixin:
         if scr is not None and not sip.isdeleted(scr) and hasattr(scr, "refresh_rec"):
             scr.refresh_rec()
 
+    def _tv_whisper_changed(self) -> None:
+        """Subtitles from the sound began, moved on or ended
+        (ui/mw_whisper.py): Options' tile says so while it shows."""
+        if not self._tv_on:
+            return
+        page = self._tv_page
+        if page is None or sip.isdeleted(page):
+            return
+        scr = page.screens.get("settings")
+        if scr is not None and not sip.isdeleted(scr) and hasattr(scr, "refresh_whisper"):
+            scr.refresh_whisper()
+
     def _tv_rec_mark_sync(self) -> None:
         """The REC mark over the picture while TV mode shows it and a
         recording runs; hidden otherwise."""

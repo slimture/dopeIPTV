@@ -24,20 +24,34 @@ import os
 import threading
 import time
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PyQt6 import sip
 from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..core import privacy, whisper
+from ..core import privacy
 from ..core.log import log
 from ..core.workers import default_image_cache_dir, on_gui_thread
 from ..i18n import current_language, tr
 from . import message_box
 from .mw_downloads import left_text
 from .notices import hub_of
-from .whisper_dialog import WhisperDialog, size_words
+
+if TYPE_CHECKING:
+    from ..core import whisper
+
+
+def _w():
+    """core/whisper.py, loaded the first time it is needed - never at the
+    window's start (tests/test_perf_start.py)."""
+    from ..core import whisper
+    return whisper
+
+
+def size_words(n: int) -> str:
+    from .whisper_dialog import size_words as words
+    return words(n)
 
 #: How often a run's or a download's progress reaches the notices at most.
 _SAY_EVERY_S = 0.5
@@ -70,7 +84,7 @@ def local_path(url: Any) -> str:
     if text.lower().startswith("file:"):
         from ..core.commands import file_url_path
         text = file_url_path(text) or ""
-    return text if whisper.looks_local(text) else ""
+    return text if _w().looks_local(text) else ""
 
 
 class _WhisperMixin:
@@ -81,13 +95,15 @@ class _WhisperMixin:
     _whisper_thread: threading.Thread | None = None
     _whisper_dl: dict | None = None
     _whisper_prog: Any = False
+    #: How far the run has come (its percent), for TV mode's tile.
+    _whisper_pct: int | None = None
 
     # -- what is offered --------------------------------------------------------
 
     def _whisper_program(self) -> str | None:
         """whisper-cli, looked for once a session."""
         if self._whisper_prog is False:
-            self._whisper_prog = whisper.program()
+            self._whisper_prog = _w().program()
             if self._whisper_prog:
                 log.info("whisper: whisper-cli at %s", self._whisper_prog)
         return self._whisper_prog or None
@@ -103,7 +119,7 @@ class _WhisperMixin:
         use and whisper-cli to use it with. Nothing read from the disk but
         the one look for whisper-cli a session."""
         p = local_path(path)
-        if not p or not video or not whisper.models():
+        if not p or not video or not _w().models():
             return False
         if privacy.private() or privacy.playback_private(kind, key if key is not None else p):
             return False
@@ -140,11 +156,68 @@ class _WhisperMixin:
         if now is not None:
             self._whisper_make(*now)
 
+    # -- TV mode's Options -------------------------------------------------------
+
+    def _whisper_tv_tile(self) -> tuple[bool, str, bool]:
+        """TV mode's Options tile, as the player's own entry is offered:
+        shown while a video file of this computer plays - or while subtitles
+        are being made -, its line the speech model it uses or how far the
+        work has come, and pressed only while nothing is being made."""
+        if self._whisper_dl is not None:
+            model = _w().model_by_key(self._whisper_dl.get("model"))
+            return True, tr("whisper_downloading", name=tr(model.words) if model else ""), False
+        if self._whisper_run is not None:
+            pct = self._whisper_pct
+            return True, (tr("whisper_step_sound") if pct is None
+                          else tr("opt_percent", n=pct)), False
+        if self._whisper_playing() is None:
+            return False, "", False
+        model = _w().model_by_key(self._whisper_model_key())
+        return True, tr(model.words) if model else "", model is not None
+
+    def _whisper_tv_make(self) -> None:
+        """TV mode's Options: subtitles made for what plays with no window
+        to fill in - the language found out by itself, not translated, the
+        speech model Settings names -, the model's download asked as TV
+        mode asks (or the phone, when the phone pressed it: _choice_dialog)."""
+        now = self._whisper_playing()
+        if now is None or self._whisper_run is not None or self._whisper_dl is not None:
+            return
+        if not self._whisper_ffmpeg():
+            self._whisper_tv_tell(tr("whisper_why_no_ffmpeg"))
+            return
+        model = _w().model_by_key(self._whisper_model_key())
+        if model is None:
+            return
+        go = partial(self._whisper_start, *now, model, "auto", False)
+        if model.key in {m.key for m, _size in _w().on_disk()}:
+            go()
+            return
+        from ..core import offline
+        if offline.on():
+            self._whisper_tv_tell(tr("whisper_why_offline"))
+            return
+        self._whisper_get_model(model, then=go, done=lambda _ok: self._whisper_tv_sync(),
+                                ask=self._whisper_tv_ask)
+        self._whisper_tv_sync()
+
+    def _whisper_tv_ask(self, title: str, text: str, yes: str, no: str) -> bool:
+        return self._choice_dialog(title, text, [(yes, "primary"), (no, "normal")]) == 0
+
+    def _whisper_tv_tell(self, text: str) -> None:
+        self._choice_dialog(tr("whisper_title"), text, [(tr("common_ok"), "primary")])
+
+    def _whisper_tv_sync(self) -> None:
+        """TV mode's Options tile said again, when it shows."""
+        sync = getattr(self, "_tv_whisper_changed", None)
+        if callable(sync):
+            sync()
+
     # -- asked ------------------------------------------------------------------
 
     def _whisper_model_key(self) -> str:
-        key = str(self.settings.value(whisper.MODEL_KEY, whisper.DEFAULT_MODEL) or "")
-        return key if whisper.model_by_key(key) else whisper.DEFAULT_MODEL
+        key = str(self.settings.value(_w().MODEL_KEY, _w().DEFAULT_MODEL) or "")
+        return key if _w().model_by_key(key) else _w().DEFAULT_MODEL
 
     def _whisper_make(self, path: str, kind: str = "local", key: Any = None,
                       title: str = "") -> None:
@@ -158,18 +231,19 @@ class _WhisperMixin:
         if not self._whisper_ffmpeg():
             message_box.warning(self, tr("whisper_title"), tr("whisper_why_no_ffmpeg"))
             return
-        present = {m.key for m, _size in whisper.on_disk()}
-        models = [(m, m.key in present) for m in whisper.models()]
+        present = {m.key for m, _size in _w().on_disk()}
+        models = [(m, m.key in present) for m in _w().models()]
+        from .whisper_dialog import WhisperDialog
         dlg = WhisperDialog(self, title or os.path.basename(path), models,
                             self._whisper_model_key(), current_language())
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         language, translate, model_key = dlg.choice()
-        model = whisper.model_by_key(model_key)
+        model = _w().model_by_key(model_key)
         if model is None:
             return
         if model.key != self._whisper_model_key():
-            self.settings.setValue(whisper.MODEL_KEY, model.key)
+            self.settings.setValue(_w().MODEL_KEY, model.key)
         go = partial(self._whisper_start, path, kind, key, title, model, language, translate)
         if model.key in present:
             go()
@@ -179,10 +253,11 @@ class _WhisperMixin:
     # -- the model's download ---------------------------------------------------
 
     def _whisper_get_model(self, model: whisper.Model, then: Any = None,
-                           done: Any = None) -> None:
+                           done: Any = None, ask: Any = None) -> None:
         """*model* downloaded once the person said yes to its size - never
         while offline mode is on; *then* runs once it is here, *done(ok)*
-        either way."""
+        either way. *ask(title, text, yes, no)*: the question asked
+        another way than in a box (TV mode's, the phone's)."""
         from ..core import offline
         if self._whisper_dl is not None:
             message_box.information(self, tr("whisper_title"), tr("whisper_busy"))
@@ -191,10 +266,13 @@ class _WhisperMixin:
             message_box.warning(self, tr("whisper_title"), tr("whisper_why_offline"))
             return
         name = tr(model.words)
-        if not message_box.confirm(self, tr("whisper_download_title"),
-                                   tr("whisper_download_ask", name=name,
-                                      size=size_words(model.size)),
-                                   yes=tr("dl_download"), no=tr("common_cancel")):
+        words = (tr("whisper_download_title"),
+                 tr("whisper_download_ask", name=name, size=size_words(model.size)),
+                 tr("dl_download"), tr("common_cancel"))
+        if callable(ask):
+            if not ask(*words):
+                return
+        elif not message_box.confirm(self, words[0], words[1], yes=words[2], no=words[3]):
             return
         stop = threading.Event()
         hub = hub_of(self)
@@ -213,8 +291,8 @@ class _WhisperMixin:
 
         def work() -> None:
             try:
-                whisper.download_model(model, progress=progress, cancelled=stop.is_set)
-            except whisper.WhisperError as e:
+                _w().download_model(model, progress=progress, cancelled=stop.is_set)
+            except _w().WhisperError as e:
                 on_gui_thread(self._whisper_dl_over, token, model, e.code, then, done)
                 return
             except Exception:
@@ -270,24 +348,26 @@ class _WhisperMixin:
 
         def progress(stage: str, percent: int | None, left: float | None) -> None:
             now = time.monotonic()
-            if stage == whisper.WORDS and now - last[0] < _SAY_EVERY_S:
+            if stage == _w().WORDS and now - last[0] < _SAY_EVERY_S:
                 return
             last[0] = now
             on_gui_thread(self._whisper_progress, token, shown, stage, percent, left)
 
-        run = whisper.Run(video=path, program=program, ffmpeg=ffmpeg, model=model,
+        run = _w().Run(video=path, program=program, ffmpeg=ffmpeg, model=model,
                           language=language, translate=translate,
                           work_base=str(default_image_cache_dir("whisper-work")),
                           fallback=str(default_image_cache_dir("subtitles")),
                           progress=progress)
         self._whisper_run, self._whisper_token = run, token
+        self._whisper_pct = None
+        self._whisper_tv_sync()
         log.info("whisper: making subtitles (%s model, %s%s)", model.key, language,
                  ", into English" if translate else "")
 
         def work() -> None:
             try:
                 result = run.start()
-            except whisper.WhisperError as e:
+            except _w().WhisperError as e:
                 on_gui_thread(self._whisper_over, run, token, shown, path, None, e.code)
                 return
             except Exception:
@@ -302,9 +382,9 @@ class _WhisperMixin:
     def _whisper_progress(self, token: int, shown: str, stage: str, percent: int | None,
                           left: float | None) -> None:
         text = tr("whisper_job", title=shown)
-        if stage == whisper.CHECK:
+        if stage == _w().CHECK:
             text += " · " + tr("whisper_step_model")
-        elif stage == whisper.SOUND:
+        elif stage == _w().SOUND:
             text += " · " + tr("whisper_step_sound")
         else:
             if percent is not None:
@@ -313,6 +393,10 @@ class _WhisperMixin:
                 text += " · " + left_text(left)
         hub_of(self).update(token, text, done=None if percent is None else float(percent),
                             total=None if percent is None else 100.0)
+        if token == self._whisper_token and stage == _w().WORDS and percent is not None:
+            if percent != self._whisper_pct:
+                self._whisper_pct = percent
+                self._whisper_tv_sync()
 
     def _whisper_cancel(self) -> bool:
         run = self._whisper_run
@@ -324,6 +408,8 @@ class _WhisperMixin:
                       result: whisper.Result | None, code: str) -> None:
         if self._whisper_run is run:
             self._whisper_run, self._whisper_token, self._whisper_thread = None, 0, None
+            self._whisper_pct = None
+            self._whisper_tv_sync()
         hub = hub_of(self)
         if result is None:
             if code == "cancelled" or run.cancelled():
@@ -363,7 +449,7 @@ class _WhisperMixin:
         run.cancel()
         if thread is not None:
             thread.join(2.0)
-        whisper.sweep_work(str(default_image_cache_dir("whisper-work")))
+        _w().sweep_work(str(default_image_cache_dir("whisper-work")))
 
     # -- Settings > Picture and sound -------------------------------------------
 
@@ -374,7 +460,7 @@ class _WhisperMixin:
         not. Returns the combo."""
         c = page.card(tr("whisper_card"))
         program = self._whisper_program()
-        offered = whisper.models()
+        offered = _w().models()
         if program is None:
             c.note(tr("whisper_no_program"))
         model_box = self._combo([(m.key, tr(m.words)) for m in offered], self._whisper_model_key())
@@ -411,7 +497,7 @@ class _WhisperCard(QObject):
         button.clicked.connect(partial(self.act, model))
 
     def refresh(self, *_a) -> None:
-        here = dict(whisper.on_disk())
+        here = dict(_w().on_disk())
         busy = self.win._whisper_dl
         running = self.win._whisper_run is not None
         for model, state, button in self.rows:
@@ -433,13 +519,13 @@ class _WhisperCard(QObject):
             button.setAccessibleName(f"{button.text()} - {name}")
 
     def act(self, model: whisper.Model) -> None:
-        if model.key in dict(whisper.on_disk()):
+        if model.key in dict(_w().on_disk()):
             name = tr(model.words)
             if message_box.confirm(self.win, tr("whisper_remove_title"),
                                    tr("whisper_remove_ask", name=name),
                                    yes=tr("btn_remove"), no=tr("common_cancel"),
                                    danger=True, default_yes=False):
-                whisper.remove_model(model)
+                _w().remove_model(model)
             self.refresh()
             return
         self.win._whisper_get_model(model, done=self.refresh)

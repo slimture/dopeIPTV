@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import channel_volume, deinterlace, mv_layout, night_mode, rec_mp4, whisper
+from ..core import channel_volume, deinterlace, mv_layout, night_mode, rec_mp4
 from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
@@ -381,6 +381,7 @@ def build_audio(ctx: SettingsContext) -> None:
         put("sub_background", flag(sub_box_box))
         # This computer's: written only once another model is picked.
         if whisper_box.count() and whisper_box.currentData() != win._whisper_model_key():
+            from ..core import whisper
             put(whisper.MODEL_KEY, whisper_box.currentData())
         put("aspect_mode", aspect_box.currentData())
         put("hwdec_mode", hwdec_box.currentData())

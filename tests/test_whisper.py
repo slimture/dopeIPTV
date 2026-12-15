@@ -595,3 +595,67 @@ def test_every_package_builds_and_bundles_it():
         assert "def _find_whisper():" in text and "WHISPER_BINARIES" in text, spec
         assert 'os.environ.get("DOPEIPTV_WHISPER_DIR")' in text, spec
     assert whisper.FLATPAK_PROGRAM == "/app/bin/whisper-cli"
+
+
+def test_tv_modes_options_make_them_with_no_window_to_fill_in(tmp_path, monkeypatch):
+    """TV mode's Options: a tile shown while a video file of this computer
+    plays, its line the speech model; pressed, subtitles made with the
+    language found out by itself, not translated, Settings' model - the
+    model's download asked as TV mode asks (the window's _choice_dialog:
+    TvAsk, or the phone's), never in the window's own small box."""
+    import dopeiptv.ui.mw_whisper as mw
+    from dopeiptv.i18n import tr
+
+    class _NoBox:
+        def __getattr__(self, name):
+            raise AssertionError(f"the window's own box ({name}) in TV mode")
+    monkeypatch.setattr(mw, "message_box", _NoBox())
+    film = str(tmp_path / "film.mkv")
+    w = _window(film, {"kind": "local", "key": film, "url": film, "title": "Film"})
+    w.settings = type("S", (), {"value": lambda self, k, d=None: d,
+                                "setValue": lambda self, k, v: None})()
+    w.rec = type("Rec", (), {"ffmpeg": lambda self: "/usr/bin/ffmpeg"})()
+    asked, started, fetched, told = [], [], [], []
+    w._choice_dialog = lambda title, text, options, *a, **k: (asked.append((title, options)), 0)[1]
+    w._whisper_start = lambda *a: started.append(a)
+    w._whisper_get_model = lambda model, then=None, done=None, ask=None: fetched.append(
+        (model.key, ask("t", "x", "yes", "no"), then))
+    w._tv_whisper_changed = lambda: told.append(1)
+    small = whisper.model_by_key(whisper.DEFAULT_MODEL)
+
+    shown, line, on = w._whisper_tv_tile()
+    assert shown and on and line == tr(small.words)
+    # The model here: started at once, as the window's Start would.
+    monkeypatch.setattr(whisper, "on_disk", lambda *a, **k: [(small, small.size)])
+    w._whisper_tv_make()
+    assert started == [(film, "local", film, "Film", small, "auto", False)] and not asked
+    # Not here: its download asked as TV mode asks, then the same start.
+    started.clear()
+    monkeypatch.setattr(whisper, "on_disk", lambda *a, **k: [])
+    w._whisper_tv_make()
+    assert fetched and fetched[0][0] == small.key and fetched[0][1] is True
+    assert asked and asked[-1][1][0] == ("yes", "primary")
+    fetched[0][2]()
+    assert started == [(film, "local", film, "Film", small, "auto", False)]
+    # Offline: said, nothing fetched.
+    fetched.clear()
+    monkeypatch.setattr(offline, "on", lambda: True)
+    w._whisper_tv_make()
+    assert not fetched and asked[-1][0] == tr("whisper_title")
+    # While subtitles are being made: how far, not to be pressed; TV told.
+    monkeypatch.setattr(offline, "on", lambda: False)
+    monkeypatch.setattr(mw, "hub_of", lambda _w: type("H", (), {"update": lambda *a, **k: None})())
+    w._whisper_run, w._whisper_token = object(), 5
+    w._whisper_progress(5, "Film", whisper.WORDS, 42, None)
+    assert w._whisper_pct == 42 and told
+    assert w._whisper_tv_tile() == (True, tr("opt_percent", n=42), False)
+    w._whisper_tv_make()
+    assert not fetched
+    w._whisper_run = None
+    # Nothing of the person's plays: no tile.
+    w.player.current_url = "http://host/live/1.ts"
+    assert w._whisper_tv_tile()[0] is False
+    # TV mode's screen has the tile and presses it through the window.
+    src = (ROOT / "dopeiptv" / "ui" / "tv_mode.py").read_text(encoding="utf-8")
+    assert '("whisper", tr("whisper_title"))' in src and "w._whisper_tv_make" in src
+    assert "def refresh_whisper" in src

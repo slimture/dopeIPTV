@@ -826,6 +826,7 @@ class OptionsScreen(TvScreen):
         for key, label in (("source", tr("strm_source")),
                            ("audio", tr("opt_audio_track")),
                            ("subtitles", tr("opt_subtitles")),
+                           ("whisper", tr("whisper_title")),
                            ("server1", tr("hs_title")),
                            ("server2", tr("hs_title")),
                            ("record", tr("rec_record")),
@@ -842,8 +843,8 @@ class OptionsScreen(TvScreen):
             tile.clicked.connect(self._clicked)
             body.addWidget(tile)
             self.tiles[key] = tile
-            if key.startswith("server"):
-                tile.hide()             # only while the server's stream plays
+            if key.startswith("server") or key == "whisper":
+                tile.hide()             # only while there is one: the server's stream, a file
         self.sources = TvList(logos=False, row_h=78)
         self.sources.setAccessibleName(tr("strm_source"))
         self.sources.setMaximumWidth(self.tiles["source"].maximumWidth())
@@ -897,6 +898,7 @@ class OptionsScreen(TvScreen):
         self.refresh_speed()
         self.refresh_server()
         self.refresh_rec()
+        self.refresh_whisper()
         self.note.setText("" if playing else tr("tv_nothing_playing"))
         mins = w._tv_sleep_minutes()
         self.tiles["sleep"].set_text(self.tiles["sleep"].title,
@@ -915,6 +917,27 @@ class OptionsScreen(TvScreen):
         # Leaving: its key on a keyboard beside it (Ctrl+Shift+T).
         key = getattr(w, "_tv_leave_key_text", lambda: "")()
         self.tiles["exit"].set_text(self.tiles["exit"].title, key)
+
+    def refresh_whisper(self) -> None:
+        """Subtitles from the sound: only while a video file of this
+        computer plays or subtitles are being made (ui/mw_whisper.py's
+        ``_whisper_tv_tile``) - the speech model under it, or how far the
+        work has come, and not to be pressed meanwhile."""
+        get = getattr(self.w, "_whisper_tv_tile", None)
+        try:
+            shown, sub, on = get() if callable(get) else (False, "", False)
+        except Exception:
+            shown, sub, on = False, "", False
+        tile = self.tiles["whisper"]
+        was = not tile.isHidden()
+        tile.set_text(tile.title, sub)
+        tile.setVisible(shown)
+        tile.setEnabled(shown and on)
+        focused = getattr(self.page, "focus_widget", None)
+        if was and (tile.isHidden() or not tile.isEnabled()) and callable(focused) \
+                and focused() is tile:
+            self.page.set_focus(self.tiles["subtitles"] if self.tiles["subtitles"].isEnabled()
+                                else self.tiles["exit"])
 
     def refresh_source(self) -> None:
         tile = self.tiles["source"]
@@ -1042,6 +1065,11 @@ class OptionsScreen(TvScreen):
                                 view_size.tv_mode_next(view_size.tv_mode_size(w.settings)))
         elif key == "exit":
             QTimer.singleShot(0, w.exit_tv_mode)
+            return
+        elif key == "whisper":
+            # Its question (the model's download) after this press is done,
+            # as Record's.
+            QTimer.singleShot(0, w._whisper_tv_make)
             return
         elif key == "record":
             # Its questions after this press is done: a press from the
