@@ -4377,5 +4377,13 @@
   "lb_note": "Qué se envía: el artista, el título, el álbum y la duración de una canción tal como los indican sus etiquetas, y que lo envió dopeIPTV - cuando empieza y cuando ha sonado la mitad de su duración o cuatro minutos. Solo música: nunca un canal, una película, una emisora ni un pódcast, y nada en la visualización privada ni al trabajar sin conexión.",
   "restore_listenbrainz": "Envío de música a ListenBrainz: las canciones que suenan aquí van a esa cuenta",
   "tvl_no_folders": "Tus películas, series y vídeos vienen de las carpetas que añades en Archivos locales.",
-  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí."
+  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí.",
+  "side_music_label": "Música junto al vídeo",
+  "side_music_tip": "La música suena junto al vídeo. El sonido del vídeo está apagado: actívalo con el botón de sonido del vídeo y oirás los dos.",
+  "side_music_note": "La música sigue sonando: el vídeo empieza sin sonido.",
+  "side_music_failed": "No se pudo reproducir la música.",
+  "side_music_volume": "Volumen de la música",
+  "side_music_stop": "Detener la música",
+  "setting_music_with_video": "La música sigue sonando junto a un vídeo",
+  "setting_music_with_video_hint": "Una canción que empieza mientras suena un vídeo, o un vídeo que empieza mientras suena una canción, suena a su lado y el vídeo queda en silencio. Activa el sonido del vídeo para oír los dos. Desactivado: uno cada vez."
 }

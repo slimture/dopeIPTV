@@ -289,7 +289,11 @@ class _QueueMixin:
         if getattr(self, "_playing_key", None) is None:
             return False
         lp = getattr(self, "_last_playback", None) or {}
-        return lp.get("kind") == "local"
+        if lp.get("kind") != "local":
+            return False
+        # A video of one's own beside the music (mw_side_music): the queue
+        # is the music's, never stepped from the video.
+        return not getattr(self, "_sm_beside_video", lambda: False)()
 
     def _local_autoadvance_ok(self, url: str) -> bool:
         """Should end-of-file roll on to the next local file?

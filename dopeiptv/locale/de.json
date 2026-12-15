@@ -4377,5 +4377,13 @@
   "lb_note": "Gesendet wird: Interpret, Titel, Album und Länge eines Songs, wie seine Tags sie angeben, und dass dopeIPTV ihn gesendet hat – wenn er beginnt und sobald er die Hälfte seiner Länge oder vier Minuten gelaufen ist. Nur Musik: nie ein TV-Sender, ein Film, ein Radiosender oder ein Podcast, und nichts beim privaten Ansehen oder beim Offline-Arbeiten.",
   "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto",
   "tvl_no_folders": "Deine Filme, Serien und Videos kommen aus den Ordnern, die du in Lokale Dateien hinzufügst.",
-  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier."
+  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier.",
+  "side_music_label": "Musik neben dem Video",
+  "side_music_tip": "Die Musik läuft neben dem Video. Der Ton des Videos ist aus - schalte ihn mit der Tontaste des Videos ein, dann hörst du beides.",
+  "side_music_note": "Die Musik läuft weiter - das Video startet ohne Ton.",
+  "side_music_failed": "Die Musik konnte nicht abgespielt werden.",
+  "side_music_volume": "Musiklautstärke",
+  "side_music_stop": "Musik stoppen",
+  "setting_music_with_video": "Musik läuft neben einem Video weiter",
+  "setting_music_with_video_hint": "Ein Titel, der startet, während ein Video läuft - oder ein Video, das startet, während ein Titel läuft -, spielt daneben, und das Video ist stumm. Schalte den Ton des Videos ein, um beides zu hören. Aus: eins nach dem anderen."
 }

@@ -25,11 +25,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # -- the path's steps, each as it is called -------------------------------------------------
 
 #: The home server's gate (ui/mw_home_watch.py), before the guards: a play of
-#: a source the paired server serves is its - none here, nothing paired.
-GATE = ["_hs_gate"]
+#: a source the paired server serves is its - none here, nothing paired. Then
+#: a song while a video plays, beside it (ui/mw_side_music.py) - none here.
+GATE = ["_hs_gate", "_sm_takes"]
 GUARDS = ["_kids_may_play", "_guard_stream_switch", "_vpn_guard_blocks", "_cast_zap"]
 GUARDS_OWN_FILE = ["_kids_may_play", "_guard_stream_switch", "_cast_zap"]   # no VPN guard
-LEAVE = ["_failover_leave", "_stop_cast_for_local_playback", "_maybe_close_multiview_for_playback",
+LEAVE = ["_sm_hand_over", "_failover_leave", "_stop_cast_for_local_playback", "_maybe_close_multiview_for_playback",
          "_save_resume_position", "_maybe_auto_mark_watched", "_ms_leave", "_together_take_start",
          "_sp_take_start"]
 RESUME = ["_resume_offset"]                      # a film, an episode, a file, a recording
@@ -139,7 +140,7 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw
 
-HOOKS = ['_hs_gate', '_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_zap',
+HOOKS = ['_hs_gate', '_sm_takes', '_sm_hand_over', '_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_zap',
          '_failover_leave', '_stop_cast_for_local_playback', '_maybe_close_multiview_for_playback',
          '_save_resume_position', '_maybe_auto_mark_watched', '_ms_leave', '_together_take_start',
          '_sp_take_start', '_resume_offset', '_trakt_stop_current', '_simkl_stop_current',

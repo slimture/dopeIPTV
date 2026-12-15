@@ -4377,5 +4377,13 @@
   "lb_note": "Ce qui est envoyé : l'artiste, le titre, l'album et la durée d'un morceau tels que ses tags les donnent, et le fait que dopeIPTV l'a envoyé – au début du morceau, puis une fois qu'il a joué la moitié de sa durée ou quatre minutes. Seulement de la musique : jamais une chaîne, un film, une station ou un podcast, et rien en visionnage privé ni en travaillant hors ligne.",
   "restore_listenbrainz": "Envoi de la musique à ListenBrainz : les morceaux joués ici vont sur ce compte",
   "tvl_no_folders": "Vos films, séries et vidéos viennent des dossiers que vous ajoutez dans Fichiers locaux.",
-  "tvl_no_stations": "Les stations que vous gardez dans Radio apparaissent ici."
+  "tvl_no_stations": "Les stations que vous gardez dans Radio apparaissent ici.",
+  "side_music_label": "Musique à côté de la vidéo",
+  "side_music_tip": "La musique joue à côté de la vidéo. Le son de la vidéo est coupé - activez-le avec le bouton son de la vidéo pour entendre les deux.",
+  "side_music_note": "La musique continue - la vidéo démarre sans son.",
+  "side_music_failed": "La musique n'a pas pu être lue.",
+  "side_music_volume": "Volume de la musique",
+  "side_music_stop": "Arrêter la musique",
+  "setting_music_with_video": "La musique continue à côté d'une vidéo",
+  "setting_music_with_video_hint": "Un titre lancé pendant une vidéo - ou une vidéo lancée pendant un titre - joue à côté, et la vidéo est muette. Activez le son de la vidéo pour entendre les deux. Désactivé : un seul à la fois."
 }

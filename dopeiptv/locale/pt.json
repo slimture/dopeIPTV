@@ -4377,5 +4377,13 @@
   "lb_note": "O que é enviado: o artista, o título, o álbum e a duração de uma música como as tags dela informam, e que o dopeIPTV a enviou – quando ela começa e quando já tocou metade da duração ou quatro minutos. Só música: nunca um canal, um filme, uma estação ou um podcast, e nada no modo privado ou trabalhando offline.",
   "restore_listenbrainz": "Envio de música para o ListenBrainz: as músicas tocadas aqui vão para essa conta",
   "tvl_no_folders": "Seus filmes, séries e vídeos vêm das pastas que você adiciona em Arquivos locais.",
-  "tvl_no_stations": "As estações que você salva em Rádio aparecem aqui."
+  "tvl_no_stations": "As estações que você salva em Rádio aparecem aqui.",
+  "side_music_label": "Música ao lado do vídeo",
+  "side_music_tip": "A música toca ao lado do vídeo. O som do vídeo está desligado - ligue-o com o botão de som do vídeo para ouvir os dois.",
+  "side_music_note": "A música continua - o vídeo começa sem som.",
+  "side_music_failed": "Não foi possível tocar a música.",
+  "side_music_volume": "Volume da música",
+  "side_music_stop": "Parar a música",
+  "setting_music_with_video": "A música continua ao lado de um vídeo",
+  "setting_music_with_video_hint": "Uma música iniciada enquanto um vídeo toca - ou um vídeo iniciado enquanto uma música toca - toca ao lado, e o vídeo fica sem som. Ligue o som do vídeo para ouvir os dois. Desligado: um de cada vez."
 }

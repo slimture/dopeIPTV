@@ -143,6 +143,7 @@ from .mw_radio import _RadioMixin
 from .mw_webstreams import _WebStreamsMixin
 from .mw_tv import _TvMixin
 from .mw_tv_library import _TvLibraryMixin
+from .mw_side_music import _SideMusicMixin
 from .mw_teletext import _TeletextMixin
 from .mw_lists import _UNSET, _ListsMixin
 from .mw_queue import _QueueMixin
@@ -209,7 +210,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
-                 _TvLibraryMixin,
+                 _TvLibraryMixin, _SideMusicMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
                  _BuildMixin,
                  QMainWindow):
@@ -2907,10 +2908,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  kind=kind, record=record, item=item, catchup=catchup,
                                  start_at=start_at, to_cast=to_cast, own_buffer=own_buffer)):
             return
+        # One's own song while a video plays: beside it, the video going on
+        # without its sound - the player not touched (mw_side_music).
+        if self._sm_takes(url, title, icon_url, key, kind, item):
+            return
         if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast,
                                     own_buffer):
             return
         try:
+            # A video over a song: the song goes on beside it; a station or a
+            # song for the player ends the music beside it (mw_side_music).
+            self._sm_hand_over(url, kind)
             self._play_leave(url, key, catchup)
             resume_at = self._play_start_at(key, kind, item, catchup, start_at)
             self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
@@ -3204,8 +3212,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     log.debug("music detail refresh failed: %s", e)
             # Video too, not just music: without a queue position a
             # local episode had no "next" and every series stopped
-            # dead at the end of each episode.
-            self._place_in_queue(url, title, item)
+            # dead at the end of each episode. Not a video beside the
+            # music: the queue is the music's then (mw_side_music).
+            if not self._sm_beside_video():
+                self._place_in_queue(url, title, item)
             self._sync_queue_buttons()
         # Replay with the same audio/subtitle tracks the user picked last
         # time for this title (one-shot; play() consumes them).
@@ -4368,6 +4378,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         clock.mark("saving")
         self.wake.release()
         self._stop_media_session()
+        self._sm_end(lift=False)      # the music beside a video (mw_side_music)
         self._together_close()
         self._tsa_quit()
         self._events_quit()

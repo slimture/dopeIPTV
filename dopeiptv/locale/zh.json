@@ -4377,5 +4377,13 @@
   "lb_note": "发送的内容：歌曲标签中的艺人、标题、专辑和时长，以及由 dopeIPTV 发送这一点——歌曲开始时，以及播放到一半或四分钟时。只发送音乐：从不发送频道、电影、电台或播客，隐私观看或离线工作时什么都不发送。",
   "restore_listenbrainz": "向 ListenBrainz 发送音乐：在这里播放的歌曲会进入该账户",
   "tvl_no_folders": "你的电影、剧集和视频来自你在“本地文件”中添加的文件夹。",
-  "tvl_no_stations": "你在“电台”中保存的电台会显示在这里。"
+  "tvl_no_stations": "你在“电台”中保存的电台会显示在这里。",
+  "side_music_label": "视频旁播放的音乐",
+  "side_music_tip": "音乐在视频旁播放。视频的声音已关闭——用视频的声音按钮打开它，就能同时听到两者。",
+  "side_music_note": "音乐继续播放——视频开始时没有声音。",
+  "side_music_failed": "无法播放音乐。",
+  "side_music_volume": "音乐音量",
+  "side_music_stop": "停止音乐",
+  "setting_music_with_video": "视频播放时音乐继续",
+  "setting_music_with_video_hint": "在视频播放时开始的歌曲——或在歌曲播放时开始的视频——会在旁边一起播放，视频静音。打开视频的声音即可同时听到两者。关闭：一次只播放一个。"
 }

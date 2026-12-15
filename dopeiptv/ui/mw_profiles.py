@@ -507,6 +507,7 @@ class _ProfilesMixin:
         mv = getattr(self, "_multiview_win", None)
         if mv is not None and not sip.isdeleted(mv) and mv.isVisible():
             mv.close()
+        getattr(self, "_sm_end", lambda: None)()     # the music beside a video
         p = getattr(self, "player", None)
         # Also a channel waiting for its reconnect (no address in the player
         # then): it would come back by itself, in the next profile.

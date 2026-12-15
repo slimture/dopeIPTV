@@ -4377,5 +4377,13 @@
   "lb_note": "Gönderilenler: bir şarkının etiketlerinde yazan sanatçı, ad, albüm ve süre, ayrıca onu dopeIPTV'nin gönderdiği - şarkı başladığında ve süresinin yarısı ya da dört dakika çaldığında. Yalnızca müzik: asla bir kanal, film, istasyon ya da podcast değil; gizli izlemede veya çevrimdışı çalışırken hiçbir şey.",
   "restore_listenbrainz": "ListenBrainz'e müzik gönderme: burada çalan şarkılar o hesaba gider",
   "tvl_no_folders": "Filmleriniz, dizileriniz ve videolarınız Yerel dosyalar'a eklediğiniz klasörlerden gelir.",
-  "tvl_no_stations": "Radyo'da sakladığınız istasyonlar burada görünür."
+  "tvl_no_stations": "Radyo'da sakladığınız istasyonlar burada görünür.",
+  "side_music_label": "Videonun yanında müzik",
+  "side_music_tip": "Müzik videonun yanında çalar. Videonun sesi kapalı - videonun ses düğmesiyle aç, ikisini birden duyarsın.",
+  "side_music_note": "Müzik çalmaya devam ediyor - video sessiz başlıyor.",
+  "side_music_failed": "Müzik çalınamadı.",
+  "side_music_volume": "Müzik sesi",
+  "side_music_stop": "Müziği durdur",
+  "setting_music_with_video": "Müzik bir videonun yanında çalmaya devam eder",
+  "setting_music_with_video_hint": "Bir video oynarken başlatılan şarkı - ya da bir şarkı çalarken başlatılan video - onun yanında çalar ve videonun sesi kapanır. İkisini de duymak için videonun sesini aç. Kapalı: aynı anda bir tane."
 }

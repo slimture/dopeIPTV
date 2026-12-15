@@ -382,6 +382,7 @@ files = [
     "dopeiptv/core/dash_rewrite.py",
     "dopeiptv/media/open_guard.py",
     "dopeiptv/media/subtitle_text.py",
+    "dopeiptv/media/side_music.py",
     "dopeiptv/media/video_macos.py",
 ]
 

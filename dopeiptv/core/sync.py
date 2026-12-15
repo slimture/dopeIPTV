@@ -414,6 +414,8 @@ SETTINGS_ALLOW = frozenset({
     "metadata_source", "detail_cast", "music_art_online", "check_updates", "radio_report_clicks",
     # One's own music (ui/mw_now_playing.py): its even loudness, the cover and words.
     "music_replaygain", "music_cover",
+    # Music beside a video or one at a time (ui/mw_side_music.py).
+    "music_with_video",
     # Under this system's name, between computers of one system (entry_of).
     shortcut_keys.SETTING,
 })

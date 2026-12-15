@@ -4377,5 +4377,13 @@
   "lb_note": "Šta se šalje: izvođač, naslov, album i trajanje pesme kako ih navode njene oznake, i to da ju je poslao dopeIPTV – kada počne i kada se pusti pola njenog trajanja ili četiri minuta. Samo muzika: nikada kanal, film, radio-stanica ili podkast, i ništa tokom privatnog gledanja ili rada van mreže.",
   "restore_listenbrainz": "Slanje muzike na ListenBrainz: pesme koje se ovde puštaju idu na taj nalog",
   "tvl_no_folders": "Vaši filmovi, serije i video snimci dolaze iz fascikli koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde."
+  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde.",
+  "side_music_label": "Muzika uz video",
+  "side_music_tip": "Muzika svira uz video. Zvuk videa je isključen - uključite ga dugmetom za zvuk videa i čućete oboje.",
+  "side_music_note": "Muzika svira dalje - video počinje bez zvuka.",
+  "side_music_failed": "Muziku nije bilo moguće pustiti.",
+  "side_music_volume": "Jačina muzike",
+  "side_music_stop": "Zaustavi muziku",
+  "setting_music_with_video": "Muzika svira dalje uz video",
+  "setting_music_with_video_hint": "Pesma pokrenuta dok ide video - ili video pokrenut dok svira pesma - svira uz njega, a video je utišan. Uključite zvuk videa da čujete oboje. Isključeno: jedno po jedno."
 }

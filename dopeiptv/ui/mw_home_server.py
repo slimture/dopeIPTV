@@ -393,6 +393,10 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         if (relay is not None and relay.running and player is not None
                 and relay.owns(getattr(player, "current_url", None))):
             return
+        side = getattr(self, "_sm", None)
+        if (relay is not None and relay.running and side is not None
+                and relay.owns(getattr(side, "url", None))):
+            return                  # a server song beside a video (mw_side_music)
         if self._hs_hold_timer is not None:
             self._hs_hold_timer.stop()
         if relay is None:

@@ -45,7 +45,9 @@ has two profiles or more.
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Music: `music_replaygain` (Even loudness for music - one's own songs at
   their ReplayGain level from their tags, on by default; never a station or
-  a film), `music_cover` (the cover, the song and its lyrics where the
+  a film), `music_with_video` (Music plays on beside a video - a song and a
+  video at once, the video muted until its sound is turned on; on by default,
+  off: one at a time; ui/mw_side_music.py), `music_cover` (the cover, the song and its lyrics where the
   picture would be, for music and radio; off, the player's options menu
   offers a visualiser - choosing one there turns this off; ui/mw_now_playing.py)
 - (no row) `audio_device`: the sound output picked in the player's menu

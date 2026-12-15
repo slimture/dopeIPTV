@@ -289,6 +289,8 @@ class _TvMixin:
         if page is None or sip.isdeleted(page):
             page = self._tv_page = TvPage(self)
             self._center_stack.addWidget(page)
+        # TV mode plays one thing at a time: the music beside a video ends.
+        getattr(self, "_sm_end", lambda: None)()
         self._tv_on = True
         self._tv_watching = False
         self._tv_leave_until = 0.0

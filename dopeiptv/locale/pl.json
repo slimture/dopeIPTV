@@ -4377,5 +4377,13 @@
   "lb_note": "Co jest wysyłane: wykonawca, tytuł, album i długość utworu według jego tagów oraz to, że wysłał go dopeIPTV – gdy się zaczyna i gdy odtworzy połowę swojej długości lub cztery minuty. Tylko muzyka: nigdy kanał, film, stacja ani podcast, i nic podczas oglądania prywatnego ani pracy offline.",
   "restore_listenbrainz": "Wysyłanie muzyki do ListenBrainz: utwory odtwarzane tutaj trafiają na to konto",
   "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
-  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj."
+  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj.",
+  "side_music_label": "Muzyka obok wideo",
+  "side_music_tip": "Muzyka gra obok wideo. Dźwięk wideo jest wyłączony - włącz go przyciskiem dźwięku wideo, a usłyszysz oba.",
+  "side_music_note": "Muzyka gra dalej - wideo startuje bez dźwięku.",
+  "side_music_failed": "Nie udało się odtworzyć muzyki.",
+  "side_music_volume": "Głośność muzyki",
+  "side_music_stop": "Zatrzymaj muzykę",
+  "setting_music_with_video": "Muzyka gra dalej obok wideo",
+  "setting_music_with_video_hint": "Utwór uruchomiony podczas odtwarzania wideo - albo wideo uruchomione podczas odtwarzania utworu - gra obok, a wideo jest wyciszone. Włącz dźwięk wideo, aby słyszeć oba. Wyłączone: jedno naraz."
 }

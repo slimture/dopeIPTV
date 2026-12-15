@@ -4377,5 +4377,13 @@
   "lb_note": "Những gì được gửi: nghệ sĩ, tên bài, album và thời lượng của bài hát theo thẻ của nó, và việc dopeIPTV đã gửi nó - khi bài bắt đầu, và khi đã phát được nửa thời lượng hoặc bốn phút. Chỉ nhạc: không bao giờ là kênh, phim, đài hay podcast, và không gửi gì khi xem riêng tư hoặc làm việc ngoại tuyến.",
   "restore_listenbrainz": "Gửi nhạc lên ListenBrainz: các bài hát phát ở đây sẽ vào tài khoản đó",
   "tvl_no_folders": "Phim, loạt phim và video của bạn lấy từ các thư mục bạn thêm trong Tệp cục bộ.",
-  "tvl_no_stations": "Các đài bạn lưu trong Radio sẽ hiện ở đây."
+  "tvl_no_stations": "Các đài bạn lưu trong Radio sẽ hiện ở đây.",
+  "side_music_label": "Nhạc song song với video",
+  "side_music_tip": "Nhạc phát song song với video. Âm thanh video đang tắt - bật bằng nút âm thanh của video để nghe cả hai.",
+  "side_music_note": "Nhạc vẫn phát - video bắt đầu không có tiếng.",
+  "side_music_failed": "Không phát được nhạc.",
+  "side_music_volume": "Âm lượng nhạc",
+  "side_music_stop": "Dừng nhạc",
+  "setting_music_with_video": "Nhạc tiếp tục phát song song với video",
+  "setting_music_with_video_hint": "Bài hát bắt đầu khi video đang phát - hoặc video bắt đầu khi bài hát đang phát - sẽ phát song song, và video bị tắt tiếng. Bật âm thanh video để nghe cả hai. Tắt: mỗi lần một thứ."
 }

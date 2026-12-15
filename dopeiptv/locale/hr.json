@@ -4377,5 +4377,13 @@
   "lb_note": "Što se šalje: izvođač, naslov, album i trajanje pjesme kako ih navode njezine oznake te da ju je poslao dopeIPTV – kad počne i kad odsvira pola svog trajanja ili četiri minute. Samo glazba: nikad kanal, film, radijska postaja ili podcast, i ništa tijekom privatnog gledanja ili rada izvan mreže.",
   "restore_listenbrainz": "Slanje glazbe na ListenBrainz: pjesme koje se ovdje sviraju idu na taj račun",
   "tvl_no_folders": "Vaši filmovi, serije i videozapisi dolaze iz mapa koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje."
+  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje.",
+  "side_music_label": "Glazba uz videozapis",
+  "side_music_tip": "Glazba svira uz videozapis. Zvuk videozapisa je isključen - uključite ga gumbom za zvuk videozapisa i čut ćete oboje.",
+  "side_music_note": "Glazba svira dalje - videozapis počinje bez zvuka.",
+  "side_music_failed": "Glazbu nije bilo moguće reproducirati.",
+  "side_music_volume": "Glasnoća glazbe",
+  "side_music_stop": "Zaustavi glazbu",
+  "setting_music_with_video": "Glazba svira dalje uz videozapis",
+  "setting_music_with_video_hint": "Pjesma pokrenuta dok svira videozapis - ili videozapis pokrenut dok svira pjesma - svira uz njega, a videozapis je utišan. Uključite zvuk videozapisa da čujete oboje. Isključeno: jedno po jedno."
 }

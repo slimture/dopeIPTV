@@ -4377,5 +4377,13 @@
   "lb_note": "Yang dikirim: artis, judul, album, dan durasi lagu seperti yang tertulis di tag-nya, serta bahwa dopeIPTV yang mengirimnya - saat lagu dimulai, dan setelah diputar setengah durasinya atau empat menit. Hanya musik: tidak pernah saluran, film, stasiun, atau podcast, dan tidak ada apa pun saat tontonan pribadi atau saat bekerja offline.",
   "restore_listenbrainz": "Mengirim musik ke ListenBrainz: lagu yang diputar di sini masuk ke akun tersebut",
   "tvl_no_folders": "Film, serial, dan video Anda berasal dari folder yang Anda tambahkan di Berkas lokal.",
-  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini."
+  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini.",
+  "side_music_label": "Musik di samping video",
+  "side_music_tip": "Musik diputar di samping video. Suara video mati - nyalakan dengan tombol suara video agar Anda mendengar keduanya.",
+  "side_music_note": "Musik terus diputar - video dimulai tanpa suara.",
+  "side_music_failed": "Musik tidak dapat diputar.",
+  "side_music_volume": "Volume musik",
+  "side_music_stop": "Hentikan musik",
+  "setting_music_with_video": "Musik terus diputar di samping video",
+  "setting_music_with_video_hint": "Lagu yang dimulai saat video diputar - atau video yang dimulai saat lagu diputar - diputar di sampingnya, dan video dibisukan. Nyalakan suara video untuk mendengar keduanya. Mati: satu per satu."
 }

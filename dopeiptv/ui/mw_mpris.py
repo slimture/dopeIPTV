@@ -150,6 +150,9 @@ class _MprisMixin:
         return media() if callable(media) else None
 
     def mpris_position(self) -> float:
+        keys = getattr(self, "_sm_keys", None)
+        if callable(keys) and keys():
+            return self._sm.position()      # the music beside a video
         p = self.player
         if p is None or not self._media_active():
             cast = self._media_cast()
@@ -209,6 +212,12 @@ class _MprisMixin:
         }
 
     def mpris_snapshot(self) -> dict[str, Any]:
+        # Music beside a video, the video not heard: what is heard is what
+        # the controls show and drive (mw_side_music).
+        snapshot = getattr(self, "_sm_snapshot", None)
+        side = snapshot() if callable(snapshot) else None
+        if side is not None:
+            return side
         p = self.player
         if p is None or not self._media_active():
             cast = self._media_cast()
@@ -336,6 +345,10 @@ class _MprisMixin:
             # "Who's watching?" waits for the PIN at start: Play would start
             # the profile's last title, next and previous zap.
             log.info("media control: %s left - who is watching is not chosen yet", name)
+            return
+        side_key = getattr(self, "_sm_command", None)
+        if callable(side_key) and side_key(name, arg):
+            self._mpris_refresh_soon()      # the music beside a video (mw_side_music)
             return
         mv = self._multiview_active()
         if mv is not None and name in ("playpause", "play", "pause"):

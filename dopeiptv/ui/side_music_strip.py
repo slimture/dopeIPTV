@@ -1,0 +1,209 @@
+"""The strip under the video while music plays beside it, pure presentation
+(ui/mw_side_music.py fills it and hears its buttons): the song's cover - or
+a note on a tile -, its title, its artist and how far it got, previous,
+play / pause and next, its own volume, and Stop. Drawn in P's colours on
+the same calm surface as Watch together's strip; every control named for a
+screen reader; mirrored right to left by the layout."""
+
+from __future__ import annotations
+
+from PyQt6 import sip
+from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QSlider, QToolButton,
+                             QVBoxLayout, QWidget)
+
+from ..i18n import tr
+from ..media.control_icons import _control_icon
+from .theme import P
+
+COVER = 40
+ICON = 18
+
+
+def clock(seconds: float) -> str:
+    """1:05 or 1:02:05 - never negative."""
+    s = max(0, int(seconds or 0))
+    h, rest = divmod(s, 3600)
+    m, sec = divmod(rest, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def time_line(position: float, duration: float) -> str:
+    if duration > 0:
+        return f"{clock(position)} / {clock(duration)}"
+    return clock(position) if position > 0 else ""
+
+
+class _Cover(QLabel):
+    """The cover, rounded; a note on a tile while there is none."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(COVER, COVER)
+        self._art: QPixmap | None = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def set_art(self, art: QPixmap | None) -> None:
+        self._art = art if art is not None and not art.isNull() else None
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 - Qt's name
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        r = self.rect()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(P["hover"]))
+        p.drawRoundedRect(r, 6, 6)
+        if self._art is not None:
+            dpr = self.devicePixelRatioF()
+            scaled = self._art.scaled(QSize(int(r.width() * dpr), int(r.height() * dpr)),
+                                      Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                      Qt.TransformationMode.SmoothTransformation)
+            scaled.setDevicePixelRatio(dpr)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(r), 6, 6)
+            p.setClipPath(path)
+            x = (r.width() - scaled.width() / dpr) / 2
+            y = (r.height() - scaled.height() / dpr) / 2
+            p.drawPixmap(int(x), int(y), scaled)
+        else:
+            p.setPen(QColor(P["muted"]))
+            f = QFont(self.font())
+            f.setPixelSize(20)
+            p.setFont(f)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "♪")
+        p.end()
+
+
+class SideMusicStrip(QWidget):
+    """Under the video, above the details - only while music plays beside
+    a video."""
+
+    previous = pyqtSignal()
+    toggled = pyqtSignal()
+    next = pyqtSignal()
+    stopped = pyqtSignal()
+    volume = pyqtSignal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent, objectName="SideMusicStrip")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.setAccessibleName(tr("side_music_label"))
+        self.setToolTip(tr("side_music_tip"))
+        row = QHBoxLayout(self)
+        row.setContentsMargins(8, 6, 8, 6)
+        row.setSpacing(8)
+        self.cover = _Cover(self)
+        row.addWidget(self.cover)
+        words = QVBoxLayout()
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(1)
+        self.title = QLabel("")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setMinimumWidth(40)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        words.addWidget(self.title)
+        self.line = QLabel("")
+        self.line.setTextFormat(Qt.TextFormat.PlainText)
+        self.line.setMinimumWidth(40)
+        self.line.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        words.addWidget(self.line)
+        row.addLayout(words, 1)
+        self.prev_btn = self._button("prev", tr("music_previous"), self.previous)
+        self.play_btn = self._button("pause", tr("btn_pause"), self.toggled)
+        self.next_btn = self._button("next", tr("tooltip_next_song"), self.next)
+        for b in (self.prev_btn, self.play_btn, self.next_btn):
+            row.addWidget(b)
+        self.vol = QSlider(Qt.Orientation.Horizontal)
+        self.vol.setRange(0, 100)
+        self.vol.setFixedWidth(72)
+        self.vol.setAccessibleName(tr("side_music_volume"))
+        self.vol.setToolTip(tr("side_music_volume"))
+        self.vol.valueChanged.connect(self.volume.emit)
+        row.addWidget(self.vol)
+        self.stop_btn = self._button("stop", tr("side_music_stop"), self.stopped)
+        row.addWidget(self.stop_btn)
+        self._paused = False
+        self._words = ("", "", "")
+        self.restyle()
+        self.hide()
+
+    def _button(self, icon: str, words: str, signal) -> QToolButton:
+        b = QToolButton(self)
+        b.setAutoRaise(True)
+        b.setFixedSize(30, 30)
+        b.setIconSize(QSize(ICON, ICON))
+        b.setToolTip(words)
+        b.setAccessibleName(words)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setProperty("glyph", icon)
+        b.clicked.connect(signal.emit)
+        return b
+
+    # -- what it shows ---------------------------------------------------------------------
+    def show_song(self, title: str, artist: str, art: QPixmap | None = None) -> None:
+        self._words = (title, artist, self._words[2])
+        self._fit_words()
+        if art is not None:
+            self.cover.set_art(art)
+
+    def set_art(self, art: QPixmap | None) -> None:
+        self.cover.set_art(art)
+
+    def show_time(self, position: float, duration: float) -> None:
+        self._words = (self._words[0], self._words[1], time_line(position, duration))
+        self._fit_words()
+
+    def set_paused(self, paused: bool) -> None:
+        if paused == self._paused:
+            return
+        self._paused = paused
+        words = tr("btn_play") if paused else tr("btn_pause")
+        self.play_btn.setProperty("glyph", "play" if paused else "pause")
+        self.play_btn.setToolTip(words)
+        self.play_btn.setAccessibleName(words)
+        self._paint_icons()
+
+    def set_volume(self, level: int) -> None:
+        self.vol.blockSignals(True)
+        self.vol.setValue(max(0, min(100, int(level))))
+        self.vol.blockSignals(False)
+
+    def _fit_words(self) -> None:
+        title, artist, when = self._words
+        fm = self.title.fontMetrics()
+        self.title.setText(fm.elidedText(title, Qt.TextElideMode.ElideRight,
+                                         max(40, self.title.width())))
+        line = " · ".join(x for x in (artist, when) if x)
+        fm = self.line.fontMetrics()
+        self.line.setText(fm.elidedText(line, Qt.TextElideMode.ElideRight,
+                                        max(40, self.line.width())))
+        self.title.setAccessibleName(title)
+        self.line.setAccessibleName(line)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(e)
+        self._fit_words()
+
+    # -- the theme -------------------------------------------------------------------------
+    def restyle(self) -> None:
+        if sip.isdeleted(self):
+            return
+        self.setStyleSheet(
+            f"QWidget#SideMusicStrip {{ background:{P['sel']}; border-radius:10px; }}"
+            f"QToolButton {{ background:transparent; border:none; border-radius:15px; }}"
+            f"QToolButton:hover {{ background:{P['hover']}; }}"
+            f"QToolButton:focus {{ border:2px solid {P['accent']}; }}")
+        self.title.setStyleSheet(
+            f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
+        self.line.setStyleSheet(f"font-size:11px; color:{P['muted']}; background:transparent;")
+        self._paint_icons()
+        self.cover.update()
+
+    def _paint_icons(self) -> None:
+        colour = P.get("text2", P["text"])
+        for b in (self.prev_btn, self.play_btn, self.next_btn, self.stop_btn):
+            b.setIcon(_control_icon(str(b.property("glyph")), colour, ICON))
