@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -659,3 +660,48 @@ def test_tv_modes_options_make_them_with_no_window_to_fill_in(tmp_path, monkeypa
     src = (ROOT / "dopeiptv" / "ui" / "tv_mode.py").read_text(encoding="utf-8")
     assert '("whisper", tr("whisper_title"))' in src and "w._whisper_tv_make" in src
     assert "def refresh_whisper" in src
+
+
+def test_settings_says_a_model_downloaded_and_removes_it(tmp_path, monkeypatch):
+    """Settings' rows: a model downloaded there says so at once, with Remove
+    - the rows read the models on the disk by their key - and Remove takes
+    it away again."""
+    import dopeiptv.ui.mw_whisper as mw
+    from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+
+    from dopeiptv.i18n import tr
+    app = QApplication.instance() or QApplication([])
+    m = _model(BYTES, "base")
+    monkeypatch.setattr(whisper, "MODELS", (m,))
+    monkeypatch.setattr(whisper, "models_dir", lambda base=None: tmp_path)
+    monkeypatch.setattr(offline, "on", lambda: False)
+    real = whisper.download_model
+    monkeypatch.setattr(whisper, "download_model",
+                        lambda model, **kw: real(model, get=lambda *a, **k: _Answer(body=BYTES), **kw))
+    monkeypatch.setattr(mw.message_box, "confirm", lambda *a, **k: True)
+    hub = type("Hub", (), {"start": lambda *a, **k: 1, "update": lambda *a, **k: None,
+                           "finish": lambda *a, **k: None, "fail": lambda *a, **k: None,
+                           "cancel": lambda *a, **k: None})()
+    monkeypatch.setattr(mw, "hub_of", lambda _w: hub)
+    ran = []
+    monkeypatch.setattr(mw, "on_gui_thread", lambda fn, *a: ran.append((fn, a)))
+    w = _window()
+    owner = QWidget()
+    card = mw._WhisperCard(w, owner)
+    state, button = QLabel(""), QPushButton("")
+    card.add(m, state, button)
+    card.refresh()
+    assert button.text() == tr("dl_download")
+    button.click()
+    deadline = time.monotonic() + 10
+    while not any(fn == w._whisper_dl_over for fn, _a in ran) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    for fn, a in ran:
+        fn(*a)
+    assert mw.downloaded() == {"base": len(BYTES)}
+    assert state.text() == tr("whisper_model_on", size=mw.size_words(len(BYTES)))
+    assert button.text() == tr("btn_remove") and button.isEnabled()
+    button.click()
+    assert mw.downloaded() == {} and button.text() == tr("dl_download")
+    owner.deleteLater()
+    assert app is not None

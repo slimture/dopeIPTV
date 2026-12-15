@@ -72,6 +72,11 @@ _WHY = {
 }
 
 
+def downloaded() -> dict[str, int]:
+    """The models on the disk by their key, with their size there."""
+    return {m.key: size for m, size in _w().on_disk()}
+
+
 def why_text(code: str) -> str:
     """Why a run or a download failed, in the app's words."""
     return tr(_WHY.get(code, "whisper_why_other"))
@@ -190,7 +195,7 @@ class _WhisperMixin:
         if model is None:
             return
         go = partial(self._whisper_start, *now, model, "auto", False)
-        if model.key in {m.key for m, _size in _w().on_disk()}:
+        if model.key in downloaded():
             go()
             return
         from ..core import offline
@@ -231,7 +236,7 @@ class _WhisperMixin:
         if not self._whisper_ffmpeg():
             message_box.warning(self, tr("whisper_title"), tr("whisper_why_no_ffmpeg"))
             return
-        present = {m.key for m, _size in _w().on_disk()}
+        present = downloaded()
         models = [(m, m.key in present) for m in _w().models()]
         from .whisper_dialog import WhisperDialog
         dlg = WhisperDialog(self, title or os.path.basename(path), models,
@@ -497,7 +502,7 @@ class _WhisperCard(QObject):
         button.clicked.connect(partial(self.act, model))
 
     def refresh(self, *_a) -> None:
-        here = dict(_w().on_disk())
+        here = downloaded()
         busy = self.win._whisper_dl
         running = self.win._whisper_run is not None
         for model, state, button in self.rows:
@@ -519,7 +524,7 @@ class _WhisperCard(QObject):
             button.setAccessibleName(f"{button.text()} - {name}")
 
     def act(self, model: whisper.Model) -> None:
-        if model.key in dict(_w().on_disk()):
+        if model.key in downloaded():
             name = tr(model.words)
             if message_box.confirm(self.win, tr("whisper_remove_title"),
                                    tr("whisper_remove_ask", name=name),
