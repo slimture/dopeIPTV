@@ -166,6 +166,46 @@ WHOLE = [
      ["dopeiptv/providers/connect_check.py", "dopeiptv/ui/welcome.py", "dopeiptv/ui/mw_onboarding.py",
       "dopeiptv/providers/demo.py", "dopeiptv/providers/demo_streams.py", "dopeiptv/ui/media_signin.py",
       "dopeiptv/core/privacy.py"]),
+    ("serverdoors", "the doors 2.0.1 adds to the home server: the web player, Subsonic, DLNA, the cast "
+     "receiver, and the server's films, music, subtitles and downloads",
+     "Who can reach each new door - a browser paired with a code and let in, a Subsonic app with "
+     "its login, a TV by DLNA, a phone casting to the receiver? Is every request checked as the "
+     "other servers check theirs (a token or signature compared in constant time, the Host header "
+     "against DNS rebinding, the Origin and Sec-Fetch-Site against a web page, sizes, rates and "
+     "time)? Can one read a file outside the folders shared, a title of a hidden or locked "
+     "category - or one for adults on a kids profile's device -, another device's or another "
+     "viewer's history, or make the server fetch an address of its choosing? Does a page served "
+     "to a browser run only its own script (its CSP), and can a browser's ask to watch be let in "
+     "by anyone but the person at the server? Does a title's read from the provider stay one "
+     "connection at a time?",
+     ["dopeiptv/services/web_player.py", "dopeiptv/services/web_play.py", "dopeiptv/services/web_asks.py",
+      "dopeiptv/services/web_lists.py", "dopeiptv/core/web_page.py", "dopeiptv/core/web_page_hls.py",
+      "dopeiptv/core/web_page_js.py", "dopeiptv/ui/web_asks_ui.py", "dopeiptv/services/server_subsonic.py",
+      "dopeiptv/services/server_dlna.py", "dopeiptv/services/cast_receiver.py",
+      "dopeiptv/core/cast_receiver.py", "dopeiptv/ui/mw_cast_rx.py", "dopeiptv/services/server_music.py",
+      "dopeiptv/services/server_movie.py", "dopeiptv/services/server_subtitles.py",
+      "dopeiptv/services/server_art.py", "dopeiptv/services/server_sessions.py",
+      "dopeiptv/core/server_songs.py", "dopeiptv/core/server_viewer.py", "dopeiptv/core/server_download.py",
+      "dopeiptv/core/wireguard.py"]),
+    ("homenet", "what 2.0.1 reaches on the home network: waking the server, network shares, multicast "
+     "and a DVB tuner",
+     "Is a Wake-on-LAN packet sent only where the person chose? Is a share's login kept as the other "
+     "secrets are - never in a program's arguments, a log or a backup the person did not choose to "
+     "keep it in? Can a share, a multicast group or a DVB device's answer make the app read outside "
+     "what it should, start a program with outside text read as an option, or reach an address it "
+     "should not?",
+     ["dopeiptv/core/server_wake.py", "dopeiptv/ui/mw_home_wake.py", "dopeiptv/core/net_shares.py",
+      "dopeiptv/ui/net_share_dialog.py", "dopeiptv/core/multicast.py", "dopeiptv/core/dvb_tuner.py",
+      "dopeiptv/providers/dvb.py", "dopeiptv/ui/dvb_fields.py"]),
+    ("musicout", "what 2.0.1 sends out or runs on its own: ListenBrainz, album art and Whisper's subtitles",
+     "Does ListenBrainz get only what the person turned on - never a private playback -, its token "
+     "kept as a secret? Are album pictures and Whisper's model fetched only over https from the "
+     "hosts the transparency page names, and the model checked (its SHA-256) before it is used? Is "
+     "whisper-cli started with an argument list on a file of the person's own, never on anything a "
+     "provider named, and are its results read as from outside?",
+     ["dopeiptv/providers/listenbrainz.py", "dopeiptv/ui/mw_listenbrainz.py",
+      "dopeiptv/providers/album_art.py", "dopeiptv/core/whisper.py", "dopeiptv/ui/mw_whisper.py",
+      "dopeiptv/ui/whisper_dialog.py", "dopeiptv/core/music_lists.py"]),
     ("build", "how a release is built, signed and checked",
      "Could someone who takes over a dependency, a GitHub Action, the website or the release key's "
      "storage get a changed build to users? What is pinned, what is checked, and what is only "
