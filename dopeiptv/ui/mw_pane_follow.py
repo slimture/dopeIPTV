@@ -396,7 +396,14 @@ class _PaneFollowMixin:
             return
         # A playing episode is on its series' page, marked there. Before the
         # list is looked through: an episode's id can be a series' id too.
+        # The page over the Series place - its entry lit, Back to it -
+        # wherever one stood (Home, TV, Movies...): the title's own place.
         if group == "episode" and now.series_ctx:
+            if not self._sp_allowed(now.series_ctx):
+                self._clear_pending_jump()
+                return              # a kids profile's, or a lock not opened
+            if self.mode != "series" or getattr(self, "_place", "") != "series":
+                self._show_place("series")
             self._open_series_page(now.series_ctx, focus=key)
             return
         # A file of the paired server's library is in Local files, under the

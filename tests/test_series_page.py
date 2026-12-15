@@ -836,6 +836,20 @@ w._jump_to_now_playing()
 settle(lambda: w._series_page_showing() and w._series_page.playing_key == "2001")
 assert w._series_page.current == 1
 
+# -- ... from another place too: the page over the Series place, Series lit and
+#    Back to it - it stayed over Home, Home lit, Back to Home ----------------------
+for stand in ("mitt", "tv", "films", "guide"):
+    w._leave_series_page()
+    w._show_place(stand)
+    settle(lambda: w._place == stand)
+    w._jump_to_now_playing()
+    settle(lambda: w._series_page_showing() and w._series_page.playing_key == "2001")
+    assert (w._place, w.mode) == ("series", "series"), (stand, w._place, w.mode)
+    assert [k for k, b in w.nav_btns.items() if b.isChecked()] == ["series"], stand
+    w._leave_series_page()
+    settle(lambda: not w._series_page_showing())
+    assert w._place == "series", (stand, w._place)
+
 # -- a local library's series: the same page, its files played as local ------------
 w._leave_series_page()
 lib = tempfile.mkdtemp()
