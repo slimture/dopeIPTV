@@ -444,6 +444,9 @@ SETTINGS_DENY = frozenset({
     "watch_later_order", "mitt_folder_order",
     # The sound output chosen: another computer has other devices.
     "audio_device",
+    # The speech model subtitles are made with: one this computer has
+    # downloaded (core/whisper.py).
+    "whisper_model",
     # Whether this computer wakes itself for a recording, and the wake it
     # set (core/rec_wake.py).
     "rec_wake", "rec_wake_set",

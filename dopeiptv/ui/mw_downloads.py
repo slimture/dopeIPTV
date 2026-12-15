@@ -1621,6 +1621,10 @@ class _DownloadsMixin:
         m = QMenu(self)
         if isinstance(data, dl.Item):
             m.addAction(tr("btn_play"), partial(self._dl_play, data))
+            # Subtitles made from the file's own sound (mw_whisper): the
+            # title's kind and key, as private viewing knows it.
+            self._whisper_menu(m, data.path, data.kind or "movie", data.key or data.path,
+                               data.title)
             m.addSeparator()
             m.addAction(tr("dl_delete"), partial(self._dl_delete_asked, data))
         elif isinstance(data, tuple) and len(data) == 4:

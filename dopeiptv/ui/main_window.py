@@ -137,6 +137,7 @@ from .mw_sort import _SortMixin
 from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
 from .mw_subtitles import _SubtitlesMixin
+from .mw_whisper import _WhisperMixin
 from .mw_updates import _UpdatesMixin
 from .mw_podcasts import _PodcastsMixin
 from .mw_radio import _RadioMixin
@@ -203,7 +204,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _SeriesPageMixin, _PlaceFilmsMixin, _PlaceSeriesMixin, _SearchAllMixin,
                  _EverySourceMixin, _MittMixin,
                  _MprisMixin,
-                 _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
+                 _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _WhisperMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
                  _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _HomeCastMixin, _RecNowServerMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
@@ -4407,6 +4408,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self.rec.shutdown()
         self._dl_shutdown()             # the download carries on at the next start
+        getattr(self, "_whisper_shutdown", lambda: None)()   # subtitles from the sound stop
         getattr(self, "_mu_shutdown", lambda: None)()   # Music's walk let go
         self._strm_close()              # so does an export of .strm files
         clock.mark("recordings")

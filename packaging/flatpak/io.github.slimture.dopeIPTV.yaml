@@ -124,6 +124,59 @@ modules:
       - type: patch
         path: ../linux-media/mpv-swedish-subs.patch
 
+  # --- whisper.cpp's whisper-cli: subtitles made from a file's sound on
+  #     the person's own computer (dopeiptv/core/whisper.py), from the tag
+  #     packaging/build-inputs.json names, with the options
+  #     packaging/whisper/build.sh builds the other packages with: the
+  #     processor alone - every variant ggml has, the best one picked as it
+  #     runs (its variants beside it in /app/bin, where it looks) - and
+  #     nothing that reaches the network. The app finds it in /app/bin. ---
+  - name: whisper-cpp
+    buildsystem: cmake-ninja
+    builddir: true
+    cleanup:
+      - /include
+      - /lib/cmake
+      - /lib/pkgconfig
+      - /lib/*.so
+      - /lib/libparakeet*
+      - /bin/parakeet-*
+      - /bin/whisper-bench
+      - /bin/whisper-quantize
+      - /bin/whisper-server
+      - /bin/whisper-vad-speech-segments
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DWHISPER_BUILD_EXAMPLES=ON
+      - -DWHISPER_BUILD_TESTS=OFF
+      - -DWHISPER_BUILD_SERVER=OFF
+      - -DWHISPER_CURL=OFF
+      - -DWHISPER_SDL2=OFF
+      - -DWHISPER_COREML=OFF
+      - -DWHISPER_OPENVINO=OFF
+      - -DWHISPER_ALL_WARNINGS=OFF
+      - -DWHISPER_BUILD_IS_DEV=OFF
+      - -DGGML_NATIVE=OFF
+      - -DGGML_OPENMP=OFF
+      - -DGGML_CCACHE=OFF
+      - -DGGML_CUDA=OFF
+      - -DGGML_VULKAN=OFF
+      - -DGGML_HIP=OFF
+      - -DGGML_SYCL=OFF
+      - -DGGML_OPENCL=OFF
+      - -DGGML_RPC=OFF
+      - -DGGML_MUSA=OFF
+      - -DGGML_METAL=OFF
+      - -DGGML_BLAS=OFF
+      - -DBUILD_SHARED_LIBS=ON
+      - -DGGML_BACKEND_DL=ON
+      - -DGGML_CPU_ALL_VARIANTS=ON
+    sources:
+      - type: git
+        url: https://github.com/ggml-org/whisper.cpp.git
+        tag: v1.9.6
+        commit: 96ec4d9823e9d0211944172da35f9f29134af990
+
   # --- Kerberos' GSSAPI library: Qt's network library (QtNetwork - the
   #     socket a second start hands its command over) links
   #     libgssapi_krb5, which the freedesktop runtime does not carry; from

@@ -217,6 +217,9 @@ class _BuildDetailMixin:
             # Subtitles from OpenSubtitles, and a subtitle loaded for a title
             # remembered for the next time it plays (mw_subtitles).
             self.player.find_subtitles = self._open_subtitle_search
+            # Subtitles made here from a file's own sound (mw_whisper).
+            self.player.make_subtitles = (self._whisper_player_offered,
+                                          self._whisper_player_make)
             self.player.subtitle_added.connect(self._on_subtitle_added)
             # The player draws the visualiser and applies the equaliser; the
             # window owns the settings behind both.

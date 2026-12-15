@@ -699,6 +699,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # The window's "Find subtitles online…" (None: not offered), the
         # same way: the player shows the entry, the window knows the site.
         self.find_subtitles = None
+        # The window's "Make subtitles from the sound…" (whisper.cpp, on
+        # this computer): (offered, make) - shown while offered() says the
+        # file playing may have them; None: not offered.
+        self.make_subtitles = None
         # A picture of what plays, saved where the window says (snapshot),
         # and the last 30 seconds of a live channel as a clip (clip).
         self._snapshot_init()
@@ -3041,6 +3045,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if (self.find_subtitles is not None
                     and getattr(self, "_seek_mode", "vod") == "vod"):
                 subs.addAction(tr("opt_sub_find_online"), self.find_subtitles)
+            made = self.make_subtitles
+            if made is not None and made[0]():
+                subs.addAction(tr("whisper_menu"), made[1])
         if self._settings is not None:
             # How they look - the same keys as Settings -> Audio & subtitles,
             # applied live and kept as the default.

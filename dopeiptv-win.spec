@@ -81,6 +81,26 @@ def _find_wireguard():
     return [(named, ".")]
 
 
+def _find_whisper():
+    """whisper.cpp's whisper-cli with its libraries beside the app
+    (core/whisper.py looks for it there; ggml loads its processor variants
+    from the program's own folder): DOPEIPTV_WHISPER_DIR, what release.yml
+    built from the source packaging/build-inputs.json pins
+    (packaging/whisper/build.sh). A build that names one and has none
+    stops; a local build without it ships none, and subtitles from the
+    sound are then not offered. (binaries, datas): its licence is data."""
+    folder = os.environ.get("DOPEIPTV_WHISPER_DIR")
+    if not folder:
+        print("NOTE: no whisper-cli; subtitles from the sound will not be offered.")
+        return [], []
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    if not {"whisper-cli", "whisper-cli.exe"} & set(names):
+        raise SystemExit(f"DOPEIPTV_WHISPER_DIR={folder}: no whisper-cli there")
+    files = [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
+    return ([(f, ".") for f in files if not f.endswith(".txt")],
+            [(f, ".") for f in files if f.endswith(".txt")])
+
+
 def _find_ffmpeg_win():
     """ffmpeg.exe beside the app: DOPEIPTV_FFMPEG, the one packaging/
     build-inputs.json names (release.yml fetches it by its SHA-256) - it
@@ -99,8 +119,9 @@ def _find_ffmpeg_win():
     return []
 
 
-binaries = _find_libmpv_win() + _find_ffmpeg_win() + _find_wireguard()
-datas = _libmpv_licenses()
+WHISPER_BINARIES, WHISPER_DATAS = _find_whisper()
+binaries = _find_libmpv_win() + _find_ffmpeg_win() + _find_wireguard() + WHISPER_BINARIES
+datas = _libmpv_licenses() + WHISPER_DATAS
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')
 # Belt-and-suspenders: add the locale JSONs explicitly too, so the languages

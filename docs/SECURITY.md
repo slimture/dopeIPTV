@@ -439,6 +439,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 | A Mac app that is not ours as the next update | `core/macupdate.py`: Solecraft AB's Team ID and Apple's notarisation checked before anything is replaced |
 | A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version. The newest, PyCA's `cryptography` (exactly 50.0.2 in `requirements.txt` - the newest release older than two weeks - and in the release lock with its hashes; not on an Intel Mac, which has had no wheel of it since 49.0.0), makes server mode's API key and certificate and nothing else: imported in those two functions alone (`core/server_identity.py`, `_new_key`, `_new_certificate`; a test fails on any other import of it), and without it - or with one that does not load - only the API does not start |
 | A changed yt-dlp download, or its checksum list swapped beside it | `tools/ytdlp_pin.py` in `release.yml`'s `ytdlp-pin` job: the release's `SHA2-256SUMS` checked with `gpgv` against yt-dlp's own key (`packaging/yt-dlp-signing-key.asc`, its fingerprint in `core/ytdlp_pin.py`), the SHA-256s written into the app's signed release; the app installs only those bytes and runs only a copy it marked itself (`core/ytdlp.py`: `install`, `own_copy`) |
+| A changed speech model, or a moved whisper.cpp tag | whisper-cli built from the commit `packaging/build-inputs.json` pins (`packaging/whisper/build.sh` through `tools/build_inputs.py verify-git`, the Flatpak's module the same commit); each model's size and SHA-256 written in the app (`core/whisper.py`, `MODELS`: Hugging Face's own record of the file, read when the table was written) - checked before the download is put in place and hashed again before every use (`model_ok`), never a list downloaded beside it |
 | A changed package or tool in a build job that changes a release's files | The build jobs have read rights alone and hand their files on; the publish job, which builds, installs and starts nothing of theirs, attaches them (`release.yml`, `publish`; `tests/test_nightly_workflow.py`) |
 | The update key taken from a build job that ran a changed package or tool | The build jobs never get it: they sign their manifest with `DOPEIPTV_BUILD_KEY`, which signs nothing else (`tools/build_manifest.py`, `BUILD_KEYS`) |
 
@@ -449,6 +450,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 - [The build key signs in jobs that run other people's code](#the-build-key-signs-in-jobs-that-run-other-peoples-code).
 - [Test builds carry every push](#test-builds-carry-every-push).
 - [yt-dlp is trusted by its own signature](#yt-dlp-is-trusted-by-its-own-signature).
+- [Subtitles from the sound: Hugging Face serves the model](#subtitles-from-the-sound-hugging-face-serves-the-model).
 - Still as package managers give them, with their own signatures and not
   pinned here: apt's packages (the AppImage's and the .deb's libmpv and
   FFmpeg),
@@ -1813,6 +1815,51 @@ ListenBrainz missed while it could not be reached stays missed.
 
 *Why:* a listening history lives on its service; ListenBrainz is the open
 one, run by the MetaBrainz Foundation, and takes no more than this.
+
+### Subtitles from the sound: Hugging Face serves the model
+
+"Make subtitles from the sound…" (the player's Subtitles menu while a file
+of the person's own plays; Local files', Recordings' and Downloaded's menus
+for a video) writes down what is said in a video file with whisper.cpp's
+`whisper-cli`, on this computer (`core/whisper.py`, `ui/mw_whisper.py`).
+Nothing of the file, its sound or its words leaves it: the app's own ffmpeg
+reads the file alone (`-protocol_whitelist file`, `file:` before its path)
+into a 16 kHz WAV in a folder of this user's (0700, the file 0600, gone when
+the run ends and swept at the next), whisper-cli reads that and writes an
+.srt beside the video - never over a file there, else in the app's
+subtitles cache, said where. Only a file of this computer by its absolute
+path (`looks_local`, `is_local_file`); never an address, a share's `\\`
+path or what plays privately (`privacy.playback_private`, asked as the entry
+is offered and again as it starts); private viewing turned on stops a run.
+Its programs get an argument list, each path the value of its option.
+
+The speech model is downloaded once, only when the person said yes to its
+size, never while offline mode is on: from `huggingface.co`, which answers
+with a redirect to its storage (`*.hf.co`, e.g. `us.aws.cdn.hf.co`) -
+https alone, each hop followed by hand and refused off those hosts
+(`host_ok`, `_get`), through the app's guarded request path; only the app's
+name and version with it. The file is written as `.part` (0600, `O_EXCL`,
+`O_NOFOLLOW`) in the data folder's `whisper/` (0700), its bytes taken only
+to the size the app names, and put in place only once that size and its
+SHA-256 are the ones written in the app (`download_model`); else removed.
+It is hashed again before every use (`model_ok`): one changed since is not
+used, and removed. The model chosen (`whisper_model`) is this computer's:
+never synced, never in a backup.
+
+*What stays:* Hugging Face, and the CDN it sends the download to, see this
+computer's address ask for that model file - that someone downloaded a
+speech model, not what it is used for. A model whose file Hugging Face
+itself replaced would not match its SHA-256 and is refused; a model that is
+itself bad, the one the SHA-256 names, is not seen - it is read by
+whisper.cpp as data, never run. whisper-cli is built from the pinned
+commit (`packaging/whisper/build.sh`, the Flatpak's module), for every
+processor (`GGML_NATIVE=OFF`, the CPU variants loaded at run time), with
+no network code of its own (`WHISPER_CURL=OFF`); a whisper-cli on the PATH
+is the system's, as ffmpeg is.
+
+*Why:* subtitles where none can be found, in any language, made where the
+film is; a model to download is how speech recognition works without a
+service that hears the film.
 
 ### A private podcast feed's address can itself be a login
 

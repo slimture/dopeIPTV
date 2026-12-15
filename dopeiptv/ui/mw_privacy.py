@@ -284,6 +284,9 @@ class _PrivacyMixin:
             # waits, and goes on once private viewing ends (mw_downloads).
             if hasattr(self, "_dl_private_on"):
                 self._dl_private_on()
+            # Subtitles being made from a file's sound stop (mw_whisper).
+            if hasattr(self, "_whisper_private_on"):
+                self._whisper_private_on()
         elif was:
             # Private viewing ended: the rewind buffers of the channels
             # left in it go now (the one still playing when it is left).

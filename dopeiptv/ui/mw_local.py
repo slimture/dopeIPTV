@@ -1214,6 +1214,11 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                           lambda: self.play_item(it, "vlc", external=True))
             m.addAction(tr("ctx_cast_to_chromecast"),
                         lambda: self._open_cast_dialog(it))
+            # A video's subtitles made from its own sound (mw_whisper).
+            path = str(it.get("_path") or "")
+            self._whisper_menu(m, path, "local", self._item_key(it) or path,
+                               str(it.get("name") or ""),
+                               video=path.lower().endswith(tuple(self.VIDEO_EXTS)))
             mv = m.addMenu(tr("mv_add"))
             mvw = getattr(self, "_multiview_win", None)
             for n in range(self._multiview_cell_count()):
