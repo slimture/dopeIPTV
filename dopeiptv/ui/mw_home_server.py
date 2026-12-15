@@ -61,6 +61,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
 from .mw_home_activity import _HomeActivityMixin, watching_words
+from .mw_home_tv import _HomeTvMixin
 from .notices import hub_of
 from .qt_i18n import format_when
 
@@ -160,7 +161,7 @@ class _HsShown(QObject):
         return False
 
 
-class _HomeServerMixin(_HomeActivityMixin):
+class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
     """MainWindow mixin: the home server's remote."""
 
     _hs_cache: tuple[str, str, Any] | None = None

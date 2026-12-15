@@ -102,6 +102,11 @@ def _cat_ok(window, mode: str, cid, name: str, own) -> bool:
     return bool(ok(mode, cid, name, own)) if callable(ok) else not adult_category(name, own)
 
 
+#: The theme's accents a drawn logo of the home server's shelf takes, one
+#: by the channel's name (ui/theme.py's ACCENTS).
+DRAWN_ACCENTS = ("blue", "purple", "teal", "green", "orange", "pink", "indigo", "mint")
+
+
 def _set_image(tile: TvTile, url, loader) -> None:
     """*tile*'s picture from *loader*, now or when it comes."""
     if not url or loader is None:
@@ -202,12 +207,15 @@ class TvScreen(QWidget):
 
 
 class HomeScreen(TvScreen):
-    """Continue watching, favorite channels and what is on now."""
+    """What the paired home server plays, continue watching, favorite
+    channels and what is on now."""
 
     key = "home"
     LIVE_MAX = 18
     #: The most events the Sport shelf shows.
     SPORT_MAX = 18
+    #: How often the home server is asked what it plays while Home shows.
+    SERVER_EVERY_MS = 5000
 
     def __init__(self, page: "TvPage") -> None:
         super().__init__(page)
@@ -228,9 +236,25 @@ class HomeScreen(TvScreen):
         self._body: QVBoxLayout | None = None
         self._sport: TvShelf | None = None
         self._sport_gen = 0
+        # What the paired home server plays (ui/mw_home_tv.py): a shelf of
+        # its own at the top, asked again while Home shows.
+        self._server: TvShelf | None = None
+        self._server_keys: tuple = ()
+        self._server_gen = 0
+        self._server_timer = QTimer(self)
+        self._server_timer.setInterval(self.SERVER_EVERY_MS)
+        self._server_timer.timeout.connect(self._fetch_server)
 
     def enter(self) -> None:
         self.rebuild()
+
+    def showEvent(self, e) -> None:                     # noqa: N802 - Qt hook
+        super().showEvent(e)
+        self._server_timer.start()
+
+    def hideEvent(self, e) -> None:                     # noqa: N802 - Qt hook
+        super().hideEvent(e)
+        self._server_timer.stop()
 
     def rebuild(self) -> None:
         old = self.area.takeWidget()
@@ -244,6 +268,11 @@ class HomeScreen(TvScreen):
         self._body = body
         self.shelves, self.empty_tile, self._live = [], None, None
         w = self.w
+        self._server = TvShelf("")
+        self._server.hide()
+        self._server_keys = ()
+        self._add(self._server)
+        self._fetch_server()
         try:
             rows = list(w._continue_rows())[:14]
         except Exception:
@@ -411,6 +440,75 @@ class HomeScreen(TvScreen):
             _set_image(tile, ch.get("stream_icon"), self.w.logos)
             shelf.add(tile)
         shelf.show()
+
+    def _fetch_server(self) -> None:
+        """Ask the window what the paired home server plays (nothing is
+        asked without one), for the shelf at the top."""
+        ask = getattr(self.w, "_hs_tv_rows", None)
+        shelf = self._server
+        if ask is None or shelf is None or sip.isdeleted(shelf):
+            return
+        self._server_gen += 1
+        gen = self._server_gen
+        ask(lambda got, gen=gen: self._server_in(gen, got))
+
+    def _server_in(self, gen: int, got) -> None:
+        """The server's broadcasts this computer may join, as tiles: laid
+        out again only when they changed, else their words in place - the
+        focus stays where it is, and goes to the tile in its place (else
+        into the screen) where the one it was on went."""
+        shelf = self._server
+        if (gen != self._server_gen or sip.isdeleted(self) or shelf is None
+                or sip.isdeleted(shelf)):
+            return
+        title, rows = got if got else ("", [])
+        from .mw_home_tv import tv_key
+        keys = tuple(tv_key(ch) for ch, _line, _said in rows)
+        tiles = shelf.tiles()
+        focus = self.page.focus_widget()
+        at = tiles.index(focus) if focus in tiles else -1
+        changed = keys != self._server_keys
+        if changed:
+            shelf.clear()
+            for ch, line, said in rows:
+                shelf.add(self._server_tile(ch, line, said))
+            self._server_keys = keys
+        else:
+            for tile, (ch, line, said) in zip(tiles, rows, strict=False):
+                tile.payload = ("server", ch)
+                tile.set_text(ch.name, line)
+                tile.setAccessibleName(tr("hsw_join", channel=ch.name))
+                tile.setAccessibleDescription(said)
+        shelf.title.setText(title)
+        shelf.setVisible(bool(rows))
+        if changed and at >= 0:
+            now = shelf.tiles()
+            if now:
+                self.page.set_focus(now[min(at, len(now) - 1)])
+            elif self.page.current == self.key:
+                self.page.focus_into()
+
+    def _server_tile(self, ch, line: str, said: str) -> TvTile:
+        tile = TvTile(ch.name, line, w=300, h=170, kind="logo")
+        tile.payload = ("server", ch)
+        # OK joins it: said so, as the card's Join is.
+        tile.setAccessibleName(tr("hsw_join", channel=ch.name))
+        tile.setAccessibleDescription(said)
+        tile.clicked.connect(self._clicked)
+        # Drawn as the app draws a channel without a logo of its own - its
+        # letters on an accent of the theme -, the channel's logo over it
+        # where this computer's lists have one.
+        from zlib import crc32
+
+        from ..core import drawn_art
+        from .media_cards import initials_of
+        colour = DRAWN_ACCENTS[crc32(ch.name.encode("utf-8", "replace")) % len(DRAWN_ACCENTS)]
+        _set_image(tile, drawn_art.address("logo", initials_of(ch.name, 2), colour), self.w.logos)
+        logo = getattr(self.w, "_hs_tv_logo", None)
+        if logo is not None:
+            logo(ch, lambda url, tile=tile: None if sip.isdeleted(tile)
+                 else _set_image(tile, url, self.w.logos))
+        return tile
 
     def _clicked(self) -> None:
         tile = self.sender()
@@ -1511,6 +1609,8 @@ class TvPage(QWidget):
             self.focus_into()
         elif what == "screen":
             self.show_screen(str(payload[1]))
+        elif what == "server":
+            w._hs_tv_join(payload[1])
 
     def search_screen(self):
         """The search screen while it shows (keys type into it), else None."""

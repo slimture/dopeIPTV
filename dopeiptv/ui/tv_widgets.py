@@ -342,6 +342,14 @@ class TvShelf(QWidget):
     def tiles(self) -> list[TvTile]:
         return list(self._tiles)
 
+    def clear(self) -> None:
+        """Every tile taken away - a shelf whose content changed."""
+        for tile in self._tiles:
+            self._row.removeWidget(tile)
+            tile.hide()
+            tile.deleteLater()
+        self._tiles = []
+
 
 class TvKeyboard(QWidget):
     """The on-screen keyboard: letters, digits, space, delete and clear,
