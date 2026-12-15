@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "密码只在现在显示。",
   "srv_copy_link": "复制链接",
   "srv_login_failed": "无法创建登录信息。请重试。",
-  "srv_plex_then_app": "当 Plex 请求调谐器时，dopeIPTV 会问你是否让它进入——只有那个地址能进入。"
+  "srv_plex_then_app": "当 Plex 请求调谐器时，dopeIPTV 会问你是否让它进入——只有那个地址能进入。",
+  "cast_err_server": "家庭服务器无法把频道发送到电视。"
 }

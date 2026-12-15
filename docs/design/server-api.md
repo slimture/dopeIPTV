@@ -892,7 +892,7 @@ looked at. (`logo` is `null` when there is none.)
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
+| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?, "cast"?}` | `watch` | `201` a session (with `"cast"` its `cast_url` too, 9.7); `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `POST /api/v1/sessions/join` `{"source", "stream", "follow", "private"?, "replaces"?, "attempt"?}` | adult `watch` | Only an existing live broadcast (9.2). Same session response, refuses a stale or private target. |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
@@ -1612,6 +1612,43 @@ for a device either (the app's own check); with the window and `dopeiptv
 it, so neither writes over the other - but the window's Continue watching
 shows a device's point only once it reads its file again (a point it
 writes itself, or its next start).
+
+### 9.7 Casting through the server
+
+A channel a device watches through the server goes to a TV on the
+server's connection to it - a device that only watches casts too, and no
+second connection is opened (`services/server_sessions.py`'s `cast`,
+`core/server_watch.open_cast`, the app's `ui/mw_home_cast.py`):
+
+- `POST /api/v1/sessions` with `"cast": "<address>"` - a TV's or a Kodi's
+  address on the home network, written as one (no name, no zone; never
+  loopback, a multicast group or a public address: else `422 invalid`
+  with `field: "cast"`) - or `"cast": "here"` for the asking device's own
+  converter (a Chromecast's, an Apple TV's). It is asked from the home
+  network alone (`403 outside` from away), never with `"direct"`.
+- The answer is a session as ever, with `cast_url`: `http://<this
+  computer's address towards the receiver>:<tuner port>/cast/<token>.<ext>`.
+  Plain http on the tuner's port, since no TV checks the API's pinned
+  certificate. The token is 256 bits from `secrets`, kept only as its
+  SHA-256 and compared in constant time; it opens that one session alone,
+  read by the receiver's address and the asking device's own - `403` to
+  any other address, `401` to a token that opens nothing (counted and
+  slowed as a wrong token, never this computer's), `404` to a cast that
+  ended (remembered, `ENDED_KEPT`: a TV that asks again is no guess).
+- A cast of the channel one of the device's sessions watches is on that
+  session's connection: no tuner more. The device opens the cast first,
+  then lets its own session go, then hands the TV the address - the
+  channel stays open throughout.
+- A change of channel on the TV is a new cast with `replaces`: one
+  connection, as a zap. Unread for `CAST_IDLE_S` (120 s: a TV paused) the
+  cast ends; its device `DELETE`s it as the cast stops, and it ends with
+  its device's pairing.
+
+What this cannot hide: the address and its token cross the home network
+unencrypted, as any TV's stream does - whoever reads the home network's
+traffic can watch that channel until the cast ends. Films and episodes
+are cast the same way (a file session with `"cast"`); the app casts
+channels so today.
 
 ## 10. Recordings and series rules
 

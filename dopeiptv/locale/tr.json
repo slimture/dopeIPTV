@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "Parola yalnızca şimdi gösterilir.",
   "srv_copy_link": "Bağlantıyı kopyala",
   "srv_login_failed": "Giriş oluşturulamadı. Yeniden deneyin.",
-  "srv_plex_then_app": "Plex alıcıyı istediğinde dopeIPTV size içeri alıp almayacağını sorar – yalnızca o adres girer."
+  "srv_plex_then_app": "Plex alıcıyı istediğinde dopeIPTV size içeri alıp almayacağını sorar – yalnızca o adres girer.",
+  "cast_err_server": "Ev sunucusu kanalı TV'ye gönderemedi."
 }

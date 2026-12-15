@@ -480,6 +480,8 @@ OWN_WAYS_OUT = {
     "providers/plex.py": (None, "GDM on the home network"),
     "providers/radio_browser.py": ("host_refusal", "radio-browser.info's servers by DNS"),
     "services/home_server.py": (None, "its own port on this computer (port_holder)"),
+    "ui/mw_home_cast.py": ("host_refusal", "a TV's or a Kodi's name looked up for the home "
+                                           "server's cast"),
     "services/server_mdns.py": (None, "the home server's mDNS answer: to the link's multicast "
                                       "group, or to the home address that asked"),
 }

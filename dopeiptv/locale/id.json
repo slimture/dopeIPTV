@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "Kata sandi hanya ditampilkan sekarang.",
   "srv_copy_link": "Salin tautan",
   "srv_login_failed": "Login tidak dapat dibuat. Coba lagi.",
-  "srv_plex_then_app": "Saat Plex meminta tuner, dopeIPTV menanyakan apakah boleh masuk – hanya alamat itu yang masuk."
+  "srv_plex_then_app": "Saat Plex meminta tuner, dopeIPTV menanyakan apakah boleh masuk – hanya alamat itu yang masuk.",
+  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV."
 }

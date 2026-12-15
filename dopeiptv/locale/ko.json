@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "비밀번호는 지금만 표시됩니다.",
   "srv_copy_link": "링크 복사",
   "srv_login_failed": "로그인을 만들 수 없습니다. 다시 시도하세요.",
-  "srv_plex_then_app": "Plex가 튜너를 요청하면 dopeIPTV가 들여보낼지 묻습니다 – 그 주소만 들어옵니다."
+  "srv_plex_then_app": "Plex가 튜너를 요청하면 dopeIPTV가 들여보낼지 묻습니다 – 그 주소만 들어옵니다.",
+  "cast_err_server": "홈 서버가 채널을 TV로 보내지 못했습니다."
 }

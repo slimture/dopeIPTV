@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "La password viene mostrata solo ora.",
   "srv_copy_link": "Copia il link",
   "srv_login_failed": "Non è stato possibile creare un accesso. Riprova.",
-  "srv_plex_then_app": "Quando Plex chiede il sintonizzatore, dopeIPTV ti chiede se farlo entrare: entra solo quell'indirizzo."
+  "srv_plex_then_app": "Quando Plex chiede il sintonizzatore, dopeIPTV ti chiede se farlo entrare: entra solo quell'indirizzo.",
+  "cast_err_server": "Il server di casa non è riuscito a inviare il canale alla TV."
 }

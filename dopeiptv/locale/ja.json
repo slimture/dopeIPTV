@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "パスワードは今だけ表示されます。",
   "srv_copy_link": "リンクをコピー",
   "srv_login_failed": "ログインを作成できませんでした。もう一度お試しください。",
-  "srv_plex_then_app": "Plex がチューナーを求めると、dopeIPTV が入れてよいか尋ねます – 入れるのはそのアドレスだけです。"
+  "srv_plex_then_app": "Plex がチューナーを求めると、dopeIPTV が入れてよいか尋ねます – 入れるのはそのアドレスだけです。",
+  "cast_err_server": "ホームサーバーがチャンネルをテレビに送れませんでした。"
 }

@@ -672,6 +672,11 @@ class CastDialog(QDialog):
             self._set_status(tr("cast_err_kodi_plain", name=name))
             return
         self._set_status(tr("cast_starting", name=name))
+        ctx = getattr(self.window, "_cast_ctx", None)
+        if isinstance(ctx, dict) and ctx.get("server") is not None:
+            # A channel through the paired home server: on its connection.
+            self._cast_through_server(name, kodi, ctx)
+            return
 
         # Free the provider connection BEFORE the receiver goes for the
         # stream, not after it succeeds. On a single-connection account the
@@ -683,32 +688,7 @@ class CastDialog(QDialog):
         stop = getattr(self.window, "stop_local_playback_for_cast", None)
         settle = bool(callable(stop) and stop())
 
-        # The cast strip in the detail pane is the only thing that says a cast
-        # is running once this dialog is closed - local playback has stopped,
-        # so the player pane is just black.
-        def done(n):
-            self._strangers.discard(n)
-            remember_device(self.window.settings, self.live, n,
-                            self._hub_says("ident", n))
-            self._set_status(tr("airplay_pick_window") if self._is_airplay(n)
-                             else tr("cast_casting_to", name=n))
-            self._banner(n, self.stream_title)
-            if self._is_airplay(n):
-                # This dialog is modal: while it is open, macOS hands no
-                # click to Apple's AirPlay menu and shows that menu behind
-                # it. The AirPlay window carries on alone; the cast strip
-                # controls the cast from here.
-                QTimer.singleShot(0, self.accept)
-
-        def failed(msg):
-            self._set_status(tr("cast_failed", msg=msg))
-            self._banner(None, "")
-
-        audio, subs = self._chosen()
-        if self._is_dlna(name):
-            audio = subs = None         # a TV plays the stream as it is
-        elif self._is_airplay(name):
-            subs = None                 # the sound track the app plays goes
+        audio, subs = self._tracks_for(name)
         # A channel with catch-up goes through the converter on purpose, so
         # that pausing it means something. The converter writes the stream to
         # a spool on this machine as it goes; the receiver reads that spool at
@@ -720,7 +700,6 @@ class CastDialog(QDialog):
                    .get("archive"))
         # Leave everything the strip needs to offer another track later
         # without asking the provider again.
-        ctx = getattr(self.window, "_cast_ctx", None)
         # A channel watched from the rewind buffer: its pieces, for a
         # receiver fed through a converter here (never its loopback address).
         feed = ctx.get("feed") if isinstance(ctx, dict) else None
@@ -729,22 +708,14 @@ class CastDialog(QDialog):
             # (mw_cast._cast_can_go_back); the window lets the pieces go.
             feed = None
         more = {"feed": feed} if feed is not None else {}
-        # The device this name was the last time it was cast to: nothing is
-        # sent to another one answering to it now (CastHub.cast) - unless it
-        # is picked here as what it is, its address said (_note_stranger).
-        expect = "" if name in self._strangers else known_ident(self.window.settings, name)
-        if expect:
-            more["expect"] = expect
-        if isinstance(ctx, dict):
-            ctx.update(url=self.url, source=self.source, codecs=self.codecs,
-                       height=self.height, fps=self.fps,
-                       audio=audio, subs=subs, duration=self.duration,
-                       tracks={"audio": self.audio_list,
-                               "subtitle": self.subs_list})
-        quality = ("original" if self._is_dlna(name) or self._is_airplay(name)
-                   else self.quality())
+        more.update(self._expected(name))
+        self._keep_in(ctx, audio, subs)
+        quality = self._quality_for(name)
 
         def work():
+            drop = getattr(self.window, "_hs_cast_drop", None)
+            if callable(drop):
+                drop()          # the server's cast the TV read, gone first
             if kodi == "https":
                 # "Use HTTPS": that Kodi tried over https first - kept so once
                 # it answers, else nothing is sent to it.
@@ -755,7 +726,98 @@ class CastDialog(QDialog):
                                          settle, self.source, quality,
                                          self.height, self.fps, dvr, **more)
 
-        self._later(work, done, failed)
+        self._later(work, self._cast_done, self._cast_failed)
+
+    # The cast strip in the detail pane is the only thing that says a cast
+    # is running once this dialog is closed - local playback has stopped,
+    # so the player pane is just black.
+    def _cast_done(self, n) -> None:
+        self._strangers.discard(n)
+        remember_device(self.window.settings, self.live, n,
+                        self._hub_says("ident", n))
+        self._set_status(tr("airplay_pick_window") if self._is_airplay(n)
+                         else tr("cast_casting_to", name=n))
+        self._banner(n, self.stream_title)
+        if self._is_airplay(n):
+            # This dialog is modal: while it is open, macOS hands no
+            # click to Apple's AirPlay menu and shows that menu behind
+            # it. The AirPlay window carries on alone; the cast strip
+            # controls the cast from here.
+            QTimer.singleShot(0, self.accept)
+
+    def _cast_failed(self, msg) -> None:
+        self._set_status(tr("cast_failed", msg=msg))
+        self._banner(None, "")
+
+    def _tracks_for(self, name: str) -> tuple:
+        """The sound track and subtitle chosen, as device *name* takes them."""
+        audio, subs = self._chosen()
+        if self._is_dlna(name):
+            audio = subs = None         # a TV plays the stream as it is
+        elif self._is_airplay(name):
+            subs = None                 # the sound track the app plays goes
+        return audio, subs
+
+    def _expected(self, name: str) -> dict:
+        """The device this name was the last time it was cast to: nothing is
+        sent to another one answering to it now (CastHub.cast) - unless it
+        is picked here as what it is, its address said (_note_stranger)."""
+        expect = "" if name in self._strangers else known_ident(self.window.settings, name)
+        return {"expect": expect} if expect else {}
+
+    def _keep_in(self, ctx, audio, subs) -> None:
+        if isinstance(ctx, dict):
+            ctx.update(url=self.url, source=self.source, codecs=self.codecs,
+                       height=self.height, fps=self.fps,
+                       audio=audio, subs=subs, duration=self.duration,
+                       tracks={"audio": self.audio_list,
+                               "subtitle": self.subs_list})
+
+    def _quality_for(self, name: str) -> str:
+        return ("original" if self._is_dlna(name) or self._is_airplay(name)
+                else self.quality())
+
+    def _cast_through_server(self, name: str, kodi: str, ctx: dict) -> None:
+        """A channel through the paired home server (mw_home_cast): its cast
+        there first - while the player here still holds the channel, so it
+        stays open on its one connection -, then the player here lets go
+        and the TV is given the server's address for it. Nothing of the
+        provider's is opened here, and no moment is waited for: the server's
+        connection to the channel never changes hands."""
+        audio, subs = self._tracks_for(name)
+        quality = self._quality_for(name)
+        more = self._expected(name)
+        plan = ctx["server"]
+        # The server's cast the TV reads now, if any: replaced there.
+        replaces = str(getattr(self.window, "_hs_cast_sid", "") or "")
+        opener = self.window._hs_cast_open
+
+        def opened(got) -> None:
+            self.window._hs_cast_took(got)
+            ctx["row_url"] = ctx["row_source"] = got.url
+            self.url = self.source = got.url
+            self._keep_in(ctx, audio, subs)
+            stop = getattr(self.window, "stop_local_playback_for_cast", None)
+            if callable(stop):
+                stop()
+
+            def work():
+                if kodi == "https":
+                    self.window.cast.kodi.use_https(name)
+                return self.window.cast.cast(name, got.url, self.stream_title,
+                                             self.codecs, audio, subs, self.start,
+                                             self.duration, False, got.url, quality,
+                                             self.height, self.fps, False, **more)
+
+            self._later(work, self._cast_done, self._cast_failed)
+
+        def refused(msg) -> None:
+            # Nothing changed anywhere: what the TV showed, it shows.
+            self._set_status(tr("cast_failed", msg=msg))
+            if not getattr(self.window, "_cast_device", None):
+                self._banner(None, "")
+
+        self._later(lambda: opener(name, plan, replaces), opened, refused)
 
     def _add_by_address(self) -> None:
         """Add a Chromecast, a TV or a Kodi by its address - or forget the

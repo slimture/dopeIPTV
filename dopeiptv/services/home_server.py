@@ -157,6 +157,9 @@ HDHR_PATHS = ("/discover.json", "/lineup.json", "/lineup_status.json", "/device.
 _AUTO = re.compile(r"^/auto/v([0-9]{1,6}(?:\.[0-9]{1,3})?)$")
 #: The tuner under its token: /t/<token>/discover.json, /t/<token>/auto/v5.
 _TOKENED = re.compile(r"^/t/([A-Za-z0-9_-]{16,128})(/.*)?$")
+#: A cast's address (services/server_sessions.serve_cast): its token, then
+#: its container's extension for a TV that goes by it.
+_CAST = re.compile(r"^/cast/([A-Za-z0-9_-]{43})\.[a-z0-9]{1,5}$")
 SAFE_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                 "X-Frame-Options": "DENY"}
 #: In every answer: dopeIPTV's own server, and whose - its host's ``kind``
@@ -1844,6 +1847,10 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             query = parse_qs(parts.query, keep_blank_values=False)
             reading = method in ("GET", "HEAD")
             try:
+                cast = _CAST.match(path)
+                if cast:
+                    self._cast(cast.group(1), method, who)
+                    return
                 tokened = _TOKENED.match(path)
                 if tokened:
                     # The tuner under its token: what a media server is
@@ -1977,6 +1984,34 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     self._json(500, {"error": type(e).__name__})
                 except OSError:
                     pass
+
+        def _cast(self, token: str, method: str, who: str) -> None:
+            """A TV's, a Kodi's or a Chromecast converter's read of a cast a
+            paired device started (services/server_sessions.serve_cast): by
+            its own token alone, from the addresses it is for - never a web
+            page, nor under a name that is not the home's."""
+            if method not in ("GET", "HEAD"):
+                self._text(405, "use GET")
+                return
+            lim = server.limiter
+            if lim.blocked(who):
+                self._text(429, "too many wrong tokens - try again later", {"Retry-After": "60"})
+                return
+            if cross_site(self.headers):
+                self._text(403, "not for a web page")
+                return
+            if not tuner_host_ok(self.headers.get("Host")):
+                server.refused_name(self.headers.get("Host"))
+                self._text(403, "ask the server by this computer's address")
+                return
+            api = server.api
+            if api is None:
+                self._text(404, "not found")
+                return
+            from .server_sessions import serve_cast
+            said = serve_cast(api, self, token, who, method, lim)
+            if said is not None:
+                self._text(*said)
 
         def _vod(self, path: str, method: str, given: str, who: str) -> None:
             """A film or an episode a .strm file asks for: opened by the

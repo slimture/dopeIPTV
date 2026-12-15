@@ -681,7 +681,14 @@ stream on as a redirect to the source's own address, an Xtream login in it
 (`core/remote_api._redirect_stream`), so its token reaches those logins
 too; server mode restreams instead and hands out none. A converted cast serves only its receiver's address -
 or, where that is not known, the first that asks for its own address -,
-which another device on the network could take.
+which another device on the network could take. A cast through the home
+server (`services/server_sessions.py`'s `cast`) is read over plain http on
+the tuner's port at an address with a 256-bit token, kept only as its hash,
+by the receiver's address and the asking device's alone (403 for any
+other) until the cast ends: whoever reads the home network's traffic sees
+the token and, from the receiver's or the device's address, could watch
+that channel until then - never another channel, the provider's address or
+a login.
 
 *Why:* a certificate for a home address could only be one the app makes
 itself, which every phone's browser would warn about and ask the person to
@@ -1405,6 +1412,11 @@ own under a token, the provider's staying here, and what the converter
 fetches goes through the app's guard
 ([below](#what-the-in-app-player-opens-itself)); what a TV fetches itself
 is the TV's. A Chromecast is Google's device running Google's receiver.
+A channel cast through the paired home server is different: the TV - or
+the converter here for a Chromecast or an Apple TV - is handed the
+server's own address for that cast alone, under a token
+([above](#the-home-networks-servers-speak-plain-http)), and the provider's
+address and login stay on the server (`ui/mw_home_cast.py`).
 
 *Why:* a DLNA TV, a Kodi and an Apple TV are made to fetch a stream
 themselves, and a cast through the converter costs the computer's

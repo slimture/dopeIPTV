@@ -321,6 +321,8 @@ class _CastWatchMixin:
         """Whether a try may go by itself: the cast's own connection is
         given way to, as a zap's is (mw_connections' _conn_ok_cast) - only
         where nothing else would need asking about first."""
+        if ctx.get("server") is not None:
+            return True             # on the home server's connection, as it was
         uses_of = getattr(self, "_conn_uses", None)
         verdict = getattr(self, "_conn_verdict", None)
         if not callable(uses_of) or not callable(verdict):
@@ -410,7 +412,8 @@ class _CastWatchMixin:
             dismiss("cast_stuck")
         url = str(ctx.get("row_source") or ctx.get("source") or ctx.get("url") or "")
         ask = getattr(self, "_conn_ok_cast", None)
-        if callable(ask) and not ask(url, source_id=str(ctx.get("source_id") or "")):
+        if (ctx.get("server") is None and callable(ask)
+                and not ask(url, source_id=str(ctx.get("source_id") or ""))):
             return
         watch = self._cast_watch()
         watch.reset()

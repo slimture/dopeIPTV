@@ -113,16 +113,22 @@ class _CastMixin(_CastMomentMixin):
         if callable(srv) and srv(it):
             return
         row_kind = it.get("_kind")
-        viewer = getattr(self, "_hsw_viewer_direct", None)
-        if (viewer and (it.get("stream_id") is not None or row_kind in ("live", "movie", "episode", "vod"))
-                and viewer(source_id or self._conn_source())):
-            self._show_toast(tr("hs_err_scope"), 6000)
-            return
         if row_kind:
             live = row_kind == "live"
         else:
             live = (self._content_kind() in ("live", "fav")
                     or (self.mode == "fav" and self._fav_section == "chan"))
+        # A channel watched through the paired home server goes to the TV
+        # on the server's connection to it - a device that only watches
+        # too (mw_home_cast).
+        via = getattr(self, "_hs_cast_via", None)
+        if live and callable(via) and via(it, source_id):
+            return
+        viewer = getattr(self, "_hsw_viewer_direct", None)
+        if (viewer and (it.get("stream_id") is not None or row_kind in ("live", "movie", "episode", "vod"))
+                and viewer(source_id or self._conn_source())):
+            self._show_toast(tr("hs_err_scope"), 6000)
+            return
         sid = it.get("stream_id")
         # A media server opens the channel to give its address, a portal asks
         # create_link: off the window's thread first, as the player's.
@@ -783,6 +789,12 @@ class _CastMixin(_CastMomentMixin):
         Asked by the playback path after its own checks (a recording, the
         VPN guard); a cast's own come here: the source's trusted
         certificate and the account's connections."""
+        via = getattr(self, "_hs_cast_zap", None)
+        if (kind == "live" and not catchup and item and item.get("stream_id") is not None
+                and self._cast_runs() and callable(via)):
+            took = via(url, title, icon_url, key, item)
+            if took is not None:
+                return bool(took)
         viewer = getattr(self, "_hsw_viewer_direct", None)
         if (viewer and kind in ("live", "movie", "episode") and self._cast_runs()
                 and viewer(self._conn_source())):
@@ -969,7 +981,9 @@ class _CastMixin(_CastMomentMixin):
         if self._cast_zap_busy:
             return
         ctx, device = self._cast_ctx or {}, self._cast_device
-        if not device or not ctx.pop("_zap_pending", False) or not ctx.get("url"):
+        # Through the home server the address comes as the server casts it.
+        if not device or not ctx.pop("_zap_pending", False) \
+                or not (ctx.get("url") or ctx.get("server") is not None):
             return
         self._cast_zap_busy = True
         self._cast_zap_sent = self._cast_zap_gen
@@ -986,6 +1000,15 @@ class _CastMixin(_CastMomentMixin):
         device it is on (AirPlay swaps the item in the player it has)."""
         if gen != self._cast_zap_gen:
             raise LocalizedError("cast_stopped")
+        if ctx.get("server") is not None:
+            # On the home server's connection to the channel, in place of
+            # the server's cast the TV reads (mw_home_cast).
+            self._hs_cast_zap_open(device, ctx, gen)
+            settle = False
+        else:
+            drop = getattr(self, "_hs_cast_drop", None)
+            if callable(drop):
+                drop()          # the server's cast the TV read, gone first
         if ctx.pop("_kodi_https", False):
             self._cast_kodi_https(device)       # "Use HTTPS": tried first
         audio, subs = ctx.get("audio"), ctx.get("subs")
@@ -1098,6 +1121,9 @@ class _CastMixin(_CastMomentMixin):
             self._cast_hooks_end()
             self._cast_drop_feed(ending=True)
             self._cast_release_buffer()
+            end = getattr(self, "_hs_cast_end", None)
+            if callable(end):
+                end()                   # the home server's cast, if any
         elif not self._cast_takes_feed(device) or self._cast_on_airplay():
             # A TV or a Kodi took the address as it is: no pieces read here,
             # and the rewind buffer (this computer's loopback) is no use to it.

@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "Hasło jest pokazywane tylko teraz.",
   "srv_copy_link": "Kopiuj link",
   "srv_login_failed": "Nie udało się utworzyć logowania. Spróbuj ponownie.",
-  "srv_plex_then_app": "Gdy Plex zapyta o tuner, dopeIPTV zapyta cię, czy go wpuścić – wejdzie tylko ten adres."
+  "srv_plex_then_app": "Gdy Plex zapyta o tuner, dopeIPTV zapyta cię, czy go wpuścić – wejdzie tylko ten adres.",
+  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora."
 }

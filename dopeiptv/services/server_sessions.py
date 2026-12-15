@@ -38,6 +38,22 @@ during its own ``POST`` too (looked at again once it is there). A device
 holds at most the server's tuners in sessions, the server SESSIONS_MAX:
 each slot taken under the lock before the channel is asked for.
 
+``"cast": "<address>"`` with a channel's or a title's session hands it to a
+TV, a Kodi, a Chromecast or an Apple TV on the home network: the same
+session - a kept viewer of the channel, one connection whoever else
+watches - read over plain http on the tuner's port at ``cast_url``
+(``/cast/<token>.<ext>``, home_server.py), since no TV checks the API's
+pinned certificate. Its token is 256 bits from ``secrets``, kept only as
+its SHA-256 and compared in constant time; it opens that one session
+alone, for the receiver's address and the asking device's own (its
+converter reads it there) - never another address, nor once the session
+has ended or its device was revoked. The receiver is an address of the
+home network (``home_net.is_home_client``), never this computer's
+loopback. Unread for ``CAST_IDLE_S`` (a TV paused) it ends; its device
+ends it as it stops casting (``DELETE``), or changes the channel on the TV
+with ``replaces``. A cast's address that ended is answered 404 for a while
+(``ENDED_KEPT``) - a TV that tries again is no guess at a token.
+
 ``{"direct": true}`` (with an optional ``title``, plain text of at most
 ``TITLE_MAX``, kept for an ``admin`` device to read and never for a kids
 device) is a hold without a stream: the device plays something of a served
@@ -89,21 +105,31 @@ from __future__ import annotations
 import bisect
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
+import socket
 import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
-from ..core import home_gate
+from ..core import hdhr, home_gate, home_net
 from ..core import server_devices as sd
 from ..core.log import log
+from ..core.remote_api import lan_addresses
 from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable, write_media
 
 #: Seconds a session's stream may go unread before the session ends.
 SESSION_IDLE_S = 30.0
+#: Seconds a cast session's stream may go unread (a TV paused) before it ends.
+CAST_IDLE_S = 120.0
+#: Cast addresses that ended, remembered (answered 404, not counted as a guess).
+ENDED_KEPT = 256
+#: ``cast``'s word for the asking device's own converter.
+HERE = "here"
 #: Seconds a direct hold lasts unless its device renews it.
 DIRECT_IDLE_S = 120.0
 #: Seconds a file session (a film, an episode) lasts after its last read
@@ -141,6 +167,10 @@ EXTERNAL_KIND = "desktop"
 _ID = re.compile(r"s_[0-9a-f]{20}")
 _STREAM = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{22}")
+#: A cast address's token (``secrets.token_urlsafe(32)``).
+_CAST = re.compile(r"[A-Za-z0-9_-]{43}")
+#: A cast's address ends in its container's extension (a TV goes by it).
+_CAST_EXTS = frozenset({"ts", "mp4", "m4v", "mkv", "avi", "mov", "webm", "mpg", "mpeg"})
 #: A film's, a series' or an episode's id (services/vod_serve._ID).
 _TITLE = re.compile(r"[0-9A-Za-z_-]{1,40}")
 #: What the server's own connections are called to a device.
@@ -207,6 +237,11 @@ class Session:
     #: Held while a read opens the provider's answer: the next waits for
     #: it - and closes it - before it opens its own.
     file_opening: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: A cast's (``"cast"``): its token's SHA-256, the receiver's address
+    #: and every address that may read it.
+    cast_key: bytes = field(default=b"", repr=False)
+    cast_receiver: str = ""
+    cast_to: frozenset = frozenset()
 
 
 @dataclass(eq=False)
@@ -235,6 +270,7 @@ class Asked:
     film: str = ""
     series: str = ""
     episode: str = ""
+    cast: str = ""
 
 
 def read_ask(body: Any) -> Asked:
@@ -263,7 +299,10 @@ def read_ask(body: Any) -> Asked:
     if_room = body.get("if_room", False)
     if not isinstance(if_room, bool):
         raise _api_error(422, "invalid", "if_room is true or false", field="if_room")
+    cast = receiver_of(body["cast"]) if "cast" in body else ""
     if direct:
+        if cast:
+            raise _api_error(422, "invalid", "a direct hold is cast by nobody", field="cast")
         if replaces is not None:
             raise _api_error(422, "invalid", "a direct hold replaces the device's own by itself",
                              field="replaces")
@@ -299,13 +338,60 @@ def read_ask(body: Any) -> Asked:
             raise _api_error(422, "invalid", "an episode is named with its series",
                              field=missing)
         return Asked(source, "", private, False, "", replaces or "", film=got.get("film", ""),
-                     series=got.get("series", ""), episode=got.get("episode", ""))
+                     series=got.get("series", ""), episode=got.get("episode", ""), cast=cast)
     stream = body.get("stream")
     if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
         stream = str(stream)
     if not isinstance(stream, str) or not _STREAM.fullmatch(stream):
         raise _api_error(422, "invalid", "stream is a channel's id", field="stream")
-    return Asked(source, stream, private, False, "", replaces or "")
+    return Asked(source, stream, private, False, "", replaces or "", cast=cast)
+
+
+def receiver_of(value: Any) -> str:
+    """``cast``: the receiver's address, read as from outside - an address
+    of the home network written as one (no name, no zone), never loopback,
+    a multicast group or none at all - or ``"here"``: the asking device's
+    own converter reads it (a Chromecast's, an Apple TV's); 422 for
+    anything else."""
+    bad = _api_error(422, "invalid", "cast is a receiver's address on the home network",
+                     field="cast")
+    if value == HERE:
+        return HERE
+    if not isinstance(value, str) or not 2 <= len(value) <= 45 or "%" in value:
+        raise bad
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        raise bad from None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast \
+            or not home_net.is_home_client(str(ip)):
+        raise bad
+    return str(ip)
+
+
+def cast_address(home: Any, receiver: str, token: str, ext: str) -> str:
+    """Where *receiver* reads a cast's stream: this computer's address on
+    the way to it, the tuner's port, the token in the path."""
+    ip = ipaddress.ip_address(receiver)
+    if ip.version == 4:
+        host = hdhr.address_towards(receiver)
+    else:
+        host = f"[{_towards6(receiver)}]"
+    return f"http://{host}:{int(home.port)}/cast/{token}.{ext}"
+
+
+def _towards6(ip: str) -> str:
+    """This computer's IPv6 address on the way to *ip* (nothing is sent)."""
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    try:
+        sock.connect((ip, 9))
+        return str(sock.getsockname()[0]).split("%", 1)[0]
+    except OSError:
+        return "::1"
+    finally:
+        sock.close()
 
 
 class Sessions:
@@ -324,6 +410,8 @@ class Sessions:
         #: one at a time (``_hold_done`` tells those waiting it is through).
         self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
         self._hold_done = threading.Condition(self._lock)
+        #: The cast addresses that ended (their tokens' digests), newest last.
+        self._casts_ended: dict[bytes, None] = {}
         self.host_changed = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -383,7 +471,8 @@ class Sessions:
                     self.end(s, "neither read nor renewed")
             elif s.viewer is not None and r.viewer_gone(s.viewer):
                 self.end(s, s.viewer.why or "its channel ended")
-            elif s.reading <= 0 and now - s.seen > SESSION_IDLE_S:
+            elif s.reading <= 0 and now - s.seen > (CAST_IDLE_S if s.cast_key
+                                                    else SESSION_IDLE_S):
                 self.end(s, "nobody read its stream")
 
     def end(self, s: Session, why: str, at_once: bool = False) -> None:
@@ -392,6 +481,10 @@ class Sessions:
                 return
             s.ended = why
             self._by_id.pop(s.id, None)
+            if s.cast_key:
+                self._casts_ended[s.cast_key] = None
+                while len(self._casts_ended) > ENDED_KEPT:
+                    del self._casts_ended[next(iter(self._casts_ended))]
         r = self._restream()
         if s.file is not None:
             self._close_read(s)
@@ -466,6 +559,10 @@ class Sessions:
         opens it - looked at again once the session is there, so a device
         revoked (or its token replaced) during its own POST keeps none."""
         asked = read_ask(body)
+        if asked.cast and not home_net.is_home_client(who):
+            # Read by the receiver or by the asking device's own converter:
+            # both on the home network.
+            raise _api_error(403, "outside", "a cast is started on the home network")
         follow = ""
         if join:
             follow = body.get("follow")
@@ -561,7 +658,8 @@ class Sessions:
             # A session of the same kind alone: a channel's, or a file's.
             if old.device_id != dev.id or old.direct or (old.file is not None) != playing_file:
                 raise _api_error(404, "not_found", "no such session", field="replaces")
-        if old is not None and old.private == asked.private and (
+        if old is not None and old.private == asked.private \
+                and old.cast_receiver == asked.cast and (
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
             self._check_host(dev, asked)
@@ -579,7 +677,12 @@ class Sessions:
             mine = [s for s in self._by_id.values()
                     if s.device_id == dev.id and not s.direct and s is not old]
             asking = self._asking.get(dev.id, 0)
-            full = (len(mine) + asking >= most
+            # A cast of the channel one of its sessions watches is on that
+            # session's connection: no tuner more (the device hands it over).
+            sharing = bool(asked.cast) and not playing_file and any(
+                s.file is None and (s.source, s.stream) == (asked.source, asked.stream)
+                for s in mine)
+            full = ((not sharing and len(mine) + asking >= most)
                     or len(self._by_id) + sum(self._asking.values()) >= SESSIONS_MAX)
             opening = self._opening_live.get(key) if recover else None
             if not full:
@@ -689,6 +792,7 @@ class Sessions:
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
                     asked.private, key=key_digest(key), viewer=v, created=now, seen=now,
                     join_attempt=attempt)
+        cast = self._cast_on(s, asked, who, "ts")
         with self._lock:
             self._by_id[s.id] = s
         if old is not None:
@@ -699,9 +803,35 @@ class Sessions:
         out = self._view(s, dev, key=key)
         out["stream_url"] = f"https://{host}/api/v1/sessions/{s.id}/stream.ts" if host else \
             f"/api/v1/sessions/{s.id}/stream.ts"
+        if cast:
+            out["cast_url"] = cast
+            log.info("server: %s casts it to a receiver on the home network", dev.name)
         if old is not None:
             out["replaced"] = old.id
         return 201, out
+
+    def _cast_on(self, s: Session, asked: Asked, who: str, ext: str) -> str:
+        """(before *s* is listed) A cast session's address for its receiver
+        - its token's digest and who may read it kept on *s* - or "" for a
+        session nobody casts. The receiver reads it, and the asking device
+        too (a converter on it reads it for a Chromecast): from this
+        computer, by the address the stream is on."""
+        if not asked.cast:
+            return ""
+        token = secrets.token_urlsafe(32)
+        towards = who if asked.cast == HERE and not home_gate.this_computer(who) else asked.cast
+        if towards == HERE:
+            towards = (lan_addresses() or ["127.0.0.1"])[0]
+        url = cast_address(self.api.home, towards, token, ext)
+        readers = {asked.cast} - {HERE}
+        if home_gate.this_computer(who):
+            host = urlsplit(url).hostname or ""
+            if host:
+                readers.add(host)
+        elif home_net.is_home_client(who):
+            readers.add(who)
+        s.cast_key, s.cast_receiver, s.cast_to = key_digest(token), asked.cast, frozenset(readers)
+        return url
 
     def _old_ended(self, r: Any, old: Session | None, err: Exception) -> None:
         """A refused change whose old channel's connection went first and
@@ -734,6 +864,7 @@ class Sessions:
         key = secrets.token_urlsafe(16)
         now = self._clock()
         s.key, s.held, s.created, s.seen = key_digest(key), held, now, now
+        cast = self._cast_on(s, asked, who, title.ext if title.ext in _CAST_EXTS else "mp4")
         with self._lock:
             self._by_id[s.id] = s
         if old is not None:
@@ -745,6 +876,8 @@ class Sessions:
         out = self._view(s, dev, key=key)
         out["file_url"] = f"https://{host}/api/v1/sessions/{s.id}/file" if host else \
             f"/api/v1/sessions/{s.id}/file"
+        if cast:
+            out["cast_url"] = cast
         if old is not None:
             out["replaced"] = old.id
         # Where the profile the device watches as got to in it - none for a
@@ -916,7 +1049,11 @@ class Sessions:
     def _view(self, s: Session, dev: sd.Device, key: str | None) -> dict[str, Any]:
         own = s.device_id == dev.id
         out: dict[str, Any] = {"session": s.id, "direct": s.direct, "private": s.private,
-                               "expires_idle": int(DIRECT_IDLE_S if s.direct else SESSION_IDLE_S)}
+                               "expires_idle": int(DIRECT_IDLE_S if s.direct
+                                                   else CAST_IDLE_S if s.cast_key
+                                                   else SESSION_IDLE_S)}
+        if s.cast_key:
+            out["cast"] = True
         if s.external:
             out["external"] = True
         if not own:
@@ -1119,6 +1256,23 @@ class Sessions:
         if self.api.store.get(s.device_id) is None:
             return None                 # its device revoked meanwhile
         return s
+
+    def by_cast(self, token: str) -> tuple[Session | None, bool]:
+        """(the session cast address *token* opens or None, whether it is
+        one that ended) - every session's digest compared in constant time,
+        its device still paired."""
+        if not _CAST.fullmatch(token or ""):
+            return None, False
+        digest = key_digest(token)
+        found = None
+        with self._lock:
+            for s in self._by_id.values():
+                if s.cast_key and hmac.compare_digest(s.cast_key, digest):
+                    found = s
+            ended = digest in self._casts_ended
+        if found is not None and self.api.store.get(found.device_id) is None:
+            return None, True           # its device revoked meanwhile
+        return found, ended
 
     def _locate(self, s: Session, pos: int) -> tuple[Any, int, int] | None:
         """(the lock held) Where byte *pos* of *s*'s stream came from in the
@@ -1389,6 +1543,42 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
             s.seen = sessions._clock()
 
 
+def serve_cast(api: Any, h: Any, token: str, who: str, method: str,
+               limiter: Any) -> tuple[int, str] | None:
+    """``/cast/<token>.<ext>`` on the tuner's port (home_server.py): the
+    cast session *token* opens, to handler *h* at *who* - its channel's
+    stream, or its film's bytes as asked. None once served; else what to
+    answer: 401 for a token that opens nothing (a guess, counted and
+    slowed - never this computer's), 404 for a cast that ended (not
+    counted: a TV trying again), 403 for an address it is not for."""
+    sessions = sessions_of(api)
+    s, ended = sessions.by_cast(token)
+    if s is None and ended:
+        return 404, "this cast has ended"
+    if s is None:
+        home_gate.wrong_token(limiter, who, h.headers, here=home_gate.this_computer(who),
+                              said="server: an address on the network kept guessing a "
+                                   "cast's address")
+        time.sleep(0.25)
+        return 401, "this address opens nothing"
+    if who not in s.cast_to:
+        log.info("server: a cast's address was asked by another address than its receiver's "
+                 "- refused")
+        return 403, "this address is for another device"
+
+    def alive() -> bool:
+        return not s.ended and api.store.get(s.device_id) is not None
+    from .server_api import ApiError
+    try:
+        if s.file is not None:
+            serve_file(sessions, h, s, method, alive)
+        else:
+            sessions.serve(h, s, method, alive)
+    except ApiError as e:
+        return e.status, e.message
+    return None
+
+
 def sessions_of(api: Any) -> Sessions:
     have = getattr(api, "sessions", None)
     if isinstance(have, Sessions):
@@ -1449,6 +1639,9 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         if dev.local:
             raise _api_error(403, "scope", "dopeiptvctl watches nothing")
         body = h._read_body()
+        if isinstance(body, dict) and "cast" in body and getattr(h, "_outside", False):
+            # A TV, a Kodi, a Chromecast is cast to from the home network.
+            raise _api_error(403, "outside", "a cast is started on the home network")
         token, who = h._token_now, str(h.client_address[0])
         status, out = sessions.open(dev, body, who, str(h.headers.get("Host") or ""),
                                     alive=lambda: api.holds(dev, token, who), join=bool(rest))

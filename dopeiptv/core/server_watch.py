@@ -32,9 +32,10 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from . import home_net
 from . import server_link as sl
 from .log import for_people
 from .names import holds_login
@@ -273,6 +274,48 @@ def open_session(paired: sl.Paired, source: str, stream: str, private: bool = Fa
     # Only /join, which can never open a provider stream, off the window thread.
     time.sleep(0.25)
     return send()
+
+
+#: ``open_cast``'s receiver for a converter on this computer (a Chromecast's,
+#: an Apple TV's): the server's word for it.
+HERE = "here"
+_CAST_URL = re.compile(r"http://([0-9.]{7,15}|\[[0-9a-fA-F:]{2,39}\]):([0-9]{1,5})"
+                       r"/cast/([A-Za-z0-9_-]{43})\.([a-z0-9]{1,5})")
+
+
+@dataclass(frozen=True)
+class Cast:
+    """A cast through the server: its session (ended as the cast ends) and
+    the address its receiver reads it at."""
+    session: str
+    url: str = field(repr=False)
+
+
+def open_cast(paired: sl.Paired, source: str, stream: str, receiver: str,
+              private: bool = False, replaces: str = "") -> Cast:
+    """A cast of channel *stream* of *source* to *receiver* (an address on
+    the home network, or HERE for a converter on this computer): a session
+    of the server's read over plain http on its tuner's port - the
+    channel's one connection, whoever else watches it. *replaces*: the
+    cast it takes the place of (a change of channel on the TV). Its
+    address read as from outside - http on the home network, a token of
+    its own -, the token handed to the log's mask. LinkError as
+    ``open_session``."""
+    body: dict[str, Any] = {"source": source, "stream": str(stream), "private": bool(private),
+                            "cast": receiver}
+    if replaces and _SESSION.fullmatch(replaces):
+        body["replaces"] = replaces
+    answer = sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
+                        timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT)
+    opened = read_opened(answer)
+    url = answer.get("cast_url") if isinstance(answer, dict) else None
+    m = _CAST_URL.fullmatch(url) if isinstance(url, str) else None
+    if opened.direct or m is None or not 0 < int(m.group(2)) < 65536 \
+            or not home_net.is_home_client(m.group(1).strip("[]")):
+        raise sl.LinkError(sl.BAD_ANSWER)
+    from .log import register_secrets
+    register_secrets(m.group(3))
+    return Cast(opened.session, m.group(0))
 
 
 def open_title(paired: sl.Paired, source: str, ident: str, series: str = "",

@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "Nenosiri linaonyeshwa sasa tu.",
   "srv_copy_link": "Nakili kiungo",
   "srv_login_failed": "Kuingia hakukuweza kutengenezwa. Jaribu tena.",
-  "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia."
+  "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia.",
+  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV."
 }

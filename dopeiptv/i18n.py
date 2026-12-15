@@ -2802,6 +2802,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "cast_err_need_ffmpeg_any": {"en": "This Chromecast cannot decode this channel - install ffmpeg to convert it here."},
     "cast_err_private_memory": {"en": "While you watch privately, the app converts this for the TV only in memory that never reaches the disk - and this computer has none free for it (no memory folder of your own, or swap that is not encrypted). Turn off private viewing to cast it."},
     "cast_err_no_bridge": {"en": "The app could not hand this stream to its converter without showing the address to other programs on this computer, so it was not cast."},
+    "cast_err_server": {"en": "The home server could not send the channel to the TV."},
     "play_err_no_gl": {"en": "this display offers no usable OpenGL (GLX), so video opens in an external player"},
     "play_err_libmpv": {"en": "python-mpv/libmpv failed to load ({error})"},
     "play_err_old_mpv": {"en": "the installed python-mpv is too old (it needs the render API)"},

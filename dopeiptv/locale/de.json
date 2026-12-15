@@ -4333,5 +4333,6 @@
   "srv_login_shown_once": "Das Passwort wird nur jetzt gezeigt.",
   "srv_copy_link": "Link kopieren",
   "srv_login_failed": "Es konnte keine Anmeldung erstellt werden. Versuch es noch einmal.",
-  "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein."
+  "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein.",
+  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken."
 }
