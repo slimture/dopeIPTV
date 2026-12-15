@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Envio de música para o ListenBrainz: as músicas tocadas aqui vão para essa conta",
   "tvl_no_folders": "Seus filmes, séries e vídeos vêm das pastas que você adiciona em Arquivos locais.",
   "tvl_no_stations": "As estações que você salva em Rádio aparecem aqui.",
+  "dl_why_server": "o servidor doméstico já não o partilha com este computador",
   "side_music_label": "Música ao lado do vídeo",
   "side_music_tip": "A música toca ao lado do vídeo. O som do vídeo está desligado - ligue-o com o botão de som do vídeo para ouvir os dois.",
   "side_music_note": "A música continua - o vídeo começa sem som.",

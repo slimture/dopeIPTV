@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Skickar musik till ListenBrainz: låtarna som spelas här hamnar på det kontot",
   "tvl_no_folders": "Dina filmer, serier och videor kommer från mapparna du lägger till i Lokala filer.",
   "tvl_no_stations": "Stationer du sparar i Radio visas här.",
+  "dl_why_server": "hemservern delar den inte längre med den här datorn",
   "side_music_label": "Musik vid sidan av videon",
   "side_music_tip": "Musiken spelar vid sidan av videon. Videons ljud är av - slå på det med videons ljudknapp så hörs båda.",
   "side_music_note": "Musiken spelar vidare - videon startar utan ljud.",

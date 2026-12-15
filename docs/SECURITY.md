@@ -2094,6 +2094,19 @@ its file names alone. Nothing downloads while viewing privately (a running
 download waits), the downloads are never synced and never in a backup, and
 Delete download removes the file, its sidecar and its poster.
 
+A file of the paired home server's library downloads the same way, kept
+by the server's id and the file's library id; its bytes are asked of the
+server over the pinned key with the device's token in the `Authorization`
+header alone (`core/server_download.py`) - never in an address, the queue,
+the sidecar or the log. Only the server paired here, while the pairing may
+watch and is not a child's; the server's 401, 403, 404 or 410 ends the
+download, and the server ends a read itself once the device is revoked,
+its token replaced or the file no longer shared with it
+(`services/server_library.still_yours`), so a download of hours never
+outlives the pairing that allowed it. The server hands only a file by its
+library id, inside a shared folder, never through a link - a device never
+names a path.
+
 *Why:* a download is a file the person keeps, like a recording, and the
 person chooses its folder. An HLS film cannot be carried on where it was
 cut: a pause or a cut starts it again.

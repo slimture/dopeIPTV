@@ -3586,6 +3586,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "dl_why_folder": {"en": "the downloads folder cannot be written"},
     "dl_why_ffmpeg": {"en": "ffmpeg could not save it"},
     "dl_why_certificate": {"en": "its certificate does not check out"},
+    "dl_why_server": {"en": "the home server no longer shares it with this computer"},
     "dl_why_refused": {"en": "it led somewhere the app does not download from"},
     "dl_why_other": {"en": "something went wrong"},
     "dl_state_wait_offline": {"en": "Waits for the network"},

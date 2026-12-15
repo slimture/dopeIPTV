@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Wysyłanie muzyki do ListenBrainz: utwory odtwarzane tutaj trafiają na to konto",
   "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
   "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj.",
+  "dl_why_server": "serwer domowy nie udostępnia go już temu komputerowi",
   "side_music_label": "Muzyka obok wideo",
   "side_music_tip": "Muzyka gra obok wideo. Dźwięk wideo jest wyłączony - włącz go przyciskiem dźwięku wideo, a usłyszysz oba.",
   "side_music_note": "Muzyka gra dalej - wideo startuje bez dźwięku.",

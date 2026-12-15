@@ -1174,6 +1174,9 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             # The paired server's library: opened or played from it.
             if it.get("_kind") == "srvlib":
                 m.addAction(tr("btn_play"), lambda: self._hs_lib_play(it))
+                kind = self._dl_srv_kind(it)
+                if kind:
+                    self._dl_title_actions(m, kind, it)     # its download (mw_downloads)
             else:
                 m.addAction(tr("ctx_open"), lambda: self._hs_lib_activate(it))
             m.exec(at if at is not None else self.listw.viewport().mapToGlobal(pos))

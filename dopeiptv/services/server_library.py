@@ -98,7 +98,7 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from ..core import library, nfo
 from ..core.log import log
@@ -881,9 +881,11 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
 
 # -- the file and its picture ----------------------------------------------------------------
 
-def serve(h: Any, it: Item, head: bool) -> None:
+def serve(h: Any, it: Item, head: bool,
+          alive: Callable[[], bool] | None = None) -> None:
     """The file *it* to handler *h*: only inside its shared folder by every
-    spelling, never through a link, whole or one range."""
+    spelling, never through a link, whole or one range; *alive* asked as it
+    is read, a no ending it."""
     from ..core.recording import _inside
     from . import server_rec
     snap = shelf_of(h.api)
@@ -892,9 +894,31 @@ def serve(h: Any, it: Item, head: bool) -> None:
         raise _api_error(404, "not_found", "no such file")
     if it.kind == "song":
         from .server_music import mime
-        server_rec.serve_file(h, it, head, ctype=mime(it.ext))
+        server_rec.serve_file(h, it, head, ctype=mime(it.ext), alive=alive)
     else:
-        server_rec.serve_file(h, it, head)
+        server_rec.serve_file(h, it, head, alive=alive)
+
+
+def still_yours(h: Any, dev: Any, iid: str) -> Callable[[], bool]:
+    """Whether the device that asked for file *iid* may still read it - its
+    token not revoked or replaced, the file still shared and still one it
+    sees (a device made a kids one since sees less): a download of hours
+    ends with the pairing, not at its end."""
+    api = h.api
+    token, who = h._token_now, str(h.client_address[0])
+
+    def alive() -> bool:
+        if not api.holds(dev, token, who):
+            return False
+        now = dev if getattr(dev, "local", False) else api.store.get(dev.id)
+        if now is None:
+            return False
+        try:
+            _item(api, now, iid)
+        except Exception:
+            return False
+        return True
+    return alive
 
 
 def _picture_ok(folder: Folder | None, path: str) -> bool:
@@ -1387,7 +1411,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         h._only(method, "GET", "HEAD")
         _shelf, it = _item(api, dev, bits[1])
         with api.home.media_traffic.reading(h, dev, "library"):
-            serve(h, it, method == "HEAD")
+            serve(h, it, method == "HEAD", alive=still_yours(h, dev, it.iid))
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
         h._only(method, "GET", "HEAD")
         poster(h, bits[0], bits[1], method, dev)

@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "向 ListenBrainz 发送音乐：在这里播放的歌曲会进入该账户",
   "tvl_no_folders": "你的电影、剧集和视频来自你在“本地文件”中添加的文件夹。",
   "tvl_no_stations": "你在“电台”中保存的电台会显示在这里。",
+  "dl_why_server": "家庭服务器已不再与这台电脑共享它",
   "side_music_label": "视频旁播放的音乐",
   "side_music_tip": "音乐在视频旁播放。视频的声音已关闭——用视频的声音按钮打开它，就能同时听到两者。",
   "side_music_note": "音乐继续播放——视频开始时没有声音。",

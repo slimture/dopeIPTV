@@ -47,6 +47,15 @@ ui/downloads_place.py draws their place).
 * **Hidden**: a kids profile sees only the source in use's downloads its
   lists would show (``KidsFilter``); a locked category's while the lock is
   shut, as the lists leave its rows out (core/stores.lock_hides).
+* **The home server's library**: a file of the paired server's library
+  (rows of ``_kind`` "srvlib", ui/mw_home_library.py) downloaded as it is,
+  from its card's menu and the detail column's Download button - only while
+  this computer may watch there and is no kids profile (``_dl_server``);
+  its own source (``downloads.server_source``), asked of the server link
+  as it starts (core/server_download.Library on ``_dl_paired``, the pairing
+  as the last beat read it), no provider's connection, so nothing asked
+  and nothing given way to; played from its file under the library's key,
+  so where it got to is the one streaming it keeps too.
 """
 
 from __future__ import annotations
@@ -96,10 +105,15 @@ WHY_KEYS = {dl.WHY_SOURCE: "dl_why_source", dl.WHY_ADDRESS: "dl_why_address",
             dl.WHY_FOLDER: "dl_why_folder", dl.WHY_FFMPEG: "dl_why_ffmpeg",
             dl.WHY_CONVERT: "dl_why_ffmpeg", dl.WHY_PRIVATE_WAY: "dl_why_ffmpeg",
             dl.WHY_CERT: "dl_why_certificate", dl.WHY_REFUSED: "dl_why_refused",
-            dl.WHY_OTHER: "dl_why_other"}
+            dl.WHY_SERVER: "dl_why_server", dl.WHY_OTHER: "dl_why_other"}
 #: How a waiting job's hold is said.
 HOLD_KEYS = {"connection": "dl_state_wait_conn", "private": "dl_state_wait_private",
              "starting": "dl_state_waiting", "offline": "dl_state_wait_offline"}
+
+
+def _srv(row: Any) -> bool:
+    """A row of a file of the paired home server's library."""
+    return isinstance(row, dict) and row.get("_kind") == "srvlib"
 
 
 def left_text(secs: float) -> str:
@@ -180,8 +194,12 @@ class _DownloadsMixin:
         self._dl_done_ids = set()
         self._dl_sources: dict = {}
         self._dl_clients: dict = {}
+        from ..core.server_download import Library
+        from ..core.workers import checked_picture
+        self._dl_paired: Any = None
         self.downloads = dl.Downloads(self.settings, resolve=self._dl_resolve,
-                                      picture=self._dl_picture)
+                                      picture=self._dl_picture,
+                                      server=Library(lambda: self._dl_paired, checked_picture))
         self._dl_trust()
         t = QTimer(self)
         t.setInterval(TICK_MS)
@@ -241,6 +259,8 @@ class _DownloadsMixin:
                 self._dl_sources = {str(p.get("id") or ""): dict(p)
                                     for p in self.playlist_store.playlists()
                                     if isinstance(p, dict)}
+                hs = getattr(self, "_hs_paired", None)
+                self._dl_paired = hs() if callable(hs) else None
                 d.set_holds({j.id: self._dl_hold_reason(j) for j in jobs
                              if j.state in (dl.WAITING, dl.RUNNING)})
             if d.dirty:
@@ -273,6 +293,14 @@ class _DownloadsMixin:
             return "offline"            # offline mode: it waits for the network
         if time.monotonic() - self._dl_born < START_GRACE_S:
             return "starting"
+        if dl.server_of(job.source):
+            # The paired server's own file: no provider's connection. One of
+            # a server no longer paired so stops, and fails as it starts
+            # again (core/server_download.Library refuses it).
+            from ..core.server_download import may, source_of
+            paired = self._dl_paired
+            ours = may(paired) and source_of(paired) == job.source
+            return "" if ours or job.state != dl.RUNNING else "server"
         if job.go_ahead:
             return ""
         quiet = getattr(self, "_hsw_quiet", None)
@@ -623,6 +651,8 @@ class _DownloadsMixin:
         """A title's stream id as a download keeps it: a film's stream id, an
         episode's own id (what the source's address is made from)."""
         if isinstance(row, dict):
+            if row.get("_kind") == "srvlib":
+                return str(row.get("_srvlib") or "")
             v = row.get("stream_id") if kind == "movie" else row.get("id")
             if v in (None, "") and kind == "movie":
                 v = row.get("_key")
@@ -644,7 +674,7 @@ class _DownloadsMixin:
         sid = self._dl_stream_id(kind, row, key)
         if not sid:
             return None
-        return d.find(source if source is not None else self._dl_active(), kind, sid)
+        return d.find(source if source is not None else self._dl_source_of(row), kind, sid)
 
     def _dl_on_disk(self, item: dl.Item) -> bool:
         """Whether *item*'s file is there, as it is about to play: one look
@@ -663,7 +693,7 @@ class _DownloadsMixin:
         sid = self._dl_stream_id(kind, row)
         if d is None or not sid:
             return None
-        return d.job_of(self._dl_active(), kind, sid)
+        return d.job_of(self._dl_source_of(row), kind, sid)
 
     def _dl_pills(self, kind: str, row: Any) -> tuple:
         """("dl",) for a title whose file is downloaded, else ()."""
@@ -684,6 +714,8 @@ class _DownloadsMixin:
     def _dl_allowed(self, kind: str, row: Any, series: Any = None) -> bool:
         """Whether this profile may download (and see the download of) a
         title: a kids profile only what its lists show."""
+        if _srv(row):
+            return self._dl_server(row) is not None
         kids = getattr(self, "_profile_kids", None)
         if not (callable(kids) and kids()):
             return True
@@ -692,6 +724,71 @@ class _DownloadsMixin:
         if kind == "episode" and isinstance(series, dict):
             test.setdefault("_series_ctx", series)
         return bool(self._kids_allows(test, "vod" if kind == "movie" else "series"))
+
+    # -- the paired home server's library ------------------------------------------------
+
+    def _dl_server(self, row: Any = None) -> Any:
+        """The paired home server this computer may download from - with
+        *row*, only when *row*'s file is of that very server; None for none
+        (not paired, a kids pairing or profile, no right to watch)."""
+        from ..core.server_download import may
+        lib = getattr(self, "_hs_lib_row", None)
+        paired = self._hs_paired() if callable(lib) and lib() is not None else None
+        if not may(paired):
+            return None
+        if isinstance(row, dict) and not str(row.get("_key") or "").startswith(
+                f"srvlib:{paired.sid}:"):
+            return None
+        return paired
+
+    def _dl_source_of(self, row: Any) -> str:
+        """The downloads' source a row's title is of: the paired server's
+        for a file of its library, else the source in use's."""
+        if _srv(row):
+            paired = self._dl_server(row)
+            return dl.server_source(paired.sid) if paired is not None else ""
+        return self._dl_active()
+
+    def _dl_srv_kind(self, row: Any) -> str:
+        """A file of the paired server's library as a download: an episode
+        of a series, else a film (a home video too); "" for one this
+        computer may not download."""
+        if not _srv(row) or not row.get("_srvlib") or self._dl_server(row) is None:
+            return ""
+        return "episode" if row.get("_srv_kind") == "episode" and row.get("_series_name") \
+            else "movie"
+
+    def _dl_srv_queue(self, rows: list) -> list[dl.Job]:
+        """Files of the paired server's library into the downloads, the
+        original file by its library id: no provider's connection, so
+        nothing is asked first."""
+        made: list[dl.Job] = []
+        for row in rows:
+            kind = self._dl_srv_kind(row)
+            paired = self._dl_server(row) if kind else None
+            if paired is None:
+                continue
+            series = str(row.get("_series_name") or "")
+            name = str(row.get("name") or "")
+            meta: dict[str, Any] = {"source_name": f"{tr('hs_title')} · {paired.name}",
+                                    "year": str(row.get("year") or "")}
+            if kind == "episode":
+                meta.update(series_id=str(row.get("_srv_series") or ""), series_title=series,
+                            season=row.get("_srv_season"), episode=row.get("_srv_episode"),
+                            episode_title=str(row.get("_srv_title") or ""))
+            job = self.downloads.add(kind, dl.server_source(paired.sid), row.get("_srvlib"),
+                                     key=str(row.get("_key") or ""),
+                                     title=f"{series} · {name}" if series else name,
+                                     ext=str(row.get("_srv_fmt") or ""), meta=meta,
+                                     poster=str(row.get("_poster") or ""),
+                                     series_poster="series" if kind == "episode" else "")
+            if job is not None:
+                made.append(job)
+        if made:
+            self._show_toast(tr("dl_queued", title=made[0].title) if len(made) == 1
+                             else tr("dl_queued_n", n=len(made)), 3000)
+            self._dl_tick()
+        return made
 
     # -- asking for one ---------------------------------------------------------------------
 
@@ -768,6 +865,8 @@ class _DownloadsMixin:
         if privacy.private():
             self._show_toast(tr("dl_private_no"), 5000)
             return []
+        if any(_srv(r) for r in rows):
+            return self._dl_srv_queue(rows)
         src = self._dl_active()
         if not src:
             return []
@@ -815,7 +914,8 @@ class _DownloadsMixin:
         all: the caller takes them back (a download just asked for cancelled,
         one resumed paused again)."""
         first = next((j for j in jobs if j.state != dl.RUNNING), None)
-        if first is None or time.monotonic() - self._dl_born < START_GRACE_S:
+        if first is None or time.monotonic() - self._dl_born < START_GRACE_S \
+                or dl.server_of(first.source):
             return True
         counts_now = getattr(self, "_hsw_counts_now", None)
         # The paired server's counts fresh first (mw_home_watch); not had: asked.
@@ -1043,6 +1143,12 @@ class _DownloadsMixin:
             return
         row = dl.as_row(item)
         icon = row.get("stream_icon") or None
+        if dl.server_of(item.source):
+            # The server's file under its library's key: where it got to is
+            # the one streaming it keeps too.
+            self._start_playback(item.path, item.title, icon, item.key, "recording",
+                                 record=False)
+            return
         if item.source != self._dl_active():
             self._start_playback(item.path, item.title, icon, item.path, "local", record=True,
                                  item={"name": item.title, "_path": item.path, "_key": item.path,
@@ -1101,7 +1207,7 @@ class _DownloadsMixin:
                 show("paused", frac, tr("dl_resume"), self._dl_state_text(job))
             else:
                 show("ring", frac, tr("dl_cancel"), self._dl_state_text(job))
-        elif not self._dl_active() or privacy.private():
+        elif not self._dl_source_of(row) or privacy.private():
             show(None)
         else:
             show("download", 0.0, tr("dl_download"), "")
@@ -1236,6 +1342,8 @@ class _DownloadsMixin:
         parental = getattr(self, "parental", None)
         if parental is not None and parental.session_unlocked and not kids:
             return False
+        if dl.server_of(item.source):
+            return False                # no category: the server's own files
         shut = shut_of.get(item.source)
         if shut is None:
             if item.source == self._dl_active():

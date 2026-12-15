@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Slanje muzike na ListenBrainz: pesme koje se ovde puštaju idu na taj nalog",
   "tvl_no_folders": "Vaši filmovi, serije i video snimci dolaze iz fascikli koje dodate u Lokalnim datotekama.",
   "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde.",
+  "dl_why_server": "kućni server ga više ne deli sa ovim računarom",
   "side_music_label": "Muzika uz video",
   "side_music_tip": "Muzika svira uz video. Zvuk videa je isključen - uključite ga dugmetom za zvuk videa i čućete oboje.",
   "side_music_note": "Muzika svira dalje - video počinje bez zvuka.",

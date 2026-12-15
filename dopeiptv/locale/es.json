@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Envío de música a ListenBrainz: las canciones que suenan aquí van a esa cuenta",
   "tvl_no_folders": "Tus películas, series y vídeos vienen de las carpetas que añades en Archivos locales.",
   "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí.",
+  "dl_why_server": "el servidor doméstico ya no lo comparte con este ordenador",
   "side_music_label": "Música junto al vídeo",
   "side_music_tip": "La música suena junto al vídeo. El sonido del vídeo está apagado: actívalo con el botón de sonido del vídeo y oirás los dos.",
   "side_music_note": "La música sigue sonando: el vídeo empieza sin sonido.",

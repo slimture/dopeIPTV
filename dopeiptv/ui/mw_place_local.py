@@ -404,6 +404,9 @@ class _PlaceLocalMixin:
             pos, dur = self._rp_resume(str(it.get("_key") or ""))
             if pos > 60 and dur > pos:
                 card.progress = pos / dur
+            kind = self._dl_srv_kind(it)
+            if kind:
+                pills.extend(self._dl_pills(kind, it))     # downloaded here too
         card.pills = tuple(pills)
 
     def _lp_resume(self, key: str) -> tuple[float, float]:

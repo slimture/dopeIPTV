@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "ListenBrainz'e müzik gönderme: burada çalan şarkılar o hesaba gider",
   "tvl_no_folders": "Filmleriniz, dizileriniz ve videolarınız Yerel dosyalar'a eklediğiniz klasörlerden gelir.",
   "tvl_no_stations": "Radyo'da sakladığınız istasyonlar burada görünür.",
+  "dl_why_server": "ev sunucusu bunu artık bu bilgisayarla paylaşmıyor",
   "side_music_label": "Videonun yanında müzik",
   "side_music_tip": "Müzik videonun yanında çalar. Videonun sesi kapalı - videonun ses düğmesiyle aç, ikisini birden duyarsın.",
   "side_music_note": "Müzik çalmaya devam ediyor - video sessiz başlıyor.",

@@ -448,12 +448,15 @@ LINK_ANSWERS = [STATUS, DEVICE_PAGE,
                             "limit": 2, "in_use": 1}]},
                 {"id": "a1b2c3d4e5", "title": "News", "channel": "One", "start": 1,
                  "stop": 2, "state": "scheduled", "private": False},
-                {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV"}}]
+                {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV"}},
+                {"id": "l_" + "2" * 20, "kind": "film", "name": "Heat", "year": "1995",
+                 "plot": "A crew of thieves.\u202e\n", "resume": None}]
 
 
 def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
     """What the desktop reads of the home server (core/server_link.py): its
-    status, devices, recordings, sources, a job, media and its info - each a
+    status, devices, recordings, sources, a job, media, its info and a
+    library file's words a download keeps (``read_lib_about``) - each a
     LinkError or values of their type, in range and with no control
     character, never another exception."""
     from dopeiptv.core import server_link as sl
@@ -484,6 +487,11 @@ def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
             assert item.media in ("film", "episode") and 0 <= item.position <= 604800
             if item.joinable:
                 assert sl._MOVIE.fullmatch(item.stream) or sl._LID.fullmatch(item.stream)
+        about = sl.read_lib_about(doc)
+        plain(about["plot"])
+        assert set(about) == {"year", "plot"} and len(about["plot"]) <= sl.LIB_PLOT_MAX
+        assert not about["year"] or (len(about["year"]) == 4 and about["year"].isascii()
+                                     and about["year"].isdigit())
         url = server_art._poster(doc.get("poster") if isinstance(doc, dict) else doc)
         if url:
             plain(url)

@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "ListenBrainz로 음악 보내기: 여기서 재생한 곡이 그 계정으로 갑니다",
   "tvl_no_folders": "영화, 시리즈, 동영상은 로컬 파일에 추가한 폴더에서 가져옵니다.",
   "tvl_no_stations": "라디오에 저장한 방송국이 여기에 표시됩니다.",
+  "dl_why_server": "홈 서버가 더 이상 이 컴퓨터와 공유하지 않습니다",
   "side_music_label": "동영상과 함께 듣는 음악",
   "side_music_tip": "음악이 동영상과 함께 재생됩니다. 동영상 소리는 꺼져 있습니다. 동영상의 소리 버튼으로 켜면 둘 다 들립니다.",
   "side_music_note": "음악은 계속 재생되고 동영상은 소리 없이 시작됩니다.",

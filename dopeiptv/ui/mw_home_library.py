@@ -381,7 +381,11 @@ class _HomeLibraryMixin:
         name = it.name
         if it.kind == "episode" and it.season and it.episode:
             name = tr("hs_lib_episode", season=it.season, episode=it.episode, title=it.name)
+        # Its kind, series, season, number and own title: what a download
+        # of it keeps in its sidecar (mw_downloads._dl_srv_queue).
         return {"name": name, "_kind": "srvlib", "_srvlib": it.id, "_srv_fmt": it.format,
+                "_srv_kind": it.kind, "_srv_series": it.series, "_srv_season": it.season,
+                "_srv_episode": it.episode, "_srv_title": it.name,
                 "_key": f"srvlib:{sid}:{it.id}", "_size": it.size, "year": it.year,
                 "_series_name": series, "_collection": it.collection,
                 "added": str(it.added or ""), "_poster": "items" if it.poster else "",

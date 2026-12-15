@@ -4378,6 +4378,7 @@
   "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto",
   "tvl_no_folders": "Deine Filme, Serien und Videos kommen aus den Ordnern, die du in Lokale Dateien hinzufügst.",
   "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier.",
+  "dl_why_server": "der Heimserver teilt sie nicht mehr mit diesem Computer",
   "side_music_label": "Musik neben dem Video",
   "side_music_tip": "Die Musik läuft neben dem Video. Der Ton des Videos ist aus - schalte ihn mit der Tontaste des Videos ein, dann hörst du beides.",
   "side_music_note": "Die Musik läuft weiter - das Video startet ohne Ton.",
