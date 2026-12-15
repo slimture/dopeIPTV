@@ -4335,6 +4335,8 @@
   "srv_login_failed": "ログインを作成できませんでした。もう一度お試しください。",
   "srv_plex_then_app": "Plex がチューナーを求めると、dopeIPTV が入れてよいか尋ねます – 入れるのはそのアドレスだけです。",
   "cast_err_server": "ホームサーバーがチャンネルをテレビに送れませんでした。",
+  "srv_name": "名前",
+  "srv_name_hint": "デバイスがこのサーバーを呼ぶ名前です。空欄のままなら dopeIPTV になります。",
   "local_add_share": "+ ネットワーク共有を追加…",
   "set_local_add_share": "ネットワーク共有を追加…",
   "share_title": "ネットワーク共有を追加",

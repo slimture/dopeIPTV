@@ -246,13 +246,14 @@ def device_channel(home: Any, store: sd.DeviceStore, dev: sd.Device, source: str
     return ch
 
 
-def server_name() -> str:
+def server_name(home: Any = None) -> str:
     """What the server is called to its devices, a device without a token
     among them: the name server mode's HDHomeRun discover.json gives every
-    device already (core/hdhr.FRIENDLY_NAME) - never the computer's own
-    name, which often holds a person's (the maintainer's answer to step 1's
-    report)."""
-    return hdhr.FRIENDLY_NAME
+    device already - the one its admin gave it on the server's page
+    (services/home_server.K_NAME, made plain by hdhr.own_name), else
+    core/hdhr.FRIENDLY_NAME. Never the computer's own name, which often
+    holds a person's (the maintainer's answer to step 1's report)."""
+    return hdhr.own_name(getattr(getattr(home, "config", None), "name", None))
 
 
 def forwarded(headers: Any) -> bool:
@@ -437,7 +438,6 @@ class ApiServer:
         self._said: set[tuple[str, str]] = set()
         self._said_lock = threading.Lock()
         self.started = 0.0
-        self.name = server_name()
         #: The event stream's (step 6): what happens, told to the devices
         #: that follow it (services/server_events.py).
         self.events = server_events.EventHub(look=self._look_jobs)
@@ -467,6 +467,13 @@ class ApiServer:
         self.library_extra: list[Any] = []
         #: Its files played on the devices (services/server_transcode.py).
         self.library_plays: Any = None
+
+    @property
+    def name(self) -> str:
+        """What the server is called (``server_name``): its admin's name for
+        it from the settings in force, so the info, a pairing's answer, the
+        status and the search's answer follow a rename at once."""
+        return server_name(self.home)
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -2358,6 +2365,6 @@ def start_announcer(api: ApiServer, port: int | None = None) -> Any:
     if home_gate.this_computer(api.bind):
         return None
     announcer = server_mdns.Responder(
-        lambda: (api.sid, api.port) if api.running else None, bind=api.bind,
+        lambda: (api.sid, api.port, api.name) if api.running else None, bind=api.bind,
         port=server_mdns.PORT if port is None else port)
     return announcer if announcer.start() else None

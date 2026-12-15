@@ -4335,6 +4335,8 @@
   "srv_login_failed": "Kuingia hakukuweza kutengenezwa. Jaribu tena.",
   "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia.",
   "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV.",
+  "srv_name": "Jina",
+  "srv_name_hint": "Jina ambalo vifaa huiita seva hii. Ukiliacha tupu, jina lake ni dopeIPTV.",
   "local_add_share": "+ Ongeza hisa ya mtandao…",
   "set_local_add_share": "Ongeza hisa ya mtandao…",
   "share_title": "Ongeza hisa ya mtandao",

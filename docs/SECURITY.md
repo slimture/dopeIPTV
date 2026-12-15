@@ -935,10 +935,19 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   refuses Windows, where it has never been tried.
 - **The server's name** a device without a token learns is the one the
   HDHomeRun discover.json gives every device already, "dopeIPTV"
-  (`server_api.server_name`) - never the computer's own name.
+  (`server_api.server_name`) - never the computer's own name. Its admin
+  may give it another on the server's page (`nerd_server_name`): only with
+  the page's own token or session, never the playlist's token nor any
+  paired device, an admin one included (read-only in the API's settings);
+  read as from outside wherever it is read (`hdhr.own_name`: plain text,
+  no control, format or private-use character, at most 40 characters),
+  escaped in device.xml, cut to fit the UDP answer and one mDNS label.
+  Whoever hears the network hears it, as before - a person's name put
+  there is theirs to choose; the app never puts one there itself.
 - **Found by name, in the clear.** While the API runs the server answers
   mDNS questions for `_dopeiptv._tcp.local` (`services/server_mdns.py`):
-  "dopeIPTV" and the first eight digits of its id, its API's port, its
+  its name ("dopeIPTV" unless its admin gave it another) and the first
+  eight digits of its id, its API's port, its
   home addresses - the id and the port also in its TXT record, nothing
   more; never the computer's name. Anyone on the link hears it, as they
   hear the HDHomeRun discovery, and anyone on the link can answer for the

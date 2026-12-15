@@ -672,3 +672,13 @@ def test_a_mount_points_control_characters_never_name_a_share():
     gvfs = ns.linux_shares("", [("/run/user/1000/gvfs", ["smb-share:s\x18erver=nsh"])])
     assert [s.name for s in gvfs] == ["smb-share:server=nsh"]
     assert ns.gvfs_label("\x00") == ""
+
+
+def test_a_mark_a_left_out_character_held_apart_composes_in_the_server_s_name():
+    """Found by server-name: a lone surrogate between a letter and its
+    accent, normalized before it was left out, gave a name a second reading
+    would change ("e" and U+0301 not yet "é") - one form once what is left
+    out is gone."""
+    from dopeiptv.core import hdhr
+    name = hdhr.own_name("e\ud800́")
+    assert name == "é" and hdhr.own_name(name) == name

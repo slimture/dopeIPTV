@@ -4335,6 +4335,8 @@
   "srv_login_failed": "No se pudo crear un inicio de sesión. Inténtalo de nuevo.",
   "srv_plex_then_app": "Cuando Plex pida el sintonizador, dopeIPTV te preguntará si puede entrar; solo entra esa dirección.",
   "cast_err_server": "El servidor doméstico no pudo enviar el canal al televisor.",
+  "srv_name": "Nombre",
+  "srv_name_hint": "Cómo llaman los dispositivos a este servidor. Si lo dejas vacío, se llama dopeIPTV.",
   "local_add_share": "+ Añadir recurso compartido de red…",
   "set_local_add_share": "Añadir recurso compartido de red…",
   "share_title": "Añadir un recurso compartido de red",

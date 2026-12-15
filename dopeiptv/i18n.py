@@ -2379,6 +2379,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_port_hint": {"en": "Plex and Jellyfin find the server again by themselves; VLC and Kodi need the new address."},
     "srv_tuners": {"en": "Channels at once (tuners)"},
     "srv_tuners_hint": {"en": "0: what each account allows when it says so, else one. Each channel watched at once is one more connection to your provider, and most accounts allow only one - raise it only if yours allows more. Your own viewing and recordings in the app always come first: a device that would need one more is told that all tuners are in use."},
+    "srv_name": {"en": "Name"},
+    "srv_name_hint": {"en": "What devices call this server. Left empty, it is dopeIPTV."},
     "srv_sources": {"en": "What it serves"},
     "srv_sources_hint": {"en": "None chosen: the active source. Hidden, locked and adult categories are never served, nor a channel hidden by hand."},
     "srv_all_categories": {"en": "All categories"},

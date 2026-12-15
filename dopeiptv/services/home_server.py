@@ -135,6 +135,10 @@ OPEN_HOSTS_MAX = 32
 #: credential of its own the admin makes: off unless turned on.
 K_METRICS = "nerd_server_metrics"
 K_XTREAM = "nerd_server_xtream"
+#: The name devices know the server by (hdhr.own_name): set by its admin on
+#: the page in a browser alone, "" the default - FRIENDLY_NAME. Never the
+#: computer's own name. Kept in a backup, never synced (sync's ``nerd_``).
+K_NAME = "nerd_server_name"
 MAX_BODY = 64 * 1024
 #: A stream whose client reads nothing for this long is let go.
 STREAM_WRITE_TIMEOUT = 30.0
@@ -376,6 +380,8 @@ class Config:
     #: /metrics (K_METRICS) and the Xtream output (K_XTREAM): off.
     metrics: bool = False
     xtream: bool = False
+    #: What devices call the server (K_NAME, hdhr.own_name).
+    name: str = hdhr.FRIENDLY_NAME
     #: The ports the tuner may not move to (``avoided_ports``), as the
     #: settings were read - what the page refuses.
     avoid: frozenset[int] = frozenset()
@@ -589,6 +595,7 @@ def read_config(settings: Any) -> Config:
                   open_hosts=tuple(parse_open_hosts(settings.value(K_OPEN_HOSTS, ""))[0]),
                   metrics=read_flag(settings.value(K_METRICS, False)),
                   xtream=read_flag(settings.value(K_XTREAM, False)),
+                  name=hdhr.own_name(settings.value(K_NAME, "")),
                   avoid=frozenset(avoided_ports(settings)))
 
 
@@ -602,8 +609,14 @@ def changes_from_page(body: dict, known: list[str], refused: Iterable[int] = (),
                       now: int = 0) -> dict[str, str]:
     """What the browser page asks to change, as settings - only what is
     valid (a port - never one of *refused* unless it is the port it has
-    now, *now* -, a number of tuners, sources this app has)."""
+    now, *now* -, a number of tuners, sources this app has, the server's
+    name made plain by hdhr.own_name: the default stored as "")."""
     out: dict[str, str] = {}
+    if "name" in body:
+        if not isinstance(body.get("name"), str):
+            raise ValueError('"name" is text')
+        name = hdhr.own_name(body["name"])
+        out[K_NAME] = "" if name == hdhr.FRIENDLY_NAME else name
     if "port" in body:
         port = _int(body.get("port"), -1, 1024, 65535)
         if port < 0:
@@ -1159,6 +1172,12 @@ class HomeServer:
         got = ask(pid)
         return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else {}
 
+    @property
+    def name(self) -> str:
+        """What devices call the server: its admin's name for it, else
+        FRIENDLY_NAME - in force as soon as it is saved."""
+        return hdhr.own_name(self.config.name)
+
     def refresh(self, config: Config | None = None) -> None:
         """The settings or the sources changed: the lineup is made again."""
         if config is not None:
@@ -1627,7 +1646,7 @@ class HomeServer:
         everything = [p for p in (self.host.sources() or []) if p.get("id") and p.get("kind") != "local"]
         served = {str(p["id"]) for p in self.served()}
         return {"port": self.port, "tuners": self.config.tuners, "auto_tuners": self.auto_tuners(),
-                "adult": self.config.adult, "command": launch_command(),
+                "name": self.name, "adult": self.config.adult, "command": launch_command(),
                 "metrics": self.config.metrics, "xtream": self.config.xtream,
                 # How a source comes in from a terminal, said while there is none.
                 "add": {"pair": terminal_command("--pair"),
@@ -2057,14 +2076,15 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             elif method not in ("GET", "HEAD"):
                 self._text(405, "use GET")
             elif path == "/discover.json":
-                self._json(200, hdhr.discover(cfg.device_id, server.total(), base))
+                self._json(200, hdhr.discover(cfg.device_id, server.total(), base,
+                                             name=server.name))
             elif path == "/lineup.json":
                 self._json(200, hdhr.lineup([{"number": c.number, "name": c.name}
                                              for c in server.lineup()], base))
             elif path == "/lineup_status.json":
                 self._json(200, hdhr.lineup_status())
             elif path == "/device.xml":
-                self._send(200, hdhr.device_xml(cfg.device_id, base).encode("utf-8"),
+                self._send(200, hdhr.device_xml(cfg.device_id, base, name=server.name).encode("utf-8"),
                            "application/xml; charset=utf-8")
             else:
                 m = _AUTO.match(path)
@@ -2108,7 +2128,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     raise
                 # Where it listens from now on: the new port once it is
                 # bound, else the one it stays on.
-                self._json(200, {"ok": True, "port": server.moving_to or server.port})
+                self._json(200, {"ok": True, "port": server.moving_to or server.port,
+                                 "name": server.name})
             elif action == "pair" and method in ("GET", "HEAD", "POST"):
                 self._pair(method)
             elif action == "let_in" and method == "POST":

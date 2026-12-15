@@ -4335,6 +4335,8 @@
   "srv_login_failed": "Prijava nije mogla da se napravi. Pokušaj ponovo.",
   "srv_plex_then_app": "Kada Plex zatraži tjuner, dopeIPTV će te pitati da li sme da uđe – ulazi samo ta adresa.",
   "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor.",
+  "srv_name": "Naziv",
+  "srv_name_hint": "Ovako uređaji zovu ovaj server. Ako polje ostane prazno, zove se dopeIPTV.",
   "local_add_share": "+ Dodaj mrežni deljeni resurs…",
   "set_local_add_share": "Dodaj mrežni deljeni resurs…",
   "share_title": "Dodaj mrežni deljeni resurs",

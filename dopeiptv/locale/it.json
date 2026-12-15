@@ -4335,6 +4335,8 @@
   "srv_login_failed": "Non è stato possibile creare un accesso. Riprova.",
   "srv_plex_then_app": "Quando Plex chiede il sintonizzatore, dopeIPTV ti chiede se farlo entrare: entra solo quell'indirizzo.",
   "cast_err_server": "Il server di casa non è riuscito a inviare il canale alla TV.",
+  "srv_name": "Nome",
+  "srv_name_hint": "Come i dispositivi chiamano questo server. Se lo lasci vuoto, si chiama dopeIPTV.",
   "local_add_share": "+ Aggiungi condivisione di rete…",
   "set_local_add_share": "Aggiungi condivisione di rete…",
   "share_title": "Aggiungi una condivisione di rete",

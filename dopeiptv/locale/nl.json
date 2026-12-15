@@ -4335,6 +4335,8 @@
   "srv_login_failed": "Er kon geen login worden gemaakt. Probeer het opnieuw.",
   "srv_plex_then_app": "Als Plex om de tuner vraagt, vraagt dopeIPTV jou of hij erin mag – alleen dat adres komt erin.",
   "cast_err_server": "De thuisserver kon het kanaal niet naar de tv sturen.",
+  "srv_name": "Naam",
+  "srv_name_hint": "Zo noemen apparaten deze server. Leeg gelaten heet hij dopeIPTV.",
   "local_add_share": "+ Netwerkshare toevoegen…",
   "set_local_add_share": "Netwerkshare toevoegen…",
   "share_title": "Een netwerkshare toevoegen",

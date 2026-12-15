@@ -4335,6 +4335,8 @@
   "srv_login_failed": "Es konnte keine Anmeldung erstellt werden. Versuch es noch einmal.",
   "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein.",
   "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken.",
+  "srv_name": "Name",
+  "srv_name_hint": "So nennen Geräte diesen Server. Leer gelassen heißt er dopeIPTV.",
   "local_add_share": "+ Netzwerkfreigabe hinzufügen…",
   "set_local_add_share": "Netzwerkfreigabe hinzufügen…",
   "share_title": "Netzwerkfreigabe hinzufügen",
