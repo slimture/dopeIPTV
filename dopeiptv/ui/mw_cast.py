@@ -207,8 +207,6 @@ class _CastMixin(_CastMomentMixin):
                 not self._cast_pin_ok(url, source, source_id=src)
                 or not self._conn_ok_cast(source, source_id=src))):
             return
-        self._cast_route_from(src, outside=radio or server is not None
-                              or bool(it.get("_outside")))
         # Remember what is being cast, not just where to. Pausing a live
         # channel is answered from the provider's archive, and that needs the
         # channel's own id long after this dialog is gone.
@@ -233,8 +231,13 @@ class _CastMixin(_CastMomentMixin):
             start = self._playing_position(it)
         elif rkind:
             here = self._playing_position(it)
-            start = (self._ask_resume(here) if here > 60
+            asked = (self._ask_resume(here) if here > 60
                      else self._resume_offset(key, rkind))
+            if asked is None:
+                return              # the resume question cancelled: nothing cast
+            start = asked
+        self._cast_route_from(src, outside=radio or server is not None
+                              or bool(it.get("_outside")))
         # A channel watched from the rewind buffer, behind live: the TV
         # carries on from there, out of the buffer (held streaming while
         # the cast reads it) - the player stops before the cast starts.
@@ -919,6 +922,11 @@ class _CastMixin(_CastMomentMixin):
         kodi = self._kodi_plain_ask(device) if self._cast_is_kodi(device) else "send"
         if not kodi:
             return True                 # its login not sent: the TV left as it is
+        # Where it starts asked before the one on the TV is left: Cancel
+        # leaves the TV as it is.
+        start = self._resume_offset(key, kind, item)
+        if start is None:
+            return True
         self._cast_route_from(src, outside=server is not None)
         self._save_cast_position()
         self._failover_leave(url, key)
@@ -930,7 +938,6 @@ class _CastMixin(_CastMomentMixin):
         self._cast_drop_feed()
         self._cast_release_buffer()
         rkind = self._CAST_RESUME_KIND.get(kind)
-        start = self._resume_offset(key, kind, item)
         audio, subs = self._cast_title_tracks(kind, key, device)
         self._cast_ctx = {
             "source_id": src,

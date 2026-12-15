@@ -30,10 +30,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GATE = ["_hs_gate", "_sm_takes"]
 GUARDS = ["_kids_may_play", "_guard_stream_switch", "_vpn_guard_blocks", "_cast_zap"]
 GUARDS_OWN_FILE = ["_kids_may_play", "_guard_stream_switch", "_cast_zap"]   # no VPN guard
-LEAVE = ["_sm_hand_over", "_failover_leave", "_stop_cast_for_local_playback", "_maybe_close_multiview_for_playback",
-         "_save_resume_position", "_maybe_auto_mark_watched", "_ms_leave", "_together_take_start",
-         "_sp_take_start"]
+#: Where it starts, asked before anything is left (the resume question's
+#: Cancel leaves what plays as it was).
+START = ["_together_take_start", "_sp_take_start"]
 RESUME = ["_resume_offset"]                      # a film, an episode, a file, a recording
+LEAVE = ["_sm_hand_over", "_failover_leave", "_stop_cast_for_local_playback", "_maybe_close_multiview_for_playback",
+         "_save_resume_position", "_maybe_auto_mark_watched", "_ms_leave"]
 
 
 def note(record=True, leaving_live=False, episode=False):
@@ -76,25 +78,27 @@ def opened(catchup=False):
 END = ["_apply_play_icon", "_apply_seek_mode"]
 
 EXPECTED = {
-    "live": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "live_next": GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over() + opened() + END,
-    "movie": GATE + GUARDS + LEAVE + RESUME + note() + tell() + hand_over(resumable=True) + opened() + END,
-    "episode": (GATE + GUARDS + LEAVE + RESUME + note(episode=True) + tell(episode=True)
+    "live": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "live_next": GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over() + opened() + END,
+    "movie": GATE + GUARDS + START + RESUME + LEAVE + note() + tell() + hand_over(resumable=True) + opened() + END,
+    "episode": (GATE + GUARDS + START + RESUME + LEAVE + note(episode=True) + tell(episode=True)
                 + hand_over(resumable=True) + opened() + END),
-    "local": (GATE + GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell()
+    "local": (GATE + GUARDS_OWN_FILE + START + RESUME + LEAVE + note() + tell()
               + hand_over(local=True, resumable=True) + opened() + END),
-    "radio": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "web": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "recording": (GATE + GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell() + hand_over(resumable=True)
+    "radio": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "web": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "recording": (GATE + GUARDS_OWN_FILE + START + RESUME + LEAVE + note() + tell() + hand_over(resumable=True)
                   + opened() + END),
-    "catchup": GATE + GUARDS + LEAVE + note(record=False) + tell() + hand_over() + opened(catchup=True) + END,
-    "by_hand": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
+    "catchup": GATE + GUARDS + START + LEAVE + note(record=False) + tell() + hand_over() + opened(catchup=True) + END,
+    "by_hand": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
                 + opened() + END),
     # Not opened on purpose (a certificate it cannot check): said on the video.
-    "refused": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + ["_hsw_core_failed", "_show_stream_error"] + END,
+    "refused": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + ["_hsw_core_failed", "_show_stream_error"] + END,
     # Not opened at all: an external mpv, the docked player hidden.
-    "external": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over()
+    "external": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over()
                  + ["_hsw_core_failed", "_hsw_external", "player.hide", "launch_player"] + END),
+    # The resume question cancelled: nothing left, nothing started.
+    "resume_cancel": GATE + GUARDS + START + RESUME,
     # A kids profile's lists do not show it: nothing at all.
     "kids_no": GATE + ["_kids_may_play"],
     # A cast runs: the channel goes to the TV, nothing here changes.
@@ -126,6 +130,7 @@ STATE = {
     "refused": ("1", "live", False), "external": ("2", "live", False),
     # Refused before anything: what played before is still what is kept.
     "kids_no": ("2", "live", False), "cast_zap": ("2", "live", False),
+    "resume_cancel": ("2", "live", False),
 }
 
 _CHILD = r"""
@@ -259,6 +264,10 @@ run("refused", "http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=on
 result.update(open=False, refusal="")
 run("external", "http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live", item=two)
 result.update(open=True, refusal="")
+real_resume = w._resume_offset
+w._resume_offset = wrap("_resume_offset", lambda *a, **k: None)
+run("resume_cancel", "http://192.0.2.1/movie/u/p/9001.mp4", "Film", None, 9001, "movie", item=film)
+w._resume_offset = real_resume
 w._kids_may_play = wrap("_kids_may_play", lambda kind, item, key=None: False)
 run("kids_no", "http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
 w._kids_may_play = wrap("_kids_may_play", lambda kind, item, key=None: True)
@@ -320,6 +329,7 @@ def test_what_a_stop_and_play_replays_and_the_episode_queue(seen):
     assert seen["by_hand"]["last"]["own_buffer"] is False
     assert seen["episode"]["last"]["ep_index"] == 0           # the series' first of two
     assert seen["catchup"]["last"]["url"].startswith("http://192.0.2.1/timeshift/")
-    for way in ("kids_no", "cast_zap"):                      # nothing new kept
+    for way in ("kids_no", "cast_zap", "resume_cancel"):     # nothing new kept
         assert seen[way]["last"]["key"] == 2
     assert seen["movie"]["title"] == "Film" and seen["cast_zap"]["title"] == "Two"
+    assert seen["resume_cancel"]["title"] == "Two" and not seen["resume_cancel"]["plays"]

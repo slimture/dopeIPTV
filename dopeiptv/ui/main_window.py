@@ -2458,10 +2458,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             else:
                 self._load_categories()
 
-    def _resume_offset(self, key, kind: str, item=None) -> float:
+    def _resume_offset(self, key, kind: str, item=None) -> float | None:
         """Ask whether to resume a partly-watched title; return the start
-        offset in seconds (0 to start from the beginning). A media server's
-        own resume point counts when it is the newer (mw_media)."""
+        offset in seconds (0 to start from the beginning), None when the
+        question was cancelled - nothing is to start. A media server's own
+        resume point counts when it is the newer (mw_media)."""
         pos = self._ms_resume_at(key, kind, item,
                                  self.resume.saved_position(key, kind))
         if pos <= 0:
@@ -2471,16 +2472,25 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return 0.0
         return self._ask_resume(pos)
 
-    def _ask_resume(self, pos: float) -> float:
-        """Offer to continue from *pos*; returns it, or 0 to start over."""
+    def _ask_resume(self, pos: float) -> float | None:
+        """Offer to continue from *pos*; returns it, 0 to start over, or None
+        for Cancel - its button, Escape, the window's close, TV mode's Back,
+        a question the phone still has to answer: nothing starts then, and
+        what plays goes on."""
         if pos <= 0:
             return 0.0
         idx = self._choice_dialog(
             tr("resume_title"),
             tr("resume_prompt", time=self._fmt_hms(pos)),
             [(tr("resume_continue", time=self._fmt_hms(pos)), "primary"),
-             (tr("resume_restart"), "normal")])
-        return pos if idx == 0 else 0.0
+             (tr("resume_restart"), "normal"),
+             (tr("common_cancel"), "normal")])
+        if idx == 0:
+            return pos
+        if idx == 1:
+            return 0.0
+        log.info("play: the resume question cancelled - nothing started")
+        return None
 
     # -- per-title track memory ------------------------------------------------
     # Remember the audio/subtitle track a user picked for a movie/episode/
@@ -2928,11 +2938,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                     own_buffer):
             return
         try:
+            # Where it starts, asked before anything is left: the resume
+            # question's Cancel - or the question closed - plays nothing, and
+            # what plays goes on as it was.
+            resume_at = self._play_start_at(key, kind, item, catchup, start_at)
+            if resume_at is None:
+                if getattr(self, "_hsw_ext_wait", None) is not None:
+                    self._external_launched(None)
+                return
             # A video over a song: the song goes on beside it; a station or a
             # song for the player ends the music beside it (mw_side_music).
             self._sm_hand_over(url, kind)
             self._play_leave(url, key, catchup)
-            resume_at = self._play_start_at(key, kind, item, catchup, start_at)
             self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
             self._play_tell(title, key, kind, item, restart)
             log.info("play: embedded path kind=%s player=%s %s",
@@ -3034,9 +3051,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._maybe_auto_mark_watched()
         self._ms_leave()          # a media server hears where it got to
 
-    def _play_start_at(self, key, kind: str, item, catchup: bool, start_at: float) -> float:
+    def _play_start_at(self, key, kind: str, item, catchup: bool,
+                       start_at: float) -> float | None:
         """Where it starts: where the room is (watch together), a series
-        page's Continue, else its resume point; an archive link's own."""
+        page's Continue, else its resume point; an archive link's own. None:
+        the resume question cancelled - nothing is to start (it is asked
+        before anything is left, so what plays goes on)."""
         if kind == "recording" and key is None and start_at > 0:
             return start_at
         # Watch together: what the room plays starts where the room is,
@@ -3045,11 +3065,19 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if together_at is None:
             # A series page's Continue: where it got to, without the question.
             together_at = self._sp_take_start(key)
+        resume_at: float | None
         if together_at is not None:
             resume_at = together_at
+        elif kind in self._RESUMABLE:
+            if key is not None and str(key) == str(getattr(self, "_playing_key", None)):
+                # The title that plays asked for again: the question offers
+                # where it is now (what _play_leave keeps once it goes ahead).
+                self._save_resume_position()
+            resume_at = self._resume_offset(key, kind, item)
+            if resume_at is None:
+                return None
         else:
-            resume_at = (self._resume_offset(key, kind, item)
-                         if kind in self._RESUMABLE else 0.0)
+            resume_at = 0.0
         if catchup and start_at > 0:
             resume_at = float(start_at)
         return resume_at
