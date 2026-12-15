@@ -4334,5 +4334,19 @@
   "srv_copy_link": "Copiar o link",
   "srv_login_failed": "Não foi possível criar um login. Tente de novo.",
   "srv_plex_then_app": "Quando o Plex pedir o sintonizador, o dopeIPTV pergunta se ele pode entrar – só esse endereço entra.",
-  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV."
+  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV.",
+  "lb_send": "Enviar a música que ouço para o ListenBrainz",
+  "lb_send_hint": "Suas audições no listenbrainz.org: as músicas tocadas aqui, da sua própria música e do seu servidor doméstico.",
+  "lb_token": "Token de usuário",
+  "lb_token_hint": "Copie-o de listenbrainz.org/settings. Ele fica guardado com seus outros logins neste computador e nunca é sincronizado.",
+  "lb_check": "Verificar token",
+  "lb_token_ok": "O token pertence a {user}.",
+  "lb_token_bad": "O ListenBrainz não aceitou este token.",
+  "lb_token_empty": "Cole primeiro seu token de usuário.",
+  "lb_unreachable": "Não foi possível acessar o ListenBrainz. Tente novamente mais tarde.",
+  "lb_busy": "O ListenBrainz está ocupado. Tente novamente em um minuto.",
+  "lb_offline": "O dopeIPTV está trabalhando offline: nada é enviado.",
+  "lb_answer": "Não foi possível ler a resposta do ListenBrainz.",
+  "lb_note": "O que é enviado: o artista, o título, o álbum e a duração de uma música como as tags dela informam, e que o dopeIPTV a enviou – quando ela começa e quando já tocou metade da duração ou quatro minutos. Só música: nunca um canal, um filme, uma estação ou um podcast, e nada no modo privado ou trabalhando offline.",
+  "restore_listenbrainz": "Envio de música para o ListenBrainz: as músicas tocadas aqui vão para essa conta"
 }

@@ -4334,5 +4334,19 @@
   "srv_copy_link": "复制链接",
   "srv_login_failed": "无法创建登录信息。请重试。",
   "srv_plex_then_app": "当 Plex 请求调谐器时，dopeIPTV 会问你是否让它进入——只有那个地址能进入。",
-  "cast_err_server": "家庭服务器无法把频道发送到电视。"
+  "cast_err_server": "家庭服务器无法把频道发送到电视。",
+  "lb_send": "把我播放的音乐发送到 ListenBrainz",
+  "lb_send_hint": "你在 listenbrainz.org 上的收听记录：在这里播放的歌曲，来自你自己的音乐和家庭服务器。",
+  "lb_token": "用户令牌",
+  "lb_token_hint": "从 listenbrainz.org/settings 复制。它和你的其他登录信息一起保存在这台电脑上，从不同步。",
+  "lb_check": "检查令牌",
+  "lb_token_ok": "该令牌属于 {user}。",
+  "lb_token_bad": "ListenBrainz 不接受此令牌。",
+  "lb_token_empty": "请先粘贴你的用户令牌。",
+  "lb_unreachable": "无法连接 ListenBrainz。请稍后再试。",
+  "lb_busy": "ListenBrainz 正忙。请一分钟后再试。",
+  "lb_offline": "dopeIPTV 正在离线工作：不会发送任何内容。",
+  "lb_answer": "无法读取 ListenBrainz 的回答。",
+  "lb_note": "发送的内容：歌曲标签中的艺人、标题、专辑和时长，以及由 dopeIPTV 发送这一点——歌曲开始时，以及播放到一半或四分钟时。只发送音乐：从不发送频道、电影、电台或播客，隐私观看或离线工作时什么都不发送。",
+  "restore_listenbrainz": "向 ListenBrainz 发送音乐：在这里播放的歌曲会进入该账户"
 }

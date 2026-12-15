@@ -4334,5 +4334,19 @@
   "srv_copy_link": "リンクをコピー",
   "srv_login_failed": "ログインを作成できませんでした。もう一度お試しください。",
   "srv_plex_then_app": "Plex がチューナーを求めると、dopeIPTV が入れてよいか尋ねます – 入れるのはそのアドレスだけです。",
-  "cast_err_server": "ホームサーバーがチャンネルをテレビに送れませんでした。"
+  "cast_err_server": "ホームサーバーがチャンネルをテレビに送れませんでした。",
+  "lb_send": "再生した音楽を ListenBrainz に送る",
+  "lb_send_hint": "listenbrainz.org でのあなたの再生履歴: ここで再生した曲（自分の音楽とホームサーバーの音楽）。",
+  "lb_token": "ユーザートークン",
+  "lb_token_hint": "listenbrainz.org/settings からコピーしてください。このコンピューターに他のログイン情報と一緒に保存され、同期されることはありません。",
+  "lb_check": "トークンを確認",
+  "lb_token_ok": "このトークンは {user} のものです。",
+  "lb_token_bad": "ListenBrainz はこのトークンを受け付けませんでした。",
+  "lb_token_empty": "先にユーザートークンを貼り付けてください。",
+  "lb_unreachable": "ListenBrainz に接続できませんでした。後でもう一度お試しください。",
+  "lb_busy": "ListenBrainz は混み合っています。1 分後にもう一度お試しください。",
+  "lb_offline": "dopeIPTV はオフラインで作業中です: 何も送信されません。",
+  "lb_answer": "ListenBrainz の応答を読み取れませんでした。",
+  "lb_note": "送信されるもの: 曲のタグにあるアーティスト、タイトル、アルバム、長さ、そして dopeIPTV が送ったこと - 再生開始時と、曲の半分または 4 分再生した時点で。音楽だけです: チャンネル、映画、ラジオ局、ポッドキャストは送らず、プライベート視聴中やオフライン作業中は何も送りません。",
+  "restore_listenbrainz": "ListenBrainz への音楽の送信: ここで再生した曲がそのアカウントに送られます"
 }

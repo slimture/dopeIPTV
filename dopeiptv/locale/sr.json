@@ -4334,5 +4334,19 @@
   "srv_copy_link": "Kopiraj vezu",
   "srv_login_failed": "Prijava nije mogla da se napravi. Pokušaj ponovo.",
   "srv_plex_then_app": "Kada Plex zatraži tjuner, dopeIPTV će te pitati da li sme da uđe – ulazi samo ta adresa.",
-  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor."
+  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor.",
+  "lb_send": "Šalji muziku koju slušam na ListenBrainz",
+  "lb_send_hint": "Vaša slušanja na listenbrainz.org: pesme koje se ovde puštaju, iz vaše muzike i sa vašeg kućnog servera.",
+  "lb_token": "Korisnički token",
+  "lb_token_hint": "Kopirajte ga sa listenbrainz.org/settings. Čuva se sa vašim ostalim prijavama na ovom računaru i nikada se ne sinhronizuje.",
+  "lb_check": "Proveri token",
+  "lb_token_ok": "Token pripada korisniku {user}.",
+  "lb_token_bad": "ListenBrainz nije prihvatio ovaj token.",
+  "lb_token_empty": "Prvo nalepite svoj korisnički token.",
+  "lb_unreachable": "ListenBrainz nije dostupan. Pokušajte ponovo kasnije.",
+  "lb_busy": "ListenBrainz je trenutno zauzet. Pokušajte ponovo za minut.",
+  "lb_offline": "dopeIPTV radi van mreže: ništa se ne šalje.",
+  "lb_answer": "Odgovor ListenBrainza nije mogao da se pročita.",
+  "lb_note": "Šta se šalje: izvođač, naslov, album i trajanje pesme kako ih navode njene oznake, i to da ju je poslao dopeIPTV – kada počne i kada se pusti pola njenog trajanja ili četiri minuta. Samo muzika: nikada kanal, film, radio-stanica ili podkast, i ništa tokom privatnog gledanja ili rada van mreže.",
+  "restore_listenbrainz": "Slanje muzike na ListenBrainz: pesme koje se ovde puštaju idu na taj nalog"
 }

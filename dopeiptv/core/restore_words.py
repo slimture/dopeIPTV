@@ -34,6 +34,7 @@ RISKY_LABELS = {"nerd_rec_post": ("nerd_card_rec_after", "nerd_rec_post"),
                 "nerd_mqtt_commands": ("nerd_card_mqtt", "nerd_mqtt_commands"),
                 "nerd_server": ("srv_run_card", "nerd_server"),
                 "sync_code": ("sync_title", "sync_code"),
+                "listenbrainz_token": ("restore_listenbrainz",),
                 # A playlist's own options.
                 "proxy": ("nerd_proxy",),
                 "headers": ("nerd_headers",),
@@ -53,7 +54,7 @@ RISKY_LABELS = {"nerd_rec_post": ("nerd_card_rec_after", "nerd_rec_post"),
 #: and the sync a backup joins this computer to (never its code).
 SWITCHES = frozenset({"nerd_remote", "nerd_share", "nerd_mqtt_commands", "nerd_server",
                       "nerd_log_file", "sync_code", "trakt_access_token",
-                      "simkl_access_token"})
+                      "simkl_access_token", "listenbrainz_token"})
 #: A watch history signed in to: by the service's name.
 SIGN_INS = {"trakt_access_token": "Trakt", "simkl_access_token": "Simkl"}
 #: What a switch says beside itself for the setting that widens it.

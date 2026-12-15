@@ -4334,5 +4334,19 @@
   "srv_copy_link": "Copier le lien",
   "srv_login_failed": "Aucun identifiant n'a pu être créé. Réessayez.",
   "srv_plex_then_app": "Quand Plex demande le tuner, dopeIPTV vous demande s'il peut entrer – seule cette adresse entre.",
-  "cast_err_server": "Le serveur domestique n'a pas pu envoyer la chaîne au téléviseur."
+  "cast_err_server": "Le serveur domestique n'a pas pu envoyer la chaîne au téléviseur.",
+  "lb_send": "Envoyer la musique que j'écoute à ListenBrainz",
+  "lb_send_hint": "Vos écoutes sur listenbrainz.org : les morceaux joués ici, de votre propre musique et de votre serveur domestique.",
+  "lb_token": "Jeton utilisateur",
+  "lb_token_hint": "Copiez-le depuis listenbrainz.org/settings. Il est gardé avec vos autres identifiants sur cet ordinateur et n'est jamais synchronisé.",
+  "lb_check": "Vérifier le jeton",
+  "lb_token_ok": "Le jeton appartient à {user}.",
+  "lb_token_bad": "ListenBrainz n'a pas accepté ce jeton.",
+  "lb_token_empty": "Collez d'abord votre jeton utilisateur.",
+  "lb_unreachable": "ListenBrainz est injoignable. Réessayez plus tard.",
+  "lb_busy": "ListenBrainz est occupé. Réessayez dans une minute.",
+  "lb_offline": "dopeIPTV travaille hors ligne : rien n'est envoyé.",
+  "lb_answer": "La réponse de ListenBrainz n'a pas pu être lue.",
+  "lb_note": "Ce qui est envoyé : l'artiste, le titre, l'album et la durée d'un morceau tels que ses tags les donnent, et le fait que dopeIPTV l'a envoyé – au début du morceau, puis une fois qu'il a joué la moitié de sa durée ou quatre minutes. Seulement de la musique : jamais une chaîne, un film, une station ou un podcast, et rien en visionnage privé ni en travaillant hors ligne.",
+  "restore_listenbrainz": "Envoi de la musique à ListenBrainz : les morceaux joués ici vont sur ce compte"
 }

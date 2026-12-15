@@ -263,8 +263,9 @@ _SERVER_ADULT = "nerd_server_adult"
 SYNC_CODE = "sync_code"
 #: A sign-in to a watch history (any profile's): what plays here is marked
 #: on that account from then on - another person's, in a file of theirs.
-#: Shown as set, never its token.
-SIGN_INS = ("trakt_access_token", "simkl_access_token")
+#: ListenBrainz's token the same for the music played here. Shown as set,
+#: never its token.
+SIGN_INS = ("trakt_access_token", "simkl_access_token", "listenbrainz_token")
 #: A playlist's own options that do the same for its connections (its
 #: backup addresses, a certificate trusted for it, its own DNS server), and
 #: that let its addresses lead into the home network (home_addresses,
@@ -304,7 +305,8 @@ _WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_ho
                          *_SERVER_DOORS, _SERVER_MOVED),
          SYNC_CODE: ("sync_cats", "sync_source_ids"),
          "trakt_access_token": ("trakt_refresh_token", "trakt_expires_at"),
-         "simkl_access_token": ("simkl_refresh_token", "simkl_token_expires")}
+         "simkl_access_token": ("simkl_refresh_token", "simkl_token_expires"),
+         "listenbrainz_token": ("listenbrainz_on", "listenbrainz_user")}
 #: The remote API's and sharing's reach: brought only with one of them.
 _LAN = "nerd_remote_lan"
 #: A choice of risky_choices() that is a playlist's: "source:<its place>".
@@ -627,6 +629,7 @@ def for_file(doc: Mapping[str, Any], password: str = "") -> Mapping[str, Any]:
 #: computer's own (Backup.keep).
 LOGIN_SETTINGS = ("trakt_access_token", "trakt_refresh_token", "trakt_client_secret",
                   "simkl_access_token", "simkl_refresh_token", "simkl_token_expires",
+                  "listenbrainz_token",
                   "os_password", "os_api_key", "tmdb_api_key", SYNC_CODE,
                   # Schedules Direct's: the hash its API takes as the password.
                   "sd_password_sha1",

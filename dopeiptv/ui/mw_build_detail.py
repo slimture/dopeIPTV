@@ -150,6 +150,9 @@ class _BuildDetailMixin:
             self.player.paused_changed.connect(self._stats_paused_changed)
             self.player.stopped.connect(self._discord_stopped)
             self.player.stopped.connect(self._ms_stopped)
+            # ListenBrainz: a song's time played (mw_listenbrainz; it only watches).
+            self.player.stopped.connect(self._lb_end)
+            self.player.playback_error.connect(self._lb_end)
             self.player.resume_requested.connect(self._resume_last)
             self.player.stalled.connect(self._on_player_stalled)
             self.player.contested.connect(self._on_stream_contested)
@@ -164,6 +167,7 @@ class _BuildDetailMixin:
             self.player.finished.connect(self._stats_end)
             self.player.finished.connect(self._discord_finished)
             self.player.finished.connect(self._ms_finished)
+            self.player.finished.connect(self._lb_end)
             self.player.finished.connect(self._on_player_finished)
             # After it: a direct hold told to the home server for what played
             # to its end (mw_home_watch) - the next episode asked for there
@@ -175,6 +179,7 @@ class _BuildDetailMixin:
             self.player.paused_changed.connect(self._on_paused_changed)
             self.player.paused_changed.connect(self._events_paused)
             self.player.paused_changed.connect(self._discord_paused)
+            self.player.paused_changed.connect(self._lb_paused)
             self.player.paused_changed.connect(self._simkl_paused)
             self.player.vol.valueChanged.connect(self._events_volume)
             self.player.paused_changed.connect(self._ms_paused)

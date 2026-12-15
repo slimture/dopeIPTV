@@ -13,7 +13,7 @@ The pages are built one module per group - `ui/set_watch.py`,
 page's `build_<page>` - and put together in `ui/mw_settings.py`
 (`open_settings`, from its tables `PAGES`, `GROUPS` and `NERD_PAGES`); Nerd's in `ui/nerd_settings.py` (with
 `ui/net_advanced.py`), the shortcuts in `ui/shortcuts.py`, Simkl in
-`ui/mw_simkl.py`, sync in `ui/mw_sync.py`, Discord in `ui/mw_discord.py`. A row without a key is an action or a
+`ui/mw_simkl.py`, sync in `ui/mw_sync.py`, Discord in `ui/mw_discord.py`, ListenBrainz in `ui/mw_listenbrainz.py`. A row without a key is an action or a
 status. "(inverted)" is stored the other way round from what the row says.
 A source's own options are on its own page, under Sources (below).
 "(this profile's)" is a profile's own (`core/profiles.py`): kept under
@@ -253,6 +253,10 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - OpenSubtitles.com: `os_api_key` (Test), `os_username` + `os_password`
 - Discord (only in a build with its application id): `discord_presence`,
   `discord_presence_detail`
+- ListenBrainz (this profile's): `listenbrainz_on` (off by default),
+  `listenbrainz_token` (a login: never synced, in a backup only with a
+  password), Check token (an action; the user name it found kept as
+  `listenbrainz_user`), what is sent (a note)
 - radio-browser.info: `radio_report_clicks`
 
 **Home server** (`home_server`) - a dopeIPTV server at home: this computer

@@ -4334,5 +4334,19 @@
   "srv_copy_link": "링크 복사",
   "srv_login_failed": "로그인을 만들 수 없습니다. 다시 시도하세요.",
   "srv_plex_then_app": "Plex가 튜너를 요청하면 dopeIPTV가 들여보낼지 묻습니다 – 그 주소만 들어옵니다.",
-  "cast_err_server": "홈 서버가 채널을 TV로 보내지 못했습니다."
+  "cast_err_server": "홈 서버가 채널을 TV로 보내지 못했습니다.",
+  "lb_send": "재생하는 음악을 ListenBrainz로 보내기",
+  "lb_send_hint": "listenbrainz.org의 내 감상 기록: 여기서 재생한 곡(내 음악과 홈 서버의 음악).",
+  "lb_token": "사용자 토큰",
+  "lb_token_hint": "listenbrainz.org/settings에서 복사하세요. 이 컴퓨터에 다른 로그인 정보와 함께 보관되며 동기화되지 않습니다.",
+  "lb_check": "토큰 확인",
+  "lb_token_ok": "이 토큰은 {user}의 것입니다.",
+  "lb_token_bad": "ListenBrainz가 이 토큰을 받아들이지 않았습니다.",
+  "lb_token_empty": "먼저 사용자 토큰을 붙여 넣으세요.",
+  "lb_unreachable": "ListenBrainz에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+  "lb_busy": "ListenBrainz가 바쁩니다. 1분 후에 다시 시도하세요.",
+  "lb_offline": "dopeIPTV가 오프라인으로 작업 중입니다: 아무것도 보내지 않습니다.",
+  "lb_answer": "ListenBrainz의 응답을 읽을 수 없습니다.",
+  "lb_note": "보내는 것: 곡의 태그에 있는 아티스트, 제목, 앨범, 길이, 그리고 dopeIPTV가 보냈다는 사실 - 재생을 시작할 때, 그리고 곡 길이의 절반 또는 4분을 재생했을 때. 음악만 보냅니다: 채널, 영화, 방송국, 팟캐스트는 절대 보내지 않으며, 비공개 시청 중이나 오프라인 작업 중에는 아무것도 보내지 않습니다.",
+  "restore_listenbrainz": "ListenBrainz로 음악 보내기: 여기서 재생한 곡이 그 계정으로 갑니다"
 }

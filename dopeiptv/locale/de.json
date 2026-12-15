@@ -4334,5 +4334,19 @@
   "srv_copy_link": "Link kopieren",
   "srv_login_failed": "Es konnte keine Anmeldung erstellt werden. Versuch es noch einmal.",
   "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein.",
-  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken."
+  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken.",
+  "lb_send": "Die Musik, die ich höre, an ListenBrainz senden",
+  "lb_send_hint": "Deine Listens auf listenbrainz.org: die hier gespielten Songs, aus deiner eigenen Musik und von deinem Heimserver.",
+  "lb_token": "Benutzer-Token",
+  "lb_token_hint": "Kopiere es von listenbrainz.org/settings. Es wird mit deinen anderen Anmeldedaten auf diesem Computer gespeichert und nie synchronisiert.",
+  "lb_check": "Token prüfen",
+  "lb_token_ok": "Das Token gehört {user}.",
+  "lb_token_bad": "ListenBrainz hat dieses Token nicht akzeptiert.",
+  "lb_token_empty": "Füge zuerst dein Benutzer-Token ein.",
+  "lb_unreachable": "ListenBrainz ist nicht erreichbar. Versuche es später noch einmal.",
+  "lb_busy": "ListenBrainz ist gerade ausgelastet. Versuche es in einer Minute noch einmal.",
+  "lb_offline": "dopeIPTV arbeitet offline: Es wird nichts gesendet.",
+  "lb_answer": "Die Antwort von ListenBrainz konnte nicht gelesen werden.",
+  "lb_note": "Gesendet wird: Interpret, Titel, Album und Länge eines Songs, wie seine Tags sie angeben, und dass dopeIPTV ihn gesendet hat – wenn er beginnt und sobald er die Hälfte seiner Länge oder vier Minuten gelaufen ist. Nur Musik: nie ein TV-Sender, ein Film, ein Radiosender oder ein Podcast, und nichts beim privaten Ansehen oder beim Offline-Arbeiten.",
+  "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto"
 }

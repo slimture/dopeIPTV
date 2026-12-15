@@ -208,7 +208,7 @@ def never(*values: str | None) -> None:
 
 def account_logins(settings: Any) -> set[str]:
     """The person's other logins the settings hold - every profile's: the
-    watch-history and subtitle accounts' tokens and passwords, the sync
+    watch-history, ListenBrainz's and subtitle accounts' tokens and passwords, the sync
     code, Home Assistant's and a webhook's, Nerd's proxy and headers, a
     Kodi's password (core/backup.py's LOGIN_SETTINGS and the settings that
     hold one only sometimes). Settings that cannot be read - their keys, a

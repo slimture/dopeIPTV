@@ -4334,5 +4334,19 @@
   "srv_copy_link": "Sao chép liên kết",
   "srv_login_failed": "Không tạo được thông tin đăng nhập. Hãy thử lại.",
   "srv_plex_then_app": "Khi Plex yêu cầu bộ thu, dopeIPTV sẽ hỏi bạn có cho vào không – chỉ địa chỉ đó được vào.",
-  "cast_err_server": "Máy chủ tại nhà không thể gửi kênh tới TV."
+  "cast_err_server": "Máy chủ tại nhà không thể gửi kênh tới TV.",
+  "lb_send": "Gửi nhạc tôi phát lên ListenBrainz",
+  "lb_send_hint": "Lượt nghe của bạn trên listenbrainz.org: các bài hát phát ở đây, từ nhạc của riêng bạn và máy chủ tại nhà.",
+  "lb_token": "Mã thông báo người dùng",
+  "lb_token_hint": "Sao chép từ listenbrainz.org/settings. Mã được giữ cùng các thông tin đăng nhập khác của bạn trên máy tính này và không bao giờ được đồng bộ.",
+  "lb_check": "Kiểm tra mã",
+  "lb_token_ok": "Mã này thuộc về {user}.",
+  "lb_token_bad": "ListenBrainz không chấp nhận mã này.",
+  "lb_token_empty": "Hãy dán mã thông báo người dùng trước.",
+  "lb_unreachable": "Không kết nối được với ListenBrainz. Hãy thử lại sau.",
+  "lb_busy": "ListenBrainz đang bận. Hãy thử lại sau một phút.",
+  "lb_offline": "dopeIPTV đang làm việc ngoại tuyến: không gửi gì cả.",
+  "lb_answer": "Không đọc được phản hồi của ListenBrainz.",
+  "lb_note": "Những gì được gửi: nghệ sĩ, tên bài, album và thời lượng của bài hát theo thẻ của nó, và việc dopeIPTV đã gửi nó - khi bài bắt đầu, và khi đã phát được nửa thời lượng hoặc bốn phút. Chỉ nhạc: không bao giờ là kênh, phim, đài hay podcast, và không gửi gì khi xem riêng tư hoặc làm việc ngoại tuyến.",
+  "restore_listenbrainz": "Gửi nhạc lên ListenBrainz: các bài hát phát ở đây sẽ vào tài khoản đó"
 }

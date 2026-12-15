@@ -132,6 +132,7 @@ files = [
     "dopeiptv/providers/kodi.py",
     "dopeiptv/providers/mdns.py",
     "dopeiptv/providers/simkl.py",
+    "dopeiptv/providers/listenbrainz.py",
     "dopeiptv/providers/mediaserver.py",
     "dopeiptv/providers/jellyfin.py",
     "dopeiptv/providers/plex.py",
