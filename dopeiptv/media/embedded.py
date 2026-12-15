@@ -1982,6 +1982,17 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             return 0.0
 
+    def position_or_start(self) -> float:
+        """Where what plays is, for those who follow it from elsewhere (the
+        home server's paired devices, ui/mw_server.py): mpv's time once the
+        stream has played, before that the start it was asked for - mpv
+        says 0 while it opens a film at its resume point, and a device that
+        joined then read the film from its beginning, which the server never
+        fetched."""
+        if getattr(self, "_frame_told", True):
+            return self.playback_position()
+        return float(getattr(self, "_asked_start", 0.0) or 0.0)
+
     def playback_duration(self) -> float:
         m = self.video.mpv
         try:
@@ -2528,6 +2539,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         an RTSP stream's with their own options - and unpaused again."""
         # Resume playback at a saved offset (in seconds) via mpv's start
         # option; reset it otherwise so it doesn't leak to the next file.
+        self._asked_start = float(start) if start and start > 1 else 0.0
         try:
             m["start"] = str(float(start)) if start and start > 1 else "none"
         except Exception:

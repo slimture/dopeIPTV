@@ -738,7 +738,10 @@ class _ServerMixin:
             if movie and movie.url == last["url"] and movie.size:
                 out["buffer"] = movie.ident
                 out["seek"] = getattr(self.player, "movie_seek", 0)
-        out["position"] = self.player.playback_position()
+        # Where it is - or, still opening at a resume point, where it is
+        # going: a device that joins now starts there, not at 0.
+        where = getattr(self.player, "position_or_start", None)
+        out["position"] = where() if callable(where) else self.player.playback_position()
         return out
 
     def _server_close_movie(self) -> None:

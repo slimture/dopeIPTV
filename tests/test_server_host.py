@@ -789,3 +789,26 @@ def test_another_source_s_channel_is_not_played_in_the_window():
     assert b.asked == ["host_source"], "nothing else asked of the window"
     assert host.host_play("p1", "1", None)["ok"] is False, "no client: no such channel"
     assert "host_play" not in b.asked
+
+
+def test_a_film_opening_at_its_resume_point_is_said_there_never_at_0():
+    """Switched to a film it had watched part of, the window's player
+    opened it at its resume point while mpv still said 0: a device that
+    joined then started at 0 and read the film's beginning, which the
+    server never fetched - it spun for ever. Until it plays, the start it
+    was asked for is where it is."""
+    from dopeiptv.media.embedded import EmbeddedPlayer
+    w = _window_mixin()
+    _ended_film(w, ended=False)
+    p = w.player
+    p.position_or_start = lambda: EmbeddedPlayer.position_or_start(p)
+    p._frame_told, p._asked_start = False, 2400.0
+    p.playback_position = lambda: 0.0
+    assert sh.clean(w._server_do("host_now", {}))["playing"]["position"] == 2400.0
+    p._frame_told = True
+    p.playback_position = lambda: 2403.5
+    assert sh.clean(w._server_do("host_now", {}))["playing"]["position"] == 2403.5
+    # A film opened from its start is said at 0 while it opens, as before.
+    p._frame_told, p._asked_start = False, 0.0
+    p.playback_position = lambda: 0.0
+    assert sh.clean(w._server_do("host_now", {}))["playing"]["position"] == 0.0
