@@ -2113,11 +2113,11 @@ the code:
 | Sync | The full sync code opens the copy; an earlier copy can be handed back | high / medium | Written down: the code is the key - a new code replaces it; a counter and a stale copy's question guard the rest |
 | Watch together | A room code admits whoever has it; older clients' freshness | medium | A code is the invitation; since 1.6.12 a client without the protocol's proof is not taken at all |
 | Home server | A WireGuard configuration holds the device's private key | medium | The configuration is made as a device is added and the server keeps only its public key; removing the device takes that out at once (`wg_keeper.add_device`, `remove_device`) |
-| Sharing | Nerd's shared playlist sends a player to the source's own address, the login in it | high | Written down (docs/SECURITY.md, "The home network's servers speak plain http"); server mode passes the stream on without the login |
+| Sharing | Nerd's shared playlist sends a player to the source's own address, the login in it | high | Written down (docs/SECURITY.md, "The home network's servers speak plain http"); server mode passes the stream on without the login; the share's hint under Nerd now says so, in every language (testing 16e97dd2) |
 | Home network | Plain http pages and the players' Xtream login on the home network; DLNA without a login; an admin's approval from away | medium | Written down: the paired API is TLS with a pinned key, the phone's requests are signed, DLNA and the Xtream login are the person's to turn on |
 | Casting | A receiver chosen gets the stream's address, a login in it | high | Written down (docs/SECURITY.md, casting): a receiver fetches the stream itself; the app's converter is used where the stream needs it |
 | Certificates | A source let play unchecked stays so | high | The person's answer for that source, shown on its page (Advanced) and turned off there |
-| Website statistics | Visits stored with second-level times can be linked within a month | medium | Website: under consideration (minutes instead of seconds) |
+| Website statistics | Visits stored with second-level times can be linked within a month | medium | Fixed on the website (9496c5ec, 7317bc20): a kept visit's start to the minute, its steps to the second from there; the visits kept to the second written again once; the privacy policy calls a visit pseudonymous for its 30 days, then only counts |
 | Release signing | Losing the update key would let a changed build be signed | critical (hypothetical) | Written down: the key signs in its own step, the build jobs hold the build key alone |
 
 No finding showed a login of the person's reaching dopeiptv.org, a way in
