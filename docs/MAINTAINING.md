@@ -394,15 +394,18 @@ Nothing a build runs or ships is "whatever is newest that day":
   source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
   for the Intel Mac build).
 - **dopeiptv-wg** (WireGuard in the server, `packaging/wireguard/`) is
-  built by release.yml's `wireguard` job from source every time: Ubuntu
-  24.04's `golang-1.26-go` from its signed archive (the 1.26 series; a pin
-  by SHA-256 here is still to come), `GOTOOLCHAIN=local` so go.mod's line
+  built by release.yml's `wireguard` job from source every time: Go 1.27.4,
+  Go's own toolchain module from Google's module proxy, only the bytes
+  `packaging/build-inputs.json` names by SHA-256 (`go-toolchain-linux-amd64`,
+  its h1 hash the one Go's checksum database holds - to move it, `go mod
+  download -json golang.org/toolchain@v0.0.1-go<version>.linux-amd64` shows
+  both, then the zip's sha256sum; two weeks old at least), `GOTOOLCHAIN=local` so go.mod's line
   never fetches another toolchain, the modules `go.sum` names
   (`-mod=readonly`, `go mod verify`), `go vet` and `go test` first, then
   six cross-compiled programs the package jobs put beside ffmpeg.
   *To take newer modules:* `go get` them on a Go of the series the job
   installs and commit `go.mod` and `go.sum` (gVisor after 2026-10-08 needs
-  Go 1.27, so it waits for Ubuntu's `golang-1.27-go`) - and run
+  Go 1.27, which the job has; it waits for the Flatpak's Go extension) - and run
   `python3 tools/flatpak_go_sources.py --write`, which writes the Flatpak's
   sources for them (`tests/test_flatpak_manifest.py` fails until it has).
   The Flatpak builds it too, with Flathub's Go extension for its runtime.

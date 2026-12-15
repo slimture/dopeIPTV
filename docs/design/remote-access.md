@@ -203,9 +203,9 @@ ChaCha20, so the tunnel is a small program of the app's own.
 - **What it is:** a Go program in `packaging/wireguard/` on
   **wireguard-go** and its user-space network stack (`tun/netstack`, gVisor's)
   - no tunnel device, no root, no system setting changed. Its modules pinned
-  by `go.sum` (Go's checksum database), the Go toolchain Ubuntu's 1.26
-  from its signed archive (a pin by SHA-256 in `packaging/build-inputs.json`
-  to come); built from source in release.yml for each platform, bundled
+  by `go.sum` (Go's checksum database), the Go toolchain 1.27.4 from
+  Google's module proxy, pinned by SHA-256 in `packaging/build-inputs.json`;
+  built from source in release.yml for each platform, bundled
   beside ffmpeg, covered as ffmpeg is by the release's signed checksums and
   the macOS app's signature (rule 10).
 - **How the app drives it:** started as an argument list, never a shell;
@@ -485,7 +485,7 @@ later; 3675 inside a tunnel.
   listens inside the tunnel on the ports the app names and hands each
   connection to the door after its line (`DPTWG1 <secret> <address>`); a
   port another program holds is said so (`port in use`). Its Go modules
-  pinned in `go.sum` at the newest the build's Go (1.26) builds -
+  pinned in `go.sum` at the newest the Flatpak's Go extension builds -
   wireguard-go 2026-10-24, x/crypto 0.60, x/net 0.63, x/sys 0.50, gVisor
   2026-10-08 (gVisor after that needs Go 1.27). Its own tests
   (`main_test.go`: `go test`). Built here for Linux, macOS and Windows on
@@ -515,8 +515,8 @@ later; 3675 inside a tunnel.
   closes.
 - Built in release.yml (`wireguard` job) and bundled: tested (`go vet`,
   `go test`, `go mod verify`) and cross-compiled for the six platforms on
-  one runner, pure Go, with Ubuntu's `golang-1.26-go` from its signed
-  archive - nothing downloaded by address, and `GOTOOLCHAIN=local` so
+  one runner, pure Go, with Go 1.27.4 from Google's module proxy - only
+  the bytes `packaging/build-inputs.json` names by SHA-256 -, and `GOTOOLCHAIN=local` so
   go.mod's line never fetches another toolchain -, the modules go.sum names
   (`-mod=readonly`); each package job puts its platform's beside ffmpeg
   (the specs' `_find_wireguard`, `DOPEIPTV_WG_BIN`), the .deb and so the
@@ -533,6 +533,5 @@ later; 3675 inside a tunnel.
   the home server's (`_open_home_door`), the program started again when
   the home server's port moves; the endpoint from what the router opened;
   a device connected now by its last handshake.
-- Not yet: the Go toolchain pinned by its SHA-256 in
-  `packaging/build-inputs.json` (Ubuntu's 1.26 series meanwhile); the
-  transparency page; the guide "Watch on your phone away from home".
+- Not yet: the transparency page; the guide "Watch on your phone away
+  from home".

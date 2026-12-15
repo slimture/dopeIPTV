@@ -79,9 +79,10 @@ jobs:
   # dopeiptv-wg (packaging/wireguard/, docs/design/remote-access.md 8.1):
   # wireguard-go in user space, built from source for every platform the
   # packages are made for, then put beside ffmpeg in each (the specs'
-  # _find_wireguard). Go itself is Ubuntu's golang-1.26 from its signed
-  # archive - nothing downloaded by address -, kept to that toolchain
-  # (GOTOOLCHAIN=local: go.mod's line never fetches another); the modules are
+  # _find_wireguard). Go itself is Go's own toolchain module from Google's
+  # module proxy, only the bytes packaging/build-inputs.json names by SHA-256
+  # (tools/build_inputs.py fetch go-toolchain-linux-amd64), kept to that
+  # toolchain (GOTOOLCHAIN=local: go.mod's line never fetches another); the modules are
   # the ones go.sum names, checked by go itself (-mod=readonly, go mod
   # verify). Pure Go, CGO off: one runner builds all six. A known
   # vulnerability the program reaches fails the job (govulncheck), and a
@@ -99,12 +100,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      - name: Go from Ubuntu's signed archive
+      - name: Go, pinned by its SHA-256 (packaging/build-inputs.json)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends golang-1.26-go
-          echo /usr/lib/go-1.26/bin >> "$GITHUB_PATH"
-          /usr/lib/go-1.26/bin/go version
+          set -euo pipefail
+          python3 tools/build_inputs.py fetch go-toolchain-linux-amd64 "$RUNNER_TEMP/go.zip"
+          unzip -q "$RUNNER_TEMP/go.zip" -d "$RUNNER_TEMP/go"
+          GOROOT_DIR="$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64"
+          echo "$GOROOT_DIR/bin" >> "$GITHUB_PATH"
+          "$GOROOT_DIR/bin/go" version
       - name: Its modules as go.sum names them, its own tests
         working-directory: packaging/wireguard
         run: |
@@ -114,8 +117,8 @@ jobs:
       - name: govulncheck on what it is built of
         # The vulnerability database's known flaws (vuln.go.dev) in what the
         # program calls, for each system it is built for: one in a module
-        # go.sum pins fails the job; one in Go itself is a warning, since
-        # Ubuntu's Go takes fixes into the version it names
+        # go.sum pins fails the job; one in Go itself is a warning, taken by
+        # moving the pin to the next Go release once it is two weeks old
         # (tools/vuln_gate.py). govulncheck at a version of its own, its
         # module checked against Go's checksum database by go install.
         working-directory: packaging/wireguard

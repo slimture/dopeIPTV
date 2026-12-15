@@ -1335,11 +1335,11 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   the tunnel, never this computer -, and still with its token or its
   login. What crosses the tunnel is WireGuard's to keep private; at home
   the plain http stays as before.
-- **Built with Ubuntu's Go, not one pinned by its hash yet.** release.yml
-  builds `dopeiptv-wg` from source with Ubuntu's `golang-1.26-go` from its
-  signed archive (never a toolchain go.mod's line would fetch) and the
-  modules go.sum names; a pin of the toolchain by SHA-256, as the media
-  libraries have, is still to come. Beside ffmpeg in each package, it is -
+- **Built with a Go pinned by its hash.** release.yml builds `dopeiptv-wg`
+  from source with Go 1.27.4 - Go's own toolchain module from Google's
+  module proxy, only the bytes `packaging/build-inputs.json` names by
+  SHA-256, as the media libraries are (never a toolchain go.mod's line
+  would fetch) - and the modules go.sum names. Beside ffmpeg in each package, it is -
   like ffmpeg - outside the build manifest, which lists the package's own
   files: the release's signed checksums and, on macOS, the app's signature
   cover it. The Flatpak builds it from the same source in its own build,

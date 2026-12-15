@@ -272,17 +272,25 @@ def test_a_port_picked_just_now_that_is_taken_gives_way_and_a_kept_one_stays(ser
 
 def test_every_package_ships_the_program_the_release_builds():
     """release.yml's wireguard job builds dopeiptv-wg from packaging/
-    wireguard for each platform with Ubuntu's Go - never a toolchain fetched
-    by go.mod's line, the modules go.sum names - and each package job puts
+    wireguard for each platform with the Go build-inputs.json pins by SHA-256 -
+    never a toolchain fetched by go.mod's line, the modules go.sum names - and
+    each package job puts
     its own beside ffmpeg, where program() looks."""
     root = Path(__file__).resolve().parent.parent
     flow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
     job = flow[flow.index("\n  wireguard:\n"):flow.index("\n  python-dist:\n")]
-    for want in ("golang-1.26-go", "GOTOOLCHAIN: local", "-mod=readonly",
+    for want in ("tools/build_inputs.py fetch go-toolchain-linux-amd64",
+                 "toolchain@v0.0.1-go1.27.4.linux-amd64", "GOTOOLCHAIN: local", "-mod=readonly",
                  "go mod verify", "go test ./...", "CGO_ENABLED: \"0\"",
                  "govulncheck@v1.", "tools/vuln_gate.py", "name: dopeiptv-wg"):
         assert want in job, want
     # A failed wireguard job never stops a package: it is built without it.
+    assert "golang-1.2" not in job and "apt-get" not in job
+    pins = json.loads((root / "packaging/build-inputs.json").read_text(encoding="utf-8"))
+    go = pins["inputs"]["go-toolchain-linux-amd64"]
+    assert go["sources"][0]["url"].startswith("https://proxy.golang.org/golang.org/toolchain/@v/")
+    assert "go1.27.4.linux-amd64.zip" in go["sources"][0]["url"]
+    assert len(go["sha256"]) == 64
     assert flow.count("this package offers no WireGuard") == 3
     for t in ("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64",
               "windows/amd64", "windows/arm64"):
