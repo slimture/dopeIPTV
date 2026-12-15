@@ -251,14 +251,15 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .srv .srv-list h3 { margin: 0; font-family: var(--display); font-size: 1.06rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
 .srv .srv-list p { margin: 4px 0 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
 .srv .srv-more { margin: 30px 0 0; font-weight: 600; }
-.srv .srv-more a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
-.srv .srv-more a:hover { text-decoration: underline; }
-.srv .srv-more .arr { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+.feat .srv-more { margin: 12px 0 0; font-weight: 600; }
+:is(.srv, .feat) .srv-more a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+:is(.srv, .feat) .srv-more a:hover { text-decoration: underline; }
+:is(.srv, .feat) .srv-more .arr { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
   transition: transform .2s ease; }
-.srv .srv-more a:hover .arr { transform: translateX(3px); }
-[dir="rtl"] .srv .srv-more .arr { transform: scaleX(-1); }
-[dir="rtl"] .srv .srv-more a:hover .arr { transform: scaleX(-1) translateX(3px); }
-@media (prefers-reduced-motion: reduce) { .srv .srv-more .arr { transition: none; } }
+:is(.srv, .feat) .srv-more a:hover .arr { transform: translateX(3px); }
+[dir="rtl"] :is(.srv, .feat) .srv-more .arr { transform: scaleX(-1); }
+[dir="rtl"] :is(.srv, .feat) .srv-more a:hover .arr { transform: scaleX(-1) translateX(3px); }
+@media (prefers-reduced-motion: reduce) { :is(.srv, .feat) .srv-more .arr { transition: none; } }
 .srv .srv-art svg { display: block; width: 100%; height: auto; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .srv .srv-art .house { stroke: var(--line-2); stroke-width: 2; }
 .srv .srv-art .links path { stroke: var(--accent); stroke-width: 2.5; }

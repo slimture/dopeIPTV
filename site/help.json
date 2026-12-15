@@ -44,7 +44,7 @@
                "cast-outside"]},
     {"k": "server", "title": "help_server_title", "features": "cast",
      "icon": "<path d=\"M4 11.5 12 5l8 6.5\"/><path d=\"M6.5 10v9.5h11V10\"/><path d=\"M10 19.5v-4.5h4v4.5\"/>",
-     "items": ["more-server", "server-files", "server-iptv", "server-media", "more-away",
+     "items": ["more-server", "server-apple", "server-files", "server-iptv", "server-media", "more-away",
                "server-safe", "more-headless"]},
     {"k": "library", "title": "fl_g_library", "features": "library",
      "icon": "<path d=\"M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z\"/>",
@@ -68,7 +68,8 @@
                "about-heart", "tech-built"]}
   ],
   "related": {
-    "more-server": ["more-away", "more-headless", "nerd-api"],
+    "more-server": ["server-apple", "more-away", "more-headless"],
+    "server-apple": ["more-server", "more-away"],
     "more-away": ["more-server", "watch-phone"],
     "server-files": ["more-server", "local-add"],
     "server-iptv": ["more-server", "more-away"],
