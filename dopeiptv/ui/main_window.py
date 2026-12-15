@@ -137,6 +137,7 @@ from .mw_sidebar import _SidebarMixin
 from .mw_sort import _SortMixin
 from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
+from .mw_crash_note import _CrashNoteMixin
 from .mw_subtitles import _SubtitlesMixin
 from .mw_whisper import _WhisperMixin
 from .mw_updates import _UpdatesMixin
@@ -214,6 +215,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
                  _TvLibraryMixin, _SideMusicMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
+                 _CrashNoteMixin,
                  _BuildMixin,
                  QMainWindow):
     """Primary application window with sidebar, channel list, and detail panel."""
@@ -548,6 +550,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Hardware decoding suggested once where the processor does not
         # keep up (mw_hwdec_hint).
         self._hwdec_hint_arm()
+        # What plays, in the file a crash outside Python is told from
+        # (mw_crash_note).
+        self._crash_note_arm()
         # An export of .strm files the app was closed during carried on
         # (mw_strm).
         self._strm_resume_arm()
@@ -4394,6 +4399,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Tear down any multiview cells (each owns its own mpv render context).
         self._close_multiview_if_active()
         clock = _CloseClock()
+        # A crash from here on is told as one in the teardown (mw_crash_note).
+        self._crash_note_closing()
         # All persistence must land BEFORE we skip the interpreter
         # teardown below. Layout, resume position, TMDB cache flush,
         # recording state, mpv teardown, cast disconnect - each of

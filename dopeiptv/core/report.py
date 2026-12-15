@@ -3,7 +3,9 @@ in them that identifies a stream or a person.
 
 What goes in: the app's and the system's versions, what happened (a
 Python traceback, or what the native crash handler wrote when the app
-went down last time), the last log lines, and the person's own words.
+went down last time - with, before it, what played then in technical
+words: core/crash_note.py, ``note_playing``), the last log lines, and the
+person's own words.
 What is taken out before they see it: every address (a URL keeps only its
 scheme), IP and MAC addresses, e-mail addresses, logins and tokens in
 key=value form, the home folder and the account name in paths, and every
@@ -241,6 +243,10 @@ def system_lines() -> list[str]:
     lines.append(video_mode.line())
     if host_libs.line():
         lines.append(host_libs.line())
+    from .hwdec import gpu_line
+    graphics = gpu_line()
+    if graphics:
+        lines.append(graphics)
     return lines
 
 
@@ -734,5 +740,40 @@ def take_last_crash(folder: str) -> str:
 def open_crash_file(folder: str) -> Any:
     """The file the native crash handler writes to this run (kept open),
     this user's alone (0600 in a 0700 folder): what was on the stack."""
+    global _crash_fh
     private_folder(folder)
-    return open_private(crash_path(folder), "w", encoding="utf-8")
+    _crash_fh = open_private(crash_path(folder), "w", encoding="utf-8")
+    return _crash_fh
+
+
+#: The crash file this run, while it is open (open_crash_file): None from a
+#: terminal, where the handler writes to it.
+_crash_fh: Any = None
+#: What the note in it starts with, and the most it holds.
+NOTE_HEAD = "What played when it went down (no name, no address):"
+NOTE_LINES = 8
+NOTE_LINE_MAX = 200
+
+
+def note_playing(lines: Iterable[str]) -> bool:
+    """The crash file's note of what plays - *lines*, core/crash_note's
+    technical words - written in place of the one before it; none empties
+    it. The handler writes after it, so a crash at the next start carries
+    it before what was on the stack; a run that ends well leaves only the
+    note, which take_last_crash reads as no crash and empties. Whether it
+    was written (no crash file from a terminal)."""
+    fh = _crash_fh
+    if fh is None:
+        return False
+    kept = ["".join(c for c in str(ln) if c.isprintable())[:NOTE_LINE_MAX]
+            for ln in lines][:NOTE_LINES]
+    text = "".join(f"  {ln}\n" for ln in kept if ln.strip())
+    try:
+        fh.seek(0)
+        fh.truncate()
+        if text:
+            fh.write(f"{NOTE_HEAD}\n{text}\n")
+        fh.flush()
+        return True
+    except (OSError, ValueError):
+        return False

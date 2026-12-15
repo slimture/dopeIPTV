@@ -264,6 +264,7 @@ files = [
     "dopeiptv/core/manifest_pick.py",
     "dopeiptv/core/decrypt_here.py",
     "dopeiptv/core/key_check.py",
+    "dopeiptv/core/crash_note.py",
     "dopeiptv/core/media_check.py",
     "dopeiptv/providers/demo.py",
     "dopeiptv/providers/demo_streams.py",

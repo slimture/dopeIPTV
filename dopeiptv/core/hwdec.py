@@ -35,6 +35,11 @@ processor that does not keep up with what plays (``Struggle``: frames
 dropped while the app keeps a core or more busy, both for half a minute) -
 ui/mw_hwdec_hint.py suggests hardware decoding then, once
 (``suggest_wanted``, ``SUGGESTED_KEY``).
+
+Which graphics drivers this computer has, for an error report
+(``gpu_drivers``, ``gpu_line``: each render node's kernel driver - amdgpu,
+i915, xe, nvidia... - read from sysfs alone, nothing opened): a crash in a
+driver's thread is told by the report that names it.
 """
 from __future__ import annotations
 
@@ -159,6 +164,43 @@ def egl_render_node(lib: Any = None) -> str | None:
     except Exception as e:      # noqa: BLE001 - only a hint for which GPU
         log.debug("hwdec: EGL named no render node: %s", e)
         return None
+
+
+#: Where Linux lists each DRM device, and the most render nodes a report
+#: names.
+SYS_DRM = "/sys/class/drm"
+DRIVERS_MAX = 8
+_RENDER_NAME = re.compile(r"renderD\d{1,4}")
+_DRIVER_NAME = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+
+
+def gpu_drivers(root: str = SYS_DRM) -> list[tuple[str, str]]:
+    """This computer's render nodes with their kernel drivers, in order:
+    [("renderD128", "amdgpu"), ...] - each node's ``device/driver`` link in
+    sysfs, nothing opened; a name that is no plain word left out, [] where
+    sysfs says nothing (off Linux, a sandbox without it)."""
+    try:
+        names = [n for n in os.listdir(root) if _RENDER_NAME.fullmatch(n)]
+    except OSError:
+        return []
+    out = []
+    for name in sorted(names, key=lambda n: int(n[7:]))[:DRIVERS_MAX]:
+        try:
+            driver = os.path.basename(os.readlink(os.path.join(root, name, "device", "driver")))
+        except OSError:
+            continue
+        if _DRIVER_NAME.fullmatch(driver):
+            out.append((name, driver))
+    return out
+
+
+def gpu_line(found: list[tuple[str, str]] | None = None) -> str:
+    """The report's line: "Graphics: amdgpu (renderD128)", or "" where
+    none is known."""
+    found = gpu_drivers() if found is None else found
+    if not found:
+        return ""
+    return "Graphics: " + ", ".join(f"{driver} ({name})" for name, driver in found)
 
 
 def render_nodes(first: str | None = None,

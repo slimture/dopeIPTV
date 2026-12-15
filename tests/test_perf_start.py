@@ -59,12 +59,14 @@ TOTAL_S = 1.8
 #: the home server's music and who one is there came (media/transport,
 #: media/song_controls, media/song_queue, media/origin_pill, ui/mw_music_lists
 #: with core/music_lists, ui/mw_music_server, ui/mw_music_viewer,
-#: ui/mw_home_controls, ui/mw_home_activity), so a little room over that; the
+#: ui/mw_home_controls, ui/mw_home_activity), 406 once the crash file's note
+#: of what plays came (ui/mw_crash_note; its words, core/crash_note, are read
+#: at its first look, off the start), so a little room over that; the
 #: whole count above is what keeps a library chain out - 645, as Python 3.14
 #: and 3.15 import more of their own than 3.12 and 3.13 (616 in all on 3.13
 #: and 632 on 3.15 with those 395).
 MODULES = 645
-OWN_MODULES = 405
+OWN_MODULES = 410
 
 _CHILD = r"""
 import os, sys, time

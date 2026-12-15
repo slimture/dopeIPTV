@@ -2524,6 +2524,12 @@ is not made at all (`core/memory_safe.py`):
   guide, while viewing privately is a file kept in Recordings with its
   name: asked first, Cancel the default - on the phone and in TV mode as
   their own question (`_rec_private_ok`).
+- **The crash file.** While something plays, the file a crash outside
+  Python is told from at the next start (0600 in a 0700 folder) holds a
+  few technical words of it - its kind, how it comes to the player, its
+  formats and decoding - never its name or address (`core/crash_note.py`,
+  `ui/mw_crash_note.py`); while what plays is private it holds none, and
+  the next start empties it.
 - **A crash.** What a run that ended without tidying left in memory is
   swept at the next start (`memory_safe.sweep`: entries named by their
   process, only one that has ended); a reboot empties it anyway.
