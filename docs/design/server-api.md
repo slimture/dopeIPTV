@@ -298,7 +298,9 @@ synced: sync denies `nerd_`; never in a backup):
 - `name`: what the device said, as the person may change it; at most 64
   characters, control characters removed, always shown as plain text.
 - `kind`: `desktop`, `phone`, `tablet`, `apple-tv`, `android-tv`, `web`,
-  `cli`, `xtream`, `metrics`, `other`.
+  `cli`, `xtream`, `metrics`, `browser`, `other`. `browser` is only ever
+  made by the web player's own pairing (22.2): a device that names it
+  pairing over the API is kept as `other`.
 - `seen`: the **day** it last asked, nothing finer, and no address.
 
 ### 6.2 The token
@@ -977,7 +979,8 @@ looked at. (`logo` is `null` when there is none.)
  "open": "off", "open_hosts": [],
  "sources": [{"id": "a1b2c3d4", "name": "Example", "kind": "xtream",
               "served": true, "categories": null}],
- "metrics": false, "xtream": false, "vpn_networks": ["100.64.0.0/10"]}
+ "metrics": false, "xtream": false, "web": false,
+ "vpn_networks": ["100.64.0.0/10"]}
 ```
 
 `PATCH` takes the same fields, each checked as the page's `changes_from_page`
@@ -1960,10 +1963,9 @@ ghcr.io/slimture/dopeiptv:nightly --demo`) serves the app's demo channels
 (free test streams, logos drawn by the app, a guide made for them) with
 every part of this API, pairing as on any server, from a throwaway folder
 of its own (`core/demo_folder.py`; `docs/DOCKER.md`). The **web player** in
-the server is open question 8: in a browser, a self-made certificate brings
-a warning the person must accept, which proves nothing to them; plain http
-with the phone remote's signed requests protects the controls but not the
-picture.
+the server is built (section 22): plain http with the phone remote's signed
+requests, which protect the controls but not the picture - a self-made
+certificate's warning in a browser proves nothing to the person.
 
 ### 13.4 Running the demo server on a Mac
 
@@ -2838,6 +2840,8 @@ The maintainer's answers to the questions this proposal left open:
 8. **The web player** comes first over plain http on the home network with
    the phone remote's signed requests and short sessions, written down as a
    limit (a browser cannot pin a key); HLS for the browsers.
+   *Built:* section 22 - at home and through WireGuard, a browser paired
+   with the code as a device is.
 9. **A backup** leaves the server's key and its devices out; every device
    pairs again after a move.
 10. **Watched marks and resume points** are each profile's, as in the app.
@@ -3468,3 +3472,164 @@ rows a request (`size`, `*Count`; `offset`, `*Offset`).
   key registered with the mask); a song's start is logged without its
   title. Plain http as the rest of 3675: whoever reads the home network's
   traffic reads the key and the songs (docs/SECURITY.md).
+
+## 22. The web player (built)
+
+The home server watched in a web browser, at `/web/` on server mode's own
+port (3675) - issue #28, decision 8. *Built:* `services/web_player.py` (the
+door, pairing, the signed requests, the pictures), `services/web_play.py`
+(what a browser plays), `services/web_lists.py` (what it lists),
+`core/web_page.py` with `core/web_page_js.py` and `core/web_page_hls.py`
+(the page).
+
+### 22.1 Who reaches it
+
+- Off until the person turns it on: one switch, *Web player*, among the
+  server's outputs (`nerd_server_web`; the server's page, Nerd's server
+  card, the app's server window, `PATCH /api/v1/settings` `"web"`), and only
+  while server mode runs. Off, `/web/` is a 404. The paired API (section 8)
+  must be on: its devices and pairing are the web player's (503 without it).
+- This computer's own networks and Nerd's other networks
+  (`home_net.LocalNetworks`, as the tuner's), and a device through
+  WireGuard's door (`wg_keeper`, `home_gate.from_away`) - never the
+  internet, whatever the settings say for the tuner (403).
+- The Host it came under a home name or an address, never a rebinding
+  page's public name; a web page of another site refused (Fetch Metadata,
+  an Origin not the server's own) - both 403, before anything is counted.
+- `home_gate.front`'s budgets: the page's requests, the media and pictures,
+  and pairing each a bucket per address and one for every address together
+  (`RATE`, `MEDIA_RATE`, `PAIR_RATE`; 429); the lock-out after wrong tries is
+  the one the server's other doors share - a wrong pairing proof, a wrong
+  signature, a wrong play key or a signed picture address that is wrong in
+  time each count as a wrong token, never this computer's.
+
+### 22.2 Pairing a browser
+
+A browser is a paired device, made with the same live code a device would
+use (7.1) - typed on the page, which the person opens from the link shown
+beside the code where devices are added. The page asks `GET
+/web/api/hello` (the server's name, `sid`, the rounds; nothing secret) and
+works out the keys as a device does (7.2: PBKDF2-HMAC-SHA256 and HKDF, in
+plain script - a browser's own crypto is there only over https). A browser
+has no certificate to bind to, so `F` is a label of its own:
+
+```text
+F_WEB  = SHA-256("dopeIPTV web player v1")
+p_d    = HMAC-SHA256(k_device, "pair-request" || F_WEB || sid || n_d || SHA-256(canonical(device)))
+p_s    = HMAC-SHA256(k_server, "pair-answer" || F_WEB || sid || n_d || n_s || device_id)
+K_web  = HMAC-SHA256(k_server, "web-key" || sid || n_d || n_s)
+```
+
+`POST /web/api/pair` takes `{"nonce", "device", "proof"}` as 7.2's body and
+answers `{"device_id", "kids", "nonce", "proof", "server"}`; the page checks
+`p_s` before it keeps anything. `K_web` never crosses the network: both
+sides derive it once the proofs checked out, the browser keeps it (64 hex
+digits) in its localStorage, the server in the device's `token_sha256`.
+A proof made over `F_WEB` is no proof over a certificate's `F` and the
+reverse, so neither way's pairing opens the other.
+
+The device is kind `browser` with scope `watch` alone, whatever the code
+offered; a kids device of the code's kids profile as any other. Web pairing
+never turns reach from away on, and the API cannot make a browser (a device
+naming the kind is kept as `other`); a browser cannot be given `control`.
+Browsers are listed and removed where the server's devices are: removed,
+its next request - a list, a picture, a segment - is refused and its plays
+end. The page's *Forget this browser* removes its own device.
+
+### 22.3 Signed requests
+
+Every request under `/web/api/` but `hello` and `pair` is signed as the
+phone remote's are (`core/phone_remote.check_signed`): HMAC-SHA256 under
+`K_web` of the method, the address as sent, the time, a nonce and the body,
+in `X-Remote-Time`, `X-Remote-Nonce` and `X-Remote-Sign`, the device in
+`X-Remote-Device`; within the signing window (60 s), each nonce once. A
+401 says the server's clock in `X-Remote-Now`, and the page sets its own
+by it. A picture (an `<img>` sends no header) is reached at
+`/web/pic/<device>/<the API's picture route>?x=<until>&s=<signature>`,
+signed until a quarter of an hour on.
+
+| Route | What it answers |
+|---|---|
+| `GET /web/` | the page (22.5) |
+| `GET /web/api/hello`, `POST /web/api/pair` | 22.2, unsigned |
+| `GET /web/api/info` | the server's name, the device, the sections it may see |
+| `GET /web/api/channels`, `now` | the device's lineup a page at a time, what is on (a kids device its kids profile's) |
+| `GET /web/api/sources`, `films`, `series`, `films/<source>/<id>`, `series/<source>/<id>` | the served sources' films and series (9.5) |
+| `GET /web/api/files`, `files/item/<id>`, `files/series/<id>` | the shared folders (19; a kids device the folders for kids) |
+| `GET /web/api/recordings` | the recordings (never a kids device's) |
+| `GET /web/api/viewers`, `POST /web/api/viewer` | who is watching (9.6) |
+| `POST /web/api/play`, `keep`, `stop` | a play begun, kept, ended (22.4) |
+| `POST /web/api/forget` | the browser's own device removed |
+| `GET /web/pic/<device>/…` | a logo, a poster, a file's picture, signed |
+| `GET /web/media/<play>/<key>/<name>` | a play's file, playlist or segment |
+
+Every answer is made by the paths the paired devices' are, so a browser
+sees what any device of its kind and profile sees; every picture's API
+address in it is turned into the web player's own. Music is left out on
+purpose: the page is for watching.
+
+### 22.4 Playing
+
+Nothing here opens a connection to a provider of its own:
+
+- **A live channel**: a session of `server_sessions` (9.1), the restream's
+  one connection shared with whoever watches it; read by the server and
+  handed to ffmpeg on its input (`pipe:0` alone, `-protocol_whitelist
+  pipe`: no address in its arguments), which makes a live HLS of it - fMP4
+  segments of 4 s, a sliding list of 6, and a `master.m3u8` naming the
+  codecs. The channel's PMT says what it holds: H.264 copied, any other
+  picture made H.264, the sound made AAC.
+- **A provider's film or episode**: a file session as any device's (9.5).
+  An MP4 or M4V is handed as it is (the browser asks for ranges); anything
+  else is read the same way into ffmpeg - what it holds told from its first
+  4 MB - and made HLS from its start.
+- **A shared file or a recording**: `server_transcode`'s plays (19.3) for
+  what every browser plays (`mp4`, `h264`, `aac`).
+
+A play is reached at `/web/media/<play>/<key>/<name>`: an 80-bit id and a
+128-bit key of its own, compared in constant time, never logged, gone
+`IDLE_S` (120 s) after its last read and with the device's next play; never
+the browser's key in an address (a `<video>` sends no header). Each read
+asks again whether the device is still paired and may still see what it
+plays. `keep`, every quarter of a minute while the player is open, renews
+it and tells where a title got to (`server_continue`, for the profile the
+device watches as - none chosen, nothing kept); a title that profile got
+into offers Continue from there or From the start. Media reads are counted as the device's traffic (`web`).
+
+The page plays HLS natively where the browser says it can (Safari), else
+through its own Media Source Extensions player for the server's fMP4 HLS
+(`isTypeSupported` with the CODECS ffmpeg writes; a library file's from its
+init segment), else says plainly that this browser cannot play it. A native
+player that fails before its first picture falls back to the MSE one.
+
+Measured (ffmpeg 6.1.1, a generated 1280x720 stream at 4 Mb/s, 1 s
+keyframes, fed in real time): the first live playlist after about 5.0 s
+copying H.264, 5.6 s making MPEG-2 into H.264; the master says
+`CODECS="avc1.64001f,mp4a.40.2"`. In Chromium a live MPEG-2 channel showed
+its first picture after about 6 s through the MSE player.
+
+### 22.5 The page
+
+One answer: HTML, CSS and script, nothing from anywhere else, with a
+Content-Security-Policy of its own script's and style's hashes, pictures and
+requests to itself and media from itself and `blob:`. The app's dark and
+light palettes (#rrggbb only), the words in the browser's language where
+the app speaks it, mirrored right to left, fluid from a phone to a TV,
+usable from the keyboard (Tab, Enter, Escape back). A calm top row - Live
+TV, Movies, Series, My files, Recordings, each only when the device may see
+it and the server has it -, a list or a grid of posters, a filter, and the
+browser's own `<video controls>`.
+
+### 22.6 What it does not protect
+
+- Plain http: someone who reads the home network's traffic sees what plays
+  and the lists, and could play a play's segments while it lasts; they
+  cannot sign a request or make a pairing of their own (the code never
+  crosses the network, nor `K_web`). A self-made certificate would bring a
+  browser's warning that proves nothing to the person (13.3).
+- The browser's key is in its localStorage, readable by anything that runs
+  in the page's origin - only the page's own script runs there (its CSP) -
+  and by whoever has the browser's profile.
+- The server keeps the key itself (`token_sha256` holds it, not a hash):
+  whoever reads the server's device store can sign as that browser - which
+  opens the web player alone, `watch` alone.

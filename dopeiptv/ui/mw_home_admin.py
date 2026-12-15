@@ -17,8 +17,8 @@ put back where the server refused.
 shown, sent with Save - only what changed (server_admin.changes), each
 source by whether it is served, so the server keeps each one's own
 categories. Before a save that opens the tuner to more devices without its
-token, or turns channels for adults, the Xtream output or /metrics on, the
-person is asked first, each on its own (No the default); what the server
+token, or turns channels for adults, the Xtream output, the web player
+(services/web_player.py) or /metrics on, the person is asked first, each on its own (No the default); what the server
 says back of each is shown as plain text, in the app's words
 (server_admin.warning_words). A port the server refuses - the API's own,
 another of the app's servers', one in use there - is said as such
@@ -156,6 +156,9 @@ class AdminCards:
         self.xtream = ToggleSwitch(False)
         self.xtream.setAccessibleName(tr("srv_xtream"))
         self.xtream_row = c.row(tr("srv_xtream"), self.xtream, tr("srv_xtream_hint"))
+        self.web = ToggleSwitch(False)
+        self.web.setAccessibleName(tr("srv_web"))
+        self.web_row = c.row(tr("srv_web"), self.web, tr("srv_web_hint"))
         self.metrics = ToggleSwitch(False)
         self.metrics.setAccessibleName(tr("srv_metrics"))
         self.metrics_row = c.row(tr("srv_metrics"), self.metrics, tr("srv_metrics_hint"))
@@ -177,13 +180,17 @@ class AdminCards:
         self.save_row = c.layout_row(hbox(self.save_btn, self.save_says))
         self.save_btn.clicked.connect(self.do_save)
         self.rows = (self.tuners_row, self.port_row, self.adult_row, self.open_row,
-                     self.hosts_row, self.xtream_row, self.metrics_row, self.before_row,
-                     self.after_row, self.sources_row, self.facts_row, self.save_row)
+                     self.hosts_row, self.xtream_row, self.web_row, self.metrics_row,
+                     self.before_row, self.after_row, self.sources_row, self.facts_row,
+                     self.save_row)
         c.shown_if(self.says_row, self._is_admin)
         for row in self.rows:
             c.shown_if(row, lambda: self._is_admin() and self.now is not None)
         c.shown_if(self.hosts_row, lambda: self._is_admin() and self.now is not None
                    and self.open_box.currentData() == "devices")
+        # A server from before the web player has no row of it.
+        c.shown_if(self.web_row, lambda: self._is_admin() and self.now is not None
+                   and "web" in self.now.rows)
         self.open_box.currentIndexChanged.connect(lambda _i: c.refresh())
 
         # -- Send the sync code…
@@ -395,6 +402,7 @@ class AdminCards:
         self.open_box.setCurrentIndex(max(0, i))
         self.hosts.setText(", ".join(v("open_hosts", ())))
         self.xtream.setChecked(v("xtream", False) is True)
+        self.web.setChecked(v("web", False) is True)
         self.metrics.setChecked(v("metrics", False) is True)
         self.before.setValue(int(v("padding_before", 0)))
         self.after.setValue(int(v("padding_after", 0)))
@@ -432,7 +440,7 @@ class AdminCards:
         out: dict[str, Any] = {
             "tuners": self.tuners.value(), "port": self.port.value(),
             "adult": self.adult.isChecked(), "open": str(self.open_box.currentData() or "off"),
-            "open_hosts": hosts, "xtream": self.xtream.isChecked(),
+            "open_hosts": hosts, "xtream": self.xtream.isChecked(), "web": self.web.isChecked(),
             "metrics": self.metrics.isChecked(), "padding_before": self.before.value(),
             "padding_after": self.after.value(),
             "sources": {sid: chip.isChecked()

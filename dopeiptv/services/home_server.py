@@ -136,8 +136,13 @@ OPEN_HOSTS_MAX = 32
 #: credential of its own the admin makes: off unless turned on.
 K_METRICS = "nerd_server_metrics"
 K_XTREAM = "nerd_server_xtream"
+#: The web player at /web/ (services/web_player.py): off until turned on.
+K_WEB = "nerd_server_web"
 #: The logins the page lists, makes and revokes: made, not paired.
 LOGIN_KINDS = ("xtream", "metrics", "subsonic")
+#: What the page lists and revokes besides: the logins, and the web browsers
+#: paired with the web player (made only by a pairing code).
+LISTED_KINDS = LOGIN_KINDS + ("browser",)
 #: The name devices know the server by (hdhr.own_name): set by its admin on
 #: the page in a browser alone, "" the default - FRIENDLY_NAME. Never the
 #: computer's own name. Kept in a backup, never synced (sync's ``nerd_``).
@@ -383,6 +388,8 @@ class Config:
     #: /metrics (K_METRICS) and the Xtream output (K_XTREAM): off.
     metrics: bool = False
     xtream: bool = False
+    #: The web player (K_WEB): off.
+    web: bool = False
     #: What devices call the server (K_NAME, hdhr.own_name).
     name: str = hdhr.FRIENDLY_NAME
     #: The shared folders as a DLNA media server too (server_dlna.K_DLNA:
@@ -603,6 +610,7 @@ def read_config(settings: Any) -> Config:
                   open_hosts=tuple(parse_open_hosts(settings.value(K_OPEN_HOSTS, ""))[0]),
                   metrics=read_flag(settings.value(K_METRICS, False)),
                   xtream=read_flag(settings.value(K_XTREAM, False)),
+                  web=read_flag(settings.value(K_WEB, False)),
                   name=hdhr.own_name(settings.value(K_NAME, "")),
                   dlna=dlna, dlna_uuid=server_dlna.uuid_of(settings) if dlna else "",
                   avoid=frozenset(avoided_ports(settings)))
@@ -650,7 +658,7 @@ def changes_from_page(body: dict, known: list[str], refused: Iterable[int] = (),
         if not isinstance(body.get("adult"), bool):
             raise ValueError('"adult" is true or false')
         out[K_ADULT] = "true" if body["adult"] else "false"
-    for name, key in (("metrics", K_METRICS), ("xtream", K_XTREAM)):
+    for name, key in (("metrics", K_METRICS), ("xtream", K_XTREAM), ("web", K_WEB)):
         if name in body:
             if not isinstance(body.get(name), bool):
                 raise ValueError(f'"{name}" is true or false')
@@ -1663,6 +1671,7 @@ class HomeServer:
         return {"port": self.port, "tuners": self.config.tuners, "auto_tuners": self.auto_tuners(),
                 "name": self.name, "adult": self.config.adult, "command": launch_command(),
                 "metrics": self.config.metrics, "xtream": self.config.xtream,
+                "web": self.config.web,
                 # How a source comes in from a terminal, said while there is none.
                 "add": {"pair": terminal_command("--pair"),
                         "restore": terminal_command("--restore")},
@@ -1966,6 +1975,13 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     from .server_xtream import serve as serve_xtream
                     serve_xtream(self, server, parts.path, method, parts.query, who)
                     return
+                from .web_player import wanted as wanted_by_web
+                if wanted_by_web(parts.path):
+                    # The web player: a browser paired with a code
+                    # (services/web_player.py).
+                    from .web_player import serve as serve_web
+                    serve_web(self, server, method, who)
+                    return
                 if path.startswith("/rest/"):
                     # Music apps with an API key of their own - the Subsonic
                     # API (services/server_subsonic.py).
@@ -2260,6 +2276,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 state.update(code=offer.code, left=offer.left(time.time()),
                              scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids,
                              away=offer.away, control="control" in offer.scopes)
+                if server.config.web:
+                    # The web player's own address: a browser pairs with the code too.
+                    state["web"] = server.for_others(self._base()) + "/web/"
                 # Its QR beside it (7.3), to the same page alone: it holds the code.
                 qr = api.pair_qr(offer)
                 if qr:
@@ -2304,7 +2323,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                  local=True)
                 if isinstance(body.get("revoke"), str):
                     gone = next((d for d in api.store.devices() if d.id == body["revoke"]
-                                 and d.kind in LOGIN_KINDS), None)
+                                 and d.kind in LISTED_KINDS), None)
                     if gone is None:
                         self._json(404, {"error": "no such login"})
                         return
@@ -2335,13 +2354,14 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     except sd.Full as e:
                         self._json(409, {"error": str(e)})
                         return
-            logins = [d.public() for d in api.store.devices() if d.kind in LOGIN_KINDS]
+            logins = [d.public() for d in api.store.devices() if d.kind in LISTED_KINDS]
             from .server_subsonic import shared
             state: dict[str, Any] = {"logins": logins, "music": shared(api),
                                      "profiles": [{"id": p.id, "name": p.name}
                                                   for p in api.kids_profiles()],
                                      "xtream": server.config.xtream,
                                      "metrics": server.config.metrics,
+                                     "web": server.config.web,
                                      "base": server.for_others(self._base()),
                                      "away": api.away_state()}
             if made is not None:

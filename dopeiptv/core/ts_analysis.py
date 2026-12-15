@@ -895,6 +895,12 @@ class Analyzer:
             return "not_ts"
         return "waiting"
 
+    def streams(self) -> tuple[tuple[str, str], ...]:
+        """What the PMTs read so far name, whether or not their packets came
+        yet: each elementary stream's (codec, kind), in PID order (the web
+        player's plan for a channel, services/web_play.py)."""
+        return tuple((e.codec, e.kind) for _pid, e in sorted(self._es.items()))
+
     def snapshot(self) -> Snapshot:
         state = self.state()
         sec = int(self.t)

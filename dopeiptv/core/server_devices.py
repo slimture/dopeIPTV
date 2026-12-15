@@ -62,6 +62,15 @@ and read without regard to case, a "-" or a space left out (``key_form``);
 only its SHA-256 kept, every key's compared in constant time
 (``DeviceStore.by_key``, core/home_gate.hashed_token).
 
+A fourth is paired from a web browser with the same code (the web player,
+services/web_player.py): a **browser** (kind ``browser``, scope ``watch``
+alone, a kids device as any other). It has no token: what its requests
+are signed with is derived on both sides from the pairing (core/server_pair
+``web_key``) and never crosses the network, so the server keeps it itself -
+in ``token_sha256``, as 64 hex digits (``DeviceStore.add_browser``) - and
+it opens nothing but the web player (``by_token`` takes only a ``dpt1_``
+token). Revoked, its next request is refused.
+
 The stored list is read as from outside (``parse_devices``: a settings file
 restored, edited by hand or planted): at most RAW_MAX characters, JSON held
 to core/safe_json's depth, every field checked - a device with any field
@@ -90,7 +99,9 @@ LADDER = ("watch", "record", "admin")
 #: Changing the server's own window's channel (services/server_host.py).
 CONTROL = "control"
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
-         "metrics", "subsonic", "other")
+         "metrics", "subsonic", "browser", "other")
+#: A web browser paired with the web player (services/web_player.py).
+BROWSER = "browser"
 TOKEN_PREFIX = "dpt1_"
 TOKEN_BYTES = 32
 _TOKEN = re.compile(r"dpt1_[A-Za-z0-9_-]{43}")
@@ -474,6 +485,8 @@ class DeviceStore:
         device names its kids *profile*. ValueError for no scope, or a kids
         device without a profile; Full when the server keeps MAX_DEVICES."""
         token = new_token()
+        if clean_kind(kind) == BROWSER:
+            kind = "other"      # a browser is paired by the web player alone (add_browser)
         return self._put(name, kind, scopes, kids, profile, token_hash(token)), token
 
     def add_metrics(self, name: Any) -> tuple[Device, str]:
@@ -507,6 +520,15 @@ class DeviceStore:
         dev = self._put(clean_name(name, "Music app"), "subsonic", ("subsonic",), False, "",
                         token_hash(key))
         return dev, shown(key)
+
+    def add_browser(self, name: Any, kids: bool, profile: str, key_hex: str) -> Device:
+        """A web browser paired with the web player: scope ``watch`` alone,
+        whatever the code offered; *key_hex* the key its requests are signed
+        with (core/server_pair.web_key, as 64 hex digits). Full as ``add``."""
+        if not _HASH.fullmatch(key_hex or ""):
+            raise ValueError("not a browser's key")
+        return self._put(clean_name(name, "Web browser"), BROWSER, ("watch",), kids, profile,
+                         key_hex)
 
     def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
              digest: str) -> Device:
@@ -550,7 +572,7 @@ class DeviceStore:
             for i, d in enumerate(have):
                 if d.id != did:
                     continue
-                if d.kids or not any(s in LADDER for s in d.scopes):
+                if d.kids or d.kind == BROWSER or not any(s in LADDER for s in d.scopes):
                     raise ValueError("only a device that watches, and is no child's, may")
                 rest = tuple(s for s in d.scopes if s != CONTROL)
                 have[i] = replace(d, scopes=clean_scopes([*rest, CONTROL]) if on else rest)

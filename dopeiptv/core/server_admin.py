@@ -240,7 +240,8 @@ def widens(now: ServerSettings, sent: dict[str, Any]) -> list[str]:
     """What of *sent* opens the server to more (``WIDER``): "open" (the
     tuner to more devices without its token), "adult" (channels for adults
     turned on), "xtream" (the Xtream output turned on), "metrics" (/metrics
-    turned on) - each a door core/backup.py keeps apart too."""
+    turned on), "web" (the web player turned on) - each a door core/backup.py
+    keeps apart too."""
     out = []
     mode = sent.get("open", now.value("open", "off"))
     hosts = tuple(sent.get("open_hosts", now.value("open_hosts", ())))
@@ -248,7 +249,7 @@ def widens(now: ServerSettings, sent: dict[str, Any]) -> list[str]:
     if _RANK.get(mode, 0) > _RANK.get(was, 0) or (
             mode == "devices" and was == "devices" and set(hosts) - set(was_hosts)):
         out.append("open")
-    for key in ("adult", "xtream", "metrics"):
+    for key in ("adult", "xtream", "metrics", "web"):
         if sent.get(key) is True and now.value(key) is not True:
             out.append(key)
     return out
@@ -267,6 +268,8 @@ def warning_words(w: Warn) -> tuple[str, dict[str, Any]]:
         return "hs_adm_xtream_on", {}
     if w.code == "metrics":
         return "hs_adm_metrics_on", {}
+    if w.code == "web":
+        return "hs_adm_web_on", {}
     return "hs_adm_adult_on", {}
 
 

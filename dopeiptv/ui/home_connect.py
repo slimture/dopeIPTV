@@ -116,6 +116,18 @@ def _fit(dialog: QDialog) -> None:
     fit_height(dialog)
 
 
+
+def web_address(api: Any) -> str:
+    """The web player's address on the home network (services/web_player.py),
+    "" while it is off. Asked off the window's thread."""
+    home = getattr(api, "home", None)
+    if home is None or not getattr(getattr(home, "config", None), "web", False):
+        return ""
+    from ..core.remote_api import lan_addresses
+    host = (lan_addresses() or ["127.0.0.1"])[0]
+    host = f"[{host}]" if ":" in host else host
+    return f"http://{host}:{int(home.port)}/web/"
+
 class _Window(QDialog):
     """The look the three windows share: a heading, the body, the buttons
     at the end."""
@@ -270,6 +282,10 @@ class PairDialog(_Window):
         qr_row.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignTop)
         qr_row.addWidget(self.qr_words, 1, Qt.AlignmentFlag.AlignVCenter)
         code_col.addLayout(qr_row)
+        # A web browser pairs with the same code where the web player is on.
+        self.web_line = _label("", 12, P["muted"])
+        self.web_line.setVisible(False)
+        code_col.addWidget(self.web_line)
         self.done_line = _label("", 14, P["ok"], bold=True)
         self.done_line.setVisible(False)
         code_col.addWidget(self.done_line)
@@ -346,17 +362,19 @@ class PairDialog(_Window):
         self.failed.setVisible(False)
         self._sync()
 
-        def work() -> tuple[Any, str | None]:
+        def work() -> tuple[Any, str | None, str]:
             offer = api.new_pairing(scopes, kids, BY, profile=profile, away=away)
-            return offer, api.pair_qr(offer)
+            return offer, api.pair_qr(offer), web_address(api)
         run_async(self._pool, work, self._made, lambda _m: self._fail())
 
     def _made(self, got: Any) -> None:
         if sip.isdeleted(self):
             return
         self._busy = False
-        offer, qr = got
+        offer, qr, web = got
         self._offer = offer
+        self.web_line.setText(tr("srv_pair_web", address=web) if web else "")
+        self.web_line.setVisible(bool(web))
         self.code.setText(str(offer.code))
         self.qr.set_text(qr or "", name=tr("srv_pair_title"))
         self.qr.setVisible(bool(qr))
@@ -417,6 +435,7 @@ class PairDialog(_Window):
         self.qr.set_text("", name="")
         self.qr.setVisible(False)
         self.qr_words.setVisible(False)
+        self.web_line.setVisible(False)
 
     def _end(self) -> None:
         self._end_code()

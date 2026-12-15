@@ -1163,15 +1163,7 @@ class ApiServer:
         ident = self.identity
         if ident is None:
             raise ApiError(503, "starting", "the server is starting")
-        said, offer = self.pairing.take(ident.pin, n_d, device, proof)
-        if said == sp.NONE:
-            raise ApiError(410, "pairing_expired", "no pairing code is live - make a new one")
-        if said == sp.WRONG or offer is None:
-            home_gate.wrong_token(self.limiter, who, headers, here=home_gate.this_computer(who),
-                                  said="server API: an address on the network kept trying "
-                                       "pairing proofs")
-            time.sleep(0.25)
-            raise ApiError(401, "pair_refused", "the proof did not check out")
+        offer = self._offer_taken(ident.pin, n_d, device, proof, who, headers, self.limiter)
         try:
             dev, token = self.store.add(device.get("name"), device.get("kind"), offer.scopes,
                                         offer.kids, offer.profile)
@@ -1188,6 +1180,50 @@ class ApiServer:
         return 201, {"device_id": dev.id, "token": token, "scopes": list(dev.scopes),
                      "kids": dev.kids, "nonce": sp.b64(n_s), "proof": sp.b64(p_s),
                      "server": {"id": self.sid, "name": self.name}}
+
+    def _offer_taken(self, f: bytes, n_d: bytes, device: dict, proof: bytes, who: str,
+                     headers: Any, limiter: Any) -> sp.Offer:
+        """The live code's offer for a proof over *f* - the API's and the web
+        player's alike: 410 for no live code, 401 (counted towards *who*'s
+        lock-out, a quarter of a second's wait) for a wrong proof."""
+        said, offer = self.pairing.take(f, n_d, device, proof)
+        if said == sp.NONE:
+            raise ApiError(410, "pairing_expired", "no pairing code is live - make a new one")
+        if said == sp.WRONG or offer is None:
+            home_gate.wrong_token(limiter, who, headers, here=home_gate.this_computer(who),
+                                  said="server API: an address on the network kept trying "
+                                       "pairing proofs")
+            time.sleep(0.25)
+            raise ApiError(401, "pair_refused", "the proof did not check out")
+        return offer
+
+    def pair_web(self, body: dict[str, Any], who: str, headers: Any,
+                 limiter: Any = None) -> tuple[int, dict[str, Any]]:
+        """``POST /web/api/pair`` (services/web_player.py): a web browser's
+        proof over F_WEB with the same live code a device would use, its
+        device made - kind ``browser``, ``watch`` alone whatever the code
+        offered, a kids device of the code's kids profile - with the key both
+        sides derive (core/server_pair.web_key): nothing secret in the
+        answer, which carries the server's proof. Never turns reach from
+        away on: a browser is let in at home and through WireGuard."""
+        try:
+            n_d, device, proof = sp.read_request(body)
+        except sp.PairError as e:
+            raise ApiError(400, "bad_request", str(e)) from e
+        offer = self._offer_taken(sp.F_WEB, n_d, device, proof, who, headers,
+                                  limiter if limiter is not None else self.limiter)
+        n_s = secrets.token_bytes(sp.NONCE_LEN)
+        key = sp.web_key(offer.k_server, self.pairing.sid, n_d, n_s).hex()
+        register_secrets(key)
+        try:
+            dev = self.store.add_browser(device.get("name"), offer.kids, offer.profile, key)
+        except (sd.Full, ValueError) as e:
+            raise ApiError(409, "conflict", str(e)) from e
+        p_s = sp.server_proof(offer.k_server, sp.F_WEB, self.pairing.sid, n_d, n_s, dev.id)
+        log.info("server: a web browser paired - %s%s", dev.name, " (kids)" if dev.kids else "")
+        self.events.publish("device.paired", {"device": _device_brief(dev)})
+        return 201, {"device_id": dev.id, "kids": dev.kids, "nonce": sp.b64(n_s),
+                     "proof": sp.b64(p_s), "server": {"id": self.sid, "name": self.name}}
 
     # -- what is served --------------------------------------------------------------------
     def lineup_for(self, dev: sd.Device) -> list[Any]:
@@ -1477,6 +1513,11 @@ class ApiServer:
                  "by itself" if by.id == did else f"by {by.name}")
         self.events.end_device(did, "revoked")
         server_sessions.sessions_of(self).end_device(did, "its device was revoked")
+        plays = getattr(self, "library_plays", None)
+        if plays is not None:
+            for play in plays.all():
+                if play.device_id == did:
+                    plays.end(play)     # its HLS too, at once (a browser's live channel)
         self.events.publish("device.revoked", {"device": _device_brief(gone)})
 
     def set_control(self, did: str, on: bool, by: sd.Device) -> sd.Device:
