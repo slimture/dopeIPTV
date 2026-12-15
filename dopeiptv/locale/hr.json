@@ -4073,6 +4073,7 @@
   "srv_router_none": "Nijedan usmjerivač nije odgovorio. Uključi UPnP ili PCP na usmjerivaču ili ondje ručno proslijedi port.",
   "srv_router_refused": "Usmjerivač je odbio. Dopusti ovom računalu otvaranje portova u postavkama usmjerivača ili ondje ručno proslijedi port.",
   "srv_router_taken": "Usmjerivač već prosljeđuje port {port} na drugi uređaj. Odaberi gore drugi port usmjerivača ili ga oslobodi u usmjerivaču.",
+  "srv_router_moved": "Priključak {asked} već je bio proslijeđen drugom uređaju, pa usmjerivač umjesto njega prosljeđuje priključak {port} ovom računalu ({way}).",
   "srv_router_failed": "Usmjerivač nije otvorio port. Umjesto toga ondje ručno proslijedi port {port}.",
   "srv_run_cost": "Što to košta: svaki kanal koji neki uređaj gleda preko njega jedna je veza više prema tvom pružatelju, nikad više nego što tvoj račun dopušta (onaj koji ovo računalo samo reproducira dijeli se). A ovo računalo radi kao poslužitelj dok je uključeno i dok dopeIPTV radi: ulaze samo uređaji iz tvoje kućne mreže, i to samo s tokenom iz njegovih adresa.",
   "srv_run_open_hint": "Njegova stranica povezuje vaše druge uređaje i pokazuje tko što gleda.",

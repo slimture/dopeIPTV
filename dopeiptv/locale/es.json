@@ -4073,6 +4073,7 @@
   "srv_router_none": "Ningún router respondió. Activa UPnP o PCP en tu router o redirige allí el puerto a mano.",
   "srv_router_refused": "Tu router dijo que no. Permite a este ordenador abrir puertos en los ajustes del router o redirige allí el puerto a mano.",
   "srv_router_taken": "Tu router ya redirige el puerto {port} a otro dispositivo. Elige otro puerto del router arriba o libéralo en el router.",
+  "srv_router_moved": "El puerto {asked} ya estaba redirigido a otro dispositivo, así que tu router redirige el puerto {port} a este ordenador ({way}).",
   "srv_router_failed": "Tu router no abrió el puerto. Redirige el puerto {port} a mano en su lugar.",
   "srv_run_cost": "Lo que cuesta: cada canal que un dispositivo ve a través de él es una conexión más con tu proveedor, nunca más de las que permite tu cuenta (uno que este ordenador reproduce él mismo se comparte). Y este ordenador funciona como servidor mientras está encendido y dopeIPTV se ejecuta: solo entran los dispositivos de tu red doméstica, y solo con el token de sus direcciones.",
   "srv_run_open_hint": "Su página conecta tus otros dispositivos y muestra quién ve qué.",

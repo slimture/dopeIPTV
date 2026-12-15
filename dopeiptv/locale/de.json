@@ -4073,6 +4073,7 @@
   "srv_router_none": "Kein Router hat geantwortet. Schalte UPnP oder PCP im Router ein oder leite den Port dort von Hand weiter.",
   "srv_router_refused": "Dein Router hat abgelehnt. Erlaube diesem Computer in den Router-Einstellungen, Ports zu öffnen, oder leite den Port dort von Hand weiter.",
   "srv_router_taken": "Dein Router leitet Port {port} bereits an ein anderes Gerät weiter. Wähle oben einen anderen Port am Router oder gib ihn im Router frei.",
+  "srv_router_moved": "Port {asked} war bereits an ein anderes Gerät weitergeleitet, daher leitet dein Router stattdessen Port {port} an diesen Computer weiter ({way}).",
   "srv_router_failed": "Dein Router hat den Port nicht geöffnet. Leite Port {port} dort stattdessen von Hand weiter.",
   "srv_run_cost": "Was es kostet: Jeder Sender, den ein Gerät darüber schaut, ist eine Verbindung mehr zu deinem Anbieter, nie mehr, als dein Konto erlaubt (einer, den dieser Computer selbst abspielt, wird geteilt). Und dieser Computer arbeitet als Server, solange er an ist und dopeIPTV läuft: Nur Geräte in deinem Heimnetz kommen hinein, und nur mit dem Token in seinen Adressen.",
   "srv_run_open_hint": "Seine Seite verbindet deine anderen Geräte und zeigt, wer was schaut.",

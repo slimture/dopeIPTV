@@ -859,7 +859,8 @@ class ApiServer:
             kept = {}
         keeper = port_map.RouterPort(
             self.port, external, kept, self._router_changed,
-            v6=lambda: remote_find.global_ipv6() if self._v6 is not None else [])
+            v6=lambda: remote_find.global_ipv6() if self._v6 is not None else [],
+            move=port_map.MOVE_TRIES)
         self.router = keeper
         leaving = self._router_leaving
         if leaving is None or not leaving.alive():

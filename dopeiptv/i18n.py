@@ -2161,6 +2161,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_router_none": {"en": "No router answered. Turn on UPnP or PCP in your router, or forward the port there by hand."},
     "srv_router_refused": {"en": "Your router said no. Allow this computer to open ports in your router's settings, or forward the port there by hand."},
     "srv_router_taken": {"en": "Your router already forwards port {port} to another device. Choose another port on your router above, or free it in the router."},
+    "srv_router_moved": {"en": "Port {asked} was already forwarded to another device, so your router forwards port {port} to this computer instead ({way})."},
     "srv_router_failed": {"en": "Your router did not open the port. Forward port {port} there by hand instead."},
     "srv_check": {"en": "Check from the internet"},
     "srv_check_now": {"en": "Check now"},

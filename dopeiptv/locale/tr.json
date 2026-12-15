@@ -4073,6 +4073,7 @@
   "srv_router_none": "Hiçbir modem yanıt vermedi. Modemde UPnP veya PCP'yi açın ya da bağlantı noktasını orada elle yönlendirin.",
   "srv_router_refused": "Modeminiz reddetti. Modem ayarlarında bu bilgisayarın bağlantı noktası açmasına izin verin ya da orada elle yönlendirin.",
   "srv_router_taken": "Modeminiz {port} bağlantı noktasını zaten başka bir cihaza yönlendiriyor. Yukarıda başka bir modem bağlantı noktası seçin ya da modemde boşaltın.",
+  "srv_router_moved": "{asked} numaralı bağlantı noktası zaten başka bir cihaza yönlendirilmiş, bu yüzden yönlendiriciniz bunun yerine {port} numaralı bağlantı noktasını bu bilgisayara yönlendiriyor ({way}).",
   "srv_router_failed": "Modeminiz bağlantı noktasını açmadı. Bunun yerine {port} bağlantı noktasını orada elle yönlendirin.",
   "srv_run_cost": "Bedeli: bir cihazın bunun üzerinden izlediği her kanal, sağlayıcınıza bir bağlantı daha demektir, ama asla hesabınızın izin verdiğinden fazla değil (bu bilgisayarın kendisinin oynattığı kanal paylaşılır). Ve bu bilgisayar açık olduğu ve dopeIPTV çalıştığı sürece sunucu olarak çalışır: yalnızca ev ağınızdaki cihazlar girer, o da yalnızca adreslerindeki token'la.",
   "srv_run_open_hint": "Sayfası diğer cihazlarını bağlar ve kimin ne izlediğini gösterir.",

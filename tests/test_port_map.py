@@ -521,3 +521,95 @@ def test_the_keeper_says_a_miss_and_tells_no_port():
     assert st["why4"] == pm.REFUSED and st["v4"] is None and st["v6"] is None
     keeper.stop()
     assert told and set(told) == {0}
+
+
+def _taken_until(free: set[int], asked: list[int]):
+    def open4(internal, external, nonce="", protocol="tcp"):
+        asked.append(external)
+        if external not in free:
+            raise pm.PortMapError(pm.TAKEN, "UPnP 718")
+        return pm.Mapping("upnp", 4, internal, external, "81.2.69.160", 3600,
+                          "http://192.168.1.1/ctl", service=pm._WAN[0] + "1",
+                          client="192.168.1.20")
+    return open4
+
+
+def _settled(keeper, until_s: float = 3.0) -> dict:
+    until = time.monotonic() + until_s
+    while time.monotonic() < until:
+        st = keeper.state()
+        if st["v4"] is not None or st["why4"]:
+            return st
+        time.sleep(0.02)
+    return keeper.state()
+
+
+def test_a_port_another_device_has_moves_the_api_s_to_the_next_free_one():
+    asked: list[int] = []
+    told: list[int] = []
+    keeper = pm.RouterPort(3676, 3676, None, lambda _k, port: told.append(port),
+                           v6=lambda: [], opener=_taken_until({3678}, asked),
+                           move=pm.MOVE_TRIES)
+    keeper.start()
+    st = _settled(keeper)
+    keeper.stop()
+    assert asked[:3] == [3676, 3677, 3678]
+    assert st["v4"]["port"] == 3678 and st["moved_from"] == 3676 and st["why4"] == ""
+    assert 3678 in told, "the port devices away ask at is the one it got"
+
+
+def test_a_moved_port_is_asked_first_again_and_kept_from_a_run_before():
+    m = pm.Mapping("upnp", 4, 3676, 3679, "81.2.69.160", 3600, "http://192.168.1.1/ctl",
+                   service=pm._WAN[0] + "1", client="192.168.1.20")
+    asked: list[int] = []
+
+    def renewer(_m):
+        raise pm.PortMapError(pm.NONE)      # the router forgot it: opened again
+    keeper = pm.RouterPort(3676, 3676, {"v4": m.to_dict()}, None, v6=lambda: [],
+                           opener=_taken_until({3679}, asked), renewer=renewer,
+                           move=pm.MOVE_TRIES)
+    assert keeper.state()["moved_from"] == 3676, "a kept move is one"
+    old_least = pm.RENEW_LEAST
+    pm.RENEW_LEAST = 0
+    try:
+        keeper.start()
+        until = time.monotonic() + 3
+        while time.monotonic() < until and not asked:
+            time.sleep(0.02)
+        st = _settled(keeper)
+    finally:
+        pm.RENEW_LEAST = old_least
+        keeper.stop()
+    assert asked[0] == 3679, "the port it got before, first"
+    assert st["v4"]["port"] == 3679 and st["moved_from"] == 3676
+
+
+def test_every_port_taken_is_said_and_without_move_none_other_is_asked():
+    asked: list[int] = []
+    keeper = pm.RouterPort(3676, 3676, None, None, v6=lambda: [],
+                           opener=_taken_until(set(), asked), move=pm.MOVE_TRIES)
+    keeper.start()
+    st = _settled(keeper)
+    keeper.stop()
+    assert st["why4"] == pm.TAKEN and st["v4"] is None and st["moved_from"] == 0
+    assert asked == list(range(3676, 3677 + pm.MOVE_TRIES))
+    # WireGuard's keeper never moves: a phone's tunnel names its port.
+    asked.clear()
+    keeper = pm.RouterPort(51820, 51820, None, None, v6=lambda: [],
+                           opener=_taken_until({51821}, asked), protocol="udp")
+    keeper.start()
+    st = _settled(keeper)
+    keeper.stop()
+    assert asked == [51820] and st["why4"] == pm.TAKEN
+
+
+def test_a_port_the_router_chose_itself_is_no_move():
+    def open4(internal, external, nonce=""):
+        return pm.Mapping("pcp", 4, internal, 40000, "81.2.69.160", 7200, "192.168.1.1",
+                          nonce="cd" * 12)
+    keeper = pm.RouterPort(3676, 3676, None, None, v6=lambda: [], opener=open4,
+                           move=pm.MOVE_TRIES)
+    keeper.start()
+    st = _settled(keeper)
+    keeper.stop()
+    assert st["v4"]["port"] == 40000 and st["moved_from"] == 0

@@ -4073,6 +4073,7 @@
   "srv_router_none": "Không router nào trả lời. Bật UPnP hoặc PCP trên router, hoặc chuyển tiếp cổng thủ công ở đó.",
   "srv_router_refused": "Router của bạn từ chối. Cho phép máy tính này mở cổng trong cài đặt router, hoặc chuyển tiếp cổng thủ công ở đó.",
   "srv_router_taken": "Router của bạn đã chuyển tiếp cổng {port} đến thiết bị khác. Chọn cổng router khác ở trên, hoặc giải phóng nó trong router.",
+  "srv_router_moved": "Cổng {asked} đã được chuyển tiếp tới một thiết bị khác, nên bộ định tuyến chuyển tiếp cổng {port} tới máy tính này thay thế ({way}).",
   "srv_router_failed": "Router của bạn không mở cổng. Thay vào đó hãy chuyển tiếp cổng {port} thủ công ở đó.",
   "srv_run_cost": "Cái giá: mỗi kênh mà một thiết bị xem qua máy này là thêm một kết nối tới nhà cung cấp của bạn, không bao giờ vượt quá số tài khoản của bạn cho phép (kênh mà chính máy tính này phát thì được dùng chung). Và máy tính này hoạt động như một máy chủ khi đang bật và dopeIPTV đang chạy: chỉ thiết bị trong mạng gia đình của bạn mới vào được, và chỉ với mã thông báo có trong các địa chỉ của nó.",
   "srv_run_open_hint": "Trang của nó kết nối các thiết bị khác của bạn và cho biết ai đang xem gì.",

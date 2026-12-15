@@ -716,7 +716,14 @@ def router_text(st: dict[str, Any] | None, port: int) -> str:
     parts: list[str] = []
     v4, why4 = st.get("v4"), st.get("why4") or ""
     if v4:
-        parts.append(tr("srv_router_v4", port=v4["port"], way=_WAYS.get(v4["way"], v4["way"])))
+        way = _WAYS.get(v4["way"], v4["way"])
+        asked = int(st.get("moved_from") or 0)
+        if asked and asked != v4["port"]:
+            # The port asked was another device's: the next free one is
+            # this computer's - said, since devices away use that one.
+            parts.append(tr("srv_router_moved", asked=asked, port=v4["port"], way=way))
+        else:
+            parts.append(tr("srv_router_v4", port=v4["port"], way=way))
         kind = st.get("kind")
         if kind == "public":
             parts.append(tr("srv_router_public", address=v4["outside"]))

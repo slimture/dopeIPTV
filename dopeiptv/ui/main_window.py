@@ -3586,13 +3586,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self._show_stream_error(msg)
 
-    def _show_stream_error(self, text: str) -> None:
-        # Said here, on the video - never repeated as a message.
+    def _show_stream_error(self, text: str, notice: bool = False) -> None:
+        # Said here, on the video - never repeated as a message. *notice*:
+        # a sentence that says itself what happened (the home server's:
+        # "This account is in use...") - shown without "Stream error:".
         self._stream_failed_quietly()
+        shown = text if notice else tr("status_stream_error", msg=text)
         if self._player_fs and self.player:
-            self.player.set_overlay_info(tr("status_stream_error", msg=text))
+            self.player.set_overlay_info(shown)
         else:
-            self.stream_error.setText(tr("status_stream_error", msg=text))
+            self.stream_error.setText(shown)
             self.stream_error.show()
         if self.player:
             self.player.title_lbl.setText("")

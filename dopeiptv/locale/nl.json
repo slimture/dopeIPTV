@@ -4073,6 +4073,7 @@
   "srv_router_none": "Geen router antwoordde. Zet UPnP of PCP aan in je router, of stuur de poort daar met de hand door.",
   "srv_router_refused": "Je router weigerde. Sta deze computer toe poorten te openen in de instellingen van de router, of stuur de poort daar met de hand door.",
   "srv_router_taken": "Je router stuurt poort {port} al door naar een ander apparaat. Kies hierboven een andere poort op je router, of maak hem vrij in de router.",
+  "srv_router_moved": "Poort {asked} werd al naar een ander apparaat doorgestuurd, dus je router stuurt in plaats daarvan poort {port} door naar deze computer ({way}).",
   "srv_router_failed": "Je router opende de poort niet. Stuur poort {port} daar in plaats daarvan met de hand door.",
   "srv_run_cost": "Wat het kost: elk kanaal dat een apparaat erdoor bekijkt, is een verbinding meer met je provider, nooit meer dan je account toestaat (een kanaal dat deze computer zelf afspeelt wordt gedeeld). En deze computer werkt als server zolang hij aan staat en dopeIPTV draait: alleen apparaten in je thuisnetwerk komen erin, en alleen met het token in zijn adressen.",
   "srv_run_open_hint": "De pagina verbindt je andere apparaten en laat zien wie wat kijkt.",

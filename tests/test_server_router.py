@@ -185,3 +185,9 @@ def test_the_words_settings_shows():
                      ("taken", "srv_router_taken"), ("failed", "srv_router_failed")):
         got = router_text({**base, "busy": False, "why4": why}, 3676)
         assert got == tr(key, port=3676), why
+    # The port asked was another device's: the one it got said, and which.
+    moved = {**ok, "v4": {"way": "upnp", "port": 3678, "outside": "81.2.69.160"},
+             "moved_from": 3676}
+    assert router_text(moved, 3676).startswith(
+        tr("srv_router_moved", asked=3676, port=3678, way="UPnP"))
+    assert tr("srv_router_v4", port=3678, way="UPnP") not in router_text(moved, 3676)

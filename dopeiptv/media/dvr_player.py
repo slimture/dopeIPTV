@@ -113,6 +113,9 @@ class DvrPlayerMixin:
     #: or a cast keeps after the player moved on is counted on its own
     #: account. None: not known, as before.
     source_of: "Callable[[], str] | None" = None
+    #: How long server mode keeps of a channel (dvr_pool_for_server): the
+    #: shared pool is never set to keep less, whatever the rewind setting.
+    _dvr_server_keep = 0.0
 
     def _dvr_source(self) -> str:
         ask = self.source_of
@@ -146,10 +149,38 @@ class DvrPlayerMixin:
         try:
             from ..core import stream_extras
             minutes = self._live_rewind_minutes()       # type: ignore[attr-defined]
-            return minutes > 0 and not stream_extras.skips_buffer(url) and self._dvr_wanted(url)
+            return ((minutes > 0 or self.server_shares(url))
+                    and not stream_extras.skips_buffer(url) and self._dvr_wanted(url))
         except Exception as e:
             log.debug("DVR: whether a buffer is opened not known: %s", e)
             return False
+
+    def server_shares(self, url: str) -> bool:
+        """Server mode runs on this player's pool (dvr_pool_for_server, marked
+        shared while it runs): live channel *url* is read through a buffer of
+        the pool even with rewind off - with only the server's own minutes of
+        it and no rewind row -, so a device asking for the channel the
+        window plays joins its one connection instead of needing a second
+        (play()'s _play_source). False while server mode is off: playback
+        as it always was."""
+        pool = self._dvr_pool
+        if pool is None or not getattr(pool, "shared", False):
+            return False
+        try:
+            from ..core import stream_extras
+            return not stream_extras.skips_buffer(url) and self._dvr_wanted(url)
+        except Exception as e:      # never in the way of playback
+            log.debug("DVR: whether the server shares the channel not known: %s", e)
+            return False
+
+    def _dvr_keep(self, minutes: int) -> float:
+        """What the pool keeps of a channel: the rewind setting's minutes, and
+        never less than server mode keeps while the pool is shared."""
+        keep = float(minutes) * 60.0
+        pool = self._dvr_pool
+        if pool is not None and getattr(pool, "shared", False):
+            keep = max(keep, float(self._dvr_server_keep))
+        return keep
 
     def _dvr_space_bytes(self) -> int:
         try:
@@ -175,7 +206,7 @@ class DvrPlayerMixin:
         try:
             if self._dvr_pool is None:
                 self._dvr_pool = self._dvr_new_pool(minutes * 60)
-            self._dvr_pool.configure(minutes * 60, self._dvr_space_bytes())
+            self._dvr_pool.configure(self._dvr_keep(minutes), self._dvr_space_bytes())
             session = self._dvr_pool.open(url, key, source=self._dvr_source(),
                                           private=self._dvr_playing_private())
         except Exception as e:
@@ -274,6 +305,9 @@ class DvrPlayerMixin:
         """The pool server mode reads its channels from: the player's own
         (made now, with the rewind buffer's space, when it has none), so a
         channel both watch has one connection."""
+        # Watching through a home server asks with 0: never less than server
+        # mode asked for.
+        self._dvr_server_keep = max(self._dvr_server_keep, float(keep_seconds))
         if self._dvr_pool is None:
             minutes = self._live_rewind_minutes()
             self._dvr_pool = self._dvr_new_pool(max(keep_seconds, minutes * 60))

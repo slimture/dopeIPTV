@@ -944,6 +944,12 @@ assert w.count_lbl.text() == line_words and card.isHidden()
 w._show_stream_error("HTTP 404")
 pump(3)
 assert len(hub.messages()) == 2 and not any("HTTP 404" in t for t in hub.texts())
+assert w.stream_error.text() == tr("status_stream_error", msg="HTTP 404")
+# The home server's own sentence says itself what happened: no "Stream error:".
+w._show_stream_error(tr("hs_join_only"), notice=True)
+pump(3)
+assert w.stream_error.text() == tr("hs_join_only")
+assert len(hub.messages()) == 2
 # The panel opens upward from the line, inside the window; reading clears the count.
 w._show_busy(tr("status_loading_channels"))
 pump(3)

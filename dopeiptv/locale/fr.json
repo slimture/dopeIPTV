@@ -4073,6 +4073,7 @@
   "srv_router_none": "Aucune box n'a répondu. Activez UPnP ou PCP sur votre box, ou redirigez-y le port à la main.",
   "srv_router_refused": "Votre box a refusé. Autorisez cet ordinateur à ouvrir des ports dans ses réglages, ou redirigez-y le port à la main.",
   "srv_router_taken": "Votre box redirige déjà le port {port} vers un autre appareil. Choisissez un autre port ci-dessus, ou libérez-le dans la box.",
+  "srv_router_moved": "Le port {asked} était déjà redirigé vers un autre appareil : votre routeur redirige donc le port {port} vers cet ordinateur ({way}).",
   "srv_router_failed": "Votre box n'a pas ouvert le port. Redirigez plutôt le port {port} à la main.",
   "srv_run_cost": "Ce que cela coûte : chaque chaîne qu'un appareil regarde par lui est une connexion de plus à votre fournisseur, jamais plus que votre compte ne le permet (celle que cet ordinateur lit lui-même est partagée). Et cet ordinateur fait office de serveur tant qu'il est allumé et que dopeIPTV tourne : seuls les appareils de votre réseau domestique entrent, et seulement avec le jeton de ses adresses.",
   "srv_run_open_hint": "Sa page connecte vos autres appareils et montre qui regarde quoi.",

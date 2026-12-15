@@ -4073,6 +4073,7 @@
   "srv_router_none": "Nenhum router respondeu. Ligue o UPnP ou o PCP no router, ou encaminhe lá a porta à mão.",
   "srv_router_refused": "O seu router recusou. Permita que este computador abra portas nas definições do router, ou encaminhe lá a porta à mão.",
   "srv_router_taken": "O seu router já encaminha a porta {port} para outro dispositivo. Escolha outra porta do router acima, ou liberte-a no router.",
+  "srv_router_moved": "A porta {asked} já estava encaminhada para outro dispositivo, por isso o router encaminha a porta {port} para este computador ({way}).",
   "srv_router_failed": "O seu router não abriu a porta. Encaminhe a porta {port} à mão em vez disso.",
   "srv_run_cost": "O que custa: cada canal que um aparelho assiste por meio dele é uma conexão a mais com o seu provedor, nunca mais do que a sua conta permite (um que este computador reproduz ele mesmo é compartilhado). E este computador funciona como servidor enquanto está ligado e o dopeIPTV está em execução: só entram aparelhos da sua rede doméstica, e só com o token dos seus endereços.",
   "srv_run_open_hint": "A página dele conecta seus outros dispositivos e mostra quem assiste o quê.",

@@ -63,6 +63,9 @@ ANSWER_MAX = 1100
 DESCRIPTION = "dopeIPTV"
 #: The ways, in the order they are tried.
 WAYS = ("pcp", "natpmp", "upnp")
+#: How many outer ports after the one asked the API's keeper tries when the
+#: router says that one is another device's (RouterPort's *move*).
+MOVE_TRIES = 8
 
 #: Why the router did not open it: none answered, it said no, the port is
 #: another device's, something else.
@@ -819,7 +822,14 @@ class RouterPort:
     its own, renewed, opened again after a miss a minute later, taken away
     by ``stop``. ``state`` says how it stands for Settings; *on_change* is
     told the mappings to keep (``to_dict``s) and the outside port devices
-    ask at, from the keeper's thread."""
+    ask at, from the keeper's thread.
+
+    *move*: when the router says the outer port asked is another device's
+    (TAKEN), the next *move* ports after it are asked in turn - the one it
+    got asked first again after a miss, said in ``state``'s ``moved_from``
+    (the port asked). Only for what devices find through the server
+    (the API: its address and the meeting point carry the port it got);
+    never WireGuard's, whose port a phone's tunnel names."""
 
     def __init__(self, internal: int, external: int, kept: dict | None = None,
                  on_change: Callable[[dict[str, Any], int], None] | None = None, *,
@@ -827,10 +837,12 @@ class RouterPort:
                  opener: Callable[..., Mapping] = open_v4,
                  opener6: Callable[..., Mapping] = open_v6,
                  renewer: Callable[[Mapping], Mapping] = renew,
-                 closer: Callable[[Mapping], None] = close, protocol: str = "tcp") -> None:
+                 closer: Callable[[Mapping], None] = close, protocol: str = "tcp",
+                 move: int = 0) -> None:
         self.internal = int(internal)
         self.external = int(external) or self.internal
         self.protocol = protocol if protocol in PROTOCOLS else "tcp"
+        self._move = max(0, min(int(move), 64))
         kept = kept if isinstance(kept, dict) else {}
         # What a run before kept, of this protocol alone.
         self._m4 = Mapping.from_dict(kept.get("v4"))
@@ -839,6 +851,13 @@ class RouterPort:
             self._m4 = None
         if self._m6 is not None and self._m6.protocol != self.protocol:
             self._m6 = None
+        # The outer port a move got (0: none) - a kept one in the ports a
+        # move asks is one.
+        self._moved_to = 0
+        m4 = self._m4
+        if self._move and m4 is not None and \
+                self.external < m4.external <= self.external + self._move:
+            self._moved_to = m4.external
         self._on_change = on_change
         self._v6 = v6
         self._open4, self._open6, self._renew, self._close = opener, opener6, renewer, closer
@@ -860,7 +879,9 @@ class RouterPort:
                     "v6": None if m6 is None else {"way": m6.way, "port": m6.external,
                                                    "address": m6.outside},
                     "why4": self._why4, "why6": self._why6,
-                    "kind": kind_of(m4.outside) if m4 is not None else "unknown"}
+                    "kind": kind_of(m4.outside) if m4 is not None else "unknown",
+                    "moved_from": self.external if m4 is not None and self._moved_to
+                    and m4.external == self._moved_to else 0}
 
     def alive(self) -> bool:
         """Whether its thread still runs (taking away, perhaps)."""
@@ -906,9 +927,7 @@ class RouterPort:
             if m is not None and m.internal == self.internal and not self._why4:
                 got = self._renew(m)
             else:
-                got = self._open4(self.internal, self.external,
-                                  nonce=m.nonce if m is not None and m.way == "pcp" else "",
-                                  **self._udp())
+                got = self._open_moving(m.nonce if m is not None and m.way == "pcp" else "")
                 log.info("router: %s port %s forwarded by %s", self.protocol.upper(),
                          got.external, got.way)
             with self._lock:
@@ -922,6 +941,37 @@ class RouterPort:
                 log.info("router: %s port %d not forwarded (%s)", self.protocol.upper(),
                          self.internal, e)
             return float(RENEW_LEAST)
+
+    def _open_moving(self, nonce: str) -> Mapping:
+        """The outer port asked opened - or, with *move*, where the router
+        says it is another device's, the next ones in turn (the one a move
+        got before first). Raises the router's miss, TAKEN when every one
+        was taken."""
+        tries = [self.external]
+        if self._move:
+            moved = self._moved_to
+            ahead = [p for p in range(self.external + 1, self.external + 1 + self._move)
+                     if p <= 65535 and p != moved]
+            tries = ([moved] if moved else []) + [self.external] + ahead
+        taken: PortMapError | None = None
+        for port in tries:
+            if self._stop.is_set():
+                break
+            try:
+                got = self._open4(self.internal, port, nonce=nonce, **self._udp())
+            except PortMapError as e:
+                if e.why != TAKEN or not self._move:
+                    raise
+                taken = taken or e
+                continue
+            moved_to = got.external if port != self.external else 0
+            if moved_to and moved_to != self._moved_to:
+                log.info("router: %s port %d is another device's - %d forwarded instead",
+                         self.protocol.upper(), self.external, moved_to)
+            with self._lock:
+                self._moved_to = moved_to
+            return got
+        raise taken or PortMapError(TAKEN)
 
     def _step6(self) -> float:
         addresses = self._v6() if self._v6 is not None else []

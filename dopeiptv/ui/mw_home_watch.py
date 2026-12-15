@@ -1066,7 +1066,7 @@ class _HomeWatchMixin:
                 self.player.stop_btn.click()
             except Exception as e:  # noqa: BLE001
                 log.debug("home server: not stopped: %s", e)
-            self._show_stream_error(tr("hs_join_only"))
+            self._show_stream_error(tr("hs_join_only"), notice=True)
         self._hs_activity_later()
 
     def _hsw_back_to_activity(self) -> None:
@@ -1082,7 +1082,7 @@ class _HomeWatchMixin:
         elif self._stoppable():
             self._show_toast(text, 6000)
         else:
-            self._show_stream_error(text)
+            self._show_stream_error(text, notice=True)
 
     def _hsw_shared_only(self, plan: _Plan) -> bool:
         cur = self._hsw_cur
@@ -1179,7 +1179,7 @@ class _HomeWatchMixin:
             self.player.stop_btn.click()
         except Exception as e:  # noqa: BLE001
             log.debug("home server: not stopped: %s", e)
-        self._show_stream_error(text)
+        self._show_stream_error(text, notice=True)
 
     def _hsw_quiet_say(self, text: str, reconnect: bool = False) -> None:
         """What a reconnect or the auto-preview cannot ask: the status line
@@ -1187,7 +1187,7 @@ class _HomeWatchMixin:
         if reconnect or self._stoppable():
             self._set_status(text, error=True)
         else:
-            self._show_stream_error(text)
+            self._show_stream_error(text, notice=True)
 
     def _hsw_hold_reconnect(self, plan: _Plan, text: str) -> None:
         """A reconnect held (the account full, the server not answering):
@@ -1199,7 +1199,7 @@ class _HomeWatchMixin:
         tried = self._hsw_retried
         self._hsw_retried = None
         if tried is not None and tried[0] == plan.ident and time.monotonic() - tried[1] < 60.0:
-            self._show_stream_error(text)
+            self._show_stream_error(text, notice=True)
             return
         if plan.again is None:
             return
@@ -1224,7 +1224,7 @@ class _HomeWatchMixin:
             if time.monotonic() >= until:
                 self._hsw_held = None
                 log.info("home server: a held reconnect given up")
-                self._show_stream_error(text)
+                self._show_stream_error(text, notice=True)
                 return
             QTimer.singleShot(HELD_EVERY_MS, self._hsw_held_look)
 

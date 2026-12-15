@@ -4073,6 +4073,7 @@
   "srv_router_none": "Nessun router ha risposto. Attiva UPnP o PCP sul router o inoltra lì la porta a mano.",
   "srv_router_refused": "Il router ha rifiutato. Consenti a questo computer di aprire porte nelle impostazioni del router o inoltra lì la porta a mano.",
   "srv_router_taken": "Il router inoltra già la porta {port} a un altro dispositivo. Scegli un'altra porta del router qui sopra o liberala nel router.",
+  "srv_router_moved": "La porta {asked} era già inoltrata a un altro dispositivo, quindi il router inoltra invece la porta {port} a questo computer ({way}).",
   "srv_router_failed": "Il router non ha aperto la porta. Inoltra invece la porta {port} a mano.",
   "srv_run_cost": "Quanto costa: ogni canale che un dispositivo guarda attraverso di esso è una connessione in più verso il tuo fornitore, mai più di quante ne consenta il tuo account (uno che questo computer riproduce da sé viene condiviso). E questo computer funziona da server finché è acceso e dopeIPTV è in esecuzione: entrano solo i dispositivi della tua rete domestica, e solo con il token dei suoi indirizzi.",
   "srv_run_open_hint": "La sua pagina collega gli altri tuoi dispositivi e mostra chi guarda cosa.",

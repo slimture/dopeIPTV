@@ -4073,6 +4073,7 @@
   "srv_router_none": "Tidak ada router yang menjawab. Nyalakan UPnP atau PCP di router, atau teruskan port di sana secara manual.",
   "srv_router_refused": "Router Anda menolak. Izinkan komputer ini membuka port di pengaturan router, atau teruskan port di sana secara manual.",
   "srv_router_taken": "Router Anda sudah meneruskan port {port} ke perangkat lain. Pilih port router lain di atas, atau kosongkan di router.",
+  "srv_router_moved": "Port {asked} sudah diteruskan ke perangkat lain, jadi router Anda meneruskan port {port} ke komputer ini sebagai gantinya ({way}).",
   "srv_router_failed": "Router Anda tidak membuka port. Teruskan port {port} di sana secara manual saja.",
   "srv_run_cost": "Biayanya: setiap saluran yang ditonton perangkat melaluinya adalah satu koneksi lagi ke penyedia Anda, tidak pernah lebih dari yang diizinkan akun Anda (saluran yang diputar komputer ini sendiri dibagi). Dan komputer ini bekerja sebagai server selama menyala dan dopeIPTV berjalan: hanya perangkat di jaringan rumah Anda yang bisa masuk, dan hanya dengan token di alamat-alamatnya.",
   "srv_run_open_hint": "Halamannya menghubungkan perangkat Anda yang lain dan menunjukkan siapa menonton apa.",

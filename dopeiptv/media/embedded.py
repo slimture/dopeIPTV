@@ -2269,6 +2269,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # out a new one each time - so its history is found again.
         if source is None and local_buffer and own_buffer:
             source = self._dvr_start(url, buffer_key)
+        elif source is None and live and own_buffer and self.server_shares(url):
+            # Rewind off, server mode on: the channel goes through the
+            # server's buffer all the same - a device asking for it joins
+            # this connection - with no rewind row (local_buffer stays off).
+            source = self._dvr_start(url, buffer_key)
         self._local_buffer_enabled = local_buffer
         self._local_buffer_ready = False
         self._bar_view = self._chosen_bar()
