@@ -395,7 +395,9 @@ if not paired_on:
     w.play(); started("a film of the library")
     stand_local(tunes)
     w._jump_to_now_playing()
-    if not settle(lambda: picked() == ("local", film, True) and not w._local_ctx):
+    # The library is read on the pool: a slow runner (four parts at once)
+    # took longer than ten seconds.
+    if not settle(lambda: picked() == ("local", film, True) and not w._local_ctx, 30):
         bad.append("the library's film from another folder: %r, in %r" % (picked(), w._local_ctx))
 print("RESULT" + json.dumps(bad), flush=True)
 os._exit(0)
