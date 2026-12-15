@@ -14,8 +14,8 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSlider,
-    QVBoxLayout, QWidget, QWidgetAction, QPushButton,
+    QApplication, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu, QSizePolicy,
+    QSlider, QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
 from ..core import (
@@ -80,6 +80,35 @@ def _is_shift_arrow(modifiers) -> bool:
     Shift+arrow steps the timeshift timeline; a bare arrow fine-seeks."""
     return (modifiers & ~Qt.KeyboardModifier.KeypadModifier) == \
         Qt.KeyboardModifier.ShiftModifier
+
+
+def sideways_view(widget) -> bool:
+    """True when the widget with the keyboard moves with Left and Right
+    itself - a grid of posters or tiles, a row of cards that scrolls
+    sideways, the guide, a series' seasons, a switch, a window of its own
+    that reads them (teletext, a box's remote, multiview) -, so there the
+    arrows move as they do with nothing playing and never seek what plays.
+    A list of rows, where they would move nothing, leaves them to the
+    player, as does the picture. A widget, or one it lies in, says so for
+    itself with ``takes_sideways``: True, or a function asked as the key
+    comes."""
+    try:
+        if widget is None or not widget.isVisible():
+            return False
+        if isinstance(widget, QListView) and getattr(widget, "takes_sideways", None) is None:
+            return (widget.flow() == QListView.Flow.LeftToRight
+                    or widget.viewMode() == QListView.ViewMode.IconMode)
+        w = widget
+        while w is not None:
+            own = getattr(w, "takes_sideways", None)
+            if own is not None:
+                return bool(own() if callable(own) else own)
+            if w.isWindow():
+                break
+            w = w.parentWidget()
+    except RuntimeError:
+        pass                # the widget is on its way out
+    return False
 
 
 def live_subtitles(settings) -> bool:
@@ -304,8 +333,13 @@ class _MacInputFilter(QObject):
         p = self._player
         if p.current_url is None:
             return False
-        # Never steal arrows from a text field (search box, PIN entry, ...).
-        if isinstance(QApplication.focusWidget(), QLineEdit):
+        # Never steal arrows from a text field (search box, PIN entry, ...),
+        # nor a press from a view that moves with them (a grid of posters):
+        # the release still stops a seek held down.
+        focus = QApplication.focusWidget()
+        if isinstance(focus, QLineEdit):
+            return False
+        if pressed and sideways_view(focus):
             return False
         back = event.key() == Qt.Key.Key_Left
         # Gate on the MODE, not the bar's visibility - the bar now auto-hides,

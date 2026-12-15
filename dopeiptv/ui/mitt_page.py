@@ -1692,6 +1692,10 @@ class ChipBar(QWidget):
     """The filter's chips: one stop for Tab (the chip picked), the arrows
     move between them and pick."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     changed = pyqtSignal(str)
 
     def __init__(self, options: Sequence[tuple[str, str]], parent=None) -> None:

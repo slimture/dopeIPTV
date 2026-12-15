@@ -204,6 +204,10 @@ class ProfilePicker(QWidget):
     profiles under them. Arrows move between the tiles, Enter or a click
     picks one; Esc goes on as the profile in use when it may (*can_close*)."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     picked = pyqtSignal(str)
     manage = pyqtSignal()
 

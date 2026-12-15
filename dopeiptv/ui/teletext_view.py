@@ -158,6 +158,10 @@ class TeletextPage(QWidget):
 class TeletextDialog(QDialog):
     """Pages 100-899 of the channel playing."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     POLL_MS = 250
 
     def __init__(self, parent: QWidget | None, source: TeletextSource,

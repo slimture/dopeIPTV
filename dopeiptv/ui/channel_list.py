@@ -321,6 +321,12 @@ class FolderDropList(QListWidget):
         self.viewport().setAcceptDrops(True)
         self.setDropIndicatorShown(False)
 
+    def takes_sideways(self) -> bool:
+        """Left and Right fold the ★ row, never a seek of what plays
+        (media/embedded.sideways_view)."""
+        cur = self.currentItem()
+        return cur is not None and isinstance(cur.data(FOLD_ROLE), tuple)
+
     def keyPressEvent(self, e) -> None:      # noqa: N802 - Qt hook
         cur = self.currentItem()
         if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and cur is not None \

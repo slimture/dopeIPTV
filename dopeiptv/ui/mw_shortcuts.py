@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import QApplication, QLineEdit
 from ..core import shortcut_keys
 from ..core.log import log
 from ..i18n import tr
-from ..media.embedded import _is_bare_arrow, _is_shift_arrow
+from ..media.embedded import _is_bare_arrow, _is_shift_arrow, sideways_view
 from .shortcuts import tip_with_key
 
 #: The one rebindable key that acts while "Who's watching?" waits for a PIN.
@@ -321,4 +321,6 @@ class _ShortcutsMixin:
         p = self.player
         if not p or not p.isVisible():
             return False
+        if sideways_view(QApplication.focusWidget()):
+            return False        # a grid's own arrow, at its edge
         return p.arrow_scrub(key == Qt.Key.Key_Left, step=step)

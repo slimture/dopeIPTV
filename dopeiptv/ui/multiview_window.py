@@ -36,6 +36,10 @@ class _MultiviewWindow(WindowChanges, QWidget):
     owner's settings; closing hands control back so every cell's mpv is torn
     down cleanly."""
 
+    #: Left and Right are the focused cell's seek, never the docked player's
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     MIN_W = 480      # a grid of cells needs more room than a single video
     MIN_H = 300
 

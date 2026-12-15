@@ -331,6 +331,10 @@ class BoxRemoteDialog(_BoxWindow):
     colour keys, volume, channel up and down, power. Presses go to the box
     one after another, in the order made."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     def __init__(self, parent: Any, client: Any, pool: Any, name: str = "") -> None:
         super().__init__(parent, client, pool, tr("box_remote_title", name=name or "Enigma2"))
         self._queue: list[str] = []

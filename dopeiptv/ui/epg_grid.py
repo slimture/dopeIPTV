@@ -62,6 +62,10 @@ class _GridView(QGraphicsView):
     """Hands clicks / double-clicks / right-clicks back to the guide as
     scene positions."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     def __init__(self, scene, grid) -> None:
         super().__init__(scene)
         self._grid = grid
@@ -159,6 +163,11 @@ class _GridView(QGraphicsView):
 
 class EpgGrid(QWidget):
     """The full EPG guide: a scrollable channel x time grid with now/next, day jumps, search and playable rows."""
+
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     ROW_H = 44
     HEADER_H = 34
     # The channel column: its own width (CH_COL_W on a guide is the width

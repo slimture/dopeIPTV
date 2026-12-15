@@ -583,6 +583,10 @@ class EpisodeView(QListView):
     Left/Right go to the season before or after, the mouse's back button
     goes back."""
 
+    #: Left and Right are its seasons, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     play = pyqtSignal(object)
     menu = pyqtSignal(object, QPoint)
     season_step = pyqtSignal(int)

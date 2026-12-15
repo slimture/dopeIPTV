@@ -60,6 +60,10 @@ class ViewerDialog(QDialog):
     """The household's profiles on the server *name*; ``picked`` is the one
     chosen once it is accepted (None when closed)."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     def __init__(self, parent, name: str, viewers: Any, current: str = "") -> None:
         super().__init__(parent)
         self.picked: Any = None

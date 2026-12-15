@@ -33,6 +33,10 @@ class ChoiceGrid(QWidget):
     screen reader told "<label>: <its words>". *paint(p, rect, key)* draws a
     cell; *words(key)* names it."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     changed = pyqtSignal(str)
 
     def __init__(self, label: str, keys: Sequence[str], columns: int, cell: int,

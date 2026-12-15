@@ -2511,6 +2511,10 @@ class Segmented(QWidget):
     track, the chosen one raised (grid / list, compact / airy). Arrows move
     between them."""
 
+    #: Left and Right are its own, never a seek of what plays
+    #: (media/embedded.sideways_view).
+    takes_sideways = True
+
     changed = pyqtSignal(str)
 
     def __init__(self, options: Sequence[tuple[str, str]] = (), current: str = "",
