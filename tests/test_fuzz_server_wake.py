@@ -23,7 +23,13 @@ TOKENS = ["192.168.1.20", "0x1", "0x2", "0x6", "00:11:22:33:44:55", "00-11-22-33
           "ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00", "(incomplete)", " at ", " on ", "(", ")",
           "eth0", "docker0", "bridge100", "dynamic", "static", "?", "*"]
 SID = "a" * 32
-KEPT = {"id": SID, "ip": IP, "mac": "00:11:22:33:44:55"}
+KEPT = {"id": SID, "ip": IP, "mac": "00:11:22:33:44:55", "gate": "0a:0b:0c:0d:0e:0f"}
+ROUTES_LINUX = ("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+                "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n")
+ROUTES_MACOS = "default            192.168.1.1        UGScg                 en0\n"
+ROUTES_WINDOWS = "          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.10     25\n"
+ROUTE_TOKENS = ["00000000", "0101A8C0", "0003", "0001", "FFFFFFFF", "default", "UGScg", "G",
+                "en0", "eth0", "tun0", "utun3", "0.0.0.0", "192.168.1.1", "On-link", "25", "\t"]
 
 
 class _Paired:
@@ -56,6 +62,24 @@ def test_fuzz_a_neighbour_table_as_printed():
     fz.fuzz("server-wake-tables", target, make, seeds=[LINUX, MACOS, WINDOWS, "", "\n" * 9000])
 
 
+def test_fuzz_the_routes_as_printed():
+    def target(text: str) -> object:
+        out = []
+        for parse in (sw.parse_proc_route, sw.parse_netstat_bsd, sw.parse_route_windows):
+            got = parse(text)
+            assert isinstance(got, list) and len(got) == len(set(got))
+            for gw in got:
+                assert str(sw.ipaddress.IPv4Address(gw)) == gw
+            out.append(got)
+        return out
+
+    def make(rng: random.Random) -> str:
+        return fz.mutate_text(rng, rng.choice([ROUTES_LINUX, ROUTES_MACOS, ROUTES_WINDOWS]),
+                              tokens=ROUTE_TOKENS)
+    fz.fuzz("server-wake-routes", target, make,
+            seeds=[ROUTES_LINUX, ROUTES_MACOS, ROUTES_WINDOWS, "", "\n" * 9000])
+
+
 def test_fuzz_a_network_card_s_address():
     def target(text: str) -> object:
         got = (sw.parse_mac(text), sw.parse_mac(text, short=True))
@@ -78,6 +102,7 @@ def test_fuzz_what_was_kept_to_wake_it():
         if got is not None:
             assert got.sid == SID and sw.usable(got.mac)
             assert sw._ipv4(got.ip) is not None
+            assert got.gate is None or (sw.usable(got.gate) and got.gate != got.mac)
             json.loads(sw.stored(got))
         return got
 
@@ -98,4 +123,14 @@ def test_a_long_table_is_read_in_linear_time():
     def make(n: int) -> str:
         return "? (" + "9" * min(n, 200) + ") at " + "0:" * n + "\n" + \
             ("x" * 400 + " ") * (n // 40) + "\n" + (LINUX + MACOS + WINDOWS) * (n // 100)
+    fz.linear(run, make, 4000)
+
+
+def test_long_routes_are_read_in_linear_time():
+    def run(text: str) -> object:
+        return (sw.parse_proc_route(text), sw.parse_netstat_bsd(text), sw.parse_route_windows(text))
+
+    def make(n: int) -> str:
+        return ("G " * n + "\n" + "0" * (n // 2) + "\t" * (n // 2) + "\n"
+                + (ROUTES_LINUX + ROUTES_MACOS + ROUTES_WINDOWS) * (n // 100))
     fz.linear(run, make, 4000)

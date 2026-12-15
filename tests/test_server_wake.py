@@ -8,6 +8,7 @@ for its answer bounded and stoppable."""
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
 import sys
 import threading
@@ -63,10 +64,20 @@ class Settings:
         self.d.pop(key, None)
 
 
+#: The routes as this computer has them, kept before the fixture below
+#: takes them away from every other test.
+GATEWAY = sw.gateway
+GATE = bytes.fromhex("0a0b0c0d0e0f")
+OTHER_GATE = bytes.fromhex("1a1b1c1d1e1f")
+
+
 @pytest.fixture(autouse=True)
-def _fresh():
+def _fresh(monkeypatch):
     sw.forget_looks()
     sl._forget_ways()
+    # No router of the machine the tests run on: its own home network may
+    # be the one the tests name.
+    monkeypatch.setattr(sw, "gateway", lambda ip, addresses=None, platform=None: None)
     yield
     sw.forget_looks()
     sl._forget_ways()
@@ -452,3 +463,96 @@ def test_the_window_keeps_only_the_pairing_s_own():
     assert not w._hs_wake_known(p) and sl.K_WAKE not in w.settings.d
     w._hs_wake_keep(p, sw.Wake(p.sid, IP, MAC))
     assert w._hs_wake_known(p) and not w._hs_wake_known(None)
+
+
+# -- the home network told from another with the same addresses: its router --------
+
+LINUX_ROUTES = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "tun0\t00000000\t0100080A\t0003\t0\t0\t50\t00000000\t0\t0\t0\n"
+    "eth0\t0D0C0B0A\t0101A8C0\t0007\t0\t0\t100\tFFFFFFFF\t0\t0\t0\n"
+    "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+    "eth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+    "docker0\t000011AC\t010011AC\t0003\t0\t0\t0\t0000FFFF\t0\t0\t0\n")
+MACOS_ROUTES = (
+    "Routing tables\n\nInternet:\n"
+    "Destination        Gateway            Flags               Netif Expire\n"
+    "default            192.168.1.1        UGScg                 en0\n"
+    "default            link#22            UCSIg               utun3\n"
+    "127                127.0.0.1          UCS                   lo0\n"
+    "192.168.1          link#6             UCS                   en0      !\n"
+    "192.168.1.1        aa:bb:cc:dd:ee:ff  UHLWIir               en0   1186\n")
+WINDOWS_ROUTES = (
+    "IPv4 Route Table\n" + "=" * 75 + "\nActive Routes:\n"
+    "Network Destination        Netmask          Gateway       Interface  Metric\n"
+    "          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.10     25\n"
+    "        127.0.0.0        255.0.0.0         On-link         127.0.0.1    331\n"
+    "      192.168.1.0    255.255.255.0         On-link      192.168.1.10    281\n"
+    + "=" * 75 + "\nPersistent Routes:\n  None\n")
+
+
+def test_the_routers_each_system_prints():
+    assert sw.parse_proc_route(LINUX_ROUTES) == ["192.168.1.1"]          # tun0, docker0 left out
+    assert sw.parse_netstat_bsd(MACOS_ROUTES) == ["192.168.1.1"]
+    assert sw.parse_route_windows(WINDOWS_ROUTES) == ["192.168.1.1"]
+    for parse in (sw.parse_proc_route, sw.parse_netstat_bsd, sw.parse_route_windows):
+        assert parse("") == [] and parse(None) == [] and parse("x\n" * 9000) == []
+
+
+def test_the_router_on_the_server_s_network(monkeypatch):
+    monkeypatch.setattr(sw, "_read_table", lambda path=sw.ARP_TABLE: LINUX_ROUTES)
+    assert GATEWAY(IP, HOME, platform="linux") == "192.168.1.1"
+    assert GATEWAY(IP, own(("eth0", "10.0.0.2/24")), platform="linux") is None   # not here
+    other = LINUX_ROUTES.replace("0101A8C0", "0102A8C0")                       # .2.1: another net
+    monkeypatch.setattr(sw, "_read_table", lambda path=sw.ARP_TABLE: other)
+    assert GATEWAY(IP, HOME, platform="linux") is None
+    ran = []
+    monkeypatch.setattr(sw, "_run", lambda argv: ran.append(argv) or MACOS_ROUTES)
+    assert GATEWAY(IP, HOME, platform="darwin") == "192.168.1.1"
+    assert ran == [[sw.MAC_NETSTAT, "-rn", "-f", "inet"]]
+    monkeypatch.setattr(sw, "_run", lambda argv: ran.append(argv) or WINDOWS_ROUTES)
+    assert GATEWAY(IP, HOME, platform="win32") == "192.168.1.1"
+    assert ran[-1][1:] == ["print", "-4"] and ran[-1][0].lower().endswith("route.exe")
+    assert GATEWAY(IP, HOME, platform="sunos") is None
+    monkeypatch.setattr(sw, "_run", lambda argv: (_ for _ in ()).throw(OSError("no")))
+    assert GATEWAY(IP, HOME, platform="darwin") is None                       # never raises
+
+
+def test_its_router_learnt_beside_it(monkeypatch):
+    monkeypatch.setattr(sl, "home_peer", lambda pp: IP)
+    monkeypatch.setattr(sw, "gateway", lambda ip, addresses=None, platform=None: "192.168.1.1")
+    cards = {IP: MAC, "192.168.1.1": GATE}
+    got = sw.learn(paired(), cards.get, HOME)
+    assert got == sw.Wake("a" * 32, IP, MAC, GATE)
+    assert "0a:0b" not in repr(got)
+    sw.forget_looks()
+    assert sw.learn(paired(), {IP: MAC}.get, HOME) == sw.Wake("a" * 32, IP, MAC)   # none found
+
+
+def test_its_router_kept_and_read_as_from_outside():
+    s = Settings()
+    w = sw.Wake("a" * 32, IP, MAC, GATE)
+    assert sw.keep(s, w) and sw.read(s, paired()) == w
+    assert len(sw.stored(w)) <= sw.RECORD_MAX
+    for bad in ("ff:ff:ff:ff:ff:ff", "zz", 7, None, "00:11:22:33:44:55"):
+        s.setValue(sl.K_WAKE, json.dumps({"id": "a" * 32, "ip": IP, "mac": "00:11:22:33:44:55",
+                                          "gate": bad}))
+        assert sw.read(s, paired()) == sw.Wake("a" * 32, IP, MAC)   # the server's card still
+
+
+def test_another_network_with_the_same_addresses_is_sent_nothing():
+    FakeSocket.sent = []
+    w = sw.Wake("a" * 32, IP, MAC, GATE)
+    assert sw.send(w, HOME, make=FakeSocket, router=lambda: OTHER_GATE) == sw.NOT_HOME
+    assert FakeSocket.sent == []
+    assert sw.send(w, HOME, make=FakeSocket, router=lambda: GATE) == sw.SENT
+    FakeSocket.sent = []
+    assert sw.send(w, HOME, make=FakeSocket, router=lambda: None) == sw.SENT   # not known: as before
+    FakeSocket.sent = []
+
+    def broken():
+        raise OSError("no")
+    assert sw.send(w, HOME, make=FakeSocket, router=broken) == sw.SENT
+    # Without a router learnt, none is asked.
+    assert sw.send(sw.Wake("a" * 32, IP, MAC), HOME, make=FakeSocket,
+                   router=lambda: OTHER_GATE) == sw.SENT

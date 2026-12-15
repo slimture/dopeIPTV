@@ -32,7 +32,14 @@ address of each of this computer's own home networks the server's address
 is on, and to 255.255.255.255 from the same card (``targets``) - every
 one a home address (dest_guard.ip_kind) that offline mode lets through
 (offline.host_refusal); none when this computer is not on that network
-now (``NOT_HOME``). Then the server is asked whether it answers (``answers``:
+now (``NOT_HOME``). The home network is told from another with the same
+addresses (a friend's, a hotel's) by its router: the card of the gateway
+this computer's routes name on the server's network, learnt beside the
+server's (``gateway``: Linux's ``/proc/net/route``, macOS's ``netstat -rn
+-f inet``, Windows' System32 ``route print -4``; ``parse_proc_route``,
+``parse_netstat_bsd``, ``parse_route_windows``) - another router's card
+there now is another network, and nothing is sent (``NOT_HOME``); no router
+found now, the packet goes as before. Then the server is asked whether it answers (``answers``:
 ``/api/v1/info`` on its home address over its pinned key, no token), every
 ``LOOK_S`` for ``WAIT_S`` at most, until it does or the wait is stopped
 (``wait_awake``).
@@ -80,7 +87,9 @@ RUN_TIMEOUT_S = 4.0
 RECORD_MAX = 256
 #: Where each system keeps what is asked of it.
 ARP_TABLE = "/proc/net/arp"
+ROUTE_TABLE = "/proc/net/route"
 MAC_ARP = "/usr/sbin/arp"
+MAC_NETSTAT = "/usr/sbin/netstat"
 #: What ``send`` says: sent, not on the server's home network now, or
 #: nothing could be sent.
 SENT, NOT_HOME, NOT_SENT = "sent", "not_home", "not_sent"
@@ -88,17 +97,22 @@ SENT, NOT_HOME, NOT_SENT = "sent", "not_home", "not_sent"
 _HEX2 = re.compile(r"[0-9A-Fa-f]{2}")
 _HEX12 = re.compile(r"[0-9A-Fa-f]{1,2}")
 _FLAGS = re.compile(r"0x[0-9A-Fa-f]{1,8}")
+_HEX8 = re.compile(r"[0-9A-Fa-f]{8}")
+_HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
 _BSD_LINE = re.compile(r"\S{1,255} \(([0-9.]{7,15})\) at ([0-9A-Fa-f:]{11,17}) on (\S{1,64})")
 
 
 @dataclass(frozen=True)
 class Wake:
     """What wakes a paired server: its id (the pairing's), the address it
-    was at at home and its network card's hardware address."""
+    was at at home, its network card's hardware address and - where it was
+    found - the card of that network's router (*gate*), which tells the
+    home network from another with the same addresses."""
 
     sid: str
     ip: str
     mac: bytes
+    gate: bytes | None = None
 
     def __repr__(self) -> str:      # the hardware address kept out of what is printed
         return f"Wake(sid={self.sid!r})"
@@ -279,6 +293,121 @@ def neighbour_mac(ip: str, platform: str | None = None) -> bytes | None:
     return None
 
 
+def _route_ip(text: str) -> str:
+    """A dotted IPv4 address as the tables print it, else ""."""
+    if not 7 <= len(text) <= 15:
+        return ""
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        return ""
+
+
+def parse_proc_route(text: Any) -> list[str]:
+    """Linux's ``/proc/net/route``: the gateways of the routes that are up
+    and go through one (RTF_UP | RTF_GATEWAY), the default route's first,
+    none on a tunnel or a virtual machine's bridge. Its addresses are hex in
+    the order the kernel keeps them (little-endian)."""
+    if not isinstance(text, str):
+        return []
+    first: list[str] = []
+    rest: list[str] = []
+    for line in _lines(text):
+        fields = line.split()
+        if len(fields) != 11 or not all(_HEX8.fullmatch(f) for f in (fields[1], fields[2], fields[7])):
+            continue
+        if not _HEX4.fullmatch(fields[3]) or int(fields[3], 16) & 0x3 != 0x3:
+            continue
+        if home_net.is_virtual(fields[0], platform="linux"):
+            continue
+        gw = str(ipaddress.IPv4Address(bytes.fromhex(fields[2])[::-1]))
+        out = first if fields[1] == "00000000" and fields[7] == "00000000" else rest
+        if gw != "0.0.0.0" and gw not in out:
+            out.append(gw)
+    return first + [g for g in rest if g not in first]
+
+
+def parse_netstat_bsd(text: Any) -> list[str]:
+    """macOS's ``netstat -rn -f inet``: "default  192.168.1.1  UGScg  en0" -
+    the gateways of the routes through one (the G flag), the default
+    route's first, none on a tunnel or a virtual machine's bridge."""
+    if not isinstance(text, str):
+        return []
+    first: list[str] = []
+    rest: list[str] = []
+    for line in _lines(text):
+        fields = line.split()
+        if len(fields) < 4 or "G" not in fields[2] or len(fields[2]) > 16:
+            continue
+        gw = _route_ip(fields[1])
+        if not gw or home_net.is_virtual(fields[3], platform="darwin"):
+            continue
+        out = first if fields[0] == "default" else rest
+        if gw not in out:
+            out.append(gw)
+    return first + [g for g in rest if g not in first]
+
+
+def parse_route_windows(text: Any) -> list[str]:
+    """Windows' ``route print -4``: "0.0.0.0  0.0.0.0  192.168.1.1
+    192.168.1.10  25" - the gateways of the active routes (five columns, the
+    last the metric; On-link is none), the default route's first."""
+    if not isinstance(text, str):
+        return []
+    first: list[str] = []
+    rest: list[str] = []
+    for line in _lines(text):
+        fields = line.split()
+        if len(fields) != 5 or not fields[4].isdigit() or len(fields[4]) > 6:
+            continue
+        dest, mask, gw = _route_ip(fields[0]), _route_ip(fields[1]), _route_ip(fields[2])
+        if not (dest and mask and gw and _route_ip(fields[3])) or gw == "0.0.0.0":
+            continue
+        out = first if dest == "0.0.0.0" and mask == "0.0.0.0" else rest
+        if gw not in out:
+            out.append(gw)
+    return first + [g for g in rest if g not in first]
+
+
+def gateway(ip: Any, addresses: Iterable[Any] | None = None,
+            platform: str | None = None) -> str | None:
+    """The router this computer's routes name on the home network *ip* is
+    on (``home_networks``): the default route's when it is there, else any
+    route's through one there - a VPN's default route aside. None when none
+    is found. Never raises."""
+    nets = [i.network for i in home_networks(ip, addresses)]
+    if not nets:
+        return None
+    plat = sys.platform if platform is None else platform
+    found: list[str] = []
+    try:
+        if plat.startswith("linux"):
+            found = parse_proc_route(_read_table(ROUTE_TABLE))
+        elif plat == "darwin":
+            found = parse_netstat_bsd(_run([MAC_NETSTAT, "-rn", "-f", "inet"]))
+        elif plat == "win32":
+            from .player_exec import system_program
+            found = parse_route_windows(_run([system_program("route.exe"), "print", "-4"]))
+    except Exception as e:  # noqa: BLE001 - no router known: none
+        log.debug("home server: the routes not read (%s)", type(e).__name__)
+        return None
+    for gw in found:
+        addr = _ipv4(gw)
+        if addr is not None and str(addr) != ip and any(addr in n for n in nets):
+            return str(addr)
+    return None
+
+
+def router_card(ip: str, addresses: Iterable[Any] | None = None) -> bytes | None:
+    """The card of the router on the home network *ip* is on, now; None
+    when it is not found. Never raises."""
+    gw = gateway(ip, addresses)
+    if not gw:
+        return None
+    mac = neighbour_mac(gw)
+    return mac if mac is not None and usable(mac) else None
+
+
 def home_networks(ip: Any, addresses: Iterable[Any] | None = None) -> list[Any]:
     """This computer's own IPv4 addresses (with their networks) on a home
     network that *ip* is on - a card of its own, no tunnel's or virtual
@@ -334,12 +463,18 @@ def learn(paired: Any, look: Callable[[str], bytes | None] | None = None,
             if last is not None and now - last[0] < last[1]:
                 return None
             _LOOKED[paired.sid] = (now, MISS_EVERY_S)
-        mac = (look or neighbour_mac)(ip)
+        seen = look or neighbour_mac
+        mac = seen(ip)
         if mac is None or not usable(mac):
             return None
         with _LOOK_LOCK:
             _LOOKED[paired.sid] = (now, LOOK_EVERY_S)
-        return Wake(paired.sid, ip, mac)
+        gate: bytes | None = None
+        gw = gateway(ip, addresses)
+        if gw:
+            card = seen(gw)
+            gate = card if card is not None and usable(card) and card != mac else None
+        return Wake(paired.sid, ip, mac, gate)
     except Exception as e:  # noqa: BLE001 - nothing learnt this time
         log.debug("home server: its network card not learnt (%s)", type(e).__name__)
         return None
@@ -352,8 +487,10 @@ def forget_looks() -> None:
 
 
 def stored(wake: Wake) -> str:
-    return json.dumps({"id": wake.sid, "ip": wake.ip, "mac": mac_text(wake.mac)},
-                      separators=(",", ":"))
+    kept = {"id": wake.sid, "ip": wake.ip, "mac": mac_text(wake.mac)}
+    if wake.gate is not None:
+        kept["gate"] = mac_text(wake.gate)
+    return json.dumps(kept, separators=(",", ":"))
 
 
 def read(settings: Any, paired: Any) -> Wake | None:
@@ -375,7 +512,8 @@ def read(settings: Any, paired: Any) -> Wake | None:
     ip, mac = _ipv4(d.get("ip")), parse_mac(d.get("mac"))
     if ip is None or mac is None:
         return None
-    return Wake(str(d["id"]), str(ip), mac)
+    gate = parse_mac(d.get("gate")) if "gate" in d else None
+    return Wake(str(d["id"]), str(ip), mac, gate if gate != mac else None)
 
 
 def keep(settings: Any, wake: Wake) -> bool:
@@ -418,16 +556,27 @@ def targets(wake: Wake | None, addresses: Iterable[Any] | None = None) -> list[t
 
 
 def send(wake: Wake | None, addresses: Iterable[Any] | None = None,
-         make: Callable[..., Any] = socket.socket) -> str:
+         make: Callable[..., Any] = socket.socket,
+         router: Callable[[], bytes | None] | None = None) -> str:
     """The wake-up call: the magic packet SENDS times to each of ``targets``,
     from this computer's own address on that network. SENT, NOT_HOME (not on
-    the server's home network now) or NOT_SENT. Never raises."""
+    the server's home network now - another router there than the home's
+    too: *router*, the tests', else ``router_card``) or NOT_SENT. Never
+    raises."""
     if wake is None or not usable(wake.mac):
         return NOT_SENT
     pairs = targets(wake, addresses)
     if not pairs:
         log.info("home server: not woken - this computer is not on its home network now")
         return NOT_HOME
+    if wake.gate is not None:
+        try:
+            now = router() if router is not None else router_card(wake.ip, addresses)
+        except Exception:  # noqa: BLE001 - not known now: as before
+            now = None
+        if now is not None and now != wake.gate:
+            log.info("home server: not woken - this network's router is not the home's")
+            return NOT_HOME
     data = packet(wake.mac)
     by_source: dict[str, list[str]] = {}
     for src, dest in pairs:
