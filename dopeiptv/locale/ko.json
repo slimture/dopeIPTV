@@ -4334,5 +4334,22 @@
   "srv_copy_link": "링크 복사",
   "srv_login_failed": "로그인을 만들 수 없습니다. 다시 시도하세요.",
   "srv_plex_then_app": "Plex가 튜너를 요청하면 dopeIPTV가 들여보낼지 묻습니다 – 그 주소만 들어옵니다.",
-  "cast_err_server": "홈 서버가 채널을 TV로 보내지 못했습니다."
+  "cast_err_server": "홈 서버가 채널을 TV로 보내지 못했습니다.",
+  "local_add_share": "+ 네트워크 공유 추가…",
+  "set_local_add_share": "네트워크 공유 추가…",
+  "share_title": "네트워크 공유 추가",
+  "share_intro": "로컬 파일은 이 컴퓨터에 마운트된 네트워크 공유에서 재생합니다. dopeIPTV는 직접 서버에 로그인하지 않으며 비밀번호를 묻거나 저장하지도 않습니다. 이 일은 시스템이 합니다.",
+  "share_mounted": "이 컴퓨터에 마운트됨",
+  "share_looking": "마운트된 공유를 찾는 중…",
+  "share_none": "지금 마운트된 네트워크 공유가 없습니다.",
+  "share_all_added": "지금 마운트된 공유는 모두 이미 로컬 파일에 있습니다.",
+  "share_add": "추가",
+  "share_added": "추가됨",
+  "share_add_a11y": "{name}을(를) 로컬 파일에 추가",
+  "share_added_a11y": "{name}이(가) 로컬 파일에 있습니다",
+  "share_look_again": "다시 찾기",
+  "share_how": "공유를 마운트하는 방법",
+  "share_steps_linux": "GNOME의 파일에서 다른 위치(새 버전에서는 네트워크)를 열고, 서버 연결에 공유 주소(예: smb://server/share)를 입력한 뒤 연결하세요. 비밀번호가 필요하면 시스템이 묻습니다. KDE에서는 Dolphin에서 연 공유가 다른 프로그램용으로 마운트되지 않으니 대신 Smb4K로 마운트하세요. 그런 다음 다시 찾기를 누르세요.",
+  "share_steps_mac": "Finder에서 이동 > 서버에 연결(⌘K)을 선택하고 공유 주소(예: smb://server/share)를 입력한 뒤 연결을 클릭하세요. 비밀번호가 필요하면 macOS가 묻습니다. 그런 다음 다시 찾기를 누르세요.",
+  "share_steps_windows": "파일 탐색기에서 내 PC를 열고 네트워크 드라이브 연결을 선택하세요(Windows 11에서는 ⋯ 메뉴). 드라이브 문자를 고르고 공유 주소(예: \\\\server\\share)를 입력한 뒤 마침을 클릭하세요. 비밀번호가 필요하면 Windows가 묻습니다. 그런 다음 다시 찾기를 누르세요."
 }

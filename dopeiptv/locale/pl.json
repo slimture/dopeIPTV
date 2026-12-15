@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Kopiuj link",
   "srv_login_failed": "Nie udało się utworzyć logowania. Spróbuj ponownie.",
   "srv_plex_then_app": "Gdy Plex zapyta o tuner, dopeIPTV zapyta cię, czy go wpuścić – wejdzie tylko ten adres.",
-  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora."
+  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora.",
+  "local_add_share": "+ Dodaj udział sieciowy…",
+  "set_local_add_share": "Dodaj udział sieciowy…",
+  "share_title": "Dodaj udział sieciowy",
+  "share_intro": "Pliki lokalne odtwarzają z udziałów sieciowych zamontowanych na tym komputerze. dopeIPTV nigdy sam nie loguje się do serwera i nigdy nie pyta o hasło ani go nie przechowuje – robi to Twój system.",
+  "share_mounted": "Zamontowane na tym komputerze",
+  "share_looking": "Szukanie zamontowanych udziałów…",
+  "share_none": "Obecnie nie jest zamontowany żaden udział sieciowy.",
+  "share_all_added": "Wszystkie zamontowane teraz udziały są już w Plikach lokalnych.",
+  "share_add": "Dodaj",
+  "share_added": "Dodano",
+  "share_add_a11y": "Dodaj {name} do Plików lokalnych",
+  "share_added_a11y": "{name} jest w Plikach lokalnych",
+  "share_look_again": "Szukaj ponownie",
+  "share_how": "Jak zamontować udział",
+  "share_steps_linux": "W Plikach w GNOME otwórz Inne położenia (w nowszych wersjach Sieć), wpisz adres udziału, np. smb://server/share, w polu Połącz z serwerem i połącz się – system zapyta o hasło, jeśli będzie potrzebne. W KDE udział otwarty w Dolphinie nie jest montowany dla innych programów – zamontuj go zamiast tego za pomocą Smb4K. Następnie naciśnij Szukaj ponownie.",
+  "share_steps_mac": "W Finderze wybierz Idź > Połącz z serwerem (⌘K), wpisz adres udziału, np. smb://server/share, i kliknij Połącz – macOS zapyta o hasło, jeśli będzie potrzebne. Następnie naciśnij Szukaj ponownie.",
+  "share_steps_windows": "W Eksploratorze plików otwórz Ten komputer i wybierz Mapuj dysk sieciowy (w menu ⋯ w Windows 11). Wybierz literę dysku, wpisz adres udziału, np. \\\\server\\share, i kliknij Zakończ – Windows zapyta o hasło, jeśli będzie potrzebne. Następnie naciśnij Szukaj ponownie."
 }

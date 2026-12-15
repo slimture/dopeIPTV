@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Nakili kiungo",
   "srv_login_failed": "Kuingia hakukuweza kutengenezwa. Jaribu tena.",
   "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia.",
-  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV."
+  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV.",
+  "local_add_share": "+ Ongeza hisa ya mtandao…",
+  "set_local_add_share": "Ongeza hisa ya mtandao…",
+  "share_title": "Ongeza hisa ya mtandao",
+  "share_intro": "Faili za ndani hucheza kutoka kwenye hisa za mtandao ambazo kompyuta hii imeunganisha. dopeIPTV kamwe haiingii kwenye seva yenyewe na kamwe haiombi wala kuhifadhi nenosiri — mfumo wako ndio hufanya hivyo.",
+  "share_mounted": "Zimeunganishwa kwenye kompyuta hii",
+  "share_looking": "Inatafuta hisa zilizounganishwa…",
+  "share_none": "Hakuna hisa ya mtandao iliyounganishwa kwa sasa.",
+  "share_all_added": "Hisa zote zilizounganishwa sasa tayari ziko kwenye Faili za ndani.",
+  "share_add": "Ongeza",
+  "share_added": "Imeongezwa",
+  "share_add_a11y": "Ongeza {name} kwenye Faili za ndani",
+  "share_added_a11y": "{name} iko kwenye Faili za ndani",
+  "share_look_again": "Tafuta tena",
+  "share_how": "Jinsi ya kuunganisha hisa",
+  "share_steps_linux": "Katika Files ya GNOME, fungua Other Locations (Network katika matoleo mapya), andika anwani ya hisa, kwa mfano smb://server/share, kwenye Connect to Server kisha unganisha; mfumo wako utaomba nenosiri ikihitajika. Kwenye KDE, hisa unayofungua katika Dolphin haiunganishwi kwa programu nyingine — iunganishe kwa Smb4K badala yake. Kisha bonyeza Tafuta tena.",
+  "share_steps_mac": "Katika Finder, chagua Go > Connect to Server (⌘K), andika anwani ya hisa, kwa mfano smb://server/share, kisha bofya Connect; macOS itaomba nenosiri ikihitajika. Kisha bonyeza Tafuta tena.",
+  "share_steps_windows": "Katika File Explorer, fungua This PC na uchague Map network drive (kwenye menyu ya ⋯ katika Windows 11). Chagua herufi ya kiendeshi, andika anwani ya hisa, kwa mfano \\\\server\\share, kisha bofya Finish; Windows itaomba nenosiri ikihitajika. Kisha bonyeza Tafuta tena."
 }

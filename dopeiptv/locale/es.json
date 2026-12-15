@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Copiar el enlace",
   "srv_login_failed": "No se pudo crear un inicio de sesión. Inténtalo de nuevo.",
   "srv_plex_then_app": "Cuando Plex pida el sintonizador, dopeIPTV te preguntará si puede entrar; solo entra esa dirección.",
-  "cast_err_server": "El servidor doméstico no pudo enviar el canal al televisor."
+  "cast_err_server": "El servidor doméstico no pudo enviar el canal al televisor.",
+  "local_add_share": "+ Añadir recurso compartido de red…",
+  "set_local_add_share": "Añadir recurso compartido de red…",
+  "share_title": "Añadir un recurso compartido de red",
+  "share_intro": "Archivos locales reproduce desde los recursos compartidos de red que este equipo tiene montados. dopeIPTV nunca inicia sesión en un servidor por su cuenta y nunca pide ni guarda contraseñas: de eso se encarga tu sistema.",
+  "share_mounted": "Montados en este equipo",
+  "share_looking": "Buscando recursos compartidos montados…",
+  "share_none": "Ahora mismo no hay ningún recurso compartido de red montado.",
+  "share_all_added": "Todos los recursos compartidos montados ya están en Archivos locales.",
+  "share_add": "Añadir",
+  "share_added": "Añadido",
+  "share_add_a11y": "Añadir {name} a Archivos locales",
+  "share_added_a11y": "{name} está en Archivos locales",
+  "share_look_again": "Buscar de nuevo",
+  "share_how": "Cómo montar un recurso compartido",
+  "share_steps_linux": "En Archivos de GNOME, abre Otras ubicaciones (Red en las versiones más recientes), escribe la dirección del recurso, por ejemplo smb://server/share, en Conectar al servidor y conéctate; tu sistema pide la contraseña si hace falta. En KDE, un recurso abierto en Dolphin no se monta para otros programas: móntalo con Smb4K. Después pulsa Buscar de nuevo.",
+  "share_steps_mac": "En el Finder, elige Ir > Conectarse al servidor (⌘K), escribe la dirección del recurso, por ejemplo smb://server/share, y haz clic en Conectar; macOS pide la contraseña si hace falta. Después pulsa Buscar de nuevo.",
+  "share_steps_windows": "En el Explorador de archivos, abre Este equipo y elige Conectar unidad de red (en el menú ⋯ de Windows 11). Elige una letra de unidad, escribe la dirección del recurso, por ejemplo \\\\server\\share, y haz clic en Finalizar; Windows pide la contraseña si hace falta. Después pulsa Buscar de nuevo."
 }

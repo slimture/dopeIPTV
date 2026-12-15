@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Copia il link",
   "srv_login_failed": "Non è stato possibile creare un accesso. Riprova.",
   "srv_plex_then_app": "Quando Plex chiede il sintonizzatore, dopeIPTV ti chiede se farlo entrare: entra solo quell'indirizzo.",
-  "cast_err_server": "Il server di casa non è riuscito a inviare il canale alla TV."
+  "cast_err_server": "Il server di casa non è riuscito a inviare il canale alla TV.",
+  "local_add_share": "+ Aggiungi condivisione di rete…",
+  "set_local_add_share": "Aggiungi condivisione di rete…",
+  "share_title": "Aggiungi una condivisione di rete",
+  "share_intro": "File locali riproduce dalle condivisioni di rete montate su questo computer. dopeIPTV non accede mai da solo a un server e non chiede né conserva password: se ne occupa il tuo sistema.",
+  "share_mounted": "Montate su questo computer",
+  "share_looking": "Ricerca delle condivisioni montate…",
+  "share_none": "Al momento non è montata nessuna condivisione di rete.",
+  "share_all_added": "Tutte le condivisioni montate sono già in File locali.",
+  "share_add": "Aggiungi",
+  "share_added": "Aggiunta",
+  "share_add_a11y": "Aggiungi {name} a File locali",
+  "share_added_a11y": "{name} è in File locali",
+  "share_look_again": "Cerca di nuovo",
+  "share_how": "Come montare una condivisione",
+  "share_steps_linux": "In File di GNOME apri Altre posizioni (Rete nelle versioni più recenti), digita l'indirizzo della condivisione, ad esempio smb://server/share, in Connetti al server e connettiti; il sistema chiede la password se serve. Su KDE una condivisione aperta in Dolphin non viene montata per gli altri programmi: montala invece con Smb4K. Poi premi Cerca di nuovo.",
+  "share_steps_mac": "Nel Finder scegli Vai > Connessione al server (⌘K), digita l'indirizzo della condivisione, ad esempio smb://server/share, e fai clic su Connetti; macOS chiede la password se serve. Poi premi Cerca di nuovo.",
+  "share_steps_windows": "In Esplora file apri Questo PC e scegli Connetti unità di rete (nel menu ⋯ di Windows 11). Scegli una lettera di unità, digita l'indirizzo della condivisione, ad esempio \\\\server\\share, e fai clic su Fine; Windows chiede la password se serve. Poi premi Cerca di nuovo."
 }

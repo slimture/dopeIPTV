@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Copiar o link",
   "srv_login_failed": "Não foi possível criar um login. Tente de novo.",
   "srv_plex_then_app": "Quando o Plex pedir o sintonizador, o dopeIPTV pergunta se ele pode entrar – só esse endereço entra.",
-  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV."
+  "cast_err_server": "O servidor doméstico não conseguiu enviar o canal para a TV.",
+  "local_add_share": "+ Adicionar compartilhamento de rede…",
+  "set_local_add_share": "Adicionar compartilhamento de rede…",
+  "share_title": "Adicionar um compartilhamento de rede",
+  "share_intro": "Arquivos locais reproduz a partir dos compartilhamentos de rede que este computador montou. O dopeIPTV nunca entra em um servidor por conta própria e nunca pede nem guarda senhas – quem faz isso é o seu sistema.",
+  "share_mounted": "Montados neste computador",
+  "share_looking": "Procurando compartilhamentos montados…",
+  "share_none": "Nenhum compartilhamento de rede está montado agora.",
+  "share_all_added": "Todos os compartilhamentos montados já estão em Arquivos locais.",
+  "share_add": "Adicionar",
+  "share_added": "Adicionado",
+  "share_add_a11y": "Adicionar {name} a Arquivos locais",
+  "share_added_a11y": "{name} está em Arquivos locais",
+  "share_look_again": "Procurar de novo",
+  "share_how": "Como montar um compartilhamento",
+  "share_steps_linux": "No Arquivos do GNOME, abra Outros locais (Rede nas versões mais novas), digite o endereço do compartilhamento, por exemplo smb://server/share, em Conectar ao servidor e conecte; o sistema pede a senha se for preciso. No KDE, um compartilhamento aberto no Dolphin não é montado para outros programas – monte-o com o Smb4K. Depois clique em Procurar de novo.",
+  "share_steps_mac": "No Finder, escolha Ir > Conectar ao Servidor (⌘K), digite o endereço do compartilhamento, por exemplo smb://server/share, e clique em Conectar; o macOS pede a senha se for preciso. Depois clique em Procurar de novo.",
+  "share_steps_windows": "No Explorador de Arquivos, abra Este Computador e escolha Mapear unidade de rede (no menu ⋯ do Windows 11). Escolha uma letra de unidade, digite o endereço do compartilhamento, por exemplo \\\\server\\share, e clique em Concluir; o Windows pede a senha se for preciso. Depois clique em Procurar de novo."
 }

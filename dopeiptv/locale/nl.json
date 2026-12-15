@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Link kopiëren",
   "srv_login_failed": "Er kon geen login worden gemaakt. Probeer het opnieuw.",
   "srv_plex_then_app": "Als Plex om de tuner vraagt, vraagt dopeIPTV jou of hij erin mag – alleen dat adres komt erin.",
-  "cast_err_server": "De thuisserver kon het kanaal niet naar de tv sturen."
+  "cast_err_server": "De thuisserver kon het kanaal niet naar de tv sturen.",
+  "local_add_share": "+ Netwerkshare toevoegen…",
+  "set_local_add_share": "Netwerkshare toevoegen…",
+  "share_title": "Een netwerkshare toevoegen",
+  "share_intro": "Lokale bestanden speelt af vanaf de netwerkshares die deze computer heeft gekoppeld. dopeIPTV meldt zich nooit zelf aan bij een server en vraagt of bewaart nooit een wachtwoord – dat doet je systeem.",
+  "share_mounted": "Gekoppeld op deze computer",
+  "share_looking": "Gekoppelde shares zoeken…",
+  "share_none": "Er is nu geen netwerkshare gekoppeld.",
+  "share_all_added": "Alle nu gekoppelde shares staan al in Lokale bestanden.",
+  "share_add": "Toevoegen",
+  "share_added": "Toegevoegd",
+  "share_add_a11y": "{name} toevoegen aan Lokale bestanden",
+  "share_added_a11y": "{name} staat in Lokale bestanden",
+  "share_look_again": "Opnieuw zoeken",
+  "share_how": "Zo koppel je een share",
+  "share_steps_linux": "Open in Bestanden van GNOME Andere locaties (Netwerk in nieuwere versies), typ het adres van de share, bijvoorbeeld smb://server/share, bij Verbinden met server en maak verbinding; je systeem vraagt zo nodig om het wachtwoord. Onder KDE wordt een share die je in Dolphin opent niet voor andere programma's gekoppeld – koppel hem in plaats daarvan met Smb4K. Druk daarna op Opnieuw zoeken.",
+  "share_steps_mac": "Kies in de Finder Ga > Verbind met server (⌘K), typ het adres van de share, bijvoorbeeld smb://server/share, en klik op Verbind; macOS vraagt zo nodig om het wachtwoord. Druk daarna op Opnieuw zoeken.",
+  "share_steps_windows": "Open in Verkenner Deze pc en kies Netwerkverbinding maken (in het menu ⋯ in Windows 11). Kies een stationsletter, typ het adres van de share, bijvoorbeeld \\\\server\\share, en klik op Voltooien; Windows vraagt zo nodig om het wachtwoord. Druk daarna op Opnieuw zoeken."
 }

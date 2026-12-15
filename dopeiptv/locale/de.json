@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Link kopieren",
   "srv_login_failed": "Es konnte keine Anmeldung erstellt werden. Versuch es noch einmal.",
   "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein.",
-  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken."
+  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken.",
+  "local_add_share": "+ Netzwerkfreigabe hinzufügen…",
+  "set_local_add_share": "Netzwerkfreigabe hinzufügen…",
+  "share_title": "Netzwerkfreigabe hinzufügen",
+  "share_intro": "Lokale Dateien spielt von den Netzwerkfreigaben ab, die dieser Computer eingebunden hat. dopeIPTV meldet sich nie selbst bei einem Server an und fragt nie nach einem Passwort oder speichert eines – das übernimmt Ihr System.",
+  "share_mounted": "Auf diesem Computer eingebunden",
+  "share_looking": "Eingebundene Freigaben werden gesucht…",
+  "share_none": "Derzeit ist keine Netzwerkfreigabe eingebunden.",
+  "share_all_added": "Alle jetzt eingebundenen Freigaben sind bereits in Lokale Dateien.",
+  "share_add": "Hinzufügen",
+  "share_added": "Hinzugefügt",
+  "share_add_a11y": "{name} zu Lokale Dateien hinzufügen",
+  "share_added_a11y": "{name} ist in Lokale Dateien",
+  "share_look_again": "Erneut suchen",
+  "share_how": "So binden Sie eine Freigabe ein",
+  "share_steps_linux": "Öffnen Sie in Dateien unter GNOME „Andere Orte“ (in neueren Versionen „Netzwerk“), geben Sie unter „Mit Server verbinden“ die Adresse der Freigabe ein, etwa smb://server/share, und verbinden Sie sich – Ihr System fragt bei Bedarf nach dem Passwort. Unter KDE wird eine in Dolphin geöffnete Freigabe nicht für andere Programme eingebunden – binden Sie sie stattdessen mit Smb4K ein. Klicken Sie dann auf „Erneut suchen“.",
+  "share_steps_mac": "Wählen Sie im Finder „Gehe zu“ > „Mit Server verbinden“ (⌘K), geben Sie die Adresse der Freigabe ein, etwa smb://server/share, und klicken Sie auf „Verbinden“ – macOS fragt bei Bedarf nach dem Passwort. Klicken Sie dann auf „Erneut suchen“.",
+  "share_steps_windows": "Öffnen Sie im Datei-Explorer „Dieser PC“ und wählen Sie „Netzlaufwerk verbinden“ (unter Windows 11 im Menü ⋯). Wählen Sie einen Laufwerksbuchstaben, geben Sie die Adresse der Freigabe ein, etwa \\\\server\\share, und klicken Sie auf „Fertig stellen“ – Windows fragt bei Bedarf nach dem Passwort. Klicken Sie dann auf „Erneut suchen“."
 }

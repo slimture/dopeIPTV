@@ -213,7 +213,9 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - Followed series: `follow_notify`; the followed series, stop following
 
 **Local files** (`local`)
-- Folders: `local_dirs`
+- Folders: `local_dirs` (Add…, Add a network share… - the shares the system
+  has mounted and Local files does not have yet, added with a click; no
+  sign-in or password of dopeIPTV's own - and Remove)
 - Music: `music_art_online`
 - (no row) the Music place reads its songs from these folders alone;
   `music_section` (Albums, Artists, Songs or Queue) and `music_view` (Grid /

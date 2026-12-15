@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Kopiraj vezu",
   "srv_login_failed": "Prijava nije mogla da se napravi. Pokušaj ponovo.",
   "srv_plex_then_app": "Kada Plex zatraži tjuner, dopeIPTV će te pitati da li sme da uđe – ulazi samo ta adresa.",
-  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor."
+  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor.",
+  "local_add_share": "+ Dodaj mrežni deljeni resurs…",
+  "set_local_add_share": "Dodaj mrežni deljeni resurs…",
+  "share_title": "Dodaj mrežni deljeni resurs",
+  "share_intro": "Lokalne datoteke reprodukuju sa mrežnih deljenih resursa koje je ovaj računar montirao. dopeIPTV se nikad sam ne prijavljuje na server i nikad ne traži niti čuva lozinku – to radi vaš sistem.",
+  "share_mounted": "Montirano na ovom računaru",
+  "share_looking": "Traže se montirani resursi…",
+  "share_none": "Trenutno nije montiran nijedan mrežni deljeni resurs.",
+  "share_all_added": "Svi sada montirani resursi već su u Lokalnim datotekama.",
+  "share_add": "Dodaj",
+  "share_added": "Dodato",
+  "share_add_a11y": "Dodaj {name} u Lokalne datoteke",
+  "share_added_a11y": "{name} je u Lokalnim datotekama",
+  "share_look_again": "Traži ponovo",
+  "share_how": "Kako montirati deljeni resurs",
+  "share_steps_linux": "U Datotekama u GNOME-u otvorite Druga mesta (Mreža u novijim verzijama), upišite adresu resursa, npr. smb://server/share, pod Poveži se sa serverom i povežite se – sistem će tražiti lozinku ako je potrebna. U KDE-u resurs otvoren u Dolphinu nije montiran za druge programe – umesto toga ga montirajte pomoću Smb4K. Zatim pritisnite Traži ponovo.",
+  "share_steps_mac": "U Finderu izaberite Idi > Poveži se sa serverom (⌘K), upišite adresu resursa, npr. smb://server/share, i kliknite Poveži – macOS će tražiti lozinku ako je potrebna. Zatim pritisnite Traži ponovo.",
+  "share_steps_windows": "U Istraživaču datoteka otvorite Ovaj računar i izaberite Mapiraj mrežnu disk jedinicu (u meniju ⋯ u Windows 11). Izaberite slovo disk jedinice, upišite adresu resursa, npr. \\\\server\\share, i kliknite Završi – Windows će tražiti lozinku ako je potrebna. Zatim pritisnite Traži ponovo."
 }

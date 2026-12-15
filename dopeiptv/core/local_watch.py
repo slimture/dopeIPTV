@@ -83,15 +83,23 @@ def _unescape(field: str) -> str:
     return "".join(out)
 
 
-def parse_mounts(text: str) -> list[tuple[str, str]]:
-    """(mount point, file system type) of each line of a mount table
-    (Linux's /proc/self/mounts); a line it cannot read left out."""
-    out: list[tuple[str, str]] = []
+def parse_mount_entries(text: str) -> list[tuple[str, str, str]]:
+    """(what is mounted, mount point, file system type) of each line of a
+    mount table (Linux's /proc/self/mounts) - "//nas/video", "/mnt/nas",
+    "cifs"; a line it cannot read left out. Its options - where a share's
+    password can be - are never read."""
+    out: list[tuple[str, str, str]] = []
     for line in (text or "").splitlines():
         parts = line.split()
         if len(parts) >= 3 and parts[1].startswith("/"):
-            out.append((_unescape(parts[1]), parts[2].lower()))
+            out.append((_unescape(parts[0]), _unescape(parts[1]), parts[2].lower()))
     return out
+
+
+def parse_mounts(text: str) -> list[tuple[str, str]]:
+    """(mount point, file system type) of each line of a mount table
+    (Linux's /proc/self/mounts); a line it cannot read left out."""
+    return [(point, fs) for _what, point, fs in parse_mount_entries(text)]
 
 
 def mount_of(path: str, mounts: Sequence[tuple[str, str]]) -> tuple[str, str] | None:

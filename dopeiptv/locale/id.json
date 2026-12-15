@@ -4334,5 +4334,22 @@
   "srv_copy_link": "Salin tautan",
   "srv_login_failed": "Login tidak dapat dibuat. Coba lagi.",
   "srv_plex_then_app": "Saat Plex meminta tuner, dopeIPTV menanyakan apakah boleh masuk – hanya alamat itu yang masuk.",
-  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV."
+  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV.",
+  "local_add_share": "+ Tambah berbagi jaringan…",
+  "set_local_add_share": "Tambah berbagi jaringan…",
+  "share_title": "Tambah berbagi jaringan",
+  "share_intro": "Berkas lokal memutar dari berbagi jaringan yang telah dipasang komputer ini. dopeIPTV tidak pernah masuk ke server sendiri dan tidak pernah meminta atau menyimpan kata sandi — sistem Anda yang melakukannya.",
+  "share_mounted": "Terpasang di komputer ini",
+  "share_looking": "Mencari berbagi yang terpasang…",
+  "share_none": "Saat ini tidak ada berbagi jaringan yang terpasang.",
+  "share_all_added": "Semua berbagi yang terpasang sekarang sudah ada di Berkas lokal.",
+  "share_add": "Tambah",
+  "share_added": "Ditambahkan",
+  "share_add_a11y": "Tambahkan {name} ke Berkas lokal",
+  "share_added_a11y": "{name} ada di Berkas lokal",
+  "share_look_again": "Cari lagi",
+  "share_how": "Cara memasang berbagi",
+  "share_steps_linux": "Di Berkas GNOME, buka Lokasi Lain (Jaringan di versi yang lebih baru), ketik alamat berbagi, misalnya smb://server/share, di Sambung ke Server lalu sambungkan; sistem Anda meminta kata sandi bila diperlukan. Di KDE, berbagi yang dibuka di Dolphin tidak dipasang untuk program lain — pasanglah dengan Smb4K. Lalu tekan Cari lagi.",
+  "share_steps_mac": "Di Finder, pilih Buka > Hubungkan ke Server (⌘K), ketik alamat berbagi, misalnya smb://server/share, lalu klik Hubungkan; macOS meminta kata sandi bila diperlukan. Lalu tekan Cari lagi.",
+  "share_steps_windows": "Di File Explorer, buka PC Ini dan pilih Petakan drive jaringan (di menu ⋯ pada Windows 11). Pilih huruf drive, ketik alamat berbagi, misalnya \\\\server\\share, lalu klik Selesai; Windows meminta kata sandi bila diperlukan. Lalu tekan Cari lagi."
 }
