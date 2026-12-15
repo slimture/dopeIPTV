@@ -94,6 +94,10 @@ def save_words(code: str, field: str = "") -> str:
     return error_words(code)
 
 
+#: How far a device's control line is set in under its name.
+CONTROL_INDENT = 16
+
+
 class AdminCards:
     """The admin's parts of the Home server page: built once, filled as the
     server answers."""
@@ -259,11 +263,13 @@ class AdminCards:
         """"May control what plays on the server computer", changed for
         *dev* after pairing - the pairing form's words and hint."""
         from .settings_ui import ToggleSwitch
+        from .theme import P
         line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
+        # Set in under its device, in the muted ink: it is the device's.
+        line.setContentsMargins(CONTROL_INDENT, 0, 0, 0)
         words = _plain(tr("srv_pair_control"))
         words.setToolTip(tr("srv_pair_control_hint"))
-        words.setStyleSheet("font-size:12px;")
+        words.setStyleSheet(f"font-size:12px; color:{P['text2']};")
         on = ToggleSwitch("control" in dev.scopes)
         on.setAccessibleName(f"{tr('srv_pair_control')} {dev.name}")
         on.setAccessibleDescription(tr("srv_pair_control_hint"))
