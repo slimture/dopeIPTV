@@ -148,7 +148,10 @@ class _DetailMixin:
             else None)
         form = self._detail_form(it, media_kind, snap_kind, ckind, mode)
         self._detail_frame(form, name)
-        self._load_detail_poster(it, form == "media", media_kind)
+        # The home server's own file: its poster as the server gave it,
+        # TMDB never asked about it.
+        self._load_detail_poster(it, form == "media" and it.get("_kind") != "srvlib",
+                                 media_kind)
 
         if it.get("_kind") in ("radio", "radiogroup", "web", "podcast", "podcast_ep"):
             # A station (what is on, where from, what it plays), a country
@@ -205,6 +208,10 @@ class _DetailMixin:
         an episode, a local film), "channel" (a live channel), "plain".
         *mode*: the list mode it is shown as (the list's own by default)."""
         mode = mode or self.mode
+        if it.get("_kind") == "srvlib":
+            # A file of the paired server's library: the film form, for its
+            # Download button, where this computer may download it.
+            return "media" if self._dl_srv_kind(it) else "plain"
         if it.get("_kind") in ("radio", "radiogroup", "web", "podcast", "podcast_ep") \
                 or self._detail_is_music(it):
             return "plain"
@@ -281,6 +288,10 @@ class _DetailMixin:
             return
         if it.get("_kind") == "local":
             self._md_begin(it, "local")
+            return
+        if it.get("_kind") == "srvlib":
+            self._md_begin(it, "local")
+            self._dl_detail_show(it, self._dl_srv_kind(it))
             return
         # History rows carry the provider id under "_key" (not stream_id /
         # series_id): taken as the title's own, so its details, resume

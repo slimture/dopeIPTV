@@ -66,6 +66,17 @@ while something else of the app's uses it - and goes on once there is room
 privacy.for_log. The queue and the folder are this computer's: never
 synced (core/sync.py), never in a backup (core/backup.py).
 
+**The home server's library.** A paired dopeIPTV home server's own file
+is a job of its own source (``server_source``: the server's id, never a
+provider's), kept by its library id; as it starts its bytes - the original
+file, never converted - are asked of the server link over the pinned key
+(``Server``, core/server_download.py: the token in its header alone, never
+an address written down), Range carrying on a cut, the sidecar's words and
+posters asked there too. The server's word that it may not be had
+(``Refused``: unpaired, no right to watch, no longer shared) ends it at
+once. One at a time with the rest; no pace and no rest after it - the
+person's own server, no provider to be calm with.
+
 ``Downloads`` is the state; its worker thread moves the bytes, the window's
 thread reads ``jobs``/``items``, writes the settings (``save``) and decides
 the holds. ``as_row`` and ``series_row`` give a downloaded title as the
@@ -139,6 +150,7 @@ WHY_CONVERT = "convert"         # ffmpeg could not read the HLS film
 WHY_PRIVATE_WAY = "private_way"  # no way to hand ffmpeg the address privately
 WHY_CERT = "certificate"        # its certificate does not check out
 WHY_REFUSED = "refused"         # it led where the app does not fetch from
+WHY_SERVER = "server"           # the paired home server no longer lets this computer have it
 WHY_OTHER = "other"
 #: In plain English, for the log (the window has its own words).
 WHY_WORDS = {
@@ -151,7 +163,15 @@ WHY_WORDS = {
     WHY_CONVERT: "ffmpeg could not read it",
     WHY_PRIVATE_WAY: "no way to hand ffmpeg its address privately",
     WHY_CERT: "its certificate does not check out",
-    WHY_REFUSED: "it led where the app does not fetch from", WHY_OTHER: "it failed"}
+    WHY_REFUSED: "it led where the app does not fetch from",
+    WHY_SERVER: "the home server no longer shares it with this computer",
+    WHY_OTHER: "it failed"}
+
+#: A file of the paired home server's library is a job of this source (its
+#: server's id after it; ``server_source``), its stream id the file's
+#: library id: asked of the server link as it starts (core/server_download.py),
+#: never an address, and its poster's address the words "items" or "series".
+SERVER_PREFIX = "home-server:"
 
 USER_AGENT = "dopeIPTV/1.0"     # what the player and the rewind buffer send
 CHUNK = 256 * 1024
@@ -219,6 +239,36 @@ class Settings(Protocol):
 
 class Unavailable(Exception):
     """resolve's word that the job's source is not there."""
+
+
+class Refused(Exception):
+    """The home server's word that a job of its library may not be had
+    (*why*: WHY_SERVER, WHY_CERT): the job fails at once, never tried again."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+class Server(Protocol):
+    """The paired home server's library (core/server_download.Library)."""
+
+    def open(self, job: Job, range_header: str) -> Any: ...
+
+    def about(self, job: Job) -> dict: ...
+
+    def picture(self, job: Job, which: str) -> bytes | None: ...
+
+
+def server_source(sid: Any) -> str:
+    """The source a job of the paired server *sid*'s library is of."""
+    return SERVER_PREFIX + str(sid or "")
+
+
+def server_of(source: Any) -> str:
+    """The home server's id a job's source names; "" for a provider's."""
+    s = str(source or "")
+    return s[len(SERVER_PREFIX):] if s.startswith(SERVER_PREFIX) else ""
 
 
 # -- the folder ------------------------------------------------------------------------
@@ -872,6 +922,8 @@ def _definitive(e: BaseException) -> tuple[str, str] | None:
     """Why an error ends a job at once - a certificate, where it led, an
     answer past its ceiling - or None for one worth trying again (a dropped
     connection)."""
+    if isinstance(e, Refused):
+        return e.why, ""
     name = type(e).__name__
     if name in ("DestinationRefused", "RedirectRefused", "LoginHeld", "LoginRefused",
                 "InvalidURL", "InvalidSchema", "MissingSchema", "TooManyRedirects"):
@@ -891,8 +943,9 @@ class Downloads:
                  opener: Callable[..., Any] | None = None,
                  ffmpeg: Callable[[], str | None] | None = None,
                  free: Callable[[str], int] | None = None, gated: bool = True,
-                 rest_s: float = REST_S) -> None:
+                 rest_s: float = REST_S, server: Server | None = None) -> None:
         self.settings = settings
+        self.server = server
         #: A job runs only once the window said it may (``holds``); without
         #: a window to ask (*gated* False) unless a hold says otherwise.
         self.gated = gated
@@ -1319,9 +1372,14 @@ class Downloads:
     def _work(self, job: Job) -> None:
         log.info("downloads: %s - starting", for_log(job.title))
         try:
-            url, src = self._address(job)
-            self._check()
-            path = self._fetch(job, url, src)
+            if server_of(job.source):
+                url = ""
+                self._check()
+                path = self._fetch_server(job)
+            else:
+                url, src = self._address(job)
+                self._check()
+                path = self._fetch(job, url, src)
             item = self._settle(job, path, url)
             with self._lock:
                 if job in self._jobs:
@@ -1329,7 +1387,7 @@ class Downloads:
                 self._items[item.ident] = item
                 self._events.append(("done", replace(job), item))
                 self.dirty = True
-                if not self._full and self.rest_s > 0:
+                if not self._full and self.rest_s > 0 and not server_of(job.source):
                     self._rest_until = time.monotonic() + self.rest_s
             log.info("downloads: %s - done (%d MB)", for_log(job.title), item.size // 10**6)
         except _Stopped as s:
@@ -1494,14 +1552,16 @@ class Downloads:
         while len(samples) > 2 and now - samples[1][0] > SPEED_WINDOW_S:
             samples.popleft()
 
-    def _pace_for(self, job: Job, total: int | None) -> Pace:
+    def _pace_for(self, job: Job, total: int | None) -> Pace | None:
+        if server_of(job.source):
+            return None     # the person's own server: no provider to be calm with
         return Pace(pace_rate(total, job.meta.get("length") if isinstance(job.meta, dict)
                               else None))
 
-    def _paced(self, pace: Pace, n: int) -> None:
+    def _paced(self, pace: Pace | None, n: int) -> None:
         """After *n* bytes: a pause, if the download runs ahead of its pace -
         in short steps, so a stop is heard at once. None at full speed."""
-        if self._full:
+        if self._full or pace is None:
             return
         wait = pace.wait_after(n)
         while wait > 0 and not self._full:
@@ -1533,7 +1593,34 @@ class Downloads:
         self._check()
         return fails
 
-    def _fetch_http(self, job: Job, url: str, src: dict | None) -> str:
+    def _fetch_server(self, job: Job) -> str:
+        """A file of the paired home server's library: its words asked once,
+        then its bytes as any answer is read - Range to carry on a cut."""
+        server = self.server
+        if server is None:
+            raise _Failed(WHY_SOURCE)
+        if not job.meta.get("plot"):
+            try:
+                got = clean_meta(server.about(job))
+            except Refused as e:
+                raise _Failed(e.why) from e
+            except Exception as e:
+                log.debug("downloads: no words from the server: %s", type(e).__name__)
+                got = {}
+            with self._lock:
+                job.meta = {**job.meta, **{k: v for k, v in got.items() if not job.meta.get(k)}}
+            self._check()
+
+        def opener(_src: Any, _url: str, headers: dict | None = None, **_kw: Any) -> Any:
+            return server.open(job, str((headers or {}).get("Range") or ""))
+        try:
+            return self._fetch_http(job, "", None, opener)
+        except _Playlist as e:
+            raise _Failed(WHY_NOT_VIDEO, "a playlist") from e
+
+    def _fetch_http(self, job: Job, url: str, src: dict | None,
+                    opener: Callable[..., Any] | None = None) -> str:
+        open_ = opener or self._open
         part = self._part_for(job)
         folder = os.path.dirname(part)
         restarts = [0]
@@ -1547,7 +1634,7 @@ class Downloads:
                 headers["Range"] = f"bytes={have}-"
             self._got = 0
             try:
-                resp = self._open(src, url, stream=True, timeout=TIMEOUT, headers=headers)
+                resp = open_(src, url, stream=True, timeout=TIMEOUT, headers=headers)
             except _Stopped:
                 raise
             except Exception as e:
@@ -1813,11 +1900,11 @@ class Downloads:
                                 "file": os.path.basename(final), "size": size,
                                 "added": int(time.time())}
         info.update(clean_meta(job.meta))
-        poster = self._poster(job.poster, final + POSTER)
+        poster = self._poster(job.poster, final + POSTER, job)
         if poster:
             info["poster"] = poster
         if job.kind == "episode":
-            sp = self._series_poster(job.series_poster or job.poster, folder)
+            sp = self._series_poster(job.series_poster or job.poster, folder, job)
             if sp:
                 info["series_poster"] = sp
         try:
@@ -1826,19 +1913,22 @@ class Downloads:
             log.warning("downloads: %s has no sidecar (%s)", for_log(job.title), e)
         return Item(final, size, read_sidecar(final + SIDECAR) or info)
 
-    def _picture(self, address: str) -> bytes | None:
-        if not address or self.picture is None:
+    def _picture(self, address: str, job: Job | None = None) -> bytes | None:
+        if not address:
             return None
         try:
-            data = self.picture(address)
+            if job is not None and server_of(job.source):
+                data = self.server.picture(job, address) if self.server else None
+            else:
+                data = self.picture(address) if self.picture else None
         except Exception as e:
             log.debug("downloads: no poster: %s", type(e).__name__)
             return None
         return data if data and _picture_ext(data) else None
 
-    def _poster(self, address: str, stem: str) -> str:
+    def _poster(self, address: str, stem: str, job: Job | None = None) -> str:
         """A poster saved as *stem*.<its type>: its file's name, "" for none."""
-        data = self._picture(address)
+        data = self._picture(address, job)
         if data is None:
             return ""
         path = f"{stem}.{_picture_ext(data)}"
@@ -1849,12 +1939,12 @@ class Downloads:
             return ""
         return os.path.basename(path)
 
-    def _series_poster(self, address: str, folder: str) -> str:
+    def _series_poster(self, address: str, folder: str, job: Job | None = None) -> str:
         for ext in PICTURE_EXTS:
             name = f"{SERIES_POSTER}.{ext}"
             if os.path.isfile(os.path.join(folder, name)):
                 return name
-        name = self._poster(address, os.path.join(folder, SERIES_POSTER))
+        name = self._poster(address, os.path.join(folder, SERIES_POSTER), job)
         return name
 
     # -- what is there ----------------------------------------------------------------

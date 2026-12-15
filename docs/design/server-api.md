@@ -2961,7 +2961,7 @@ also keeps where each file got to (19.5).
 | `GET /api/v1/library/films?folder=&q=&sort=&limit=&cursor=`, `…/series?…`, `…/videos?…` | `watch` | a page (below): in the walk's order, by name (`sort=name`) or the newest file first (`sort=added`); `q` the words of a search, any case or accent, the best matches first |
 | `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5) |
 | `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) and `resume` (19.5) |
-| `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type |
+| `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type and `Content-Length` - also how the desktop downloads it (19.4); a read ends once the device is revoked, its token replaced, or the file no longer shared with it |
 | `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side; `404` for none |
 | `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
 | `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
@@ -3052,6 +3052,24 @@ folders; a file plays from the server through the app's own relay on
 loopback (pinned TLS, `Range`), as the server's recordings do, its resume
 point this profile's, nothing in History. Nothing is asked before the row is
 picked.
+
+*Built after 2.0.0.* Such a desktop can also download a file to watch
+without the network: Download on its card's menu or the detail column's
+button puts it in the app's downloads (`core/downloads.py`), one at a time
+with the rest. It is the original file, never converted, read from
+`GET /api/v1/library/items/<id>/file` with the device's token in its
+`Authorization` header over the pinned key (`core/server_download.py`),
+`Range` carrying on a cut; its name, year and plot come from
+`GET /api/v1/library/items/<id>`, its posters from `…/poster`. The job is
+kept by the server's id and the file's library id, never an address; the
+file lands under Movies or Series/<the series> with a sidecar holding no
+address and no login, and plays from it with the same resume point as when
+it streams. A read counts in the server's media traffic, not as a tuner or
+a session (no provider is read). The server's `401`, `403`, `404` or
+`410` - revoked, no right to watch, a kids device's, no longer shared -
+ends the download at once; the server ends a read itself as the device's
+pairing goes (`still_yours` asks every second). Nothing is downloaded while
+viewing privately, nor from a server this computer is not paired with.
 
 ### 19.5 Where a file got to
 

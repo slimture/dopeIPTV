@@ -4377,5 +4377,6 @@
   "lb_note": "Qué se envía: el artista, el título, el álbum y la duración de una canción tal como los indican sus etiquetas, y que lo envió dopeIPTV - cuando empieza y cuando ha sonado la mitad de su duración o cuatro minutos. Solo música: nunca un canal, una película, una emisora ni un pódcast, y nada en la visualización privada ni al trabajar sin conexión.",
   "restore_listenbrainz": "Envío de música a ListenBrainz: las canciones que suenan aquí van a esa cuenta",
   "tvl_no_folders": "Tus películas, series y vídeos vienen de las carpetas que añades en Archivos locales.",
-  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí."
+  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí.",
+  "dl_why_server": "el servidor doméstico ya no lo comparte con este ordenador"
 }

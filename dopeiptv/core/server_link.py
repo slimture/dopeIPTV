@@ -1653,6 +1653,25 @@ def open_library_file(paired: Paired, lid: str, range_header: str = "",
     return _open(paired, f"/api/v1/library/items/{lid}/file", range_header, method)
 
 
+#: The most of a library file's plot kept (a download's sidecar).
+LIB_PLOT_MAX = 4000
+
+
+def read_lib_about(answer: Any) -> dict[str, str]:
+    """``GET /api/v1/library/items/<id>``'s words a download keeps beside
+    the file: its year and plot, plain."""
+    a = _dict(answer)
+    year = a.get("year")
+    return {"year": year if isinstance(year, str) and re.fullmatch(r"[0-9]{4}", year) else "",
+            "plot": text(a.get("plot"), LIB_PLOT_MAX)}
+
+
+def library_about(paired: Paired, lid: str) -> dict[str, str]:
+    if not _LID.fullmatch(lid or ""):
+        raise LinkError(NOT_FOUND)
+    return read_lib_about(request(paired, "GET", f"/api/v1/library/items/{lid}"))
+
+
 def library_poster(paired: Paired, kind: str, ident: str) -> bytes | None:
     """A library file's or series' poster from the pinned server: its JPEG,
     at most POSTER_MAX, or None (none there)."""

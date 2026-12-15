@@ -4377,5 +4377,6 @@
   "lb_note": "Det här skickas: en låts artist, titel, album och längd som dess taggar anger dem, och att dopeIPTV skickade den – när den börjar och när den har spelats halva sin längd eller fyra minuter. Bara musik: aldrig en kanal, en film, en radiostation eller en podd, och inget i privat läge eller när du arbetar offline.",
   "restore_listenbrainz": "Skickar musik till ListenBrainz: låtarna som spelas här hamnar på det kontot",
   "tvl_no_folders": "Dina filmer, serier och videor kommer från mapparna du lägger till i Lokala filer.",
-  "tvl_no_stations": "Stationer du sparar i Radio visas här."
+  "tvl_no_stations": "Stationer du sparar i Radio visas här.",
+  "dl_why_server": "hemservern delar den inte längre med den här datorn"
 }
