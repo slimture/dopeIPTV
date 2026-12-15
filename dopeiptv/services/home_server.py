@@ -56,7 +56,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Iterator, Protocol
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from ..core import connections, hdhr, home_gate, home_net, source_load
+from ..core import connections, hdhr, home_gate, home_net, multicast, source_load
 from ..core.dvr_pool import DvrPool
 from ..core.dvr_session import DvrSession
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -1363,6 +1363,8 @@ class HomeServer:
         opener = opener_for(src)
 
         def factory(url: str, store: Any) -> Ingest:
+            if multicast.group_of(url) is not None:
+                return Ingest(url, store, opener=multicast.open_group)
             ff = _ffmpeg() if is_hls(url) else None
             return Ingest(url, store, opener=ffmpeg_opener(ff, src) if ff else opener)
         return factory
@@ -1385,11 +1387,12 @@ class HomeServer:
                 return Busy(NO_DATA, "an encrypted channel is restreamed only once the app's "
                             "ffmpeg can decrypt it")
             scheme = urlsplit(url).scheme.lower()
-            if scheme not in ("http", "https"):
-                # A SAT>IP server's RTSP, a multicast udp:// - which the
+            if scheme not in ("http", "https") and multicast.group_of(url) is None:
+                # A SAT>IP server's RTSP, a unicast udp:// - which the
                 # buffer's connection cannot read: said now, not after five
                 # tries and some sixteen seconds.
-                return Busy(NO_DATA, f"a {scheme or 'local'} address is not restreamed, only HTTP")
+                return Busy(NO_DATA, f"a {scheme or 'local'} address is not restreamed, "
+                            "only HTTP or a multicast group")
             client = self._client_of(pid)
             key = tuners.stream_key(url)
             if client is None or key is None or not hasattr(client, "tuner_state"):
@@ -2321,6 +2324,13 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._text(502, "the source gave no address for this channel")
                 return
             who = str(self.client_address[0])
+            if multicast.group_of(url) is not None and home_gate.from_away(self):
+                # The group is the home network's own: what the server
+                # joined there is never carried to a device away.
+                log.info("server: %s for %s refused - a multicast channel away from home",
+                         channel_for_log(ch.stream, ch.name), who)
+                self._text(403, "a multicast channel is watched on the home network only")
+                return
             try:
                 v = server.restream.watch(ch.source, ch.stream, url, who, ch.name)
                 v.kind = "hdhr" if hdhomerun else "xtream" if alive is not None else "m3u"

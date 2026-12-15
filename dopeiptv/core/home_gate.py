@@ -17,7 +17,9 @@ asked here, so the three cannot drift apart:
 * from where - a web page of another site, by the browser's own headers
   (``cross_site``);
 * through what - a request a proxy says it forwarded is not this
-  computer's own, whatever address it comes from (``forwarded``);
+  computer's own, whatever address it comes from (``forwarded``); one a
+  device away made - through WireGuard's door too - is not the home's
+  (``from_away``);
 * with what - the token, compared in constant time with every token that
   opens the door (``given_token``, ``token_ok``; a token kept only as its
   hash, the .strm files' keys, ``hashed_token``), a wrong one counted
@@ -60,6 +62,18 @@ def at_home(who: str, own: str = "") -> bool:
     network split in VLANs (*own*: the address it reached us at - the same
     is this computer); never an address on the internet."""
     return home_net.is_home_client(who, own)
+
+
+def from_away(handler: Any) -> bool:
+    """A request a device away made, whatever address it seems to come
+    from: one the API let in from the internet (its ``_outside``), or one
+    that came through WireGuard's door (services/wg_keeper.py: the
+    tunnel's peer, a private address - its server's ``tunnel``). What is
+    the home network's alone - a multicast group the server joined there -
+    is never handed to it."""
+    if getattr(handler, "_outside", False) is True:
+        return True
+    return getattr(getattr(handler, "server", None), "tunnel", False) is True
 
 
 def own_address(handler: BaseHTTPRequestHandler) -> str:

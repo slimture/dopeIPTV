@@ -720,6 +720,38 @@ with the playlist cannot change what is served.
 *Why:* a playlist of its own per device is not built; the playlist token
 is for watching only.
 
+### Server mode joins the multicast groups a source names
+
+A channel a served source lists as a multicast group (`udp://@239.1.2.3:1234`,
+`rtp://@...`) is read by the server itself and handed out over HTTP as every
+channel is (`core/multicast.py`, `services/home_server.py`'s `_ingest_of`).
+What a source can cause with it, and what holds it:
+
+- **A join on the home network.** When a device at home watches such a
+  channel the system sends an IGMP or MLD report for the group - nothing
+  else is sent - and the network then delivers that group's traffic to
+  this computer until the restream lets the channel go. Only a group of
+  that exact shape (udp or rtp, a group and its port, no login, path,
+  query or source), never 224.0.0.0/24 - the local network's own control
+  groups, mDNS among them - nor an IPv6 group of the interface's or the
+  link's scope, and never a unicast address, whichever source names it
+  (`multicast.group_of`); joined on the system's route to the group, as
+  the window's own player joins it.
+- **What is read is a stream's bytes.** Only whole transport stream packets
+  out of each datagram - RTP's header taken off - go into the buffer; the
+  rest is dropped, and what comes is read as every provider's stream is.
+  Anyone at home can send to a group - that is multicast's own nature - and
+  on Windows, which binds no group address, a datagram sent to that port of
+  this computer is read too.
+- **Never to a device away.** The group is the home network's: a device
+  that reaches the server from the internet (the API's devices away) or
+  through WireGuard's tunnel - whose peers have private addresses - is
+  refused such a channel (403), its session too
+  (`core/home_gate.from_away`, `services/server_sessions.py`).
+
+*Why:* an operator's IPTV at home is multicast; the server relays it as
+udpxy would, and no further than the home.
+
 ### The server's page: a browser allowed by its code
 
 Nothing secret goes on a command line or in an address the app hands

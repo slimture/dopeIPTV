@@ -49,7 +49,7 @@ from typing import Any
 
 from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
 
-from ..core import connections
+from ..core import connections, multicast
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.restream import channel_key
@@ -1200,6 +1200,11 @@ class _ServerMixin:
         self._server_close_movie()
         srv = self._home
         if srv is None or not connections.is_network(url):
+            return None
+        if multicast.group_of(url) is not None:
+            # The player joins the group itself, as it always has: no
+            # account connection to share or make room for, and the
+            # network sees one membership per computer however many join.
             return None
         src = self._conn_player_source()
         sid = key.split(":", 1)[1] if key and key.startswith("live:") else None

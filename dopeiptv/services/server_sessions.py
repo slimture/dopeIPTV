@@ -116,7 +116,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from ..core import hdhr, home_gate, home_net
+from ..core import hdhr, home_gate, home_net, multicast
 from ..core import server_devices as sd
 from ..core.log import log
 from ..core.remote_api import lan_addresses
@@ -242,6 +242,9 @@ class Session:
     cast_key: bytes = field(default=b"", repr=False)
     cast_receiver: str = ""
     cast_to: frozenset = frozenset()
+    #: A multicast group's channel (core/multicast.py): read on the home
+    #: network alone - never by a device away (``serve``).
+    home_only: bool = False
 
 
 @dataclass(eq=False)
@@ -554,10 +557,12 @@ class Sessions:
                     and not asked.private and asked.source == source and asked.stream == playing["stream"])
 
     def open(self, dev: sd.Device, body: Any, who: str, host: str,
-             alive: Any = None, join: bool = False) -> tuple[int, dict[str, Any]]:
+             alive: Any = None, join: bool = False, away: bool = False) -> tuple[int, dict[str, Any]]:
         """A session asked for by *dev*. *alive*: whether its token still
         opens it - looked at again once the session is there, so a device
-        revoked (or its token replaced) during its own POST keeps none."""
+        revoked (or its token replaced) during its own POST keeps none.
+        *away*: asked by a device away (core/home_gate.from_away) - no
+        multicast channel for it."""
         asked = read_ask(body)
         if asked.cast and not home_net.is_home_client(who):
             # Read by the receiver or by the asking device's own converter:
@@ -596,6 +601,8 @@ class Sessions:
             ch = device_channel(home, self.api.store, dev, asked.source, asked.stream)
             if ch is None:
                 raise _api_error(404, "not_found", "no such channel")
+            if away and multicast.group_of(home.stream_url(ch)) is not None:
+                raise _api_error(403, "outside", "a multicast channel is watched on the home network")
         attempt = body.get("attempt") if join else None
         if attempt is None:
             return self._admit(dev, asked, ch, title, who, host, alive, follow)
@@ -753,6 +760,7 @@ class Sessions:
         url = home.stream_url(ch)
         if not url:
             raise _api_error(502, "no_address", "the source gave no address for this channel")
+        group = multicast.group_of(url) is not None
         r = self._restream()
         try:
             v = r.watch(ch.source, ch.stream, url, who, ch.name, private=asked.private,
@@ -791,7 +799,7 @@ class Sessions:
         now = self._clock()
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
                     asked.private, key=key_digest(key), viewer=v, created=now, seen=now,
-                    join_attempt=attempt)
+                    join_attempt=attempt, home_only=group)
         cast = self._cast_on(s, asked, who, "ts")
         with self._lock:
             self._by_id[s.id] = s
@@ -1295,6 +1303,8 @@ class Sessions:
         from .server_api import SAFE_HEADERS
         if s.direct or s.viewer is None or s.ended:
             raise _api_error(404, "not_found", "no such session")
+        if s.home_only and home_gate.from_away(h):
+            raise _api_error(403, "outside", "a multicast channel is watched on the home network")
         h._body_done = True
         headers = {"Content-Type": "video/mp2t", "Cache-Control": "no-store",
                    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
@@ -1644,7 +1654,8 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
             raise _api_error(403, "outside", "a cast is started on the home network")
         token, who = h._token_now, str(h.client_address[0])
         status, out = sessions.open(dev, body, who, str(h.headers.get("Host") or ""),
-                                    alive=lambda: api.holds(dev, token, who), join=bool(rest))
+                                    alive=lambda: api.holds(dev, token, who), join=bool(rest),
+                                    away=home_gate.from_away(h))
         h._send(status, out)
         return True
     sid, _, what = rest.partition("/")
