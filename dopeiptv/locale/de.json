@@ -4377,5 +4377,21 @@
   "lb_note": "Gesendet wird: Interpret, Titel, Album und Länge eines Songs, wie seine Tags sie angeben, und dass dopeIPTV ihn gesendet hat – wenn er beginnt und sobald er die Hälfte seiner Länge oder vier Minuten gelaufen ist. Nur Musik: nie ein TV-Sender, ein Film, ein Radiosender oder ein Podcast, und nichts beim privaten Ansehen oder beim Offline-Arbeiten.",
   "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto",
   "tvl_no_folders": "Deine Filme, Serien und Videos kommen aus den Ordnern, die du in Lokale Dateien hinzufügst.",
-  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier."
+  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier.",
+  "set_card_cast_rx": "Auf diesen Computer streamen",
+  "set_cast_rx": "Geräte im Heimnetz auf diesen Computer streamen lassen",
+  "set_cast_rx_hint": "Smartphones und Computer in deinem Heimnetz können mit ihrem eigenen „Wiedergeben auf“ oder „Streamen auf“ ein Video oder einen Song hierher schicken, und es läuft in dopeIPTV. Beim ersten Mal, wenn ein Gerät etwas schickt, wirst du gefragt.",
+  "set_cast_rx_name": "Name im Netzwerk",
+  "set_cast_rx_name_hint": "Was die Geräte im Heimnetz in ihrer Liste sehen, nach „dopeIPTV auf“. Leer bleibt es ein hier ausgedachter Name – nie der eigene Name dieses Computers oder deiner.",
+  "set_cast_rx_allowed": "Immer erlaubte Geräte",
+  "set_cast_rx_allowed_hint": "Die Geräte, die ohne Nachfrage streamen dürfen, nur auf diesem Computer mit Name und Adresse gespeichert. Vergessen, wird bei jedem wieder gefragt.",
+  "set_cast_rx_forget": "Vergessen",
+  "castrx_default_name": "Computer",
+  "castrx_friendly": "dopeIPTV auf {name}",
+  "castrx_ask_title": "Von einem anderen Gerät abspielen?",
+  "castrx_ask_body": "{device} ({address}) möchte etwas von {host} auf diesem Computer abspielen.",
+  "castrx_refuse": "Ablehnen",
+  "castrx_once": "Diesmal abspielen",
+  "castrx_always": "Dieses Gerät immer erlauben",
+  "castrx_unknown_device": "Ein Gerät in deinem Netzwerk"
 }

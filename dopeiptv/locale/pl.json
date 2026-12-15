@@ -4377,5 +4377,21 @@
   "lb_note": "Co jest wysyłane: wykonawca, tytuł, album i długość utworu według jego tagów oraz to, że wysłał go dopeIPTV – gdy się zaczyna i gdy odtworzy połowę swojej długości lub cztery minuty. Tylko muzyka: nigdy kanał, film, stacja ani podcast, i nic podczas oglądania prywatnego ani pracy offline.",
   "restore_listenbrainz": "Wysyłanie muzyki do ListenBrainz: utwory odtwarzane tutaj trafiają na to konto",
   "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
-  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj."
+  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj.",
+  "set_card_cast_rx": "Przesyłanie na ten komputer",
+  "set_cast_rx": "Pozwól urządzeniom w domu przesyłać na ten komputer",
+  "set_cast_rx_hint": "Telefony i komputery w sieci domowej mogą wysłać tu film lub utwór swoim „Odtwarzaj na” albo „Przesyłaj do”, a odtworzy się on w dopeIPTV. Pytanie pojawi się, gdy urządzenie wyśle coś po raz pierwszy.",
+  "set_cast_rx_name": "Nazwa w sieci",
+  "set_cast_rx_name_hint": "To, co urządzenia w domu widzą na swojej liście po „dopeIPTV na”. Puste pole to nazwa wymyślona tutaj – nigdy nazwa tego komputera ani twoje imię.",
+  "set_cast_rx_allowed": "Urządzenia zawsze dozwolone",
+  "set_cast_rx_allowed_hint": "Urządzenia, którym pozwalasz przesyłać bez pytania, zapisane po nazwie i adresie tylko na tym komputerze. Po zapomnieniu pytanie wróci dla każdego z nich.",
+  "set_cast_rx_forget": "Zapomnij je",
+  "castrx_default_name": "Komputer",
+  "castrx_friendly": "dopeIPTV na {name}",
+  "castrx_ask_title": "Odtworzyć z innego urządzenia?",
+  "castrx_ask_body": "{device} ({address}) chce odtworzyć na tym komputerze coś z {host}.",
+  "castrx_refuse": "Odmów",
+  "castrx_once": "Odtwórz tym razem",
+  "castrx_always": "Zawsze zezwalaj temu urządzeniu",
+  "castrx_unknown_device": "Urządzenie w twojej sieci"
 }

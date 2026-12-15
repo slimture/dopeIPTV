@@ -4377,5 +4377,21 @@
   "lb_note": "Što se šalje: izvođač, naslov, album i trajanje pjesme kako ih navode njezine oznake te da ju je poslao dopeIPTV – kad počne i kad odsvira pola svog trajanja ili četiri minute. Samo glazba: nikad kanal, film, radijska postaja ili podcast, i ništa tijekom privatnog gledanja ili rada izvan mreže.",
   "restore_listenbrainz": "Slanje glazbe na ListenBrainz: pjesme koje se ovdje sviraju idu na taj račun",
   "tvl_no_folders": "Vaši filmovi, serije i videozapisi dolaze iz mapa koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje."
+  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje.",
+  "set_card_cast_rx": "Emitiranje na ovo računalo",
+  "set_cast_rx": "Dopusti uređajima kod kuće emitiranje na ovo računalo",
+  "set_cast_rx_hint": "Mobiteli i računala u kućnoj mreži mogu ovamo poslati videozapis ili pjesmu svojim „Reproduciraj na“ ili „Emitiraj na“, i reproducira se u dopeIPTV-u. Pitat ćemo vas prvi put kad neki uređaj nešto pošalje.",
+  "set_cast_rx_name": "Naziv u mreži",
+  "set_cast_rx_name_hint": "Ono što uređaji kod kuće vide na svom popisu, nakon „dopeIPTV na“. Ako ostane prazno, naziv smišljen ovdje – nikad vlastiti naziv ovog računala ni vaše ime.",
+  "set_cast_rx_allowed": "Uvijek dopušteni uređaji",
+  "set_cast_rx_allowed_hint": "Uređaji kojima dopuštate emitiranje bez pitanja, spremljeni prema nazivu i adresi samo na ovom računalu. Kad se zaborave, za svaki se ponovno pita.",
+  "set_cast_rx_forget": "Zaboravi ih",
+  "castrx_default_name": "Računalo",
+  "castrx_friendly": "dopeIPTV na {name}",
+  "castrx_ask_title": "Reproducirati s drugog uređaja?",
+  "castrx_ask_body": "{device} ({address}) želi na ovom računalu reproducirati nešto s {host}.",
+  "castrx_refuse": "Odbij",
+  "castrx_once": "Reproduciraj ovaj put",
+  "castrx_always": "Uvijek dopusti ovaj uređaj",
+  "castrx_unknown_device": "Uređaj u vašoj mreži"
 }

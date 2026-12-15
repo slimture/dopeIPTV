@@ -4377,5 +4377,21 @@
   "lb_note": "Yang dikirim: artis, judul, album, dan durasi lagu seperti yang tertulis di tag-nya, serta bahwa dopeIPTV yang mengirimnya - saat lagu dimulai, dan setelah diputar setengah durasinya atau empat menit. Hanya musik: tidak pernah saluran, film, stasiun, atau podcast, dan tidak ada apa pun saat tontonan pribadi atau saat bekerja offline.",
   "restore_listenbrainz": "Mengirim musik ke ListenBrainz: lagu yang diputar di sini masuk ke akun tersebut",
   "tvl_no_folders": "Film, serial, dan video Anda berasal dari folder yang Anda tambahkan di Berkas lokal.",
-  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini."
+  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini.",
+  "set_card_cast_rx": "Kirim ke komputer ini",
+  "set_cast_rx": "Izinkan perangkat di rumah mengirim ke komputer ini",
+  "set_cast_rx_hint": "Ponsel dan komputer di jaringan rumah Anda dapat mengirim video atau lagu ke sini dengan “Putar di” atau “Kirim ke” miliknya, lalu diputar di dopeIPTV. Anda akan ditanya saat pertama kali sebuah perangkat mengirim sesuatu.",
+  "set_cast_rx_name": "Nama di jaringan",
+  "set_cast_rx_name_hint": "Yang dilihat perangkat di rumah dalam daftarnya, setelah “dopeIPTV di”. Jika dikosongkan, nama buatan di sini – bukan nama komputer ini atau nama Anda.",
+  "set_cast_rx_allowed": "Perangkat yang selalu diizinkan",
+  "set_cast_rx_allowed_hint": "Perangkat yang Anda izinkan mengirim tanpa bertanya, disimpan menurut nama dan alamatnya hanya di komputer ini. Jika dilupakan, masing-masing akan ditanyakan lagi.",
+  "set_cast_rx_forget": "Lupakan",
+  "castrx_default_name": "Komputer",
+  "castrx_friendly": "dopeIPTV di {name}",
+  "castrx_ask_title": "Putar dari perangkat lain?",
+  "castrx_ask_body": "{device} ({address}) ingin memutar sesuatu dari {host} di komputer ini.",
+  "castrx_refuse": "Tolak",
+  "castrx_once": "Putar kali ini",
+  "castrx_always": "Selalu izinkan perangkat ini",
+  "castrx_unknown_device": "Sebuah perangkat di jaringan Anda"
 }

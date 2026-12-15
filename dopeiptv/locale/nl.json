@@ -4377,5 +4377,21 @@
   "lb_note": "Wat er wordt verstuurd: de artiest, titel, het album en de lengte van een nummer zoals de tags ze vermelden, en dat dopeIPTV het stuurde – bij het begin en zodra het de helft van zijn lengte of vier minuten heeft gespeeld. Alleen muziek: nooit een zender, film, radiostation of podcast, en niets tijdens privé kijken of offline werken.",
   "restore_listenbrainz": "Muziek naar ListenBrainz sturen: de nummers die hier spelen gaan naar dat account",
   "tvl_no_folders": "Je films, series en video's komen uit de mappen die je toevoegt in Lokale bestanden.",
-  "tvl_no_stations": "Zenders die je bewaart in Radio verschijnen hier."
+  "tvl_no_stations": "Zenders die je bewaart in Radio verschijnen hier.",
+  "set_card_cast_rx": "Casten naar deze computer",
+  "set_cast_rx": "Apparaten thuis laten casten naar deze computer",
+  "set_cast_rx_hint": "Telefoons en computers in je thuisnetwerk kunnen met hun eigen ‘Afspelen op’ of ‘Casten naar’ een video of nummer hierheen sturen, en het speelt af in dopeIPTV. Je wordt gevraagd de eerste keer dat een apparaat iets stuurt.",
+  "set_cast_rx_name": "Naam op het netwerk",
+  "set_cast_rx_name_hint": "Wat de apparaten thuis in hun lijst zien, na ‘dopeIPTV op’. Leeg gelaten een hier verzonnen naam – nooit de naam van deze computer of die van jou.",
+  "set_cast_rx_allowed": "Altijd toegestane apparaten",
+  "set_cast_rx_allowed_hint": "De apparaten die zonder vragen mogen casten, bewaard op naam en adres op alleen deze computer. Vergeten wordt het voor elk opnieuw gevraagd.",
+  "set_cast_rx_forget": "Vergeten",
+  "castrx_default_name": "Computer",
+  "castrx_friendly": "dopeIPTV op {name}",
+  "castrx_ask_title": "Afspelen vanaf een ander apparaat?",
+  "castrx_ask_body": "{device} ({address}) wil iets van {host} afspelen op deze computer.",
+  "castrx_refuse": "Weigeren",
+  "castrx_once": "Deze keer afspelen",
+  "castrx_always": "Dit apparaat altijd toestaan",
+  "castrx_unknown_device": "Een apparaat in je netwerk"
 }

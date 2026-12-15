@@ -1473,6 +1473,22 @@ _STRINGS: dict[str, dict[str, str]] = {
               "accounts allow only one - turn it on only if yours allows "
               "more."},
     "cast_buffer_without": {"en": "Cast without it"},
+    "set_card_cast_rx": {"en": "Cast to this computer"},
+    "set_cast_rx": {"en": "Let devices at home cast to this computer"},
+    "set_cast_rx_hint": {"en": "Phones and computers on your home network can send a video or a song here with their own “Play to” or “Cast to”, and it plays in dopeIPTV. You are asked the first time a device sends something."},
+    "set_cast_rx_name": {"en": "Name on the network"},
+    "set_cast_rx_name_hint": {"en": "What the devices at home see in their list, after “dopeIPTV on”. Left empty, a name made up here - never this computer’s own name or yours."},
+    "set_cast_rx_allowed": {"en": "Devices always allowed"},
+    "set_cast_rx_allowed_hint": {"en": "The devices you let cast without asking, kept by their name and address on this computer alone. Forgotten, each is asked about again."},
+    "set_cast_rx_forget": {"en": "Forget them"},
+    "castrx_default_name": {"en": "Computer"},
+    "castrx_friendly": {"en": "dopeIPTV on {name}"},
+    "castrx_ask_title": {"en": "Play from another device?"},
+    "castrx_ask_body": {"en": "{device} ({address}) wants to play something from {host} on this computer."},
+    "castrx_refuse": {"en": "Refuse"},
+    "castrx_once": {"en": "Play this time"},
+    "castrx_always": {"en": "Always allow this device"},
+    "castrx_unknown_device": {"en": "A device on your network"},
     "cast_track_note": {
         "en": "Choosing a track converts the stream on this computer."},
 

@@ -56,6 +56,7 @@ from .mw_busy import _BusyMixin
 from .notices import hub_of
 from .mw_airplay import _AirPlayMixin
 from .mw_cast import _CastMixin
+from .mw_cast_rx import _CastRxMixin
 from .mw_cast_watch import _CastWatchMixin
 from .mw_chanprefs import _ChannelPrefsMixin
 from .mw_failover import _FailoverMixin
@@ -204,7 +205,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _MprisMixin,
                  _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
-                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _HomeCastMixin, _RecNowServerMixin, _StrmMixin, _CalendarMixin,
+                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _CastRxMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _HomeCastMixin, _RecNowServerMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
@@ -4374,6 +4375,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._discord_quit()
         self._remote_stop()
         self.phone_remote_stop(keep=True)
+        self._cast_rx_stop()
         self._server_stop(wait=True)
         # This computer's sessions on the home server ended, never waited for.
         self._hsw_close()

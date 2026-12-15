@@ -431,6 +431,9 @@ SETTINGS_DENY = frozenset({
     "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "volume",
     "live_rewind_space_gb", "cast_pause_gb", "recording_jobs", "cast_devices",
     "cast_last_device",
+    # Cast to this computer (ui/mw_cast_rx.py): this computer's to turn on,
+    # its own name and id, and the devices at its home let in.
+    "cast_receiver", "cast_receiver_name", "cast_receiver_uuid", "cast_receiver_allowed",
     "tmdb_api_key", "os_api_key", "os_username", "os_password",
     "feedback_tickets", "force_x11", "desktop_entry", "mpris",
     # The viewing statistics stay on the computer that counted them; the

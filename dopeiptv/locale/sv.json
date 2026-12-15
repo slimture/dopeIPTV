@@ -4377,5 +4377,21 @@
   "lb_note": "Det här skickas: en låts artist, titel, album och längd som dess taggar anger dem, och att dopeIPTV skickade den – när den börjar och när den har spelats halva sin längd eller fyra minuter. Bara musik: aldrig en kanal, en film, en radiostation eller en podd, och inget i privat läge eller när du arbetar offline.",
   "restore_listenbrainz": "Skickar musik till ListenBrainz: låtarna som spelas här hamnar på det kontot",
   "tvl_no_folders": "Dina filmer, serier och videor kommer från mapparna du lägger till i Lokala filer.",
-  "tvl_no_stations": "Stationer du sparar i Radio visas här."
+  "tvl_no_stations": "Stationer du sparar i Radio visas här.",
+  "set_card_cast_rx": "Casta till den här datorn",
+  "set_cast_rx": "Låt enheter hemma casta till den här datorn",
+  "set_cast_rx_hint": "Mobiler och datorer i ditt hemnätverk kan skicka en video eller en låt hit med sitt eget ”Spela upp på” eller ”Casta till”, och den spelas i dopeIPTV. Du får en fråga första gången en enhet skickar något.",
+  "set_cast_rx_name": "Namn i nätverket",
+  "set_cast_rx_name_hint": "Det enheterna hemma ser i sin lista, efter ”dopeIPTV på”. Lämnas det tomt används ett påhittat namn – aldrig datorns eget namn eller ditt.",
+  "set_cast_rx_allowed": "Enheter som alltid tillåts",
+  "set_cast_rx_allowed_hint": "Enheterna du låter casta utan att fråga, sparade med namn och adress bara på den här datorn. Glöms de bort frågar appen om var och en igen.",
+  "set_cast_rx_forget": "Glöm dem",
+  "castrx_default_name": "Dator",
+  "castrx_friendly": "dopeIPTV på {name}",
+  "castrx_ask_title": "Spela upp från en annan enhet?",
+  "castrx_ask_body": "{device} ({address}) vill spela upp något från {host} på den här datorn.",
+  "castrx_refuse": "Neka",
+  "castrx_once": "Spela upp den här gången",
+  "castrx_always": "Tillåt alltid den här enheten",
+  "castrx_unknown_device": "En enhet i ditt nätverk"
 }

@@ -4377,5 +4377,21 @@
   "lb_note": "Cosa viene inviato: artista, titolo, album e durata di un brano come li indicano i suoi tag, e che l'ha inviato dopeIPTV - quando inizia e quando ha suonato per metà della sua durata o quattro minuti. Solo musica: mai un canale, un film, una stazione o un podcast, e nulla durante la visione privata o lavorando offline.",
   "restore_listenbrainz": "Invio della musica a ListenBrainz: i brani riprodotti qui vanno su quell'account",
   "tvl_no_folders": "I tuoi film, le serie e i video vengono dalle cartelle che aggiungi in File locali.",
-  "tvl_no_stations": "Le stazioni che salvi in Radio compaiono qui."
+  "tvl_no_stations": "Le stazioni che salvi in Radio compaiono qui.",
+  "set_card_cast_rx": "Trasmetti a questo computer",
+  "set_cast_rx": "Consenti ai dispositivi di casa di trasmettere a questo computer",
+  "set_cast_rx_hint": "Telefoni e computer della rete di casa possono inviare qui un video o una canzone con il loro «Riproduci su» o «Trasmetti a», e viene riprodotto in dopeIPTV. Ti viene chiesto la prima volta che un dispositivo invia qualcosa.",
+  "set_cast_rx_name": "Nome nella rete",
+  "set_cast_rx_name_hint": "Ciò che i dispositivi di casa vedono nel loro elenco, dopo «dopeIPTV su». Se lo lasci vuoto, un nome inventato qui – mai il nome di questo computer né il tuo.",
+  "set_cast_rx_allowed": "Dispositivi sempre consentiti",
+  "set_cast_rx_allowed_hint": "I dispositivi a cui permetti di trasmettere senza chiedere, conservati per nome e indirizzo solo su questo computer. Dimenticati, si chiede di nuovo per ognuno.",
+  "set_cast_rx_forget": "Dimenticali",
+  "castrx_default_name": "Computer",
+  "castrx_friendly": "dopeIPTV su {name}",
+  "castrx_ask_title": "Riprodurre da un altro dispositivo?",
+  "castrx_ask_body": "{device} ({address}) vuole riprodurre qualcosa da {host} su questo computer.",
+  "castrx_refuse": "Rifiuta",
+  "castrx_once": "Riproduci questa volta",
+  "castrx_always": "Consenti sempre questo dispositivo",
+  "castrx_unknown_device": "Un dispositivo della tua rete"
 }
