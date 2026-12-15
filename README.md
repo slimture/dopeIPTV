@@ -221,11 +221,16 @@ content (`foot_nocontent`).
 - The support page's ways to pay come from `site/render.jq` (where the
   text says `<!--SUPPORT-OPTIONS-->`), with the links from the server.
 
-## Still to add (drop-in, no code changes)
+## Social cards
 
-- **`og-image.png`** (1200×630) and **`favicon.png` / `apple-touch-icon.png`**
-  in `public/` — referenced by the meta tags and manifest. The SVG favicon works
-  today; the PNGs are for older clients and social cards.
+- **`og-image.png`** (1200×630): every page's card, in English - the app's
+  tile, its name and what it is, on black.
+- **`og-server.png`** (1200×630): `/server/`'s own, the same look - "dopeIPTV
+  Home server", the page's headline and what watches through it. A new
+  version of either gets a new `?v=` in the templates that name it, so the
+  services that keep cards fetch it again.
+- **`favicon.png` / `apple-touch-icon.png`** in `public/` — referenced by the
+  meta tags and manifest; the SVG favicon is the one browsers take.
 
 ## SEO built in
 
