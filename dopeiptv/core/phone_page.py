@@ -766,12 +766,9 @@ body.tv #app>.tvr{flex:1 0 auto}
 @media (max-height: 360px){body.tv .now.act .seekbar{display:none}body.tv .now .logo{flex-basis:44px;height:44px}}
 """
 
-_JS = r"""
-"use strict";
-const W = @@WORDS@@;
-const T = @@TOUCH@@;
-const SKIP = @@SKIP@@;
-const $ = (id) => document.getElementById(id);
+#: SHA-256 and HMAC-SHA256 in plain script (the phone remote's and the web
+#: player's pages, core/web_page.py): ``sha256(bytes)``, ``hmac(key, msg)``.
+CRYPTO_JS = r"""
 // SHA-256 and HMAC in plain script: the browser's own (crypto.subtle) is
 // there only over https, and the remote is plain http at home.
 const K256 = [
@@ -817,6 +814,15 @@ function hmac(key, msg) {
   inner.set(msg, 64); outer.set(sha256(inner), 64);
   return sha256(outer);
 }
+"""
+
+_JS = r"""
+"use strict";
+const W = @@WORDS@@;
+const T = @@TOUCH@@;
+const SKIP = @@SKIP@@;
+const $ = (id) => document.getElementById(id);
+@@CRYPTO@@
 const enc = new TextEncoder();
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 // The key: after the # of the code's address - a browser never sends what
@@ -2427,4 +2433,4 @@ function init() {
   poll();
 }
 init();
-"""
+""".replace("@@CRYPTO@@\n", CRYPTO_JS)

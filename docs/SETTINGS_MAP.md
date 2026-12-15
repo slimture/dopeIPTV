@@ -329,13 +329,13 @@ docs/design/server-api.md, steps 2 and 3)
   stay as the server serves them), channels for adults (`nerd_server_adult`),
   the recordings' padding (`rec_pad_before_min`, `rec_pad_after_min`), the
   tuner's door and its devices (`nerd_server_open`, `nerd_server_open_hosts`),
-  the Xtream output and `/metrics` (`nerd_server_xtream`,
-  `nerd_server_metrics`), its port (`nerd_server_port`); its name
+  the Xtream output, the web player and `/metrics` (`nerd_server_xtream`,
+  `nerd_server_web`, `nerd_server_metrics`), its port (`nerd_server_port`); its name
   (`nerd_server_name`: set on the server's page in a browser alone, by its
   admin - no paired device renames it), the API's port and its other
   networks said as facts, changed where it runs; Save (an
   action: only what changed is sent; a wider door, channels for adults, the
-  Xtream output or `/metrics` turned on each asked first; a port of the
+  Xtream output, the web player or `/metrics` turned on each asked first; a port of the
   app's other servers or one in use there refused - the port it has never,
   and the port stored tried again where the server still listens on the
   old one). Who opened the door through the API is the server's
@@ -589,14 +589,17 @@ while Nerd is on, and so are the link rows that lead to them.
   `nerd_server_tuners` (0: the account's limit), `nerd_server_port`,
   `nerd_server_sources` (the sources as chips; the categories in each are
   chosen on the server's page in a browser, which also changes the port, the
-  tuners, channels for adults and the two switches below, and alone names the
+  tuners, channels for adults and the switches below, and alone names the
   server - `nerd_server_name`, no row here: what devices call it, "dopeIPTV"
   when empty, kept in a backup, never synced), `nerd_server_adult` (channels for adults
   in the lineup and the shared playlist; off), `nerd_server_xtream` (the
   Xtream output for third-party players, live channels; off),
-  `nerd_server_metrics` (`/metrics` for Prometheus; off) - their logins and
-  tokens are made on the server's page or with `dopeiptvctl xtream` /
-  `metrics`, kept in `nerd_server_devices` -, `nerd_server_open` (who uses
+  `nerd_server_web` (the web player at `/web/`: a web browser paired with a
+  pairing code watches there, on this computer's own networks and through
+  WireGuard; off), `nerd_server_metrics` (`/metrics` for Prometheus; off) -
+  a browser pairs with a code made where devices are paired, the players'
+  logins and the tokens are made on the server's page or with
+  `dopeiptvctl xtream` / `metrics`, all kept in `nerd_server_devices` -, `nerd_server_open` (who uses
   the tuner without its token: nobody - the address carries it -, the
   devices in `nerd_server_open_hosts`, or every device on this computer's
   networks; nobody for a new install); open the page, copy the tuner's and the playlist's

@@ -254,6 +254,11 @@ class _WindowHost:
     def page(self) -> tuple[bytes, str]:
         return self.bridge.call("page", {})
 
+    def palettes(self) -> tuple[dict[str, str], dict[str, str]]:
+        """The window's colours for the web player's page
+        (services/web_player.py)."""
+        return self.bridge.call("palettes", {})
+
     def rec_call(self, fn: Any) -> Any:
         """(the API's threads) *fn* run on the window's thread with its
         recorder (services/server_rec.py) - the window records what the API
@@ -1125,6 +1130,10 @@ class _ServerMixin:
             return params["fn"](self._server_resume_store(str(params.get("profile") or ""), pid))
         if action == "local_source":
             return self._server_local_source()
+        if action == "palettes":
+            from .mw_phone import page_palettes
+            from .theme import effective_theme, is_light
+            return page_palettes(is_light(effective_theme(self.settings)))
         if action == "page":
             from ..core import server_page
             from ..i18n import current_language, is_rtl

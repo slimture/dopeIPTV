@@ -2436,6 +2436,37 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_pair_control_hint": {"en": "The device can change or stop what plays on the server computer: a channel, a movie or an episode. Other devices that joined follow along."},
     "srv_pair_control_gives": {"en": "It may control what plays on the server computer."},
     "srv_pair_done": {"en": "Paired - the device is ready."},
+    "webp_pair_title": {"en": "Watch in this browser"},
+    "webp_pair_hint": {"en": "Make a pairing code where the server's devices are paired - on the server's page or in dopeIPTV - and type it here. The browser stays paired until it is removed there."},
+    "webp_code": {"en": "Pairing code"},
+    "webp_pair_go": {"en": "Pair"},
+    "webp_pairing": {"en": "Pairing…"},
+    "webp_code_bad": {"en": "That is not a pairing code. It has ten letters and digits, like ABCDE-23456."},
+    "webp_pair_wrong": {"en": "The code does not match. Check it and try again - after three wrong tries a new code is needed."},
+    "webp_pair_gone": {"en": "No pairing code is waiting on the server. Make a new one and type it here."},
+    "webp_pair_failed": {"en": "Pairing did not work. Try again with a new code."},
+    "webp_unpaired": {"en": "This browser is no longer paired with the server. Type a new pairing code to watch here again."},
+    "webp_live": {"en": "Live TV"},
+    "webp_files": {"en": "My files"},
+    "webp_videos": {"en": "Videos"},
+    "webp_source": {"en": "Source"},
+    "webp_grid": {"en": "Show as a grid"},
+    "webp_nothing": {"en": "Nothing here."},
+    "webp_next": {"en": "Next:"},
+    "webp_minutes": {"en": "{n} min"},
+    "webp_continue": {"en": "Continue from {time}"},
+    "webp_from_start": {"en": "From the start"},
+    "webp_starting": {"en": "Starting…"},
+    "webp_cant_play": {"en": "This browser cannot play this. Try another browser or the dopeIPTV app."},
+    "webp_failed": {"en": "This could not be played."},
+    "webp_busy": {"en": "The server is busy right now. Try again in a moment."},
+    "webp_offline": {"en": "The server cannot be reached."},
+    "webp_menu": {"en": "More"},
+    "webp_pin": {"en": "PIN"},
+    "webp_pin_wrong": {"en": "That PIN is not right."},
+    "webp_forget": {"en": "Forget this browser"},
+    "webp_forget_ask": {"en": "Forget this browser? Watching here again needs a new pairing code."},
+    "webp_browser_name": {"en": "Web browser"},
     "srv_page_btn": {"en": "The server's page"},
     "srv_head_on": {"en": "The server is running"},
     "srv_head_starting": {"en": "The server is starting…"},
@@ -2531,6 +2562,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     # logins for players and Prometheus.
     "srv_xtream": {"en": "Xtream output"},
     "srv_xtream_hint": {"en": "IPTV apps log in to this server as to an Xtream provider, each with a login of its own - the channels as the tuner serves them, and the sources' films and series. The logins are made on the server's page or with dopeiptvctl xtream new."},
+    "srv_web": {"en": "Web player"},
+    "srv_web_hint": {"en": "Watch in a web browser at this server's address followed by /web/ - on this computer's own network and through WireGuard, never from the internet. A browser pairs with a pairing code, as a device does. It is plain http: someone on the home network who reads its traffic can see what plays."},
+    "srv_login_browser": {"en": "Web browser (web player)"},
+    "srv_pair_web": {"en": "A web browser pairs with this code too: open {address} in it and type the code there."},
     "srv_metrics": {"en": "Prometheus metrics"},
     "srv_metrics_hint": {"en": "/metrics for Prometheus, with a token of its own made on the server's page or with dopeiptvctl metrics new: counts alone - never a title, a channel or a device."},
     "srv_logins_title": {"en": "Logins for players and Prometheus"},
@@ -4655,6 +4690,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_adm_metrics_q": {"en": "Prometheus with a metrics token made on the server can then read its counts - never a title, a channel or a device. Send this to the server?"},
     "hs_adm_xtream_on": {"en": "The Xtream output is on: a player with a login made on the server lists and watches the channels it serves."},
     "hs_adm_metrics_on": {"en": "/metrics is on: Prometheus with a metrics token made on the server reads its counts."},
+    "hs_adm_web_q_title": {"en": "Turn on the web player?"},
+    "hs_adm_web_q": {"en": "A web browser paired with a code made on the server can then watch at /web/ on the home network, over plain http. Send this to the server?"},
+    "hs_adm_web_on": {"en": "The web player is on: a web browser paired with a code made on the server watches at /web/ on the home network, over plain http."},
 }
 
 
@@ -4722,6 +4760,33 @@ def tr(key: str, **kwargs: object) -> str:
             # as it is rather than crash whatever was being labelled.
             return text
     return text
+
+
+def tr_in(code: str, key: str) -> str:
+    """*key*'s string in language *code* - not the app's current one: a page
+    in a browser speaks the browser's language (services/web_player.py) -,
+    English where that language has none."""
+    entry = _STRINGS.get(key)
+    if entry is None:
+        return f"?{key}"
+    return entry.get(code) or entry.get("en", f"?{key}")
+
+
+def language_of(accept: str | None) -> str:
+    """The first language of an ``Accept-Language`` header the app speaks
+    (its own code: "pt-BR" is "pt"), else English. Read as from outside: at
+    most the first 512 characters and 16 languages, nothing but codes."""
+    import re
+    for part in str(accept or "")[:512].split(",")[:16]:
+        tag = part.split(";")[0].strip()
+        if not re.fullmatch(r"[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8}){0,3}", tag):
+            continue
+        whole, first = tag.lower(), tag.split("-")[0].lower()
+        for code in (whole, first):
+            for known in LANGUAGES:
+                if known.lower() == code:
+                    return known
+    return "en"
 
 
 # --------------------------------------------------------------------------

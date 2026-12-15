@@ -115,6 +115,8 @@ class Now:
     #: Where the tuner listens (``listening``: the port a move goes to once
     #: it is bound); 0 for the setting's.
     listening: int = 0
+    #: The web player (services/web_player.py).
+    web: bool = False
 
     def served(self) -> dict[str, list[str]]:
         """The sources served and their categories, as the server serves
@@ -211,7 +213,7 @@ def _sources(value: Any, now: Now) -> dict[str, list[str]]:
 
 #: What PATCH takes, and the settings key each is stored under.
 WRITABLE = ("port", "tuners", "adult", "sources", "open", "open_hosts", "metrics", "xtream",
-            "padding_before", "padding_after")
+            "web", "padding_before", "padding_after")
 READ_ONLY = ("name", "api_port", "vpn_networks")
 
 
@@ -262,7 +264,7 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
         if n != now.tuners:
             out[hs.K_TUNERS] = str(n)
     for name, key, was in (("adult", hs.K_ADULT, now.adult), ("metrics", hs.K_METRICS, now.metrics),
-                           ("xtream", hs.K_XTREAM, now.xtream)):
+                           ("xtream", hs.K_XTREAM, now.xtream), ("web", hs.K_WEB, now.web)):
         if name in body:
             on = _bool(body, name)
             if on != was:
@@ -341,7 +343,7 @@ def now_of(api: Any) -> Now:
               open=str(cfg.open), open_hosts=tuple(cfg.open_hosts), metrics=bool(cfg.metrics),
               xtream=bool(cfg.xtream), sources={k: list(v) for k, v in cfg.sources.items()},
               known=tuple(everything), pad_before=before, pad_after=after, told=told,
-              open_by=by, restored=restored, avoid=frozenset(avoid))
+              open_by=by, restored=restored, avoid=frozenset(avoid), web=bool(cfg.web))
     return replace(now, listening=listening(api, now))
 
 
@@ -414,6 +416,10 @@ def warnings(now: Now) -> list[dict[str, Any]]:
         out.append({"code": "xtream",
                     "message": "The Xtream output is on: a player with a login made on the server "
                                "lists and watches the channels it serves."})
+    if now.web:
+        out.append({"code": "web",
+                    "message": "The web player is on: a web browser paired with a code made on the "
+                               "server watches at /web/ on the home network, over plain http."})
     if now.metrics:
         out.append({"code": "metrics",
                     "message": "/metrics is on: Prometheus with a metrics token made on the server "
@@ -444,6 +450,7 @@ def view(api: Any, now: Now | None = None) -> dict[str, Any]:
          "value": list(now.open_hosts), "max_items": hs.OPEN_HOSTS_MAX},
         {"key": "metrics", "group": "outputs", "type": "boolean", "value": now.metrics},
         {"key": "xtream", "group": "outputs", "type": "boolean", "value": now.xtream},
+        {"key": "web", "group": "outputs", "type": "boolean", "value": now.web},
         {"key": "name", "group": "system", "type": "text", "value": api.name,
          "read_only": True},
         {"key": "port", "group": "system", "type": "integer", "value": listening(api, now),

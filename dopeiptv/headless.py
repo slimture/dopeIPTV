@@ -283,6 +283,10 @@ class HeadlessHost:
         return server_page.render(dark, light, {k: tr(k) for k in server_page.WORDS},
                                   current_language(), is_rtl())
 
+    def palettes(self) -> tuple[dict[str, str], dict[str, str]]:
+        """The app's dark and light colours for the web player's page."""
+        return palettes()
+
     def close(self) -> None:
         pool, self._pool = self._pool, None
         if pool is not None:

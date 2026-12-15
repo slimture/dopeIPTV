@@ -42,6 +42,19 @@ the files beside it, and in HLS the tracks inside it, read by an ffmpeg of
 their own beside the one making HLS (``_extract``) -, and where a copied
 picture really begins (``begins``: the key frame at or before ``start``,
 found with the same seek before the play starts, ``_keyframe``).
+
+**Fed plays** (``begin_fed``; the web player's, services/web_play.py): HLS
+made of a stream handed to ffmpeg on its input - a live channel's MPEG-TS
+read from a session of services/server_sessions.py, the one connection to
+the provider, or a provider's film read the same way -, never an address
+in its arguments: ``fed_args`` reads ``pipe:0`` alone (``-protocol_whitelist
+pipe``). A live one is a sliding playlist of ``LIVE_LIST`` segments of
+``LIVE_SEGMENT_S``; every fed one also writes ``master.m3u8``, which names
+the codecs a browser's Media Source Extensions ask about. Its picture is
+copied when it is H.264 and converted to H.264 otherwise, its sound always
+AAC (what every browser plays). ``begin_held`` is a play without HLS: what
+it reads is held elsewhere (a provider's film a browser plays as it is),
+ended with it.
 """
 from __future__ import annotations
 
@@ -89,11 +102,16 @@ LOOK_S = 2.0
 START_MAX = 48 * 3600.0
 FOLDER = "server-library-hls"
 #: The files of a play's HLS a device may ask for.
-NAMES = re.compile(r"index\.m3u8|init\.mp4|seg\d{5}\.m4s")
-TYPES = {"index.m3u8": "application/vnd.apple.mpegurl", "init.mp4": "video/mp4"}
+NAMES = re.compile(r"index\.m3u8|master\.m3u8|init\.mp4|seg\d{5}\.m4s")
+TYPES = {"index.m3u8": "application/vnd.apple.mpegurl",
+         "master.m3u8": "application/vnd.apple.mpegurl", "init.mp4": "video/mp4"}
+#: A live fed play's segments and how many its playlist keeps.
+LIVE_SEGMENT_S = 4
+LIVE_LIST = 6
 SEGMENT_TYPE = "video/iso.segment"
 _ID = re.compile(r"p_[0-9a-f]{20}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{22}")
+_HEAD = re.compile(r"head-[0-9a-f]{16}")
 
 _VIDEO_NAMES = {"h264": "h264", "hevc": "hevc", "h265": "hevc", "vp9": "vp9", "av1": "av1",
                 "mpeg2video": "mpeg2", "mpeg1video": "mpeg2", "mpeg4": "mpeg4",
@@ -281,6 +299,49 @@ def hls_args(ffmpeg: str, path: str, folder: str, p: Plan, media: Media, start: 
     return cmd
 
 
+def fed_args(ffmpeg: str, folder: str, p: Plan, live: bool,
+             encoder: str = "libx264", fmt: str = "mpegts") -> list[str]:
+    """ffmpeg's command making HLS of the stream on its input into *folder*
+    as *p* says (the module's "Fed plays"): MPEG-TS from ``pipe:0`` and no
+    other protocol; the picture copied or made H.264, the sound AAC in
+    stereo; fMP4 segments, ``master.m3u8`` beside the playlist; *live* a
+    sliding playlist, else an EVENT one from the start. *fmt* the input's
+    format, "" for ffmpeg to tell it (a film's own container)."""
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "pipe"]
+    if fmt:
+        cmd += ["-f", fmt]
+    cmd += ["-i", "pipe:0"]
+    if p.video:
+        cmd += ["-map", "0:V:0"]
+    if p.audio:
+        cmd += ["-map", "0:a:0"]
+    cmd += ["-sn", "-dn"]
+    seg = LIVE_SEGMENT_S if live else SEGMENT_S
+    if p.video == "copy":
+        cmd += ["-c:v", "copy"]
+    elif p.video == "h264":
+        if encoder == "h264_videotoolbox":
+            cmd += ["-c:v", encoder, "-b:v", "6M", "-maxrate", "8M"]
+        else:
+            cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-profile:v", "high"]
+        cmd += ["-pix_fmt", "yuv420p", "-vf", "scale='min(1920,iw)':-2",
+                "-force_key_frames", f"expr:gte(t,n_forced*{seg})"]
+    if p.audio:
+        cmd += ["-c:a", "aac", "-ac", "2", "-b:a", "160k"]
+    cmd += ["-max_muxing_queue_size", "9999", "-f", "hls", "-hls_time", str(seg)]
+    if live:
+        cmd += ["-hls_list_size", str(LIVE_LIST),
+                "-hls_flags", "delete_segments+independent_segments+temp_file"]
+    else:
+        cmd += ["-hls_list_size", "0", "-hls_playlist_type", "event",
+                "-hls_flags", "independent_segments+temp_file"]
+    cmd += ["-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+            "-master_pl_name", "master.m3u8",
+            "-hls_segment_filename", os.path.join(folder, "seg%05d.m4s"),
+            os.path.join(folder, "index.m3u8")]
+    return cmd
+
+
 def _ffmpeg() -> str | None:
     from ..core.recording import RecordingManager
     return RecordingManager.ffmpeg()
@@ -361,6 +422,10 @@ class Play:
     subs: list[Any] = field(default_factory=list, repr=False)
     subs_proc: Any = None
     rate: int = 0
+    #: A fed or held play's (``begin_fed``, ``begin_held``): what feeds it or
+    #: what it reads, closed as it ends; whether it is a live channel.
+    feed: Any = field(default=None, repr=False)
+    live: bool = False
 
     @property
     def making(self) -> bool:
@@ -451,6 +516,11 @@ class Plays:
         for name in names:
             if _ID.fullmatch(name):
                 shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+            elif _HEAD.fullmatch(name):
+                try:
+                    os.unlink(os.path.join(base, name))
+                except OSError:
+                    pass
 
     # -- a play ----------------------------------------------------------------------------
     def media_of(self, path: str) -> Media:
@@ -521,6 +591,16 @@ class Plays:
         ffmpeg = self._ffmpeg()
         if not ffmpeg:
             raise _api_error(501, "no_converter", "this server has no ffmpeg to convert with")
+        folder = self._room(play, p)
+        argv = hls_args(ffmpeg, play.path, folder, p, media, play.start,
+                        self._encoder() if p.video == "h264" else "libx264")
+        self._spawn(play, argv, subprocess.DEVNULL)
+        log.info("server: the library makes HLS (%s, %s picture, %s sound)",
+                 p.how, p.video or "no", p.audio or "no")
+
+    def _room(self, play: Play, p: Plan) -> str:
+        """*play*'s folder made, as many plays of its kind as may run
+        counted (503), the folder there (503) and room on the disk (507)."""
         key = K_CONVERT if p.how == CONVERT else K_REMUX
         store = getattr(self.api, "store", None)
         limit = DEFAULTS[key]
@@ -548,8 +628,9 @@ class Plays:
             raise _api_error(503, "no_room", "the server has no folder to convert into") from e
         play.folder = folder
         play.log_path = os.path.join(folder, "ffmpeg.log")
-        argv = hls_args(ffmpeg, play.path, folder, p, media, play.start,
-                        self._encoder() if p.video == "h264" else "libx264")
+        return folder
+
+    def _spawn(self, play: Play, argv: list[str], stdin: Any) -> None:
         from ..core.player_exec import NO_WINDOW
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
@@ -557,17 +638,93 @@ class Plays:
         except OSError:
             fd = None
         try:
-            play.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            play.proc = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.DEVNULL,
                                          stderr=fd if fd is not None else subprocess.DEVNULL,
                                          creationflags=NO_WINDOW)
         except OSError as e:
-            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(play.folder, ignore_errors=True)
             raise _api_error(501, "no_converter", "ffmpeg could not be started") from e
         finally:
             if fd is not None:
                 os.close(fd)
-        log.info("server: the library makes HLS (%s, %s picture, %s sound)",
-                 p.how, p.video or "no", p.audio or "no")
+
+    def begin_fed(self, dev: Any, iid: str, p: Plan, feed: Callable[[Any], Any], *,
+                  live: bool, duration: float | None = None,
+                  fmt: str = "mpegts") -> tuple[Play, str]:
+        """A fed play for *dev* (the module's "Fed plays"): (it, its key).
+        *feed(stdin)* starts handing the stream to ffmpeg's input and gives
+        what ``close()`` stops it with; the device's play before ended."""
+        if p.how == FILE or not (p.video or p.audio):
+            raise _api_error(415, "cannot_play", "nothing to make HLS of")
+        key = secrets.token_urlsafe(16)
+        play = Play("p_" + secrets.token_hex(10), key_digest(key), dev.id, iid, "", p.how,
+                    self._clock(), duration=duration, live=live)
+        with self._lock:
+            old = [x for x in self._by_id.values() if x.device_id == dev.id]
+        for x in old:
+            self.end(x)
+        ffmpeg = self._ffmpeg()
+        if not ffmpeg:
+            raise _api_error(501, "no_converter", "this server has no ffmpeg to convert with")
+        with self._launch:
+            folder = self._room(play, p)
+            argv = fed_args(ffmpeg, folder, p, live,
+                            self._encoder() if p.video == "h264" else "libx264", fmt)
+            self._spawn(play, argv, subprocess.PIPE)
+            with self._lock:
+                self._by_id[play.id] = play
+        try:
+            play.feed = feed(play.proc.stdin)
+        except Exception:
+            self.end(play)
+            raise
+        log.info("server: a %s stream made into HLS (%s picture, %s sound)",
+                 "live" if live else "film's", p.video or "no", p.audio or "no")
+        self._watch()
+        return play, key
+
+    def probe_head(self, data: bytes) -> Media:
+        """What a stream holds, asked of ffmpeg from its first bytes *data*
+        (a film read from a provider): written to a file of its own, 0600 in
+        this server's folder, probed, removed."""
+        ffmpeg = self._ffmpeg()
+        if not ffmpeg:
+            raise _api_error(501, "no_converter", "this server has no ffmpeg to convert with")
+        base = self.base()
+        if not base or not _own_folder(base):
+            raise _api_error(503, "no_room", "the server has no folder to convert into")
+        path = os.path.join(base, "head-" + secrets.token_hex(8))
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(path, flags, 0o600)
+            try:
+                os.write(fd, data)
+            finally:
+                os.close(fd)
+            return parse_probe(self._probe(ffmpeg, path))
+        except OSError as e:
+            raise _api_error(503, "no_room", "the server could not look into the stream") from e
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def begin_held(self, dev: Any, iid: str, held: Any,
+                   duration: float | None = None) -> tuple[Play, str]:
+        """A play read as it is from what *held* holds (its ``close()`` ends
+        it with the play): (it, its key); the device's play before ended."""
+        key = secrets.token_urlsafe(16)
+        play = Play("p_" + secrets.token_hex(10), key_digest(key), dev.id, iid, "", FILE,
+                    self._clock(), duration=duration, feed=held)
+        with self._lock:
+            old = [x for x in self._by_id.values() if x.device_id == dev.id]
+        for x in old:
+            self.end(x)
+        with self._lock:
+            self._by_id[play.id] = play
+        self._watch()
+        return play, key
 
     def _subtitles(self, play: Play, p: Plan, media: Media) -> None:
         """*play*'s subtitle tracks - the tracks inside the file for HLS
@@ -654,6 +811,12 @@ class Plays:
         with self._lock:
             play.ended = True
             self._by_id.pop(play.id, None)
+        feed, play.feed = play.feed, None
+        if feed is not None:
+            try:
+                feed.close()
+            except Exception:  # noqa: BLE001 - the play ends whatever its feed does
+                log.debug("server: a play's feed did not close", exc_info=True)
         for proc in (play.proc, play.subs_proc):
             if proc is not None and proc.poll() is None:
                 try:

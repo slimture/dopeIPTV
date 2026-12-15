@@ -1395,6 +1395,12 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     xtream.setAccessibleName(tr("srv_xtream"))
     c.row(tr("srv_xtream"), xtream, tr("srv_xtream_hint"),
           search="Xtream IPTV app player login player_api output")
+    # The web player (services/web_player.py): off; a browser pairs with a
+    # pairing code as a device does.
+    web = ToggleSwitch(n.flag(hs.K_WEB))
+    web.setAccessibleName(tr("srv_web"))
+    c.row(tr("srv_web"), web, tr("srv_web_hint"),
+          search="web player browser /web/ watch HLS pairing output")
     metrics = ToggleSwitch(n.flag(hs.K_METRICS))
     metrics.setAccessibleName(tr("srv_metrics"))
     c.row(tr("srv_metrics"), metrics, tr("srv_metrics_hint"),
@@ -1557,6 +1563,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
                hs.K_PORT: str(port_kept()),
                hs.K_ADULT: "true" if adult.isChecked() else "false",
                hs.K_XTREAM: "true" if xtream.isChecked() else "false",
+               hs.K_WEB: "true" if web.isChecked() else "false",
                hs.K_METRICS: "true" if metrics.isChecked() else "false",
                hs.K_OPEN_HOSTS: ", ".join(hs.parse_open_hosts(open_hosts.text())[0]),
                hs.K_SOURCES: json.dumps(picked, sort_keys=True) if picked else ""}
@@ -1643,7 +1650,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             tuners.setValue(n.num(hs.K_TUNERS, 0))
         if hs.K_PORT in keys:
             port.setValue(n.num(hs.K_PORT, hs.DEFAULT_PORT))
-        for key, box in ((hs.K_ADULT, adult), (hs.K_XTREAM, xtream), (hs.K_METRICS, metrics)):
+        for key, box in ((hs.K_ADULT, adult), (hs.K_XTREAM, xtream), (hs.K_WEB, web),
+                         (hs.K_METRICS, metrics)):
             if key in keys:
                 box.setChecked(n.flag(key))
         if hs.K_ON in keys:

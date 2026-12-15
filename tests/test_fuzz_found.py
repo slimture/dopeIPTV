@@ -682,3 +682,13 @@ def test_a_mark_a_left_out_character_held_apart_composes_in_the_server_s_name():
     from dopeiptv.core import hdhr
     name = hdhr.own_name("e\ud800́")
     assert name == "é" and hdhr.own_name(name) == name
+
+
+def test_a_picture_s_time_in_another_script_s_digits_is_no_time():
+    """Found by web-picture: a web player picture's "x" of "¹" - a digit
+    to str.isdigit, no number to int - raised ValueError out of the door's
+    look at whether it was in its time. ASCII digits alone are a time."""
+    from dopeiptv.services import web_player
+    assert web_player._fresh({"x": "¹"}) is False
+    assert web_player._fresh({"x": "١٢٣"}) is False
+    assert web_player._fresh({"x": str(int(__import__("time").time() * 1000) + 1000)}) is True

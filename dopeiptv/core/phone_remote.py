@@ -206,6 +206,65 @@ def picture_query(query: str) -> dict[str, str]:
     return {k: v[0][:80] for k, v in got.items() if k in ("x", "s") and v}
 
 
+class Nonces:
+    """The nonces of signed requests seen within twice the signing window:
+    one sent again is told (``fresh``). Shared by every request of one key -
+    the phone remote's, and the web player's for all its browsers
+    (services/web_player.py)."""
+
+    def __init__(self) -> None:
+        self._seen: OrderedDict[str, int] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def fresh(self, nonce: str, now_ms: int) -> bool:
+        with self._lock:
+            while self._seen and (len(self._seen) >= NONCES_MAX
+                                  or next(iter(self._seen.values())) < now_ms):
+                self._seen.popitem(last=False)
+            if nonce in self._seen:
+                return False
+            self._seen[nonce] = now_ms + 2 * SIGN_WINDOW_MS
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._seen.clear()
+
+
+def check_signed(key: str, method: str, target: str, headers: Any, body: bytes,
+                 nonces: Nonces, now_ms: int | None = None) -> str:
+    """"" for a request signed with *key* (``signature``) - in its time, its
+    nonce new to *nonces* - else why not: "missing", "stale", "bad" or
+    "again". The key is compared in constant time and never kept here."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    stamp = str(headers.get("X-Remote-Time") or "")
+    nonce = str(headers.get("X-Remote-Nonce") or "")
+    sign = str(headers.get("X-Remote-Sign") or "")
+    if not (_STAMP.fullmatch(stamp) and _NONCE.fullmatch(nonce) and _SIGN.fullmatch(sign)):
+        return "missing"
+    if abs(now_ms - int(stamp)) > SIGN_WINDOW_MS:
+        return "stale"
+    if not key or not hmac.compare_digest(
+            signature(key, method, target, stamp, nonce, body), sign):
+        return "bad"
+    return "" if nonces.fresh(nonce, now_ms) else "again"
+
+
+def picture_signed(key: str, path: str, query: dict[str, str],
+                   now_ms: int | None = None) -> bool:
+    """A picture's address signed with *key*: *path* until its "x" (ms), at
+    most PICTURE_TTL_MS ahead. A picture asked again from it is the
+    browser's own, so no nonce."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    until, sign = query.get("x", ""), query.get("s", "")
+    if not (_STAMP.fullmatch(until) and _SIGN.fullmatch(sign)):
+        return False
+    if not now_ms <= int(until) <= now_ms + PICTURE_TTL_MS + SIGN_WINDOW_MS:
+        return False
+    return bool(key) and hmac.compare_digest(
+        signature(key, "GET", path, until, "picture"), sign)
+
+
 def state_tag(state: dict[str, Any]) -> str:
     """The state's ETag: the same for the same state whatever the clock
     says ("time" changes with every answer and is left out)."""
@@ -307,8 +366,7 @@ class PhoneServer:
         #: Told (on the server's thread) of the new key made when an address
         #: of before brought the old one across the network.
         self.on_leaked = on_leaked
-        self._nonces: OrderedDict[str, int] = OrderedDict()
-        self._nonce_lock = threading.Lock()
+        self._seen = Nonces()
         self.call, self.page = call, page
         self.asset = asset
         #: Told (on the server's thread) of the first request with the token
@@ -358,38 +416,11 @@ class PhoneServer:
                now_ms: int | None = None) -> str:
         """"" for a request the page signed with the key - in its time, its
         nonce new - else why not: "missing", "stale", "bad" or "again"."""
-        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-        stamp = str(headers.get("X-Remote-Time") or "")
-        nonce = str(headers.get("X-Remote-Nonce") or "")
-        sign = str(headers.get("X-Remote-Sign") or "")
-        if not (_STAMP.fullmatch(stamp) and _NONCE.fullmatch(nonce) and _SIGN.fullmatch(sign)):
-            return "missing"
-        if abs(now_ms - int(stamp)) > SIGN_WINDOW_MS:
-            return "stale"
-        if not self.token or not hmac.compare_digest(
-                signature(self.token, method, target, stamp, nonce, body), sign):
-            return "bad"
-        with self._nonce_lock:
-            while self._nonces and (len(self._nonces) >= NONCES_MAX
-                                    or next(iter(self._nonces.values())) < now_ms):
-                self._nonces.popitem(last=False)
-            if nonce in self._nonces:
-                return "again"
-            self._nonces[nonce] = now_ms + 2 * SIGN_WINDOW_MS
-        return ""
+        return check_signed(self.token, method, target, headers, body, self._seen, now_ms)
 
     def picture_ok(self, path: str, query: dict[str, str], now_ms: int | None = None) -> bool:
-        """A picture's address the page signed: *path* until its "x" (ms),
-        at most PICTURE_TTL_MS ahead. A picture asked again from it is the
-        browser's own, so no nonce."""
-        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-        until, sign = query.get("x", ""), query.get("s", "")
-        if not (_STAMP.fullmatch(until) and _SIGN.fullmatch(sign)):
-            return False
-        if not now_ms <= int(until) <= now_ms + PICTURE_TTL_MS + SIGN_WINDOW_MS:
-            return False
-        return bool(self.token) and hmac.compare_digest(
-            signature(self.token, "GET", path, until, "picture"), sign)
+        """A picture's address the page signed (``picture_signed``)."""
+        return picture_signed(self.token, path, query, now_ms)
 
     def calendar_ok(self, given: str) -> bool:
         return bool(self.token) and home_gate.token_ok(given, calendar_token(self.token))
@@ -398,8 +429,7 @@ class PhoneServer:
         """The key crossed the network (an address of before): a new one at
         once, told to the window; every phone scans the code again."""
         self.token = new_token()
-        with self._nonce_lock:
-            self._nonces.clear()
+        self._seen.clear()
         log.warning("phone remote: a phone used the address of before, which carries the key - "
                     "a new key was made; scan the code again")
         if self.on_leaked is not None:

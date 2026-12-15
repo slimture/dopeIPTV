@@ -288,10 +288,10 @@ _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mod
 #: reach with its switch, a sync's own with its code, a watch history's
 #: whole sign-in with its token (a renewal token alone would sign in again;
 #: providers/trakt.SIGN_IN_KEYS, providers/simkl.SIGN_IN_KEYS).
-#: Server mode's Xtream output and /metrics: doors to the home network it
-#: opens beside the tuner's. Brought only with server mode ticked and on -
-#: never by themselves for a server mode turned on later.
-_SERVER_DOORS = ("nerd_server_xtream", "nerd_server_metrics")
+#: Server mode's Xtream output, /metrics and the web player: doors to the
+#: home network it opens beside the tuner's. Brought only with server mode
+#: ticked and on - never by themselves for a server mode turned on later.
+_SERVER_DOORS = ("nerd_server_xtream", "nerd_server_metrics", "nerd_server_web")
 #: The tuner's door, and what this computer keeps beside it: whether the
 #: person was told it is open to every device and which paired device
 #: opened it - both of the door as it was here. A restore that puts the door

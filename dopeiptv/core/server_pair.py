@@ -47,6 +47,20 @@ Someone in between, with a key of their own, can do neither.
   client and for anyone writing one: before sending anything a device
   checks the certificate it is shown has the key F.
 
+* **A web browser** (the web player, services/web_player.py) pairs with
+  the same code over the home server's plain http, where there is no
+  certificate to bind to: F is then ``F_WEB``, SHA-256 of a label of its
+  own, so a proof made for one way is no proof for the other. Its key
+  never crosses the network - both sides derive it once the server's
+  proof checked out (``web_key``)::
+
+      K_web = HMAC-SHA256(k_server, "web-key" || sid || n_d || n_s)
+
+  and the browser signs every request with its 64 hex digits as the phone
+  remote signs (core/phone_remote.signature). Someone who reads the
+  pairing on the network learns n_d and n_s but not k_server, which comes
+  from the code alone.
+
 The primitives are those sync's pair code uses (core/sync_pair.py: PBKDF2,
 core/sync.hkdf, HMAC - hashlib, hmac and secrets alone), under labels of
 their own; tests/test_server_pair.py holds the test vectors (AGENTS.md
@@ -193,6 +207,16 @@ class Offer:
 
     def __repr__(self) -> str:
         return f"Offer(scopes={self.scopes}, kids={self.kids}, away={self.away}, wrong={self.wrong})"
+
+
+#: F for a web browser's pairing (no certificate on plain http).
+F_WEB = hashlib.sha256(b"dopeIPTV web player v1").digest()
+
+
+def web_key(k_server: bytes, sid: bytes, n_d: bytes, n_s: bytes) -> bytes:
+    """The key a browser paired with the web player signs its requests
+    with (the module's docstring) - worked out on both sides, never sent."""
+    return hmac.new(k_server, b"web-key" + sid + n_d + n_s, hashlib.sha256).digest()
 
 
 #: What ``Pairing.take`` says.

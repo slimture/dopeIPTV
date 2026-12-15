@@ -87,7 +87,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_login_revoke_ask", "srv_login_subsonic", "srv_login_api_key",
          "srv_subsonic_once", "playlist_name", "login_server", "login_username",
          "login_password", "nerd_remote_token", "hs_adm_port_refused",
-         "hs_adm_port_taken")
+         "hs_adm_port_taken", "srv_web", "srv_web_hint", "srv_login_browser", "srv_pair_web")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -197,6 +197,7 @@ _HTML = """<!doctype html>
           <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives" class="lines"></small></div>
             <button class="btn" id="pairEnd"></button></div>
           <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
+          <div class="row" id="pairWebRow" hidden><small id="pairWeb"></small></div>
           <div class="row" id="pairDoneRow" hidden><span class="done" id="pairDone" role="status"></span></div>
           <div class="row end"><button class="btn primary" id="pairNew"></button></div>
         </div>
@@ -272,6 +273,8 @@ _HTML = """<!doctype html>
         <label class="check"><input type="checkbox" id="adult"></label></div>
       <div class="row"><div class="what"><b id="lXtream"></b><small id="lXtreamHint"></small></div>
         <label class="check"><input type="checkbox" id="xtream"></label></div>
+      <div class="row"><div class="what"><b id="lWeb"></b><small id="lWebHint"></small></div>
+        <label class="check"><input type="checkbox" id="web"></label></div>
       <div class="row"><div class="what"><b id="lMetrics"></b><small id="lMetricsHint"></small></div>
         <label class="check"><input type="checkbox" id="metrics"></label></div>
       <div class="row end"><span class="note" id="savedNote" hidden></span><button class="btn primary" id="save"></button></div>
@@ -921,7 +924,7 @@ function showSettings(s) {
   settings = s;
   $("srvName").value = s.name || "";
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
-  $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics;
+  $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics; $("web").checked = !!s.web;
   loginsShown();
   $("lTunersHint").textContent = W.srv_tuners_hint;
   $("cmd").textContent = s.command;
@@ -952,7 +955,7 @@ async function save() {
   const body = {name: $("srvName").value, port: Number($("port").value),
                 tuners: Number($("tuners").value), sources: sources,
                 adult: $("adult").checked, xtream: $("xtream").checked,
-                metrics: $("metrics").checked};
+                metrics: $("metrics").checked, web: $("web").checked};
   try {
     const r = await api("api/settings", body);
     // The name as the server keeps it: made plain, the default for none.
@@ -1010,7 +1013,8 @@ function showPair(p) {
                    scope: ["watch", "record", "admin"].indexOf(p.scope) >= 0 ? p.scope : "",
                    kids: p.kids === true, away: p.away === true, control: p.control === true,
                    qr: typeof p.qr_image === "string" && p.qr_image.indexOf("data:image/svg+xml;base64,") === 0
-                     ? p.qr_image : ""} : null;
+                     ? p.qr_image : "",
+                   web: typeof p.web === "string" ? p.web : ""} : null;
   drawPair();
 }
 function drawPair() {
@@ -1020,6 +1024,9 @@ function drawPair() {
   // Its QR beside it (the code and this server's key in it), from the server
   // as a picture of its own: an <img> runs nothing.
   $("pairQrRow").hidden = !(pair && pair.qr);
+  // A web browser pairs with the same code, where the web player is on.
+  $("pairWebRow").hidden = !(pair && pair.web);
+  $("pairWeb").textContent = pair && pair.web ? fill(W.srv_pair_web, {address: pair.web}) : "";
   if (!(pair && pair.qr)) $("pairQr").removeAttribute("src");
   if (!pair) { if (pairTimer) clearInterval(pairTimer); pairTimer = null; return; }
   // Looked at again every few seconds while it shows: paired, or ended elsewhere.
@@ -1082,8 +1089,8 @@ function showLogins(st) {
     const r = el("div", "row");
     const w = el("div", "what");
     w.appendChild(el("b", "", d.name));
-    const kind = d.kind === "metrics" ? W.srv_login_metrics
-      : d.kind === "subsonic" ? W.srv_login_subsonic : W.srv_login_xtream;
+    const kind = d.kind === "metrics" ? W.srv_login_metrics : d.kind === "subsonic" ? W.srv_login_subsonic
+      : d.kind === "browser" ? W.srv_login_browser : W.srv_login_xtream;
     w.appendChild(el("small", "", [kind, d.seen || ""].filter(Boolean).join(" · ")));
     const b = el("button", "btn", W.srv_login_revoke);
     b.addEventListener("click", async () => {
@@ -1164,6 +1171,7 @@ function init() {
   $("lSourcesHint").textContent = W.srv_sources_hint;
   $("lAdult").textContent = W.srv_adult; $("lAdultHint").textContent = W.srv_adult_hint; $("lStartHint").textContent = W.srv_start_hint;
   $("lXtream").textContent = W.srv_xtream; $("lXtreamHint").textContent = W.srv_xtream_hint;
+  $("lWeb").textContent = W.srv_web; $("lWebHint").textContent = W.srv_web_hint;
   $("lMetrics").textContent = W.srv_metrics; $("lMetricsHint").textContent = W.srv_metrics_hint;
   $("hLogins").textContent = W.srv_logins_title; $("lLoginsHint").textContent = W.srv_logins_hint;
   $("lLoginName").textContent = W.playlist_name; $("lLoginKind").textContent = W.srv_login_kind;

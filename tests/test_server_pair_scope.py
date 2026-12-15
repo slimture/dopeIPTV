@@ -34,8 +34,9 @@ def test_the_page_says_what_its_code_gives_from_the_server_s_answer():
     start = html.index("pair = p.code ? {")
     made = html[start:html.index("} : null;", start)]
     keys = re.findall(r"(?:\{|,)\s*(\w+):", made)
-    assert keys == ["code", "until", "scope", "kids", "away", "control", "qr"], \
-        "the pair object keeps today's fields, whether it reaches from away and changes the channel"
+    assert keys == ["code", "until", "scope", "kids", "away", "control", "qr", "web"], \
+        "the pair object keeps today's fields, whether it reaches from away and changes the " \
+        "channel, and the web player's address while it is on"
     assert 'id="pairGives"' in html
     assert "W.srv_pair_gives_kids : W.srv_pair_gives" in html
     assert "srv_pair_gives" in server_page.WORDS and "srv_pair_gives_kids" in server_page.WORDS
