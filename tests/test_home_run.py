@@ -552,3 +552,45 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
     assert i18n.tr("srv_away_meet") not in set_home_run.away_question(), \
         "a modified build uses no meeting point"
     shell.close()
+
+
+def test_a_web_browser_s_tile_opens_its_window_and_turns_the_web_player_on(app, tmp_path,
+                                                                           monkeypatch):
+    """Connect a device's tile for a web browser: its window, the browsers'
+    card held while it is open, and its Turn on the web player as Nerd's
+    switch does - stored, the server told at once, Nerd's page following."""
+    from dopeiptv.ui import home_connect, web_asks_ui
+    from dopeiptv.ui.home_tiles import Tile
+    settings = _ini(tmp_path, "web.ini", **{hs.K_ON: "true", hs.K_ON_MOVED: "true"})
+    applied: list = []
+    followed: list = []
+    held: list = []
+    seen: dict = {}
+
+    class _Dialog:
+        def __init__(self, _parent, _api_of, _pool, web_on, turn_on, *_rest):
+            seen["web_on"], seen["turn_on"] = web_on, turn_on
+
+        def exec(self):
+            seen["before"] = seen["web_on"]()
+            seen["turn_on"]()
+            seen["after"] = seen["web_on"]()
+
+        def deleteLater(self):  # noqa: N802 - Qt's name
+            seen["gone"] = True
+    monkeypatch.setattr(home_connect, "WebDialog", _Dialog)
+    monkeypatch.setattr(web_asks_ui, "hold", lambda _w, on: held.append(on))
+    page, _commit, _links, shell = _card(
+        settings, follows={"nerd": followed.append},
+        win_extra={"pool": None, "_server_apply": lambda: applied.append(1)})
+    titles = {t.title.text(): t for t in page.findChildren(Tile)}
+    assert list(titles)[:2] == [i18n.tr("srv_app"), i18n.tr("srv_web_tile")], \
+        "the web browser right after the app"
+    web = titles[i18n.tr("srv_web_tile")]
+    assert web.button.objectName() == "Primary"
+    web.button.click()
+    assert seen["before"] is False and seen["after"] is True and seen.get("gone")
+    assert settings.value(hs.K_WEB) in ("true", True)
+    assert applied == [1] and followed == [{hs.K_WEB}]
+    assert held == [True, False], "no card while the window answers the browsers"
+    shell.close()

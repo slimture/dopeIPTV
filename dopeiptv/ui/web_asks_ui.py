@@ -8,7 +8,9 @@ The question names the code the browser shows, its address and what its
 User-Agent says it is - said as unproven -, Deny the default (Enter and
 Escape), then Allow, and - while the household has kids profiles - Allow
 for a child…, which asks which kids profile it watches as. Never asked, nor
-answered, in a kids profile; never allowed by itself.
+answered, in a kids profile; never allowed by itself. While Settings > Home
+server's window for a web browser is open, the browsers are answered there
+(ui/home_connect.py's ``WebDialog``) and no card is shown (``hold``).
 """
 from __future__ import annotations
 
@@ -29,6 +31,23 @@ def _asks(win: Any) -> Any:
         return None
     from ..services.web_player import web_of
     return web_of(srv).asks
+
+
+def asks_of(win: Any) -> Any:
+    """The browsers' asks to answer here: None while there is no web player
+    or the profile in use is a kids profile."""
+    return None if _kids_here(win) else _asks(win)
+
+
+def hold(win: Any, on: bool) -> None:
+    """While a window answers the browsers itself (*on*): no card, the one
+    there taken away; once it closes, a card for any still waiting."""
+    from .notices import hub_of
+    win._web_asking = bool(on)
+    if on:
+        hub_of(win).dismiss_key(CARD_KEY)
+    else:
+        asked(win)
 
 
 def _kids_here(win: Any) -> bool:

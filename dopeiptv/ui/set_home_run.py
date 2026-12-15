@@ -103,15 +103,19 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     # -- connect a device: the dopeIPTV app, another IPTV app, Plex & co.
     tiles_card = page.card(tr("srv_connect_device"), bare=True)
     app_tile = Tile("play", tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_new"), primary=True)
+    web_tile = Tile("network", tr("srv_web_tile"), tr("srv_tile_web"), tr("srv_tile_how"),
+                    primary=True)
     iptv_tile = Tile("tv", tr("srv_iptv"), tr("srv_tile_iptv"), tr("srv_xtream_make"),
                      primary=True)
     media_tile = Tile("film", "Plex · Jellyfin · Emby", tr("srv_tile_media"), tr("srv_tile_how"))
-    tiles = TileRow([app_tile, iptv_tile, media_tile])
+    tiles = TileRow([app_tile, web_tile, iptv_tile, media_tile])
     tiles_row = tiles_card.widget(tiles, search=" ".join((
-        tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_title"), tr("srv_iptv"),
+        tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_title"), tr("srv_web_tile"),
+        tr("srv_tile_web"), tr("srv_web"), tr("srv_iptv"),
         tr("srv_iptv_sub"), tr("srv_tile_iptv"), tr("srv_xtream"), tr("srv_tile_media"),
-        "pair code QR phone tablet TV computer IPTV app VLC Kodi Xtream login "
-        "password playlist m3u Plex Jellyfin Emby HDHomeRun tuner XMLTV guide")))
+        "pair code QR phone tablet TV computer web browser web player /web/ IPTV app VLC "
+        "Kodi Xtream login password playlist m3u Plex Jellyfin Emby HDHomeRun tuner XMLTV "
+        "guide")))
     tiles_card.shown_if(tiles_row, on.isChecked)
 
     def api_of() -> Any:
@@ -149,6 +153,22 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         if callable(follow):
             follow({hs.K_XTREAM})
 
+    def web_on() -> bool:
+        return hs.read_flag(settings.value(hs.K_WEB, False))
+
+    def turn_on_web() -> None:
+        settings.setValue(hs.K_WEB, "true")
+        try:
+            settings.sync()             # the server's own settings read it
+        except Exception:  # noqa: BLE001
+            pass
+        apply = getattr(win, "_server_apply", None)
+        if callable(apply):
+            apply()
+        follow = ctx.page_follows.get("nerd")
+        if callable(follow):
+            follow({hs.K_WEB})
+
     def open_pair() -> None:
         from .home_connect import PairDialog
         dialog = PairDialog(ctx.dialog, api_of, win.pool)
@@ -163,6 +183,19 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         dialog.exec()
         dialog.deleteLater()
 
+    def open_web() -> None:
+        from . import web_asks_ui
+        from ..core.xdg import open_url
+        from .home_connect import WebDialog
+        dialog = WebDialog(ctx.dialog, api_of, win.pool, web_on, turn_on_web,
+                           lambda: web_asks_ui.asks_of(win), lambda: None, open_url)
+        web_asks_ui.hold(win, True)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+            web_asks_ui.hold(win, False)
+
     def open_media() -> None:
         got = addresses()
         if not got:
@@ -173,6 +206,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         dialog.exec()
         dialog.deleteLater()
     app_tile.button.clicked.connect(lambda _c=False: open_pair())
+    web_tile.button.clicked.connect(lambda _c=False: open_web())
     iptv_tile.button.clicked.connect(lambda _c=False: open_login())
     media_tile.button.clicked.connect(lambda _c=False: open_media())
 

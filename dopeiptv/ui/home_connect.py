@@ -15,6 +15,10 @@ pairing with a server one has already (ui/mw_home_server.py):
   before, and the press that makes the login is the yes.
 - ``MediaDialog``, Plex, Jellyfin and Emby: the addresses to type in them,
   each with Copy; the tuner's token never shown in full (``masked``).
+- ``WebDialog``, a web browser: the web player turned on where it is off
+  (the window says what it means first, and the press is the yes), then
+  its address with Copy, Open on this computer and a QR code for a phone,
+  and each browser asking to watch with Allow and Deny right there.
 - ``form_dialog``: a few labelled fields and a primary button in a window
   of their own.
 
@@ -35,6 +39,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QRadioButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from .theme import P
@@ -120,11 +125,18 @@ def _fit(dialog: QDialog) -> None:
 def web_address(api: Any) -> str:
     """The web player's address on the home network (services/web_player.py),
     "" while it is off. Asked off the window's thread."""
+    return web_addresses_of(api)[0]
+
+
+def web_addresses_of(api: Any) -> tuple[str, str]:
+    """The web player's address on the home network and on this computer
+    (loopback) - ("", "") while it is off. Asked off the window's thread."""
     home = getattr(api, "home", None)
     if home is None or not getattr(getattr(home, "config", None), "web", False):
-        return ""
+        return "", ""
     from ..services.web_player import web_addresses
-    return web_addresses(home)[0]
+    every = web_addresses(home)
+    return every[0], every[-1]
 
 
 class _Window(QDialog):
@@ -606,6 +618,231 @@ class LoginDialog(_Window):
         self._look.stop()
         for value in self.values.values():
             value.setText("")
+        super().done(result)
+
+
+class WebDialog(_Window):
+    """A web browser, for someone who has never done it: the web player
+    turned on here where it is off - what it means said first, the press
+    the yes -, then what to do on the other device in two steps (its
+    address with Copy, Open on this computer and a QR code for a phone;
+    "Ask to watch" pressed there), and each browser asking with its code,
+    Allow and Deny right here (ui/web_asks_ui.py's answers: never allowed
+    by itself, Allow for a child… while the household has kids profiles).
+    *api_of* the running server's API or None; *web_on* () whether the web
+    player is on; *turn_on* () turns it on; *asks_of* () the browsers'
+    asks, None while there is none to answer (off, a kids profile);
+    *decided* () after an answer; *open_url* the browser opener."""
+
+    def __init__(self, parent: Any, api_of: Callable[[], Any], pool: Any,
+                 web_on: Callable[[], bool], turn_on: Callable[[], None],
+                 asks_of: Callable[[], Any], decided: Callable[[], None],
+                 open_url: Callable[[str], Any]) -> None:
+        super().__init__(parent, tr("srv_web_tile"))
+        self._api_of, self._pool = api_of, pool
+        self._web_on, self._turn_on = web_on, turn_on
+        self._asks_of, self._decided, self._open_url = asks_of, decided, open_url
+        self._addresses = ("", "")
+        self._asking = False
+        self._codes: tuple[str, ...] = ()
+        # -- off: what it is, and what turning it on means
+        self.off = QWidget()
+        off_col = QVBoxLayout(self.off)
+        off_col.setContentsMargins(0, 0, 0, 0)
+        off_col.setSpacing(8)
+        off_col.addWidget(_label(tr("srv_web_intro"), 13, P["text2"]))
+        off_col.addWidget(_label(tr("srv_web_off_note"), 12, P["muted"]))
+        self.body.addWidget(self.off)
+        self.waiting = _label(tr("srv_starting_wait"), 12, P["muted"])
+        self.body.addWidget(self.waiting)
+        # -- on: the two steps
+        self.on = QWidget()
+        on_col = QVBoxLayout(self.on)
+        on_col.setContentsMargins(0, 0, 0, 0)
+        on_col.setSpacing(10)
+        on_col.addWidget(_label(tr("srv_web_step_open"), 13, P["text"], bold=True))
+        self.address = _value(17)
+        self.address.setAccessibleName(tr("srv_web_step_open"))
+        on_col.addWidget(self.address)
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+        self.copy_btn = copy_button(lambda: self._addresses[0], tr("srv_web_tile"))
+        self.open_btn = QPushButton(tr("srv_web_open_here"))
+        self.open_btn.setAccessibleName(tr("srv_web_open_here"))
+        self.open_btn.clicked.connect(self._open_here)
+        tools.addWidget(self.copy_btn)
+        tools.addWidget(self.open_btn)
+        tools.addStretch(1)
+        on_col.addLayout(tools)
+        from .phone_remote import QrView
+        qr_row = QHBoxLayout()
+        qr_row.setSpacing(16)
+        self.qr = QrView(self.on, side=148)
+        self.qr_words = _label(tr("srv_web_qr"), 12, P["muted"])
+        qr_row.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignTop)
+        qr_row.addWidget(self.qr_words, 1, Qt.AlignmentFlag.AlignVCenter)
+        on_col.addLayout(qr_row)
+        on_col.addSpacing(6)
+        on_col.addWidget(_label(tr("srv_web_step_ask", button=tr("webp_ask_go"),
+                                   allow=tr("srv_allow")), 13, P["text"], bold=True))
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(8)
+        on_col.addLayout(self.rows)
+        self.none = _label(tr("srv_web_none"), 12, P["muted"])
+        on_col.addWidget(self.none)
+        self.done_line = _label("", 13, P["ok"], bold=True)
+        self.done_line.setVisible(False)
+        on_col.addWidget(self.done_line)
+        self.body.addWidget(self.on)
+        # -- buttons
+        self.close_btn = QPushButton(tr("common_cancel"))
+        self.close_btn.clicked.connect(self.reject)
+        self.go_btn = QPushButton(tr("srv_web_turn_on"), objectName="Primary")
+        self.go_btn.clicked.connect(self._go)
+        self.buttons.addWidget(self.close_btn)
+        self.buttons.addWidget(self.go_btn)
+        self._look = QTimer(self)
+        self._look.setInterval(LOOK_MS)
+        self._look.timeout.connect(self._sync)
+        self._look.start()
+        self._sync()
+
+    # -- how it stands
+    def _sync(self) -> None:
+        if sip.isdeleted(self):
+            return
+        api = self._api_of()
+        on = bool(self._web_on())
+        self.off.setVisible(not on)
+        self.waiting.setVisible(api is None or (on and not self._addresses[0]))
+        self.go_btn.setVisible(not on)
+        self.go_btn.setEnabled(api is not None)
+        self.go_btn.setDefault(not on)
+        self.close_btn.setText(tr("common_close") if on else tr("common_cancel"))
+        self.close_btn.setDefault(on)
+        self.on.setVisible(on and bool(self._addresses[0]))
+        if on and api is not None and not self._addresses[0] and not self._asking:
+            self._asking = True
+            run_async(self._pool, web_addresses_of, self._got, lambda _m: self._got(("", "")),
+                      api)
+        if on:
+            self._show_asks()
+        self.fit()
+
+    def _got(self, got: tuple[str, str]) -> None:
+        if sip.isdeleted(self):
+            return
+        self._asking = False
+        self._addresses = got
+        self.address.setText(got[0])
+        self.qr.set_text(got[0])
+        self.open_btn.setEnabled(bool(got[1]))
+        self._sync()
+
+    def _go(self) -> None:
+        if self._api_of() is None or self._web_on():
+            return
+        self._turn_on()
+        self._sync()
+
+    def _open_here(self) -> None:
+        if self._addresses[1]:
+            self._open_url(self._addresses[1])
+
+    # -- the browsers asking
+    def _pending(self) -> list[Any]:
+        asks = self._asks_of()
+        try:
+            return list(asks.pending()) if asks is not None else []
+        except Exception:  # noqa: BLE001 - a server stopping meanwhile
+            return []
+
+    def _show_asks(self) -> None:
+        waiting = self._pending()
+        codes = tuple(a.code for a in waiting)
+        self.none.setVisible(not waiting)
+        if codes == self._codes:
+            return
+        self._codes = codes
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.deleteLater()
+        for ask in waiting:
+            self.rows.addWidget(self._row(ask))
+        # The new rows' wrapped words are measured once they are laid out.
+        QTimer.singleShot(0, self.fit)
+
+    def _row(self, ask: Any) -> QWidget:
+        from .web_asks_ui import where
+        row = QWidget()
+        row.setObjectName("WebAsk")
+        row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        row.setStyleSheet(f"QWidget#WebAsk {{ background:{P['sel']}; border-radius:10px; }}")
+        col = QVBoxLayout(row)
+        col.setContentsMargins(14, 10, 12, 12)
+        col.setSpacing(2)
+        code = _value(22)
+        code.setText(str(ask.code))
+        code.setAccessibleName(tr("hs_code"))
+        col.addWidget(code)
+        line = (tr("srv_web_from_says", where=where(str(ask.who)), browser=str(ask.browser))
+                if ask.browser else tr("srv_web_from", where=where(str(ask.who))))
+        col.addWidget(_label(line, 12, P["muted"]))
+        col.addSpacing(8)
+        lay = QHBoxLayout()
+        lay.setSpacing(8)
+        lay.addStretch(1)
+        col.addLayout(lay)
+        deny = QPushButton(tr("srv_deny"))
+        deny.setAutoDefault(False)
+        deny.clicked.connect(lambda _c=False, c=str(ask.code): self._answer(c, False))
+        lay.addWidget(deny, 0, Qt.AlignmentFlag.AlignVCenter)
+        api = self._api_of()
+        profiles = list(api.kids_profiles()) if api is not None else []
+        if profiles:
+            kid = QPushButton(tr("webp_ask_allow_kid"))
+            kid.setAutoDefault(False)
+            kid.clicked.connect(lambda _c=False, c=str(ask.code), w=str(ask.who):
+                                self._answer(c, True, w, kids=True))
+            lay.addWidget(kid, 0, Qt.AlignmentFlag.AlignVCenter)
+        allow = QPushButton(tr("srv_allow"), objectName="Primary")
+        allow.setAutoDefault(False)
+        allow.clicked.connect(lambda _c=False, c=str(ask.code), w=str(ask.who):
+                              self._answer(c, True, w))
+        lay.addWidget(allow, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.setAccessibleName(f"{tr('hs_code')} {ask.code}. {line}")
+        return row
+
+    def _answer(self, code: str, allow: bool, who: str = "", kids: bool = False) -> None:
+        from .web_asks_ui import pick_child, where
+        asks = self._asks_of()
+        if asks is None:
+            return
+        profile = ""
+        if allow and kids:
+            api = self._api_of()
+            profiles = list(api.kids_profiles()) if api is not None else []
+            profile = pick_child(self, profiles)
+            if not profile or sip.isdeleted(self):
+                return                      # nothing answered: it still waits
+        ok = asks.decide(code, allow, profile)
+        if allow:
+            self.done_line.setText(tr("srv_web_allowed", where=where(who)) if ok
+                                   else tr("webp_ask_ran_out"))
+            self.done_line.setStyleSheet(f"font-size:13px; font-weight:700; color:"
+                                         f"{P['ok'] if ok else P['muted']};")
+            self.done_line.setVisible(True)
+        log.info("web player: a browser at %s %s in Settings", who or "?",
+                 ("allowed" + (" (for a kids profile)" if profile else "")) if allow and ok
+                 else "denied" if not allow else "not allowed (gone)")
+        self._codes = ()
+        self._decided()
+        self._sync()
+
+    def done(self, result: int) -> None:
+        self._look.stop()
         super().done(result)
 
 

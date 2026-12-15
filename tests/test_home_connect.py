@@ -1,9 +1,10 @@
 """The Home server page's parts of 2.0 (ui/home_tiles.py, ui/home_connect.py,
 ui/set_home_run.py's choice and head): tiles in even columns that wrap and
-mirror, the three windows to connect a device - a pairing code ended as its
-window closes, a login that turns the Xtream output on first and is not kept
-once shown, Plex and Jellyfin's addresses with the token never on screen -
-and which way in the page offers as things stand."""
+mirror, the windows to connect a device - a pairing code ended as its
+window closes, a web browser let in from one window, a login that turns the
+Xtream output on first and is not kept once shown, Plex and Jellyfin's
+addresses with the token never on screen - and which way in the page offers
+as things stand."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -64,6 +65,17 @@ def test_tiles_take_even_columns_as_many_as_fit_and_wrap(app):
     assert lay.columns(900) == 2, "a hidden tile takes no column"
     row.show_tile(tiles[1], True)
     assert lay.columns(900) == 3
+
+
+def test_four_tiles_go_two_by_two_never_three_and_one(app):
+    from dopeiptv.ui.home_tiles import GAP, TILE_MIN
+    row, tiles = _row(4)
+    lay = row.layout()
+    assert lay.columns(3 * TILE_MIN + 2 * GAP) == 2, "two by two, not three and one alone"
+    assert lay.columns(4 * TILE_MIN + 3 * GAP) == 4
+    assert lay.columns(2 * TILE_MIN + GAP) == 2
+    row.show_tile(tiles[3], False)
+    assert lay.columns(3 * TILE_MIN + 2 * GAP) == 3, "three shown: one row"
 
 
 def test_tiles_mirror_right_to_left(app):
@@ -344,3 +356,121 @@ def test_the_head_says_how_the_server_stands(app):
                                "dopeIPTV uses 1 of 2 connections"])
     st["status"] = {}
     assert set_home_run.head_state(win, True)[2].startswith(i18n.tr("srv_head_watch_none"))
+
+
+# -- a web browser: turned on and let in from one window --------------------------------------
+
+class _Asks:
+    def __init__(self):
+        self.waiting: list = []
+        self.decided: list = []
+
+    def pending(self):
+        return list(self.waiting)
+
+    def decide(self, code, allow, profile=""):
+        self.decided.append((code, allow, profile))
+        self.waiting = [a for a in self.waiting if a.code != code]
+        return True
+
+
+HOME_WEB = "http://192.168.1.5:3675/web/"
+HERE_WEB = "http://127.0.0.1:3675/web/"
+
+
+def _web(monkeypatch, kids=(), running=True):
+    from dopeiptv.services import web_player
+    from dopeiptv.ui import home_connect
+    monkeypatch.setattr(web_player, "web_addresses", lambda _home: [HOME_WEB, HERE_WEB])
+    home = SimpleNamespace(config=SimpleNamespace(web=False))
+    api = SimpleNamespace(home=home, kids_profiles=lambda: list(kids))
+    asks = _Asks()
+    state: dict = {"turned": 0, "opened": [], "decided": 0}
+
+    def turn_on():
+        state["turned"] += 1
+        home.config.web = True
+
+    def decided():
+        state["decided"] += 1
+    d = home_connect.WebDialog(None, lambda: api if running else None, None,
+                               lambda: home.config.web, turn_on,
+                               lambda: asks if home.config.web else None, decided,
+                               state["opened"].append)
+    return d, asks, state
+
+
+def _rows(d):
+    return [d.rows.itemAt(i).widget() for i in range(d.rows.count())]
+
+
+def _button(widget, words):
+    return next(b for b in widget.findChildren(QPushButton) if b.text() == words)
+
+
+def test_a_web_browser_is_turned_on_and_let_in_from_one_window(app, monkeypatch):
+    d, asks, state = _web(monkeypatch)
+    assert d.off.isVisibleTo(d) and d.go_btn.isVisibleTo(d) and not d.on.isVisibleTo(d)
+    assert d.go_btn.isDefault(), "off: turning it on is what Enter does"
+    assert state["turned"] == 0, "nothing turned on by the window opening"
+    d.go_btn.click()
+    assert state["turned"] == 1
+    assert d.on.isVisibleTo(d) and not d.off.isVisibleTo(d) and not d.go_btn.isVisibleTo(d)
+    assert d.address.text() == HOME_WEB, "the address the other device opens"
+    assert d.close_btn.text() == i18n.tr("common_close")
+    d.copy_btn.click()
+    assert QApplication.clipboard().text() == HOME_WEB
+    d.open_btn.click()
+    assert state["opened"] == [HERE_WEB], "this computer opens its own loopback"
+    step = i18n.tr("srv_web_step_ask", button=i18n.tr("webp_ask_go"), allow=i18n.tr("srv_allow"))
+    assert step in [lbl.text() for lbl in d.findChildren(QLabel)]
+    assert d.none.isVisibleTo(d) and not _rows(d)
+    asks.waiting.append(SimpleNamespace(code="482915", who="192.168.1.20",
+                                        browser="Firefox on Linux"))
+    d._sync()
+    assert not d.none.isVisibleTo(d)
+    (row,) = _rows(d)
+    words = [lbl.text() for lbl in row.findChildren(QLabel)]
+    assert "482915" in words
+    assert i18n.tr("srv_web_from_says", where="192.168.1.20", browser="Firefox on Linux") in words
+    assert not any(b.text() == i18n.tr("webp_ask_allow_kid") for b in row.findChildren(QPushButton)), \
+        "no kids profile: no Allow for a child"
+    assert not any(b.isDefault() or b.autoDefault() for b in row.findChildren(QPushButton)), \
+        "Enter never allows a browser"
+    _button(row, i18n.tr("srv_allow")).click()
+    assert asks.decided == [("482915", True, "")] and state["decided"] == 1
+    assert d.done_line.isVisibleTo(d)
+    assert d.done_line.text() == i18n.tr("srv_web_allowed", where="192.168.1.20")
+    asks.waiting.append(SimpleNamespace(code="113355", who="192.168.1.21", browser=""))
+    d._sync()
+    (row,) = [r for r in _rows(d) if "113355" in [lbl.text() for lbl in r.findChildren(QLabel)]]
+    assert i18n.tr("srv_web_from", where="192.168.1.21") in [
+        lbl.text() for lbl in row.findChildren(QLabel)]
+    _button(row, i18n.tr("srv_deny")).click()
+    assert asks.decided[-1] == ("113355", False, "")
+    d.close()
+
+
+def test_a_web_browser_let_in_for_a_child_watches_as_the_profile_picked(app, monkeypatch):
+    from dopeiptv.ui import web_asks_ui
+    d, asks, state = _web(monkeypatch, kids=[SimpleNamespace(id="k1", name="Kid")])
+    d.go_btn.click()
+    asks.waiting.append(SimpleNamespace(code="246810", who="192.168.1.30", browser=""))
+    d._sync()
+    (row,) = _rows(d)
+    picked = [""]
+    monkeypatch.setattr(web_asks_ui, "pick_child", lambda _p, profiles: picked[0])
+    _button(row, i18n.tr("webp_ask_allow_kid")).click()
+    assert asks.decided == [], "no profile picked: nothing answered, it still waits"
+    picked[0] = "k1"
+    _button(row, i18n.tr("webp_ask_allow_kid")).click()
+    assert asks.decided == [("246810", True, "k1")]
+    d.close()
+
+
+def test_a_web_browser_s_window_waits_for_a_server_still_starting(app, monkeypatch):
+    d, _asks, state = _web(monkeypatch, running=False)
+    assert d.waiting.isVisibleTo(d) and not d.go_btn.isEnabled()
+    d.go_btn.click()
+    assert state["turned"] == 0
+    d.close()

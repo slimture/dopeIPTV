@@ -100,8 +100,8 @@ class Tile(QFrame):
 
 class TileLayout(QLayout):
     """Tiles in even columns - as many as fit at TILE_MIN, no more than
-    there are - in rows as tall as their tallest; a hidden tile takes no
-    place."""
+    there are, none alone on a last row (``columns``) - in rows as tall as
+    their tallest; a hidden tile takes no place."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -145,10 +145,15 @@ class TileLayout(QLayout):
         return [it for it in self._items if not it.isEmpty()]
 
     def columns(self, width: int) -> int:
-        """How many tiles side by side at *width*."""
+        """How many tiles side by side at *width* - never one tile alone
+        on a last row under three or more (four tiles two by two, not
+        three and one)."""
         n = len(self._shown())
         fit = max(1, (width + GAP) // (TILE_MIN + GAP))
-        return max(1, min(n, fit))
+        cols = max(1, min(n, fit))
+        while cols > 2 and n % cols == 1:
+            cols -= 1
+        return cols
 
     def _arrange(self, rect: QRect, apply: bool) -> int:
         items = self._shown()

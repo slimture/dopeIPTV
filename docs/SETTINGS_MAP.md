@@ -391,8 +391,11 @@ docs/design/server-api.md, steps 2 and 3)
   (New code…: what the device may - watch, record, run the server -, A
   child's device with its kids profile, Also from away where the server
   offers it, Let it control this computer; the code with its QR and its
-  time left, ended as the window closes unless a device took it), Other
-  IPTV apps (Make a login…: the player's name, A child's device; turns
+  time left, ended as the window closes unless a device took it), A web
+  browser (Show how: Turn on the web player turns `nerd_server_web` on
+  where it is off; the address with Copy, Open on this computer and a QR
+  code, and each browser asking with its code - Deny, Allow for a child…,
+  Allow), Other IPTV apps (Make a login…: the player's name, A child's device; turns
   `nerd_server_xtream` on first where it is off; the login shown once with
   Copy, and the playlist's link to copy - never kept), Plex · Jellyfin ·
   Emby (How…: what to type in each, the token never on screen - Copy copies
