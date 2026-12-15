@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Kitu kinajibu kwenye {where}, lakini si kama broker ya MQTT.",
   "nerd_card_share": "Shiriki na vicheza vingine",
   "nerd_share": "Shiriki chaneli na mwongozo",
-  "nerd_share_hint": "Chaneli za vyanzo vyako vyote kama orodha moja ya kucheza, na miongozo ambayo programu imepakua kama mwongozo mmoja – kwa Kodi, VLC au programu ya IPTV ya runinga. Kila kicheza kisha huchukua chaneli chenyewe kutoka chanzo chake.",
+  "nerd_share_hint": "Chaneli za vyanzo vyako vyote kama orodha moja ya kucheza, na miongozo ambayo programu imepakua kama mwongozo mmoja – kwa Kodi, VLC au programu ya IPTV ya runinga. Kila kicheza kisha huchukua chaneli chenyewe kutoka chanzo chake. Kwa hiyo kinapata anwani ya chanzo, pamoja na taarifa za kuingia ndani yake. Seva ya nyumbani badala yake hupitisha mtiririko bila taarifa za kuingia.",
   "nerd_share_addresses": "Anwani za kicheza kingine",
   "nerd_share_addresses_hint": "Zibandike kwenye kicheza kingine. Zina tokeni.",
   "nerd_share_token_own": "Tokeni yake ni yake yenyewe: hufungua orodha ya kucheza, mwongozo na mitiririko, kamwe si rimoti. Orodha iliyohifadhiwa kwenye kicheza kabla ya sasisho hili lazima inakiliwe upya.",

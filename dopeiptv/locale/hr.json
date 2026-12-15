@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Na {where} nešto odgovara, ali ne kao MQTT broker.",
   "nerd_card_share": "Dijeljenje s drugim playerima",
   "nerd_share": "Dijeli kanale i vodič",
-  "nerd_share_hint": "Kanali svih tvojih izvora kao jedna playlista, a vodiči koje je aplikacija preuzela kao jedan vodič – za Kodi, VLC ili IPTV aplikaciju televizora. Svaki player zatim sam dohvaća kanale s njihova izvora.",
+  "nerd_share_hint": "Kanali svih tvojih izvora kao jedna playlista, a vodiči koje je aplikacija preuzela kao jedan vodič – za Kodi, VLC ili IPTV aplikaciju televizora. Svaki player zatim sam dohvaća kanale s njihova izvora. Tako dobiva adresu izvora, s podacima za prijavu u njoj. Kućni poslužitelj umjesto toga prosljeđuje stream bez podataka za prijavu.",
   "nerd_share_addresses": "Adrese za drugi player",
   "nerd_share_addresses_hint": "Zalijepi ih u drugi player. Sadrže token.",
   "nerd_share_token_own": "Njihov token samo je njihov: otvara popis, vodič i streamove, nikad daljinski upravljač. Popis koji je player spremio prije ovog ažuriranja treba ponovno kopirati.",

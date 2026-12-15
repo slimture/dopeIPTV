@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "{where} adresinde bir şey yanıt veriyor ama bir MQTT broker'ı olarak değil.",
   "nerd_card_share": "Diğer oynatıcılarla paylaş",
   "nerd_share": "Kanalları ve rehberi paylaş",
-  "nerd_share_hint": "Tüm kaynaklarının kanalları tek bir çalma listesi, uygulamanın indirdiği rehberler tek bir rehber olarak – Kodi, VLC ya da bir televizyonun IPTV uygulaması için. Her oynatıcı kanalları sonra kendi kaynağından kendisi alır.",
+  "nerd_share_hint": "Tüm kaynaklarının kanalları tek bir çalma listesi, uygulamanın indirdiği rehberler tek bir rehber olarak – Kodi, VLC ya da bir televizyonun IPTV uygulaması için. Her oynatıcı kanalları sonra kendi kaynağından kendisi alır. Böylece kaynağın adresini, içindeki giriş bilgileriyle birlikte alır. Ev sunucusu ise yayını giriş bilgileri olmadan iletir.",
   "nerd_share_addresses": "Diğer oynatıcı için adresler",
   "nerd_share_addresses_hint": "Bunları diğer oynatıcıya yapıştır. Anahtarı içerirler.",
   "nerd_share_token_own": "Bunların kendi belirteci var: oynatma listesini, rehberi ve yayınları açar, uzaktan kumandayı asla. Bu güncellemeden önce bir oynatıcıya kaydedilen oynatma listesi yeniden kopyalanmalıdır.",

@@ -2169,7 +2169,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_ck_mqtt_notmqtt": {"en": "Something answers at {where}, but not as an MQTT broker."},
     "nerd_card_share": {"en": "Share with other players"},
     "nerd_share": {"en": "Share channels and guide"},
-    "nerd_share_hint": {"en": "All your sources' channels as one playlist, and the guides the app has downloaded as one guide - for Kodi, VLC or a TV's IPTV app. Each player then fetches the channels from their source itself."},
+    "nerd_share_hint": {"en": "All your sources' channels as one playlist, and the guides the app has downloaded as one guide - for Kodi, VLC or a TV's IPTV app. Each player then fetches the channels from their source itself. That means each player is given the source's address, with the login in it. The home server passes the stream on instead, without the login."},
     "nerd_share_addresses": {"en": "Addresses for the other player"},
     "nerd_share_addresses_hint": {"en": "Paste them into the other player. They carry the token."},
     "nerd_share_token_own": {"en": "Their token is their own: it opens the playlist, the guide and the streams, never the remote control. A playlist saved in a player before this update has to be copied in again."},

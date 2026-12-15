@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Er antwoordt iets op {where}, maar niet als MQTT-broker.",
   "nerd_card_share": "Delen met andere spelers",
   "nerd_share": "Zenders en gids delen",
-  "nerd_share_hint": "De zenders van al je bronnen als één afspeellijst, en de gidsen die de app heeft gedownload als één gids – voor Kodi, VLC of de IPTV-app van een tv. Elke speler haalt de zenders daarna zelf bij hun bron op.",
+  "nerd_share_hint": "De zenders van al je bronnen als één afspeellijst, en de gidsen die de app heeft gedownload als één gids – voor Kodi, VLC of de IPTV-app van een tv. Elke speler haalt de zenders daarna zelf bij hun bron op. Hij krijgt dus het adres van de bron, met de inloggegevens erin. De thuisserver geeft de stream in plaats daarvan door, zonder de inloggegevens.",
   "nerd_share_addresses": "Adressen voor de andere speler",
   "nerd_share_addresses_hint": "Plak ze in de andere speler. Ze bevatten het token.",
   "nerd_share_token_own": "Hun token is van henzelf: het opent de afspeellijst, de gids en de streams, nooit de afstandsbediening. Een afspeellijst die vóór deze update in een speler is opgeslagen, moet opnieuw worden gekopieerd.",

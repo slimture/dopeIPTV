@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Algo responde en {where}, pero no como un broker MQTT.",
   "nerd_card_share": "Compartir con otros reproductores",
   "nerd_share": "Compartir canales y guía",
-  "nerd_share_hint": "Los canales de todas tus fuentes como una sola lista y las guías que la app ha descargado como una sola guía, para Kodi, VLC o la app IPTV de un televisor. Cada reproductor obtiene luego los canales directamente de su fuente.",
+  "nerd_share_hint": "Los canales de todas tus fuentes como una sola lista y las guías que la app ha descargado como una sola guía, para Kodi, VLC o la app IPTV de un televisor. Cada reproductor obtiene luego los canales directamente de su fuente. Así recibe la dirección de la fuente, con el inicio de sesión dentro. El servidor doméstico, en cambio, pasa la emisión sin el inicio de sesión.",
   "nerd_share_addresses": "Direcciones para el otro reproductor",
   "nerd_share_addresses_hint": "Pégalas en el otro reproductor. Llevan el token.",
   "nerd_share_token_own": "Su token es solo suyo: abre la lista, la guía y las emisiones, nunca el control remoto. Una lista guardada en un reproductor antes de esta actualización debe copiarse de nuevo.",

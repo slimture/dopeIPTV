@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Unter {where} antwortet etwas, aber kein MQTT-Broker.",
   "nerd_card_share": "Mit anderen Playern teilen",
   "nerd_share": "Sender und Programmführer teilen",
-  "nerd_share_hint": "Die Sender all deiner Quellen als eine Playlist und die Programmführer, die die App geladen hat, als einen – für Kodi, VLC oder die IPTV-App eines Fernsehers. Jeder Player holt die Sender dann selbst von ihrer Quelle.",
+  "nerd_share_hint": "Die Sender all deiner Quellen als eine Playlist und die Programmführer, die die App geladen hat, als einen – für Kodi, VLC oder die IPTV-App eines Fernsehers. Jeder Player holt die Sender dann selbst von ihrer Quelle. Er bekommt dabei die Adresse der Quelle, mit den Zugangsdaten darin. Der Heimserver reicht den Stream stattdessen weiter, ohne die Zugangsdaten.",
   "nerd_share_addresses": "Adressen für den anderen Player",
   "nerd_share_addresses_hint": "Füge sie im anderen Player ein. Sie enthalten das Token.",
   "nerd_share_token_own": "Ihr Token gehört nur ihnen: Es öffnet die Playlist, den Programmführer und die Streams, nie die Fernbedienung. Eine Playlist, die ein Player vor diesem Update gespeichert hat, muss neu eingefügt werden.",

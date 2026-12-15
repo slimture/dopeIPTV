@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Något svarar på {where}, men inte som en MQTT-broker.",
   "nerd_card_share": "Dela med andra spelare",
   "nerd_share": "Dela kanaler och guide",
-  "nerd_share_hint": "Alla dina källors kanaler som en spellista och guiderna appen har hämtat som en guide – för Kodi, VLC eller en tv:s IPTV-app. Varje spelare hämtar sedan kanalerna från källan själv.",
+  "nerd_share_hint": "Alla dina källors kanaler som en spellista och guiderna appen har hämtat som en guide – för Kodi, VLC eller en tv:s IPTV-app. Varje spelare hämtar sedan kanalerna från källan själv. Den får då källans adress, med inloggningen i. Hemservern skickar i stället strömmen vidare, utan inloggningen.",
   "nerd_share_addresses": "Adresser till den andra spelaren",
   "nerd_share_addresses_hint": "Klistra in dem i den andra spelaren. De innehåller token.",
   "nerd_share_token_own": "Deras token är deras egen: den öppnar spellistan, guiden och strömmarna, aldrig fjärrkontrollen. En spellista som en spelare sparade före den här uppdateringen måste kopieras in igen.",

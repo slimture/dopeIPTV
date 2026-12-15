@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Qualcosa risponde a {where}, ma non come un broker MQTT.",
   "nerd_card_share": "Condividi con altri lettori",
   "nerd_share": "Condividi canali e guida",
-  "nerd_share_hint": "I canali di tutte le tue sorgenti come un'unica playlist e le guide scaricate dall'app come un'unica guida, per Kodi, VLC o l'app IPTV di un televisore. Ogni lettore prende poi i canali direttamente dalla loro sorgente.",
+  "nerd_share_hint": "I canali di tutte le tue sorgenti come un'unica playlist e le guide scaricate dall'app come un'unica guida, per Kodi, VLC o l'app IPTV di un televisore. Ogni lettore prende poi i canali direttamente dalla loro sorgente. Riceve quindi l'indirizzo della sorgente, con le credenziali dentro. Il server di casa invece passa lo stream senza le credenziali.",
   "nerd_share_addresses": "Indirizzi per l'altro lettore",
   "nerd_share_addresses_hint": "Incollali nell'altro lettore. Contengono il token.",
   "nerd_share_token_own": "Il loro token è solo loro: apre la playlist, la guida e i flussi, mai il telecomando. Una playlist salvata in un lettore prima di questo aggiornamento va copiata di nuovo.",

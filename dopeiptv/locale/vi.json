@@ -1630,7 +1630,7 @@
   "nerd_ck_mqtt_notmqtt": "Có thứ gì đó trả lời tại {where}, nhưng không phải broker MQTT.",
   "nerd_card_share": "Chia sẻ với trình phát khác",
   "nerd_share": "Chia sẻ kênh và lịch phát sóng",
-  "nerd_share_hint": "Kênh của mọi nguồn thành một danh sách phát, và lịch phát sóng ứng dụng đã tải thành một lịch – cho Kodi, VLC hoặc ứng dụng IPTV của TV. Mỗi trình phát sau đó tự lấy kênh từ nguồn của chúng.",
+  "nerd_share_hint": "Kênh của mọi nguồn thành một danh sách phát, và lịch phát sóng ứng dụng đã tải thành một lịch – cho Kodi, VLC hoặc ứng dụng IPTV của TV. Mỗi trình phát sau đó tự lấy kênh từ nguồn của chúng. Vì vậy trình phát nhận địa chỉ của nguồn, có cả thông tin đăng nhập. Máy chủ tại nhà thì chuyển tiếp luồng mà không kèm thông tin đăng nhập.",
   "nerd_share_addresses": "Địa chỉ cho trình phát khác",
   "nerd_share_addresses_hint": "Dán chúng vào trình phát khác. Chúng chứa token.",
   "nerd_share_token_own": "Mã thông báo của chúng là riêng: mở danh sách phát, lịch phát sóng và luồng, không bao giờ mở điều khiển từ xa. Danh sách phát đã lưu trong trình phát trước bản cập nhật này phải được sao chép lại.",
