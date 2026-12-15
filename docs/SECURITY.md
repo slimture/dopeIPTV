@@ -17,7 +17,7 @@ disagree, the code is what runs and the sentence is a bug: report it.
 - **Logins and tokens.** A source's login - an Xtream user name and
   password, an M3U address with a token in it, a portal's MAC, a box's or
   a media server's login or token -, Trakt's and Simkl's sign-ins,
-  OpenSubtitles' login, the sync code, a Watch together room's code, the
+  ListenBrainz's user token, OpenSubtitles' login, the sync code, a Watch together room's code, the
   tokens of the app's own servers. They stay in the
   settings files (`core/settings_files.py`), and out of the log
   (`core/log.py`: each value the app holds masked wherever it appears -
@@ -36,8 +36,8 @@ disagree, the code is what runs and the sentence is a bug: report it.
   the viewing statistics stay on the computer (`core/viewing_stats.py`
   is never synced), and dopeiptv.org never learns them: sync carries watch
   history only when it is turned on, and only encrypted. What plays goes only to
-  what the person turned on - Trakt, Simkl, their own media server,
-  Discord, a Watch together room. With private viewing, a playback that
+  what the person turned on - Trakt, Simkl, ListenBrainz (music alone),
+  their own media server, Discord, a Watch together room. With private viewing, a playback that
   began private keeps and sends nothing to its end, whatever is switched
   meanwhile (`core/privacy.py`, `playback_private`, `for_log`) - and writes
   no media of it to a disk: a rewind buffer, a cast's converted stream, a
@@ -320,7 +320,7 @@ provider.
 | They could try | What stops it |
 |---|---|
 | Changing what dopeiptv.org sends | https to dopeiptv.org itself only (`core/build_check.secure`), no redirect followed; an update installs only what the signed list names (`selfupdate.signed_asset`), and its download follows redirects only over https (`selfupdate._get_https`) |
-| Reading or changing a third party's answers (TMDB, Trakt, Simkl, OpenSubtitles, Plex.tv, radio-browser.info, GitHub...) | https with the certificate checked; `verify=False` is nowhere - `core/cert_pin.py` reads a certificate unchecked only to show it before it is pinned, and a pinned server is checked by its fingerprint instead (`core/net_adapter.py`) |
+| Reading or changing a third party's answers (TMDB, Trakt, Simkl, ListenBrainz, OpenSubtitles, Plex.tv, radio-browser.info, GitHub...) | https with the certificate checked; `verify=False` is nowhere - `core/cert_pin.py` reads a certificate unchecked only to show it before it is pinned, and a pinned server is checked by its fingerprint instead (`core/net_adapter.py`) |
 | The app's own requests to an https provider (its lists, guide, logos, the rewind buffer's connection, a recording's own connection) | The certificate checked against the system's authorities, or Nerd's pin for that one server (`core/net_adapter.py`) |
 | The player's and recorder's https streams from the internet | The certificate checked against certifi's authorities (`nerd.checks_certificate`), unless the person let that source play unchecked when asked - a player whose core will not take the check plays nothing and says so (`nerd.CertificateUnchecked`); a program reading an alias has the bridge make the TLS connection, with that same check (`net_bridge.Alias.trust`) |
 | Changing DNS answers | Nerd's own DNS over HTTPS, the presets reached by IP (`core/doh.py`) |
@@ -448,7 +448,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 **A backup** holds every setting a person would miss and every profile
 with its PIN as kept (`core/backup.py`). Its logins - playlists'
 passwords, tokens and box MACs, a login in their addresses, proxy and
-headers, Trakt's, Simkl's and OpenSubtitles' sign-ins, the sync code, a
+headers, Trakt's, Simkl's, ListenBrainz's and OpenSubtitles' sign-ins, the sync code, a
 Kodi's password, MQTT's and the webhooks' - go in only with a password,
 and then the file is encrypted ([below](#a-backups-password)). Without
 one they are left out (`backup.without_logins`, `LOGIN_SETTINGS`,
@@ -1663,6 +1663,39 @@ name episodes and pictures at home; never this computer.
 *Why:* a podcast is an RSS feed on somebody's server - there is no way to
 read it without asking that server. The search is the one service in
 between, asked only on purpose.
+
+### ListenBrainz learns the music played, once it is turned on
+
+Settings > Integrations' ListenBrainz switch is off by default. On, with
+the person's user token, each song the player plays is told to their
+account at `api.listenbrainz.org` (`providers/listenbrainz.py`): as it
+starts (`playing_now`) and once it has played half its length or four
+minutes, at least 30 seconds, counted only while it plays (a `single`
+listen, with when it began). Each says the artist, the title, the album
+where the song's tags name one, its length where it is known and that
+dopeIPTV sent it (`metadata`) - and with them this computer's address, as
+to any service. Only music with an artist and a title of its own - a
+file's own tags, or the home server's row; never a title made of a file's
+name, and never a channel, a film, an episode, a station, a podcast or an
+audiobook (`what_plays`). Nothing for a playback that is private - asked of
+that very playback as a listen is queued and again as it is sent
+(`allowed`; `core/privacy.playback_private`) - and nothing while offline
+mode is on; a song found private or offline once sends nothing more.
+
+The token goes in the `Authorization` header alone, never in an address,
+and is registered with the log's mask before any request carries it; it
+is a login like Trakt's (`core/backup.LOGIN_SETTINGS`, `SIGN_INS`: in a
+backup only with a password, said as a sign-in before a restore puts it
+back; `core/site_out.account_logins`: never sent to dopeiptv.org; never
+synced - `core/sync.SETTINGS_DENY_PREFIX`), and a profile's own
+(`core/profiles.OWN_KEYS`). What comes back is read as from outside: at
+most `ANSWER_MAX`, JSON held to safe_json's depth, two fields
+(`read_validation`, `read_submission`; `tests/test_fuzz_listenbrainz.py`),
+no redirect followed. A listen that fails is not tried again: what
+ListenBrainz missed while it could not be reached stays missed.
+
+*Why:* a listening history lives on its service; ListenBrainz is the open
+one, run by the MetaBrainz Foundation, and takes no more than this.
 
 ### A private podcast feed's address can itself be a login
 

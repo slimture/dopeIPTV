@@ -90,6 +90,8 @@ OWN_KEYS = frozenset({
     "trakt_access_token", "trakt_refresh_token", "trakt_expires_at",
     "trakt_fav_list_slug", "simkl_access_token", "simkl_refresh_token",
     "simkl_token_expires",
+    # ListenBrainz (providers/listenbrainz.py): each person's own listens.
+    "listenbrainz_on", "listenbrainz_token", "listenbrainz_user",
     # How the app looks; how big TV and Movies / Series draw what they show
     # (core/view_size.py: the header's size button; tv_density the TV
     # place's rows before it, read once as a size).

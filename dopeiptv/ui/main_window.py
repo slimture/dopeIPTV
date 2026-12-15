@@ -82,6 +82,7 @@ from .mw_sync import _SyncMixin
 from .mw_together import _TogetherMixin
 from .mw_simkl import _SimklMixin
 from .mw_discord import _DiscordMixin
+from .mw_listenbrainz import _ListenBrainzMixin
 from .mw_privacy import _PrivacyMixin, note_titles, wake_reason
 from .mw_profiles import _ProfilesMixin
 from .mw_commands import _CommandsMixin
@@ -207,7 +208,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
-                 _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin, _TvLibraryMixin,
+                 _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
+                 _TvLibraryMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
                  _BuildMixin,
                  QMainWindow):
@@ -3271,6 +3273,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._together_started(key, title, item, kind, catchup)
             self._stats_begin(key, title, item, kind, catchup)
             self._discord_started(key, title, item, kind, catchup)
+            self._lb_started(key, title, item, kind, catchup)
             if not catchup:
                 self._ms_started(url, key, kind, item, resume_at)
             # What the source says of it besides: where to skip.

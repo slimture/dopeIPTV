@@ -487,10 +487,11 @@ SETTINGS_DENY = frozenset({
     # computer's device's choice there.
     "home_server_viewer",
 })
-# Simkl's sign-in like Trakt's; a Kodi's login, and Discord's status, are
-# this computer's.
+# Simkl's sign-in like Trakt's, ListenBrainz's token too; a Kodi's login,
+# and Discord's status, are this computer's.
 # Downloads (core/downloads.py): this computer's files, queue and folder.
-SETTINGS_DENY_PREFIX = ("sync_", "trakt_", "simkl_", "kodi_", "discord_", "downloads_", "sd_",
+SETTINGS_DENY_PREFIX = ("sync_", "trakt_", "simkl_", "listenbrainz_", "kodi_", "discord_",
+                        "downloads_", "sd_",
                         "nerd_", "selfupdate_", "update_",
                         "donate_", "feedback_", "parental_", "resume_positions",
                         "favorites", "movie_favorites", "series_favorites",

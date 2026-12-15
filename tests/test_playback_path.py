@@ -67,7 +67,8 @@ def hand_over(local=False, resumable=False, by_hand=False):
 
 def opened(catchup=False):
     return (["wake.acquire", "_health_begin", "_events_started", "_together_started",
-             "_stats_begin", "_discord_started"] + ([] if catchup else ["_ms_started"])
+             "_stats_begin", "_discord_started", "_lb_started"]
+            + ([] if catchup else ["_ms_started"])
             + ["_player_extras", "_tv_started"])
 
 
@@ -150,7 +151,7 @@ HOOKS = ['_hs_gate', '_kids_may_play', '_guard_stream_switch', '_vpn_guard_block
          '_apply_audio_visuals', '_is_audio', '_show_detail', '_place_in_queue',
          '_sync_queue_buttons', '_track_prefs', '_series_pref_keys', '_remembered_subtitles',
          '_chanprefs_arm', '_tv_before_play', '_arm_loading', '_from_outside', '_health_begin',
-         '_events_started', '_together_started', '_stats_begin', '_discord_started',
+         '_events_started', '_together_started', '_stats_begin', '_discord_started', '_lb_started',
          '_ms_started', '_player_extras', '_tv_started', '_show_stream_error', '_tv_refused', '_apply_play_icon',
          '_apply_seek_mode', '_verify_catchup', '_hsw_core_failed', '_hsw_external']
 

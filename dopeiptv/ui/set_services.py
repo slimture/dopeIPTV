@@ -157,8 +157,8 @@ def build_home_server(ctx: SettingsContext) -> None:
 
 
 def build_integrations(ctx: SettingsContext) -> None:
-    """Integrations: OpenSubtitles' key and account, the Discord status and
-    the radio directory."""
+    """Integrations: OpenSubtitles' key and account, the Discord status,
+    ListenBrainz and the radio directory."""
     win, d, integrations = ctx.win, ctx.dialog, ctx.pages["integrations"]
     # OpenSubtitles: a key (built in, or the user's own) and an
     # optional account, which only raises how many subtitles a day can
@@ -224,6 +224,8 @@ def build_integrations(ctx: SettingsContext) -> None:
     # that carries the Discord application's id.
     if hasattr(win, "_build_discord_card"):
         win._build_discord_card(integrations, d)
+    # The music played, told to the person's ListenBrainz (mw_listenbrainz).
+    lb_commit = win._build_listenbrainz_card(integrations, ctx)
     # The radio directory: whether a station played is told
     # (mw_radio).
     win._build_radio_card(integrations)
@@ -237,4 +239,5 @@ def build_integrations(ctx: SettingsContext) -> None:
                 ("os_password", os_pass_edit.text())):
             if value != (win.settings.value(skey, "") or ""):
                 put(skey, value)
+        lb_commit(put)
     ctx.page_commits["integrations"] = commit_integrations
