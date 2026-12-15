@@ -26,14 +26,11 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBox
 from ..core.music_lists import song_id
 from ..i18n import tr
 from ..media.control_icons import _control_icon
-from ..media.origin_pill import OriginPill
-from . import a11y
-from .list_place import ListPlace, PlaceCardView, _Delegate
+from .list_place import Libraries, ListPlace, PlaceCardView, _Delegate
 from .media_cards import CardRow, initials_of, list_row_h, paint_row_surface
 from .mitt_page import QueueView
 from .series_page import drawn_icon
 from .theme import P, corner_radius
-from .widgets import plain_text
 
 __all__ = ["COVER", "MusicCardView", "MusicHead", "MusicPlace", "SECTIONS"]
 
@@ -309,7 +306,7 @@ class _QueueBar(QWidget):
         self.save_btn.setText(tr("music_save_list"))
 
 
-class MusicPlace(ListPlace):
+class MusicPlace(Libraries, ListPlace):
     """The place: Back while an album or an artist is open; the header with
     the filter, the sections and Grid / List; My stations; an album's or an
     artist's head; a calm word; the albums, artists or songs - or the queue."""
@@ -346,11 +343,7 @@ class MusicPlace(ListPlace):
         return super().event(e)
 
     def _make_tools(self):
-        # Whose library this is, where it is another computer's: its pill
-        # before the header's line (after the way back).
-        self.origin = a11y.words_later(OriginPill(card=True))
-        self.origin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.header.set_badge(self.origin)
+        self._make_origin()
         self.new_list = self.tool_button("MusicNewList")
         self.new_list.setText("+")
         self.new_list.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
@@ -376,19 +369,6 @@ class MusicPlace(ListPlace):
         self.add_row(self.queue)
         self.queue.hide()
 
-    def set_origin(self, name: str, icon, tip: str = "") -> None:
-        """The pill of the computer the library shown is of ("": this
-        one's, no pill). It only says so: nothing opens on a click."""
-        name = str(name or "")
-        was = self.header.badge_shown()
-        if name and (self.origin.name() != name or not was):
-            self.origin.set_look(name, icon, False)
-            self.origin.setAccessibleName(tip or name)
-            self.origin.setToolTip(plain_text(tip))      # a server's name: never markup
-        self.header.show_badge(bool(name))
-        if was != bool(name):
-            self._fit_controls(force=True)
-
     def set_note_kind(self, kind: str) -> None:
         """What the calm word's button says (``note_kind``); the window
         acts on it."""
@@ -396,26 +376,6 @@ class MusicPlace(ListPlace):
         words = tr(_NOTE_WORDS[self.note_kind])
         if self.note_btn.text() != words:
             self.note_btn.setText(words)
-
-    def set_libraries(self, on: bool) -> None:
-        """Two libraries to choose from (this computer's and a server's):
-        the header's line says which one this is and how much it holds -
-        with one library it says the place's name alone, as ever."""
-        if self.header.show_count != bool(on):
-            self.header.show_count = bool(on)
-            self.header.show_badge(self.header.badge_shown())
-            self._fit_controls(force=True)
-
-    def needed_width(self) -> int:
-        """With two libraries the line holds more than the name: its badge
-        and its count too, before the controls stand beside it."""
-        h = self.header
-        more = 0
-        if h.badge_shown():
-            more += self.origin.sizeHint().width() + h.GAP
-        if h.show_count and h._count_full:
-            more += h.count.fontMetrics().horizontalAdvance(h._count_full) + 3 * h.GAP
-        return super().needed_width() + more
 
     def set_sections(self, current: str, lists: bool = True) -> None:
         """Albums / Artists / Songs / Playlists / Queue in the header's

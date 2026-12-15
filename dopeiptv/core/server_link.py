@@ -1138,6 +1138,9 @@ class Job:
     stop: int | None
     state: str
     private: bool
+    #: Why it failed or was cancelled, the recorder's own word (the
+    #: window says it in words: mw_recording.rec_reason); "" for none.
+    error: str = ""
 
 
 def read_job(answer: Any) -> Job:
@@ -1151,7 +1154,22 @@ def read_job(answer: Any) -> Job:
     return Job(jid, "" if private else text(j.get("title")),
                "" if private else text(j.get("channel")),
                _whole(j.get("start"), 0, 10 ** 11) or 0, _whole(j.get("stop"), 0, 10 ** 11),
-               str(state), private)
+               str(state), private, "" if private else text(j.get("error"), 64))
+
+
+def read_jobs(answer: Any) -> list[Job]:
+    """``GET /api/v1/jobs``: what the server records, waits for, is to
+    come and has done, as it lets this device see them - a row it cannot
+    read left out; LinkError(BAD_ANSWER) for no object."""
+    if not isinstance(answer, dict):
+        raise LinkError(BAD_ANSWER)
+    out = []
+    for r in _rows(answer.get("items")):
+        try:
+            out.append(read_job(r))
+        except LinkError:
+            continue
+    return out
 
 
 # -- what the window asks ------------------------------------------------------------------------
@@ -1491,6 +1509,29 @@ def delete_recording(paired: Paired, rid: str) -> None:
     if not _RID.fullmatch(rid or ""):
         raise LinkError(NOT_FOUND)
     request(paired, "DELETE", f"/api/v1/recordings/{rid}", expected=(204,))
+
+
+def jobs(paired: Paired) -> list[Job]:
+    """What the server records, waits for and is to come, and what it
+    did (``watch``)."""
+    return read_jobs(request(paired, "GET", "/api/v1/jobs"))
+
+
+def cancel_job(paired: Paired, jid: str) -> None:
+    """A job on the server cancelled - one that records stopped there, one
+    done taken off its list (``record``)."""
+    if not _ID.fullmatch(jid or ""):
+        raise LinkError(NOT_FOUND)
+    request(paired, "DELETE", f"/api/v1/jobs/{jid}", expected=(204,))
+
+
+def change_job(paired: Paired, jid: str, start: int, stop: int) -> Job:
+    """A recording still to come on the server given new times, as given
+    (``record``)."""
+    if not _ID.fullmatch(jid or ""):
+        raise LinkError(NOT_FOUND)
+    return read_job(request(paired, "PATCH", f"/api/v1/jobs/{jid}",
+                            {"start": int(start), "stop": int(stop)}))
 
 
 def add_job(paired: Paired, source: str, stream: str, title: str, start: int, stop: int,

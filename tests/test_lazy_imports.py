@@ -113,6 +113,7 @@ import os, sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import dopeiptv.ui.main_window
 from dopeiptv.ui.mw_home_server import _HomeServerMixin
+from dopeiptv.ui.mw_rec_server import RecServer
 
 
 class S:
@@ -120,20 +121,22 @@ class S:
         return default
 
 
-class W(_HomeServerMixin):
+class W(_HomeServerMixin, RecServer):
     settings = S()
+    mode = "rec"
 
     def _rec_source(self):
         return {"source": "p1"}
 
 
 w = W()
-got = (w._hs_paired(), w._hs_takes("p1"), w._hs_rec_categories(),
+got = (w._hs_paired(), w._hs_takes("p1"), w._rec_srv_offered(),
        w._hs_record_programme({"stream_id": 1}, "t", 1, 2, None))
+w._rec_srv_look()                   # Recordings shown: nothing to ask
 mods = ("server_link", "server_pair", "server_devices", "server_relay", "server_find")
 print("GOT", got, "LOADED", sorted(m for m in mods if "dopeiptv.core." + m in sys.modules))
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          timeout=120)
-    assert "GOT (None, False, [], False) LOADED []" in out.stdout, (
+    assert "GOT (None, False, False, False) LOADED []" in out.stdout, (
         out.stdout, out.stderr[-1500:])

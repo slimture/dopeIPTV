@@ -13,9 +13,10 @@ computer that may run the server, its devices, asked every
 page is on screen (``_HsShown``: no timer runs while it is not); Pair again
 and Forget (the pairing taken away on the server too, where it answers).
 
-**The server's recordings** are a folder of their own in Recordings ("On
-dopeIPTV", ``CATEGORY``), asked of the server as it is opened - never by
-itself -, each card saying it is on the server; played from it through the
+**The server's recordings** are a library of their own in Recordings,
+beside this computer's, as Music has them (ui/mw_rec_server.py: LIBRARY in
+the left column, the server's pill in the header, what it records now and
+next); played from it through the
 app's own relay on loopback (``Range``, finished recordings alone, the
 server's rule; held while the in-app player has one loaded, however long it
 is paused, and closed as that playback ends - ``_hs_hold_look``), with their resume points and watched marks this profile's
@@ -66,8 +67,6 @@ from .qt_i18n import format_when
 if TYPE_CHECKING:
     from ..core import server_link as sl_types
 
-#: The Recordings place's folder of the server's recordings.
-CATEGORY = "__server__"
 #: How often the Home server page asks the server how it is, while shown.
 STATUS_EVERY_MS = 15_000
 #: How long the server's sources, as last asked, stand before they are asked
@@ -168,10 +167,7 @@ class _HomeServerMixin(_HomeActivityMixin):
     _hs_relay: Any = None
     _hs_relay_external: bool = False
     _hs_hold_timer: QTimer | None = None
-    _hs_rows: list | None = None
-    _hs_rows_sid: str = ""
     _hs_sources_at: float = 0.0
-    _hs_loading: bool = False
 
     # -- the pairing ------------------------------------------------------------------
     def _hs_paired(self) -> sl_types.Paired | None:
@@ -207,7 +203,7 @@ class _HomeServerMixin(_HomeActivityMixin):
             sl.save(self.settings, paired)
             self.settings.remove(sl.K_SOURCES)
         self._hs_cache = None
-        self._hs_rows, self._hs_rows_sid, self._hs_sources_at = None, "", 0.0
+        self._hs_sources_at = 0.0
         self._update_playlist_btn()
         relay = self._hs_relay
         if relay is not None:
@@ -216,11 +212,10 @@ class _HomeServerMixin(_HomeActivityMixin):
                 self._hs_relay = None
             else:
                 relay.paired = paired
-        if getattr(self, "mode", "") == "rec":
-            try:
-                self._load_categories()
-            except Exception as e:  # noqa: BLE001 - the list as it was
-                log.debug("home server: Recordings not drawn again: %s", e)
+        try:
+            self._rec_srv_paired_changed()      # Recordings' LIBRARY (mw_rec_server)
+        except Exception as e:  # noqa: BLE001 - the list as it was
+            log.debug("home server: Recordings not drawn again: %s", e)
 
     def _hs_keep_learnt(self, learnt: sl_types.Paired | None) -> None:
         """What the server said of reaching it from away, and of what this
@@ -321,65 +316,11 @@ class _HomeServerMixin(_HomeActivityMixin):
         self._hs_sources_soon()
         return bool(source) and source in self._hs_served()
 
-    # -- Recordings: the server's ---------------------------------------------------------------
-    def _hs_rec_categories(self) -> list[tuple[str, str]]:
-        """The Recordings place's folder of the server's recordings: only
-        while paired, not as a child's device, not in a kids profile."""
-        paired = self._hs_paired()
-        if paired is None or paired.kids or self._hs_kids_here():
-            return []
-        return [(tr("hs_rec_category", name=paired.name), CATEGORY)]
-
-    def _hs_rec_rows(self, paired: sl_types.Paired, recs: list[sl_types.Recording]) -> list[dict]:
-        return [{"name": r.title, "_key": f"srv:{paired.sid}:{r.id}", "_srv": r.id,
-                 "_srv_fmt": r.format, "_channel": r.channel, "_start": r.start,
-                 "_size": r.size, "added": str(r.start), "stream_icon": "",
-                 "_desc": "", "_kind": "srvrec", "_filename": r.title} for r in recs]
-
-    def _hs_rec_load(self) -> None:
-        """The server's recordings in the list: what was last asked at once,
-        then asked again off this thread."""
-        sl = _sl()
-        paired = self._hs_paired()
-        if paired is None or paired.kids or self._hs_kids_here():
-            self.all_items = []
-            self._apply_filter()
-            return
-        rows = self._hs_rows if self._hs_rows_sid == paired.sid else None
-        self.all_items = list(rows or [])
-        self._apply_filter()
-        if not rows:
-            self._set_status(tr("hs_rec_loading"))
-        if self._hs_loading:
-            return
-        self._hs_loading = True
-
-        def done(got: tuple[str, Any]) -> None:
-            self._hs_loading = False
-            if self._hs_paired() != paired:
-                return
-            # The status line and the list are the folder's only while it
-            # is the one shown: Recordings left meanwhile, nothing is said.
-            shown = (getattr(self, "mode", "") == "rec"
-                     and getattr(self, "_current_cat", None) == CATEGORY)
-            if got[0] != "ok":
-                if shown:
-                    self._set_status(error_words(got[1]), error=True)
-                return
-            self._hs_rows, self._hs_rows_sid = self._hs_rec_rows(paired, got[1]), paired.sid
-            if shown:
-                self.all_items = list(self._hs_rows)
-                self._apply_filter()
-                if not self._hs_rows:
-                    self._set_status(tr("hs_rec_none"))
-
-        def failed(_msg: str) -> None:
-            self._hs_loading = False
-        run_async(self.pool, _try(lambda: sl.recordings(paired)), done, failed)
-
+    # -- Recordings: the server's (the place's side: mw_rec_server) ------------------------
     def _hs_rec_dress(self, card: Any, it: dict) -> None:
-        """A server recording's card: its title, channel, day and size, and
-        that it is on the server; how far it was watched, Watched."""
+        """A server recording's card: its title, channel, day, length and
+        size (its library's header says it is the server's); how far it was
+        watched, Watched."""
         import math
 
         from ..core import rec_view
@@ -395,10 +336,13 @@ class _HomeServerMixin(_HomeActivityMixin):
         if isinstance(start, int) and start > 0:
             parts.append(day_text(start))
         pos, dur = self._rp_resume(key)
-        if dur > 0:
-            parts.append(minutes_text(max(1, math.ceil(dur / 60))))
+        try:
+            length = float(it.get("_length") or 0) or dur
+        except (TypeError, ValueError):
+            length = dur
+        if length > 0:
+            parts.append(minutes_text(max(1, math.ceil(length / 60))))
         parts.append(size_text(it.get("_size")))
-        parts.append(tr("hs_rec_where"))
         card.line = line_of(parts)
         card.pills = ("seen",) if self._rec_watched().has(key) else ()
         card.progress = pos / dur if pos > 60 and dur > pos else None
@@ -513,12 +457,8 @@ class _HomeServerMixin(_HomeActivityMixin):
                 return
             log.info("home server: a recording deleted on it - %s", for_log(title))
             self._rec_watched().unmark(str(it.get("_key") or ""))
-            if self._hs_rows is not None:
-                self._hs_rows = [r for r in self._hs_rows if r.get("_srv") != rid]
             hub_of(self).note(tr("hs_rec_deleted"))
-            if getattr(self, "mode", "") == "rec" and getattr(self, "_current_cat", None) == CATEGORY:
-                self.all_items = list(self._hs_rows or [])
-                self._apply_filter()
+            self._rec_srv_forget(rid)       # out of its library (mw_rec_server)
         run_async(self.pool, _try(lambda: sl.delete_recording(paired, rid)), done,
                   lambda _m: None)
 

@@ -275,6 +275,9 @@ class _ListsMixin:
     def _load_categories_now(self) -> None:
         self._load_gen += 1
         gen = self._load_gen
+        # LIBRARY over Recordings' categories: there in Recordings alone,
+        # while the home server's recordings are to be had (mw_rec_server).
+        self._rec_side_libs_refresh()
         # The Search page on screen follows the lists: the lock shut (Lock
         # now), a category hidden or locked - found again at once.
         self._search_rules_check()
@@ -312,17 +315,12 @@ class _ListsMixin:
             self._load_radio_categories()
             return
         if self.mode == "rec":
+            # The library shown's categories - this computer's, or the
+            # paired home server's (mw_rec_server: LIBRARY over them).
             self.cat_list.blockSignals(True)
-            for label, data in [(tr("rec_all_recordings"), None),
-                                (tr("rec_active_scheduled"), "__jobs__"),
-                                (tr("rec_upcoming"), "__upcoming__"),
-                                *getattr(self, "_hs_rec_categories", list)()]:
+            for label, data in self._rec_categories():
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, data)
-                self.cat_list.addItem(item)
-            for rel in self.rec.folders():
-                item = QListWidgetItem(rel)
-                item.setData(Qt.ItemDataRole.UserRole, rel)
                 self.cat_list.addItem(item)
             self.cat_list.blockSignals(False)
             self._select_remembered_cat()
@@ -762,8 +760,8 @@ class _ListsMixin:
             self._local_remember_place()
             return
         if self.mode == "rec":
-            if category_id == "__server__":
-                self._hs_rec_load()         # the home server's (mw_home_server)
+            if self._rec_server_shown():
+                self._rec_srv_load_items(category_id)   # the home server's (mw_rec_server)
                 return
             if category_id == "__jobs__":
                 self.all_items = [self._job_item(j)
@@ -776,8 +774,11 @@ class _ListsMixin:
                     if j["status"] == "scheduled"]
                 self._apply_filter()
                 return
-            self._load_recordings_grouped(
-                self.rec.files(category_id), show_pending=category_id is None)
+            files = self.rec.files(category_id)
+            if category_id is None:
+                self._rec_own_n = len(files)    # LIBRARY's count (mw_rec_server)
+                self._rec_side_libs_refresh()
+            self._load_recordings_grouped(files, show_pending=category_id is None)
             return
         if self.mode == "fav":
             # category_id is a (section, group) tuple (or None as a
@@ -1091,22 +1092,26 @@ class _ListsMixin:
         headers in list mode, a flat poster wall in grid mode."""
         self._render_rows(self._grouped(sections), model_kind, empty_msg)
 
-    def _load_recordings_grouped(self, files: list,
-                                 show_pending: bool = False) -> None:
+    def _load_recordings_grouped(self, files: list, show_pending: bool = False,
+                                 path_of: Any = None, length: Any = None) -> None:
         """Recordings in the order picked (core/rec_view.arrange): the
         newest first by default, under their days - today, yesterday,
         earlier this week, last week, then by month -, else the oldest
         first, by name, under their channels, the longest or the largest
         first; Unwatched only leaves out what this profile watched. Rows
         keep their recording nature (no _ekind/_kind retag) so they still
-        play via the rec path."""
+        play via the rec path. *path_of* and *length*: how a row is named
+        to its watched mark and its length - the home server's by its key
+        (mw_rec_server)."""
         import datetime
         from ..core import rec_view
         marks = self._rec_watched()
+        more = {"path_of": path_of} if path_of is not None else {}
         groups = rec_view.arrange(
             self._search_filter(files), rec_view.order_of(self.settings),
-            datetime.datetime.now(), self._mitt_week_start(), length=self._rec_length,
-            watched=marks.has, only_unwatched=rec_view.unwatched_only(self.settings))
+            datetime.datetime.now(), self._mitt_week_start(),
+            length=length if length is not None else self._rec_length,
+            watched=marks.has, only_unwatched=rec_view.unwatched_only(self.settings), **more)
         grouped: list[dict] = []
         # Surface the pending recordings (recording now + scheduled) at the very
         # top of the default "All recordings" view, soonest first, so upcoming

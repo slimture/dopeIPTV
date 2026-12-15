@@ -1551,21 +1551,27 @@ class _RecordingMixin(_TimeshiftMixin):
         job = next((j for j in self.rec.jobs if j["id"] == job_id), None)
         if not job or job["status"] != "scheduled":
             return
+        got = self._ask_job_times(job["title"], job["start"], job["stop"])
+        if got is not None:
+            self.rec.update_job_times(job_id, got[0], got[1])
+
+    def _ask_job_times(self, title: str, start: float, stop) -> tuple[int, int] | None:
+        """New times for a recording still to come - this computer's or the
+        home server's (mw_rec_server): (start, stop), None for none."""
         d = QDialog(self)
         d.setWindowTitle(tr("msg_edit_time_title"))
         d.setMinimumWidth(380)
         f = QFormLayout(d)
         f.setSpacing(10)
         start_edit = QDateTimeEdit(
-            QDateTime.fromSecsSinceEpoch(int(job["start"])))
+            QDateTime.fromSecsSinceEpoch(int(start)))
         start_edit.setCalendarPopup(True)
         start_edit.setDisplayFormat("yyyy-MM-dd HH:mm")
         stop_edit = QDateTimeEdit(
-            QDateTime.fromSecsSinceEpoch(int(job["stop"] or (
-                job["start"] + 3600))))
+            QDateTime.fromSecsSinceEpoch(int(stop or (start + 3600))))
         stop_edit.setCalendarPopup(True)
         stop_edit.setDisplayFormat("yyyy-MM-dd HH:mm")
-        title_lbl = QLabel(job["title"])
+        title_lbl = QLabel(title)
         title_lbl.setTextFormat(Qt.TextFormat.PlainText)    # the guide's title
         f.addRow(tr("field_title"), title_lbl)
         f.addRow(tr("field_start"), start_edit)
@@ -1577,15 +1583,15 @@ class _RecordingMixin(_TimeshiftMixin):
         bb.rejected.connect(d.reject)
         f.addRow(bb)
         if d.exec() != QDialog.DialogCode.Accepted:
-            return
+            return None
         start_ts = start_edit.dateTime().toSecsSinceEpoch()
         stop_ts = stop_edit.dateTime().toSecsSinceEpoch()
         if stop_ts <= start_ts:
             message_box.warning(
                 self, tr("msg_edit_time_title"),
                 tr("msg_stop_after_start"))
-            return
-        self.rec.update_job_times(job_id, start_ts, stop_ts)
+            return None
+        return start_ts, stop_ts
 
     def _selected_recordings(self, clicked_item=None) -> list[dict]:
         items = [self.list_model.item_at(ix.row())
@@ -1731,18 +1737,23 @@ class _RecordingMixin(_TimeshiftMixin):
         if mirror is not None and self._place_rec_active():
             mirror.settle()
         cur = self.cat_list.currentItem()
-        # Upcoming lists recordings to come as Active & scheduled does: the
-        # Delete key cancels and removes them there too (it did nothing).
-        if cur and cur.data(Qt.ItemDataRole.UserRole) in ("__jobs__", "__upcoming__"):
-            self._remove_jobs_selected(clicked_item)
-            return
-        if cur and cur.data(Qt.ItemDataRole.UserRole) == "__server__":
-            # The home server's: deleted there, with admin alone, asked
-            # first - one at a time (mw_home_server).
+        if self._rec_server_shown():
+            # The home server's library: a recording deleted there, with
+            # admin alone, asked first (mw_home_server); a job to come
+            # cancelled, one done taken off its list, one that records left
+            # recording, as here - one at a time (mw_rec_server).
             ix = self.listw.currentIndex()
             it = clicked_item or (self.list_model.item_at(ix.row()) if ix.isValid() else None)
             if it and it.get("_srv"):
                 self._hs_rec_delete(it)
+            elif it and isinstance(it.get("_srvjob"), dict) \
+                    and it["_srvjob"].get("status") != "recording":
+                self._rec_srv_cancel(it)
+            return
+        # Upcoming lists recordings to come as Active & scheduled does: the
+        # Delete key cancels and removes them there too (it did nothing).
+        if cur and cur.data(Qt.ItemDataRole.UserRole) in ("__jobs__", "__upcoming__"):
+            self._remove_jobs_selected(clicked_item)
             return
         items = self._selected_recordings(clicked_item)
         if not items:
@@ -1891,9 +1902,13 @@ class _RecordingMixin(_TimeshiftMixin):
         """A recording's menu, or a recording to come's - at the list's
         *pos*, or at the screen's point *at* (a card of the Recordings
         place)."""
-        if it.get("_srv"):
+        if it.get("_srv") or isinstance(it.get("_srvjob"), dict):
             from PyQt6.QtGui import QCursor
-            self._hs_rec_menu(it, at if at is not None else QCursor.pos())
+            where = at if at is not None else QCursor.pos()
+            if it.get("_srv"):
+                self._hs_rec_menu(it, where)
+            else:
+                self._rec_srv_job_menu(it, where)   # the home server's (mw_rec_server)
             return
         m = QMenu(self)
         if it.get("_kind") == "recjob":

@@ -1,7 +1,8 @@
 """Recordings in the shared form of every place, pure presentation (the
 window's side is ui/mw_place_rec.py), on ``list_place.ListPlace``: the
-header (the folder's or list's name, how many recordings and what they
-take on the disk, the filter, ⋯ for what concerns them all - scheduled
+header (the folder's or list's name - with the home server's recordings
+to choose from, the pill of the computer they are on, and how many
+recordings and what they take on the disk -, the filter, ⋯ for what concerns them all - scheduled
 recordings, series recordings, a new folder, the folder itself -, Grid /
 List), "Recording now and next" - what records, with its red mark and how
 long it has run, and what is to come, soonest first - a calm word where
@@ -18,7 +19,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QToolButton
 
 from ..i18n import tr
-from .list_place import ListPlace, PlaceCardView
+from .list_place import Libraries, ListPlace, PlaceCardView
 from .media_cards import CardRow
 
 __all__ = ["RecCardView", "RecPlace"]
@@ -30,9 +31,11 @@ class RecCardView(PlaceCardView):
     OBJECT_NAME = "RecPlaceView"
 
 
-class RecPlace(ListPlace):
-    """The place: the header with the filter, ⋯ and Grid / List; what
-    records now and next; a calm word; the recordings."""
+class RecPlace(Libraries, ListPlace):
+    """The place: the header with the filter, ⋯ and Grid / List - and,
+    with a paired home server's recordings to choose from, the pill of the
+    computer the library shown is of (``Libraries``); what records now and
+    next; a calm word; the recordings."""
 
     NAME = "Rec"
     VIEW = RecCardView
@@ -44,6 +47,7 @@ class RecPlace(ListPlace):
         self.restyle()
 
     def _make_tools(self):
+        self._make_origin()
         self.more = self.tool_button("RecMore")
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         return (self.more,)

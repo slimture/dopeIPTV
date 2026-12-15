@@ -3,7 +3,7 @@
 one-connection question before anything is scheduled on the server, the
 channel's name sent with a job, recording here offered with No the default
 when the server does not take one, a recording of the server never cast,
-and nothing said of its folder once Recordings is left."""
+and nothing drawn of its library once Recordings is left."""
 from __future__ import annotations
 
 from typing import Any
@@ -183,31 +183,51 @@ def test_a_recording_of_the_server_is_never_cast():
     assert "_hs_cast_refused" in src, "the cast window asks it first"
 
 
-def test_nothing_is_said_of_the_server_s_folder_once_recordings_is_left(monkeypatch):
+def test_nothing_is_drawn_of_the_server_s_library_once_recordings_is_left(monkeypatch):
+    """ui/mw_rec_server.py: an answer that comes once Recordings is left
+    is kept for LIBRARY and draws nothing; a server that does not answer
+    keeps what it said before, and says why only where its library shows."""
+    from dopeiptv.ui import mw_rec_server as rs
     waiting = []
-    monkeypatch.setattr(hs, "run_async", lambda pool, fn, done, failed: waiting.append(
+    monkeypatch.setattr(rs, "run_async", lambda pool, fn, done, failed: waiting.append(
         (fn, done)))
-    paired = type("P", (), {"kids": False, "sid": "s1", "name": "NAS"})()
+    paired = type("P", (), {"kids": False, "sid": "s1", "name": "NAS",
+                            "may": lambda self, scope: True})()
+    rec = sl.Recording("r_" + "1" * 20, "News", "One", 1767297420, 1800, 10, "mp4", "")
 
-    class W(hs._HomeServerMixin):
+    class W(rs.RecServer):
         pool = None
-        mode, _current_cat = "rec", hs.CATEGORY
+        mode = "rec"
 
         def __init__(self):
-            self.said, self.all_items = [], []
+            self.settings, self.drawn, self._last_cat = Settings(), [], {}
 
         def _hs_paired(self):
             return paired
 
-        def _apply_filter(self):
-            pass
+        def _rec_side_libs_refresh(self):
+            self.drawn.append("libs")
 
-        def _set_status(self, text, error=False):
-            self.said.append(text)
-    for answer in (("err", sl.UNREACHABLE), ("ok", [])):
-        w = W()
-        w._hs_rec_load()
-        assert w.said == [tr("hs_rec_loading")]
-        w.mode = "live"                           # Recordings left meanwhile
-        waiting.pop()[1](answer)
-        assert w.said == [tr("hs_rec_loading")], answer
+        def _rp_head(self):
+            self.drawn.append("head")
+
+        def _load_categories(self):
+            self.drawn.append("categories")
+
+        def _load_items(self, cat):
+            self.drawn.append("items")
+
+        def _rp_cat(self):
+            return None
+
+    w = W()
+    w._rec_srv_look()
+    w.mode = "live"                           # Recordings left meanwhile
+    waiting.pop()[1](("ok", ([rec], [])))
+    assert w._rec_srv == ("s1", [rec], []) and w.drawn == ["libs"]
+    assert w._rec_srv_offered() and w._rec_at == rs.OWN
+    w.mode, w._rec_at, w.drawn = "rec", rs.SERVER, []
+    w._rec_srv_look(force=True)
+    waiting.pop()[1](("error", sl.UNREACHABLE))
+    assert w._rec_srv == ("s1", [rec], []) and w._rec_srv_error == sl.UNREACHABLE
+    assert w.drawn == ["head"], "why, where its library shows"

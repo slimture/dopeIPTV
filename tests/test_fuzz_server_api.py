@@ -427,6 +427,13 @@ def test_fuzz_a_recording_request():
 
 
 LINK_ANSWERS = [STATUS, DEVICE_PAGE,
+                {"items": [{"id": "a1b2c3d4e5", "title": "News at Nine", "channel": "One",
+                            "source": "a1b2c3d4", "stream": "12345", "start": 1767297420,
+                            "stop": 1767301500, "state": "held", "by": "server", "rule": None,
+                            "private": False, "error": ""},
+                           {"id": "b1b2c3d4e5", "title": "", "channel": "", "start": 1767290000,
+                            "stop": None, "state": "failed", "private": True,
+                            "error": "NO_ROOM"}]},
                 {"window": True, "media": {"id": "m_" + "a" * 24, "name": "Film",
                  "kind": "film", "position": 57.8, "format": "mkv", "indexed": True}},
                 {"window": True, "media": {"id": "l_" + "1" * 20, "name": "Show",
@@ -490,7 +497,7 @@ def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
             assert matches <= known and len(known) <= 200
             assert all(sl._ID.fullmatch(value) for value in known)
         for read in (sl.read_status, sl.read_devices, sl.read_recordings, sl.read_sources,
-                     sl.read_job, sl.read_info):
+                     sl.read_job, sl.read_jobs, sl.read_info):
             try:
                 out.append(read(doc))
             except sl.LinkError:
@@ -509,9 +516,18 @@ def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
                         assert item.format in sl.FORMATS and item.size >= 0
                     elif isinstance(item, sl.Device):
                         plain(item.name)
-            elif isinstance(got, sl.Job):
+            elif isinstance(got, list) and any(isinstance(j, sl.Job) for j in got):
+                assert len(got) <= 500
+                for job in got:
+                    assert isinstance(job, sl.Job)
+                    plain(job.title)
+                    plain(job.error)
+                    assert job.state in sl.JOB_STATES and len(job.error) <= 64
+            if isinstance(got, sl.Job):
                 plain(got.title)
+                plain(got.error)
                 assert got.state in sl.JOB_STATES
+                assert not got.private or (got.title, got.channel, got.error) == ("", "", "")
         return out
 
     def make(rng: random.Random) -> bytes:

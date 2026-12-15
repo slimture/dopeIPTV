@@ -487,6 +487,8 @@ dopeiptv/
     mw_place_rec.py    The Recordings place where the list was: header, ⋯,
                        recording now and next, the recordings as rows or cards
     rec_place.py       The Recordings place itself, dressed as it paints
+    mw_rec_server.py   The paired home server's recordings and jobs: a library
+                       of their own beside this computer's, as Music's
     mw_downloads.py    Downloads in the window: Download on the menus, the
                        connection asked and given way, the notices, the
                        Downloaded pill, the detail column's row, a download

@@ -55,6 +55,7 @@ from ..i18n import tr
 from .list_mirror import ListMirror
 from .list_place import PlaceCard, line_of
 from .media_cards import is_heading
+from .mw_rec_server import FOLDER, RecServer
 from .qt_i18n import format_when
 from .rec_place import RecPlace
 from .series_cards import minutes_text
@@ -96,8 +97,9 @@ def day_text(ts: float, now: float | None = None) -> str:
     return format_when(ts, "ddd HH:mm" if day == "week" else "d MMM yyyy")
 
 
-class _PlaceRecMixin:
-    """MainWindow mixin: the Recordings place."""
+class _PlaceRecMixin(RecServer):
+    """MainWindow mixin: the Recordings place (the home server's
+    recordings beside this computer's: its base ``RecServer``)."""
 
     _rp_page: RecPlace | None = None
     _rp_mirror: ListMirror | None = None
@@ -181,9 +183,11 @@ class _PlaceRecMixin:
                 stack.setCurrentWidget(place)
             self._rp_mirror.rebuild()
             self._rp_now_refresh()
+            self._rec_srv_look()            # the home server's, beside (mw_rec_server)
         elif self._rp_page is not None and stack.currentWidget() is self._rp_page:
             stack.setCurrentWidget(self._list_body)
         self._rp_tick_sync()
+        self._rec_srv_watch()
 
     def _ensure_rec_place(self) -> RecPlace:
         place = self._rp_page
@@ -262,6 +266,9 @@ class _PlaceRecMixin:
                          data=it)
 
     def _rp_job(self, it: dict) -> dict | None:
+        srv = it.get("_srvjob")
+        if isinstance(srv, dict):
+            return srv                      # the home server's (mw_rec_server)
         jid = it.get("_job")
         return next((j for j in self.rec.jobs if j.get("id") == jid), None) if jid else None
 
@@ -481,9 +488,8 @@ class _PlaceRecMixin:
             return tr("rec_active_scheduled")
         if cat == UPCOMING:
             return tr("rec_upcoming")
-        if cat == "__server__":
-            shown = self._hs_rec_categories()
-            return shown[0][0] if shown else tr("nav_recordings")
+        if isinstance(cat, tuple) and len(cat) == 2 and cat[0] == FOLDER:
+            return str(cat[1])              # a folder of the home server's
         if isinstance(cat, str) and cat:
             return cat
         return tr("nav_recordings")
@@ -512,7 +518,9 @@ class _PlaceRecMixin:
             return
         h = place.header
         h.set_title(self._rp_title())
-        h.set_count(self._rp_count())
+        # The library shown, where the home server's is to be had beside
+        # this computer's: its pill and words (mw_rec_server).
+        h.set_count(self._rec_srv_header(place, self._rp_count()))
         files = not self._rp_jobs_view()
         # The order the recordings are in, its button naming it; Unwatched
         # only at the foot of its menu (before the layout's switch: the
@@ -533,7 +541,9 @@ class _PlaceRecMixin:
         hint = self.search.placeholderText() or tr("list_filter_placeholder")
         if place.filter.placeholderText() != hint:
             place.filter.setPlaceholderText(hint)
-        if place.view.model_.rowCount():
+        if self._rec_srv_note(place):
+            pass                            # the home server's own words
+        elif place.view.model_.rowCount():
             place.set_note("")
         elif self.search.text().strip():
             place.set_note(tr("tmdb_no_results"))
@@ -598,8 +608,12 @@ class _PlaceRecMixin:
                               and self._rp_page.view.focus_key(k, take_focus=False))
 
     def _rp_fill_more(self, m: QMenu) -> None:
-        """⋯: what concerns every recording."""
+        """⋯: what concerns every recording - of the home server's, where it
+        is: its page in Settings."""
         m.clear()
+        if self._rec_server_shown():
+            self.add_settings_link(m, "home_server")
+            return
         m.addAction(tr("rec_manage_scheduled"), self._show_scheduled_manager)
         m.addAction(tr("rec_series_rules"), self._rp_series_rules)
         m.addSeparator()
@@ -638,8 +652,11 @@ class _PlaceRecMixin:
         if self._rp_cat() is not None or self.search.text().strip():
             return []
         out = []
-        for j in rec_view.pending(self.rec.jobs):
-            it = self._job_item(j)
+        if self._rec_server_shown():
+            pending = [(it["_srvjob"], it) for it in self._rec_srv_pending()]
+        else:
+            pending = [(j, self._job_item(j)) for j in rec_view.pending(self.rec.jobs)]
+        for j, it in pending:
             status = str(j.get("status") or "")
             pill = self._rp_job_pill(j, status)
             out.append(PlaceCard(key=it["_key"], title=str(j.get("title") or ""),
@@ -683,8 +700,10 @@ class _PlaceRecMixin:
         if t is None:
             return
         place = self._rp_page
+        recording = (self._rec_srv_recording() if self._rec_server_shown()
+                     else any(j.get("status") == "recording" for j in self.rec.jobs))
         on = (place is not None and not sip.isdeleted(place) and self._place_rec_showing()
-              and any(j.get("status") == "recording" for j in self.rec.jobs))
+              and recording)
         if on and not t.isActive():
             t.start()
         elif not on and t.isActive():
@@ -789,6 +808,7 @@ class _PlaceRecMixin:
             self._rp_mark()
             self._rp_page.view.redress()
         self._rp_tick_sync()
+        self._rec_srv_watch()
 
     # -- the window around it -----------------------------------------------------------------
 
@@ -800,6 +820,7 @@ class _PlaceRecMixin:
         place.restyle()
         place.retranslate()
         self._rp_icons()
+        self._rec_side_libs_refresh()
         if self._place_rec_active():
             self._rp_head()
             self._rp_now_refresh()
@@ -815,3 +836,4 @@ class _PlaceRecMixin:
             return
         place.view.redress()
         self._rp_now_refresh()
+        self._rec_srv_look()                # a kids profile has none of it

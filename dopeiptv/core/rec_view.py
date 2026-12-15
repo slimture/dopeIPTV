@@ -395,20 +395,26 @@ def _fold(text: Any) -> str:
     return str(text or "").casefold()
 
 
+def _path_of(f: dict) -> str:
+    return str(f.get("_path") or "")
+
+
 def arrange(files: Iterable[dict], order: str, now: Any, week_start: int = 0,
             length: Callable[[str], float] | None = None,
             watched: Callable[[str], bool] | None = None,
-            only_unwatched: bool = False) -> list[Group]:
+            only_unwatched: bool = False,
+            path_of: Callable[[dict], str] = _path_of) -> list[Group]:
     """*files* (Recordings' rows) in *order*, as groups (key, rows): the
     newest or the oldest first under their days (``day_group``'s keys;
     one that does not say when last), under their channels ((BY_CHANNEL,
     name), A-Z, the newest first in each; none said last), else one group
     (None) - by name, the longest (*length(path)*, unknown last) or the
     largest first. *only_unwatched*: what *watched(path)* says was
-    watched left out."""
+    watched left out. *path_of*: what names a row to *length* and
+    *watched* - its file (``_path``); a home server's recording its key."""
     rows = [f for f in files if isinstance(f, dict)]
     if only_unwatched and watched is not None:
-        rows = [f for f in rows if not watched(str(f.get("_path") or ""))]
+        rows = [f for f in rows if not watched(path_of(f))]
     newest = sorted(rows, key=_added, reverse=True)
     if order in (NEWEST, OLDEST):
         ordered = newest if order == NEWEST else sorted(rows, key=_added)
@@ -432,7 +438,7 @@ def arrange(files: Iterable[dict], order: str, now: Any, week_start: int = 0,
         return [(None, sorted(rows, key=lambda f: (_fold(f.get("name")), -_added(f))))]
     if order == LONGEST:
         def long_key(f: dict) -> tuple[int, float, float]:
-            n = length(str(f.get("_path") or "")) if length is not None else 0.0
+            n = length(path_of(f)) if length is not None else 0.0
             return (0 if n > 0 else 1, -n, -_added(f))
         return [(None, sorted(rows, key=long_key))]
     if order == LARGEST:

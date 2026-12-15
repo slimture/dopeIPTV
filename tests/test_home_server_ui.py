@@ -1,10 +1,11 @@
 """The desktop as the home server's remote, in the window (ui/mw_home_server.py)
 against the real API: Settings > Home server pairs by the code (the code not
 kept), asks the status only while the page shows, Forget takes the pairing
-away there too; the server's recordings in Recordings as a folder of their
-own, each card saying it is on the server, played through the relay (held
-while the player has it loaded, closed as that ends); a
-programme recorded on the server; none of it for a kids profile."""
+away there too; the server's recordings in Recordings as a library beside
+this computer's (LIBRARY, the server's pill in the header), played through
+the relay (held while the player has it loaded, closed as that ends); a
+programme recorded on the server, then given new times and cancelled from
+Recordings; none of it for a kids profile."""
 from __future__ import annotations
 
 import os
@@ -63,7 +64,7 @@ def settle(cond, secs=20, what=""):
     assert cond(), "timed out: " + what
 
 # -- nothing of it before pairing but its page -----------------------------------------
-assert w._hs_paired() is None and w._hs_rec_categories() == []
+assert w._hs_paired() is None and not w._rec_srv_offered()
 assert not w._hs_takes("p1")
 
 # -- Settings > Home server: pairing by the code ---------------------------------------
@@ -213,21 +214,32 @@ del w._conn_source
 assert str(settings.value("home_server_token")).startswith("dpt1_")
 assert p.token not in str(settings.value("home_server"))
 
-# -- Recordings: the server's, as a folder of their own -------------------------------------
+# -- Recordings: the server's, a library beside this computer's (as Music's) ---------------
+from dopeiptv.ui import mw_rec_server as rs
+from dopeiptv.ui.mw_music_server import COUNT_ROLE
 assert w._show_place("rec") is True
-cats = [w.cat_list.item(i) for i in range(w.cat_list.count())]
-srv = next(c for c in cats if c.data(Qt.ItemDataRole.UserRole) == "__server__")
-assert srv.text() == tr("hs_rec_category", name=p.name)
-w.cat_list.setCurrentItem(srv)
-settle(lambda: w.list_model.rowCount() == 1, what="the server's recordings")
-it = w.all_items[0]
+libs = w._rec_side_libs
+settle(libs.isVisible, what="LIBRARY in Recordings")
+assert [libs.item(i).text() for i in range(libs.count())] == [
+    tr("set_card_this_computer"), tr("hs_title") + " · " + p.name]
+assert libs.item(1).data(COUNT_ROLE) == 1 and libs.currentRow() == 0
+cats = [w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(w.cat_list.count())]
+assert "__server__" not in cats and cats[:3] == [None, "__jobs__", "__upcoming__"]
+w._rec_side_lib_pick(libs.item(1))
+assert w._rec_server_shown() and libs.currentRow() == 1
+assert settings.value(rs.LIB_KEY) == rs.SERVER
+settle(lambda: any(r.get("_srv") for r in w.all_items), what="the server's recordings")
+it = next(r for r in w.all_items if r.get("_srv"))
 assert it["_srv"].startswith("r_") and it["name"] == "News"
 from dopeiptv.ui.media_cards import is_heading
 settle(lambda: w._rp_page is not None and any(not is_heading(c) for c in w._rp_page.view.items()),
        what="its card")
 card = next(c for c in w._rp_page.view.items() if not is_heading(c))
 w._rp_dress(card)
-assert tr("hs_rec_where") in card.line, card.line
+assert tr("hs_rec_where") not in card.line, "its library's header says it"
+page = w._rp_page
+assert page.header.badge_shown() and page.origin.name() == p.name
+assert tr("music_srv_via") in page.header._count_full, page.header._count_full
 played = []
 w._start_playback = lambda url, title, icon, key, kind, **k: played.append((url, key, kind))
 w.play_item(it)
@@ -267,13 +279,29 @@ settle(lambda: any(j.get("title") == "News at Nine"
                    for j in sl.request(p, "GET", "/api/v1/jobs").get("items", [])),
        what="the job on the server")
 assert not here
+# ... and in the server's library: what it is to record, cancelled there
+w._rec_srv_look(force=True)
+settle(lambda: any(j.title == "News at Nine" and j.state == "scheduled"
+                   for j in w._rec_srv[2]), what="its job in Recordings")
+w._rp_now_refresh()
+now = [c for c in page.now.cards() if c.title == "News at Nine"]
+assert now and isinstance(now[0].data.get("_srvjob"), dict)
+w._ask_job_times = lambda title, a, b: (start + 60, start + 1860)
+w._rec_srv_times(now[0].data)
+settle(lambda: any(j.title == "News at Nine" and j.start == start + 60 for j in w._rec_srv[2]),
+       what="new times there")
+w._rec_srv_cancel(now[0].data)
+settle(lambda: all(j.state == "cancelled" for j in w._rec_srv[2] if j.title == "News at Nine"),
+       what="cancelled there")
 settings.setValue(sl.K_RECORD, "false")
 assert not w._hs_takes("p1"), "Record on the server turned off"
 settings.setValue(sl.K_RECORD, "true")
 
 # -- a kids profile sees none of it ---------------------------------------------------------
 w._profile_kids = lambda: True
-assert w._hs_rec_categories() == []
+assert not w._rec_srv_offered()
+w._rec_srv_look()
+assert not w._rec_side_libs.isVisible() and not w._rec_server_shown()
 del w._profile_kids
 
 # -- Forget: taken away on the server too ---------------------------------------------------

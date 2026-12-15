@@ -409,6 +409,24 @@ class _BuildMixin(_BuildDetailMixin):
         self._source_label.clicked.connect(self._show_source_menu)
         self._source_label.hide()
         sl.addWidget(self._source_label)
+        # LIBRARY in Recordings, while the paired home server's recordings
+        # are to be had: this computer's and the server's, one shown at a
+        # time (mw_rec_server) - Music's LIBRARY, the same rows.
+        self._rec_side_lib_title = QLabel(objectName="SectionLabel")
+        self._rec_side_lib_title.setMinimumWidth(0)
+        self._rec_side_lib_title.hide()
+        sl.addWidget(self._rec_side_lib_title)
+        libs = self._rec_side_libs = QListWidget(objectName="RecLibraries")
+        libs.setAccessibleName(tr("local_place_library"))
+        libs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        libs.setIconSize(QSize(16, 16))
+        libs.setItemDelegate(CountedRows(libs))
+        libs.itemClicked.connect(self._rec_side_lib_pick)
+        libs.itemActivated.connect(self._rec_side_lib_pick)
+        a11y.show_current(libs)
+        libs.hide()
+        sl.addWidget(libs)
         # "Categories" header with a small "solo" toggle on the right that
         # collapses the list to just the active category. Kept in a zero-margin
         # row so it takes exactly the label's height - the nav-button spacing

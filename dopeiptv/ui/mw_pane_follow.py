@@ -428,6 +428,9 @@ class _PaneFollowMixin:
         elsewhere = group == "vod" and self.mode != "vod" and getattr(self, "_hs_media_context", ())
         if not elsewhere and (not covered or self.mode == target) and self._try_select_key(key):
             return
+        # A recording of the paired server's: its library in Recordings.
+        if getattr(self, "_rec_srv_reveal", lambda _k: False)(key):
+            return
         # A station: the list it was played from in Radio (mw_radio).
         if group == "radio" and self._radio_jump(key):
             return

@@ -42,8 +42,8 @@ from .series_page import drawn_icon
 from .theme import P, corner_radius
 from .widgets import plain_text
 
-__all__ = ["ListPlace", "PlaceCard", "PlaceCardView", "fits_inside", "layout_icon",
-           "line_of"]
+__all__ = ["Libraries", "ListPlace", "PlaceCard", "PlaceCardView", "fits_inside",
+           "layout_icon", "line_of"]
 
 
 @dataclass(slots=True)
@@ -582,3 +582,52 @@ class ListPlace(PlacePage):
             e.accept()
             return
         super().mousePressEvent(e)
+
+
+class Libraries:
+    """A place with two libraries to choose from - this computer's and the
+    paired home server's (Music, Recordings): the pill of the computer the
+    one shown is of before the header's line, and the line saying which
+    one this is and how much it holds. Mixed in before ``ListPlace``; its
+    ``_make_tools`` calls ``_make_origin`` first."""
+
+    def _make_origin(self) -> None:
+        # Whose library this is, where it is another computer's: its pill
+        # before the header's line (after the way back).
+        from ..media.origin_pill import OriginPill
+        self.origin = a11y.words_later(OriginPill(card=True))
+        self.origin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.header.set_badge(self.origin)
+
+    def set_origin(self, name: str, icon, tip: str = "") -> None:
+        """The pill of the computer the library shown is of ("": this
+        one's, no pill). It only says so: nothing opens on a click."""
+        name = str(name or "")
+        was = self.header.badge_shown()
+        if name and (self.origin.name() != name or not was):
+            self.origin.set_look(name, icon, False)
+            self.origin.setAccessibleName(tip or name)
+            self.origin.setToolTip(plain_text(tip))      # a server's name: never markup
+        self.header.show_badge(bool(name))
+        if was != bool(name):
+            self._fit_controls(force=True)
+
+    def set_libraries(self, on: bool) -> None:
+        """Two libraries to choose from (this computer's and a server's):
+        the header's line says which one this is and how much it holds -
+        with one library it says the place's name alone, as ever."""
+        if self.header.show_count != bool(on):
+            self.header.show_count = bool(on)
+            self.header.show_badge(self.header.badge_shown())
+            self._fit_controls(force=True)
+
+    def needed_width(self) -> int:
+        """With two libraries the line holds more than the name: its badge
+        and its count too, before the controls stand beside it."""
+        h = self.header
+        more = 0
+        if h.badge_shown():
+            more += self.origin.sizeHint().width() + h.GAP
+        if h.show_count and h._count_full:
+            more += h.count.fontMetrics().horizontalAdvance(h._count_full) + 3 * h.GAP
+        return super().needed_width() + more

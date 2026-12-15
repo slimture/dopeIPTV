@@ -1665,8 +1665,12 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
   order; one still recording later.
 - `watched` is the household's mark (`rec_watched` is a profile's today:
   open question 10).
-- The desktop lists them in Recordings under the server's name and plays
-  them from it, with its resume points as for its own.
+- The desktop shows them in Recordings as a library of their own beside
+  its own (LIBRARY: This computer, Home server · its name), as Music shows
+  the server's music, and plays them from it, with its resume points as for
+  its own. The server's jobs show there too (`GET jobs`); a device that may
+  record stops, moves (`PATCH jobs/<id>`) or cancels (`DELETE jobs/<id>`)
+  them from their menu.
 
 ### 10.3 Series rules
 
@@ -2076,7 +2080,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    `core/server_link.py` (pairing as 7.2 says and every request over TLS to
    the pin alone), `core/server_relay.py` and `ui/mw_home_server.py`
    (Settings > Home server under SERVICES; the server's recordings as a
-   folder of their own in Recordings). Where it went its own way, each the
+   library of their own in Recordings, beside this computer's). Where it went its own way, each the
    safer choice, for the maintainer to confirm: the search is section 7.6's
    own UDP question on 3676 - the HDHomeRun answer on 65001 goes only to
    the devices let in without the playlist's token, nobody by default, and
