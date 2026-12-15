@@ -624,6 +624,8 @@ OWN_PROGRAMS = {
     "services/server_transcode.py": (None, "ffmpeg on a shared folder's own file, kept to the "
                                            "file protocol - no address"),
     "ui/mw_local_library.py": (None, "ffmpeg on a local file for its frame"),
+    "core/whisper.py": (None, "ffmpeg kept to the file protocol and whisper-cli, built without "
+                              "network code, on the person's own file - no address"),
 }
 
 

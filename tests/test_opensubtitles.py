@@ -472,6 +472,14 @@ assert tr("opt_sub_find_online") in entries()
 p._seek_mode = "live"
 assert tr("opt_sub_find_online") not in entries()
 assert tr("opt_sub_load_file") in entries()
+# Subtitles from the sound: only where the window says it is offered (a
+# file of the person's, not private), never by itself.
+assert tr("whisper_menu") not in entries()
+offered = [False]
+p.make_subtitles = (lambda: offered[0], lambda: None)
+assert tr("whisper_menu") not in entries()
+offered[0] = True
+assert tr("whisper_menu") in entries()
 print("PLAYER_SUBS_OK")
 """
 

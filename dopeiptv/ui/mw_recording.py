@@ -1981,6 +1981,11 @@ class _RecordingMixin(_TimeshiftMixin):
             keep.toggled.connect(partial(self._rec_set_keep, items))
             m.addAction(tr("btn_open_folder"),
                         partial(self._rec_open_folder_of, it))
+            # Subtitles made from the recording's own sound (mw_whisper).
+            if not many:
+                path = str(it.get("_path") or "")
+                self._whisper_menu(m, path, "recording", self._item_key(it) or path,
+                                   str(it.get("name") or ""))
             m.addSeparator()
             m.addAction(tr("ctx_rename"),
                         lambda: self._rename_recording(it))

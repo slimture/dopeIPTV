@@ -409,6 +409,24 @@ Nothing a build runs or ships is "whatever is newest that day":
   `python3 tools/flatpak_go_sources.py --write`, which writes the Flatpak's
   sources for them (`tests/test_flatpak_manifest.py` fails until it has).
   The Flatpak builds it too, with Flathub's Go extension for its runtime.
+- **whisper-cli** (subtitles from the sound, `core/whisper.py`) is built
+  in each package job by `packaging/whisper/build.sh` from whisper.cpp's
+  tag and commit `whisper-cpp` in `build-inputs.json` names (`verify-git`):
+  for any processor (`GGML_NATIVE=OFF`; on x86-64 Linux and Windows every
+  CPU variant, loaded at run time from beside the program), CPU alone on
+  Linux and Windows, Metal on a Mac, no CUDA, Vulkan, curl or SDL; the
+  script checks the options the app gives it and that it links nothing it
+  should not. The bundle takes it from `DOPEIPTV_WHISPER_DIR` (the specs'
+  `_find_whisper`); a build that fails is a warning and the package ships
+  without it - the menu entry is then not offered. The Flatpak builds the
+  same commit as its `whisper-cpp` module.
+  *To take a newer whisper.cpp:* put the tag and its commit in
+  `whisper-cpp`, run the script once (`WHISPER_JOBS` keeps the parallelism
+  down on a small machine) and keep the Flatpak's module on the same commit
+  (`tests/test_whisper.py`). The speech models' sizes and SHA-256s are in
+  `core/whisper.py`'s `MODELS`, from Hugging Face's own record of each file
+  (`huggingface.co/ggerganov/whisper.cpp/raw/main/<file>`: its "oid sha256"
+  and "size"); a new model is a new line there, read from that page.
 - **The Linux packages' mpv and FFmpeg** are built in the release job by
   `packaging/linux-media/build.sh`, from source every time (never a cache):
   FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,

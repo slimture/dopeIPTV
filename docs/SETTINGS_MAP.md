@@ -43,6 +43,11 @@ has two profiles or more.
   it was on Playback), `channel_volume_on` (the volume per channel: each
   channel's offsets are `channel_volume`, no row; core/channel_volume.py), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
+- Subtitles from the sound: `whisper_model` (the speech model whisper.cpp
+  writes subtitles with - Fast, Balanced (the default), Most accurate; this
+  computer's, never synced or backed up), each model downloaded with its
+  size and Remove, or Download (ui/mw_whisper.py, core/whisper.py); only
+  where this copy has whisper-cli
 - Music: `music_replaygain` (Even loudness for music - one's own songs at
   their ReplayGain level from their tags, on by default; never a station or
   a film), `music_with_video` (Music plays on beside a video - a song and a
