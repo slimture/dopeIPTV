@@ -424,7 +424,13 @@ docs/design/server-api.md, steps 2 and 3)
   the shared folders: `nerd_server_library_folders` (a JSON list, each a
   folder here - never a disk's root - with Also for kids, off; a kids device
   sees only those; Add folder… and Remove are actions). Both this
-  computer's alone: never synced, never in a backup
+  computer's alone: never synced, never in a backup. `nerd_server_dlna`
+  (Share with TVs by DLNA, shown while sharing: the shared folders as a DLNA
+  media server for the devices let use the tuner without its token - the
+  door is Nerd > Remote and automation's `nerd_server_open`, never a copy
+  here; asked before it is turned on; its line says whom it answers now),
+  and the device's UDN `nerd_server_dlna_uuid` (no row, made once it is
+  on); both this computer's alone: never synced, never in a backup
 
 ## SYSTEM
 
