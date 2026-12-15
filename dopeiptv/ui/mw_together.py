@@ -152,6 +152,12 @@ class _TogetherMixin:
         if dlg is not None and not sip.isdeleted(dlg) and dlg.isVisible():
             dlg.refresh()
 
+    def _together_restyle(self) -> None:
+        """The strip in a new theme's colours."""
+        strip = getattr(self, "_together_strip", None)
+        if strip is not None and not sip.isdeleted(strip):
+            strip.restyle()
+
     def _together_build_strip(self):
         """Under the video, above the details - only while in a room."""
         from .together_ui import TogetherStrip

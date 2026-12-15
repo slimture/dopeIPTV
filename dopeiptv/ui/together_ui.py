@@ -279,61 +279,68 @@ class TogetherDialog(QDialog):
 class TogetherStrip(QWidget):
     """Under the video while in a room: a dot, "Watching together", the
     code, who is in - and a line for what this computer should know (a
-    live channel cannot be in exact step, a title not in this source)."""
+    live channel cannot be in exact step, a title not in this source).
+    No surface of its own, as the music beside a video's: a hairline over
+    and under it in the theme's own colours (``restyle``)."""
 
     def __init__(self, win, parent: QWidget | None = None) -> None:
         super().__init__(parent, objectName="TogetherStrip")
         self.win = win
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(
-            f"QWidget#TogetherStrip {{ background:{P['sel']}; border-radius:10px; }}")
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         col = QVBoxLayout(self)
-        col.setContentsMargins(12, 8, 8, 8)
+        col.setContentsMargins(12, 6, 8, 6)
         col.setSpacing(3)
         row = QHBoxLayout()
         row.setSpacing(8)
-        dot = QLabel("●")
-        dot.setStyleSheet(f"color:{P['accent']}; font-size:11px; background:transparent;")
-        row.addWidget(dot)
+        self.dot = QLabel("●")
+        row.addWidget(self.dot)
         self.title = QLabel(tr("together_strip"))
-        self.title.setStyleSheet(
-            f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
         row.addWidget(self.title)
         self.code = QLabel("")
         self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.code.setStyleSheet(
-            f"font-size:12px; color:{P['muted']}; letter-spacing:1px; background:transparent;")
         row.addWidget(self.code)
         row.addStretch(1)
-        style = (f"QPushButton {{ background:transparent; border:none; color:{P['text2']};"
-                 " padding:2px 8px; font-size:12px; font-weight:600; }"
-                 f"QPushButton:hover {{ background:{P['hover']}; border-radius:6px; }}")
         self.copy_btn = QPushButton(tr("problem_copy"))
-        self.copy_btn.setStyleSheet(style)
-        self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._copy)
-        row.addWidget(self.copy_btn)
         self.more_btn = QPushButton("…")
-        self.more_btn.setStyleSheet(style)
         self.more_btn.setToolTip(tr("together_title"))
         self.more_btn.setAccessibleName(tr("together_title"))
-        self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more_btn.clicked.connect(self._open)
-        row.addWidget(self.more_btn)
         self.leave_btn = QPushButton(tr("together_leave"))
-        self.leave_btn.setStyleSheet(style)
-        self.leave_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.leave_btn.clicked.connect(self._leave)
-        row.addWidget(self.leave_btn)
+        for b in (self.copy_btn, self.more_btn, self.leave_btn):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            # The ring for the keyboard alone: a click leaves no ring behind.
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            row.addWidget(b)
         col.addLayout(row)
         self.names = _plain(QLabel(""))
-        self.names.setStyleSheet(f"font-size:12px; color:{P['text2']}; background:transparent;")
         col.addWidget(self.names)
         self.note = _plain(QLabel(""))
-        self.note.setStyleSheet(f"font-size:11px; color:{P['muted']}; background:transparent;")
         col.addWidget(self.note)
+        self.restyle()
         self.hide()
+
+    def restyle(self) -> None:
+        """In the theme's own colours: hairlines, the accent's dot, its inks."""
+        if sip.isdeleted(self):
+            return
+        self.setStyleSheet(
+            f"QWidget#TogetherStrip {{ background:transparent; border:none;"
+            f" border-top:1px solid {P['border']}; border-bottom:1px solid {P['border']}; }}"
+            f"QPushButton {{ background:transparent; border:2px solid transparent;"
+            f" border-radius:6px; color:{P['text2']}; padding:0px 6px;"
+            " font-size:12px; font-weight:600; }"
+            f"QPushButton:hover {{ background:{P['hover']}; color:{P['text']}; }}"
+            f"QPushButton:focus {{ border-color:{P['accent']}; }}")
+        self.dot.setStyleSheet(f"color:{P['accent']}; font-size:11px; background:transparent;")
+        self.title.setStyleSheet(
+            f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
+        self.code.setStyleSheet(
+            f"font-size:12px; color:{P['muted']}; letter-spacing:1px; background:transparent;")
+        self.names.setStyleSheet(f"font-size:12px; color:{P['text2']}; background:transparent;")
+        self.note.setStyleSheet(f"font-size:11px; color:{P['muted']}; background:transparent;")
 
     def refresh(self) -> None:
         if sip.isdeleted(self):
