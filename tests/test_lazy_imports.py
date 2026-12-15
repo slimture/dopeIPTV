@@ -133,7 +133,8 @@ w = W()
 got = (w._hs_paired(), w._hs_takes("p1"), w._rec_srv_offered(),
        w._hs_record_programme({"stream_id": 1}, "t", 1, 2, None))
 w._rec_srv_look()                   # Recordings shown: nothing to ask
-mods = ("server_link", "server_pair", "server_devices", "server_relay", "server_find")
+mods = ("server_link", "server_pair", "server_devices", "server_relay", "server_find",
+        "server_wake")
 print("GOT", got, "LOADED", sorted(m for m in mods if "dopeiptv.core." + m in sys.modules))
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,

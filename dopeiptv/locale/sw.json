@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Nakili kiungo",
   "srv_login_failed": "Kuingia hakukuweza kutengenezwa. Jaribu tena.",
   "srv_plex_then_app": "Plex inapoomba kipokezi, dopeIPTV inakuuliza kama iingie – anwani hiyo tu ndiyo inaingia.",
-  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV."
+  "cast_err_server": "Seva ya nyumbani haikuweza kutuma chaneli kwa TV.",
+  "hs_wake": "Amsha seva",
+  "hs_waking": "Inaamsha {name}…",
+  "hs_woke": "{name} imeamka na inajibu tena.",
+  "hs_wake_no_answer": "{name} haikujibu ndani ya dakika mbili baada ya ishara ya kuamsha. Huenda Wake-on-LAN imezimwa kwenye kompyuta hiyo.",
+  "hs_wake_not_home": "Kompyuta hii haiko kwenye mtandao uleule wa nyumbani na {name} sasa, kwa hivyo haiwezi kuiamsha.",
+  "hs_wake_not_sent": "Ishara ya kuamsha haikuweza kutumwa kutoka kwenye kompyuta hii.",
+  "hs_wake_can": "Kompyuta hii inaweza kuiamsha.",
+  "hs_wake_cannot": "Kompyuta hii bado haiwezi kuiamsha: hujifunza jinsi ya kufanya hivyo wakati seva inajibu nyumbani."
 }

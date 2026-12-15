@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Bağlantıyı kopyala",
   "srv_login_failed": "Giriş oluşturulamadı. Yeniden deneyin.",
   "srv_plex_then_app": "Plex alıcıyı istediğinde dopeIPTV size içeri alıp almayacağını sorar – yalnızca o adres girer.",
-  "cast_err_server": "Ev sunucusu kanalı TV'ye gönderemedi."
+  "cast_err_server": "Ev sunucusu kanalı TV'ye gönderemedi.",
+  "hs_wake": "Sunucuyu uyandır",
+  "hs_waking": "{name} uyandırılıyor…",
+  "hs_woke": "{name} uyandı ve yeniden yanıt veriyor.",
+  "hs_wake_no_answer": "{name}, uyandırma sinyalinden sonraki iki dakika içinde yanıt vermedi. O bilgisayarda Wake-on-LAN kapalı olabilir.",
+  "hs_wake_not_home": "Bu bilgisayar şu anda {name} ile aynı ev ağında değil, bu yüzden onu uyandıramaz.",
+  "hs_wake_not_sent": "Uyandırma sinyali bu bilgisayardan gönderilemedi.",
+  "hs_wake_can": "Bu bilgisayar onu uyandırabilir.",
+  "hs_wake_cannot": "Bu bilgisayar onu henüz uyandıramaz: sunucu evde yanıt verirken bunu öğrenir."
 }

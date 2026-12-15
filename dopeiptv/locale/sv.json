@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Kopiera länken",
   "srv_login_failed": "Det gick inte att skapa en inloggning. Försök igen.",
   "srv_plex_then_app": "När Plex frågar efter tunern frågar dopeIPTV dig om den får komma in – bara den adressen kommer in.",
-  "cast_err_server": "Hemservern kunde inte skicka kanalen till tv:n."
+  "cast_err_server": "Hemservern kunde inte skicka kanalen till tv:n.",
+  "hs_wake": "Väck servern",
+  "hs_waking": "Väcker {name}…",
+  "hs_woke": "{name} är vaken och svarar igen.",
+  "hs_wake_no_answer": "{name} svarade inte inom två minuter efter väckningssignalen. Wake-on-LAN kan vara avstängt på den datorn.",
+  "hs_wake_not_home": "Den här datorn är inte ansluten till samma hemnätverk som {name} just nu, så den kan inte väcka den.",
+  "hs_wake_not_sent": "Väckningssignalen kunde inte skickas från den här datorn.",
+  "hs_wake_can": "Den här datorn kan väcka den.",
+  "hs_wake_cannot": "Den här datorn kan inte väcka den än. Det lär den sig när servern svarar hemma."
 }

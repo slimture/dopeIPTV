@@ -483,6 +483,8 @@ SETTINGS_DENY = frozenset({
     # token and pin are this computer's device's alone.
     "home_server", "home_server_token", "home_server_sources", "home_server_record",
     "home_server_one_conn", "home_server_watch", "home_server_rec_now",
+    # What wakes it (core/server_wake.py): learnt at home by this computer.
+    "home_server_wake",
     # Who a profile is on that server (core/server_viewer.py): this
     # computer's device's choice there.
     "home_server_viewer",

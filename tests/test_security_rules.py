@@ -467,6 +467,8 @@ OWN_WAYS_OUT = {
     "core/rtsp.py": ("host_refusal", "RTSP OPTIONS to a SAT>IP server"),
     "core/server_link.py": ("peer_refusal", "the paired home server: a home address alone, "
                                             "judged where it landed"),
+    "core/server_wake.py": ("host_refusal", "Wake the server, as the person asks: a magic "
+                                            "packet to a home network's broadcast alone"),
     "core/server_find.py": (None, "the home server's search: one datagram to the home "
                                   "network, answers taken from home addresses alone"),
     "core/tv_input.py": (None, "lircd's socket on this computer"),
@@ -571,6 +573,8 @@ OWN_PROGRAMS = {
                                 "offline mode is on (ui/mw_standby.py)"),
     "core/selfupdate.py": (None, "the update already downloaded, checked"),
     "core/server_autostart.py": (None, "systemctl for the user's own unit - no address"),
+    "core/server_wake.py": (None, "the system's own arp, read for the home server's network "
+                                  "card - a home address as its argument, nothing sent"),
     "core/winupdate.py": (None, "the installer already downloaded, checked"),
     "core/wireguard.py": (None, "dopeiptv-wg opens no connection of its own: it answers, on one "
                                 "UDP port, only the devices let in - as the API's port does"),

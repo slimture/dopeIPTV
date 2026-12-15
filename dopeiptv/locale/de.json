@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Link kopieren",
   "srv_login_failed": "Es konnte keine Anmeldung erstellt werden. Versuch es noch einmal.",
   "srv_plex_then_app": "Wenn Plex nach dem Tuner fragt, fragt dopeIPTV dich, ob es hereindarf – nur diese Adresse kommt herein.",
-  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken."
+  "cast_err_server": "Der Heimserver konnte den Sender nicht an den Fernseher schicken.",
+  "hs_wake": "Server aufwecken",
+  "hs_waking": "{name} wird aufgeweckt…",
+  "hs_woke": "{name} ist wach und antwortet wieder.",
+  "hs_wake_no_answer": "{name} hat innerhalb von zwei Minuten nach dem Weckruf nicht geantwortet. Vielleicht ist Wake-on-LAN auf diesem Computer ausgeschaltet.",
+  "hs_wake_not_home": "Dieser Computer ist gerade nicht im selben Heimnetz wie {name} und kann ihn deshalb nicht aufwecken.",
+  "hs_wake_not_sent": "Der Weckruf konnte von diesem Computer nicht gesendet werden.",
+  "hs_wake_can": "Dieser Computer kann ihn aufwecken.",
+  "hs_wake_cannot": "Dieser Computer kann ihn noch nicht aufwecken. Das lernt er, während der Server zu Hause antwortet."
 }

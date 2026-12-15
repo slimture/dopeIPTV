@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Kopiuj link",
   "srv_login_failed": "Nie udało się utworzyć logowania. Spróbuj ponownie.",
   "srv_plex_then_app": "Gdy Plex zapyta o tuner, dopeIPTV zapyta cię, czy go wpuścić – wejdzie tylko ten adres.",
-  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora."
+  "cast_err_server": "Serwer domowy nie mógł wysłać kanału do telewizora.",
+  "hs_wake": "Wybudź serwer",
+  "hs_waking": "Wybudzanie: {name}…",
+  "hs_woke": "{name} już nie śpi i znowu odpowiada.",
+  "hs_wake_no_answer": "{name} nie odpowiedział w ciągu dwóch minut od sygnału wybudzenia. Być może Wake-on-LAN jest wyłączony na tamtym komputerze.",
+  "hs_wake_not_home": "Ten komputer nie jest teraz w tej samej sieci domowej co {name}, więc nie może go wybudzić.",
+  "hs_wake_not_sent": "Nie udało się wysłać sygnału wybudzenia z tego komputera.",
+  "hs_wake_can": "Ten komputer może go wybudzić.",
+  "hs_wake_cannot": "Ten komputer nie może go jeszcze wybudzić: nauczy się tego, gdy serwer będzie odpowiadał w domu."
 }

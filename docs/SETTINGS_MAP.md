@@ -293,8 +293,15 @@ docs/design/server-api.md, steps 2 and 3)
   never a PIN; This profile's, shown where the server shares music with
   this computer once it said who; Choose who you are… opens the profiles
   to pick from - ui/mw_music_viewer.py; this computer's, never synced or
-  in a backup); `home_server_sources` (no row: the server's sources as last asked)
+  in a backup); `home_server_sources` (no row: the server's sources as last asked);
+  `home_server_wake` (no row: what wakes the server - its network card as
+  learnt at home, core/server_wake.py; this computer's, never synced or in
+  a backup, forgotten with Forget)
 - Status shows channels in use, what records and comes next and the server's disk.
+  Where the server does not answer it says whether this computer can wake it,
+  and Wake the server (an action, ui/mw_home_wake.py: a Wake-on-LAN packet to
+  the home network the server is on, then the server asked for two minutes at
+  most; also in Me → Home server while it does not answer).
   Watching now lists active live channels and device names for paired adults
   while the page is open. The idle video area shows current broadcasts,
   also available from Me → Home server. Join shares a

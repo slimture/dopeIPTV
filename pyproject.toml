@@ -311,6 +311,7 @@ files = [
     "dopeiptv/core/demo_folder.py",
     "dopeiptv/core/app_folders.py",
     "dopeiptv/core/server_link.py",
+    "dopeiptv/core/server_wake.py",
     "dopeiptv/core/server_admin.py",
     "dopeiptv/core/server_relay.py",
     "dopeiptv/core/server_songs.py",

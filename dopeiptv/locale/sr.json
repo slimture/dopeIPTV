@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Kopiraj vezu",
   "srv_login_failed": "Prijava nije mogla da se napravi. Pokušaj ponovo.",
   "srv_plex_then_app": "Kada Plex zatraži tjuner, dopeIPTV će te pitati da li sme da uđe – ulazi samo ta adresa.",
-  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor."
+  "cast_err_server": "Kućni server nije mogao da pošalje kanal na televizor.",
+  "hs_wake": "Probudi server",
+  "hs_waking": "Buđenje: {name}…",
+  "hs_woke": "{name} je budan i ponovo odgovara.",
+  "hs_wake_no_answer": "{name} nije odgovorio u roku od dva minuta posle signala za buđenje. Možda je Wake-on-LAN isključen na tom računaru.",
+  "hs_wake_not_home": "Ovaj računar trenutno nije u istoj kućnoj mreži kao {name}, pa ne može da ga probudi.",
+  "hs_wake_not_sent": "Signal za buđenje nije moguće poslati sa ovog računara.",
+  "hs_wake_can": "Ovaj računar može da ga probudi.",
+  "hs_wake_cannot": "Ovaj računar još ne može da ga probudi: nauči kako dok server odgovara kod kuće."
 }

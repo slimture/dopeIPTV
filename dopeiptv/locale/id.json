@@ -4334,5 +4334,13 @@
   "srv_copy_link": "Salin tautan",
   "srv_login_failed": "Login tidak dapat dibuat. Coba lagi.",
   "srv_plex_then_app": "Saat Plex meminta tuner, dopeIPTV menanyakan apakah boleh masuk – hanya alamat itu yang masuk.",
-  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV."
+  "cast_err_server": "Server rumah tidak dapat mengirim saluran ke TV.",
+  "hs_wake": "Bangunkan server",
+  "hs_waking": "Membangunkan {name}…",
+  "hs_woke": "{name} sudah bangun dan menjawab lagi.",
+  "hs_wake_no_answer": "{name} tidak menjawab dalam dua menit setelah sinyal bangun. Mungkin Wake-on-LAN dimatikan di komputer itu.",
+  "hs_wake_not_home": "Komputer ini sekarang tidak berada di jaringan rumah yang sama dengan {name}, jadi tidak bisa membangunkannya.",
+  "hs_wake_not_sent": "Sinyal bangun tidak dapat dikirim dari komputer ini.",
+  "hs_wake_can": "Komputer ini dapat membangunkannya.",
+  "hs_wake_cannot": "Komputer ini belum dapat membangunkannya: ia mempelajari caranya saat server menjawab di rumah."
 }
