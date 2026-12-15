@@ -135,6 +135,8 @@ OPEN_HOSTS_MAX = 32
 #: credential of its own the admin makes: off unless turned on.
 K_METRICS = "nerd_server_metrics"
 K_XTREAM = "nerd_server_xtream"
+#: The logins the page lists, makes and revokes: made, not paired.
+LOGIN_KINDS = ("xtream", "metrics", "subsonic")
 #: The name devices know the server by (hdhr.own_name): set by its admin on
 #: the page in a browser alone, "" the default - FRIENDLY_NAME. Never the
 #: computer's own name. Kept in a backup, never synced (sync's ``nerd_``).
@@ -1946,6 +1948,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     from .server_xtream import serve as serve_xtream
                     serve_xtream(self, server, parts.path, method, parts.query, who)
                     return
+                if path.startswith("/rest/"):
+                    # Music apps with an API key of their own - the Subsonic
+                    # API (services/server_subsonic.py).
+                    from .server_subsonic import serve as serve_subsonic
+                    serve_subsonic(self, server, path, method, parts.query, who)
+                    return
                 if path == "/" and reading:
                     # The page holds no secret: it asks for its session
                     # itself (PageKeys), or takes the token in its address.
@@ -2249,8 +2257,10 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             self._json(200, state)
 
         def _logins(self, method: str) -> None:
-            """The page's logins for players and Prometheus (an Xtream login,
-            a metrics token: services/server_api.new_credential): listed, one
+            """The page's logins for players, music apps and Prometheus (an
+            Xtream login, a Subsonic API key, a metrics token:
+            services/server_api.new_credential; ``music``: whether songs are
+            shared, so a key would open something): listed, one
             made - its secret in this answer alone -, one revoked; a phone
             away made with its WireGuard tunnel (``away``), and whether one
             can be now and which have come in (``away_state``)."""
@@ -2276,7 +2286,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                  local=True)
                 if isinstance(body.get("revoke"), str):
                     gone = next((d for d in api.store.devices() if d.id == body["revoke"]
-                                 and d.kind in ("xtream", "metrics")), None)
+                                 and d.kind in LOGIN_KINDS), None)
                     if gone is None:
                         self._json(404, {"error": "no such login"})
                         return
@@ -2307,8 +2317,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     except sd.Full as e:
                         self._json(409, {"error": str(e)})
                         return
-            logins = [d.public() for d in api.store.devices() if d.kind in ("xtream", "metrics")]
-            state: dict[str, Any] = {"logins": logins,
+            logins = [d.public() for d in api.store.devices() if d.kind in LOGIN_KINDS]
+            from .server_subsonic import shared
+            state: dict[str, Any] = {"logins": logins, "music": shared(api),
                                      "profiles": [{"id": p.id, "name": p.name}
                                                   for p in api.kids_profiles()],
                                      "xtream": server.config.xtream,

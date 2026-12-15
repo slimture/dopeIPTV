@@ -2751,8 +2751,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    `/metrics` needs the `metrics` scope itself - `admin` does not open it -
    and takes the token from `Authorization` alone on 3675 too; its names
    add `dopeiptv_channels_streaming`, `dopeiptv_disk_total_bytes`,
-   `dopeiptv_xtream_logins`, `dopeiptv_metrics_tokens` and
-   `dopeiptv_event_streams`, and `dopeiptv_build_info` has a `kind`;
+   `dopeiptv_xtream_logins`, `dopeiptv_metrics_tokens`,
+   `dopeiptv_subsonic_keys` (21) and `dopeiptv_event_streams`, and `dopeiptv_build_info` has a `kind`;
    `dopeiptv_recordings_scheduled` counts the held ones too; the scrapes
    have a budget of their own, one a second per address and five in all,
    shared by both ports; the metrics
@@ -3383,3 +3383,88 @@ with its revision, so a change made on a phone meanwhile is refused
 alias `Star` is never created or renamed to. The computer's own playlists
 and stars stay its own: a playlist holds the songs of its own library
 alone.
+
+## 21. Subsonic for music apps
+
+*Built; answers only while music is shared (20.1).* Music apps speak the
+Subsonic API, and the newer ones its OpenSubsonic extensions. The server
+answers it for the music of section 20 alone (services/server_subsonic.py),
+on server mode's port 3675 under `/rest/`, plain http as the Xtream output
+(12): the home network and WireGuard's tunnel, never the internet. Nothing
+else is reachable through it - no video, channel, recording or setting.
+While the songs are not shared every `/rest/` path is a 404; while the
+API is off (`--no-api`) a 503.
+
+### 21.1 One API key per music app
+
+The admin makes a key for each app (`kind: "subsonic"`, scope `subsonic`):
+on the server's page (Logins, *A music app (Subsonic)*) or with
+`POST /api/v1/devices` (`{"kind": "subsonic", "name": "Phone"}`, answered
+with `key`). It is 28 characters of the pairing code's alphabet from
+`secrets` - about 138 bits -, shown once in groups of four
+(`K7MP-4RXT-…`), kept only as its SHA-256 and looked up in constant time
+against every key's; any case, with or without the "-". It is never a kids
+device. Each key is revoked alone, and a song being read stops within
+`ALIVE_S` once it is.
+
+The app sends it as OpenSubsonic's `apiKeyAuthentication` has it:
+`apiKey=<key>` in the query, or in a form body (`formPost`), without `u`.
+The old Subsonic login is never taken - there is no password:
+
+| Sent | Answer |
+|---|---|
+| `apiKey` alone | the method's answer |
+| `p`, or `t` and `s` | error 42, *mechanism not supported* |
+| `apiKey` and `p`, `t`, `s` or `u` | error 43, *conflicting mechanisms* |
+| none | error 10, *required parameter missing* |
+| a key that is not one | error 44, *invalid API key*, after 0.25 s, counted towards the address's lock-out (ten a minute: 429 for every request of that address) |
+
+`getOpenSubsonicExtensions` needs no key, as the extension says, and
+lists `apiKeyAuthentication` and `formPost`, version 1 each.
+
+### 21.2 What it answers
+
+Every answer is `subsonic-response` (`status`, `version` 1.16.1, `type`
+`dopeIPTV`, `serverVersion`, `openSubsonic: true`), XML unless `f=json`;
+an error is HTTP 200 with `status: failed` and its `error` (`code`,
+`message`). Ids are the catalogue's own (20.2: `ar_`, `al_`, `t_`), one
+music folder, id 1.
+
+| Method | Answer |
+|---|---|
+| `ping`, `scrobble` | ok - nothing is kept |
+| `getLicense` | valid |
+| `getMusicFolders` | the one folder |
+| `getIndexes`, `getArtists` | artists by their first letter, "#" for the rest |
+| `getArtist`, `getAlbum`, `getSong`, `getMusicDirectory` | as Subsonic has them |
+| `getAlbumList2` | `newest` (the newest file), `alphabeticalByName`, `alphabeticalByArtist`, `random`, `byYear`; `frequent`, `recent`, `starred`, `highest`, `byGenre` empty |
+| `getRandomSongs`, `search3` | the songs asked for; search folded, every word |
+| `getScanStatus`, `getUser` | the scan; the key's name, stream and download only |
+| `getPlaylists`, `getStarred2`, `getGenres` | empty: a key has none |
+| `stream`, `download` | the song's original file, whole or one byte range - never converted |
+| `getCoverArt` | a JPEG of the song's, album's or artist's cover (20.2), at the next of 64, 128, 256, 400 or 600 px to `size` |
+| anything else | error 0 |
+
+A song carries `id`, `parent`, `title`, `album`, `artist`, `track`,
+`discNumber`, `year`, `coverArt`, `size`, `contentType`, `suffix`,
+`duration`, `albumId`, `artistId`, `type`, `mediaType` and `isVideo` -
+never a path. A value it has none of is left out. Lists are at most 500
+rows a request (`size`, `*Count`; `offset`, `*Offset`).
+
+### 21.3 What holds it
+
+- A request is read as from outside: at most 4096 characters of query
+  and body, 32 fields, 256 characters a value (414, 400); a form body
+  only `application/x-www-form-urlencoded` (415, 413).
+- Home addresses only, a shut-out address refused, then no web page
+  (`Sec-Fetch-Site`, `Origin`) and no Host but the home's (403); a budget
+  per address and one for every address together, the covers one of
+  their own (429).
+- A file is found by its id among the songs shared now, opened inside its
+  folder and never through a link; no path is sent or taken.
+- Words from tags are plain text: escaped in XML, a character XML cannot
+  hold left out; never markup.
+- The key is never logged (`apiKey` is among the masked parameters, the
+  key registered with the mask); a song's start is logged without its
+  title. Plain http as the rest of 3675: whoever reads the home network's
+  traffic reads the key and the songs (docs/SECURITY.md).

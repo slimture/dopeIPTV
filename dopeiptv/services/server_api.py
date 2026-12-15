@@ -1496,13 +1496,14 @@ class ApiServer:
     # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
     def new_credential(self, kind: Any, name: Any, kids: Any = False, profile: Any = "",
                        by: str = "") -> dict[str, Any]:
-        """A metrics token for Prometheus or an Xtream login for a player,
+        """A metrics token for Prometheus, an Xtream login for a player or
+        a Subsonic API key for a music app (services/server_subsonic.py),
         made by the admin (the server's page, dopeiptvctl, an ``admin``
         device): its device and the secret - handed out once, only its hash
         kept. ValueError for a kind, a name or a kids profile that is not;
         server_devices.Full when the server keeps all it may."""
-        if kind not in ("xtream", "metrics"):
-            raise ValueError("kind is xtream or metrics")
+        if kind not in ("xtream", "metrics", "subsonic"):
+            raise ValueError("kind is xtream, metrics or subsonic")
         if not isinstance(kids, bool) or (kids and kind != "xtream"):
             raise ValueError("kids is true or false - an Xtream login's alone")
         if name is not None and not isinstance(name, str):
@@ -1512,18 +1513,27 @@ class ApiServer:
             dev, token = self.store.add_metrics(name)
             register_secrets(token)
             out = {"token": token}
+        elif kind == "subsonic":
+            dev, key = self.store.add_key(name)
+            register_secrets(key, key.replace("-", ""))
+            out = {"key": key}
         else:
             if kids and (not isinstance(profile, str) or self.kids_profile(profile) is None):
                 raise ValueError("a kids login names one of the household's kids profiles")
             dev, user, password = self.store.add_login(name, kids, profile if kids else "")
             register_secrets(password, password.replace("-", ""))
             out = {"username": user, "password": password}
-        log.info("server: %s made by %s - %s%s", "a metrics token" if kind == "metrics"
-                 else "an Xtream login", by or "the admin", dev.name, ", kids" if dev.kids else "")
+        what = {"metrics": "a metrics token", "subsonic": "a music app's key"}
+        log.info("server: %s made by %s - %s%s", what.get(kind, "an Xtream login"),
+                 by or "the admin", dev.name, ", kids" if dev.kids else "")
         self.events.publish("device.paired", {"device": _device_brief(dev)})
         # Where it is used - server mode's own port, plain http - and whether
-        # what it opens is on now.
-        on = bool(getattr(getattr(self.home, "config", None), kind, False))
+        # what it opens is on now (a key: whether songs are shared).
+        if kind == "subsonic":
+            from .server_subsonic import shared
+            on = shared(self)
+        else:
+            on = bool(getattr(getattr(self.home, "config", None), kind, False))
         return {"device": _device_view(dev), **out, "port": int(self.home.port), "on": on}
 
     def holds(self, dev: sd.Device, token: str, who: str) -> bool:
@@ -2217,7 +2227,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             if method == "GET":
                 self._send(200, api.devices(q))
                 return
-            # A metrics token or an Xtream login, made rather than paired.
+            # A metrics token, an Xtream login or a music app's key, made rather than paired.
             body = self._read_body() or {}
             try:
                 made = api.new_credential(body.get("kind"), body.get("name"),

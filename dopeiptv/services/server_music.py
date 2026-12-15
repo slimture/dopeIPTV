@@ -85,11 +85,18 @@ class Index:
         self.files = {it.iid: it for _, it in songs}
         self.by_local = {music_lists.song_id(it.path): it.iid for it in self.files.values()}
         self.rows: dict[str, dict[str, Row]] = {k: {} for k in SORTS}
+        #: What services/server_subsonic.py tells beside the rows: an album's
+        #: newest file's time (s), a song's size, the Various artists' id.
+        self.added: dict[str, int] = {}
+        self.sizes: dict[str, int] = {}
+        self.various = ""
         tracks = {it.iid: t for t, it in songs}
         library = music.Library(tracks.values())
         for person in library.artists:
             artist = ids.of("ar_", person.key)
             name = "" if person.name == music.VARIOUS else sl._words(person.name)
+            if person.name == music.VARIOUS:
+                self.various = artist
             cover = ""
             for album in person.albums:
                 aid = ids.of("al_", album.key)
@@ -98,6 +105,8 @@ class Index:
                     iid = self.by_local[music_lists.song_id(t.path)]
                     it = self.files[iid]
                     album_cover = album_cover or _cover(iid)
+                    self.sizes[iid] = int(t.size or 0)
+                    self.added[aid] = max(self.added.get(aid, 0), int(t.mtime or 0) // 10 ** 9)
                     self.rows["tracks"][iid] = {
                         "id": iid, "title": it.title, "artist": sl._words(t.artist) or name,
                         "artist_id": artist, "album": sl._words(album.title), "album_id": aid,
@@ -294,6 +303,20 @@ def favorites(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, method: str, iid: st
         return {"id": iid, "favorite": method == "PUT"}
 
 
+def cover_bytes(api: Any, shelf: sl.Shelf, snap: sl.Snapshot, it: sl.Item) -> bytes | None:
+    """A song's cover as a JPEG of at most POSTER_SIDE: the picture in its
+    shared folder, else its own embedded one, else - where the person lets
+    it - the album's looked up online (services/server_art.py); None."""
+    from . import server_lineup
+    data = sl.poster_bytes(shelf, snap.folder(it.fid), it.picture) if it.picture else None
+    if data is None:
+        tags, raw = audiotags.read_tags(it.path, want_cover=True)
+        data = server_lineup.to_picture(raw, sl.POSTER_SIDE, "JPEG") if raw else None
+        if not data:
+            data = shelf.art.album(api, it.path, tags, sl.POSTER_SIDE)
+    return data or None
+
+
 def _play(h: Any, dev: Any, it: sl.Item, index: Index) -> None:
     from ..core.num import number
     from . import server_transcode as st
@@ -348,12 +371,7 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
         elif bits[2] == "cover":
             from . import server_lineup
             h._only(method, "GET", "HEAD")
-            data = sl.poster_bytes(shelf, snap.folder(it.fid), it.picture) if it.picture else None
-            if data is None:
-                tags, raw = audiotags.read_tags(it.path, want_cover=True)
-                data = server_lineup.to_picture(raw, sl.POSTER_SIDE, "JPEG") if raw else None
-                if not data:
-                    data = shelf.art.album(h.api, it.path, tags, sl.POSTER_SIDE)
+            data = cover_bytes(h.api, shelf, snap, it)
             if not data:
                 raise ApiError(404, "not_found", "no cover")
             server_lineup.serve_png(h, data, method, "image/jpeg")
