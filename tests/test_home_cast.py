@@ -68,8 +68,11 @@ class _W(_HomeCastMixin):
     def _cast_source_of(self, source_id=None):
         return str(source_id or "pirat")
 
+    matches: set = set()
+    playlist_store = None
+
     def _hs_account_sources(self, local):
-        return set(), set()
+        return set(), set(self.matches)
 
     def _hs_live_source(self, local):
         return local
@@ -138,16 +141,19 @@ def test_the_server_s_refusal_is_said_in_its_own_words(monkeypatch):
     w = _W()
     asked = []
 
-    def refuse(paired, source, stream, receiver, private, replaces):
+    def refuse(paired, source, stream, receiver, private, replaces, **title):
         asked.append((source, stream, receiver, private, replaces))
         raise sl.LinkError(sl.FULL, 503)
 
     monkeypatch.setattr(sw, "open_cast", refuse)
+    w._hs_cast_sid = "s_old"
     with pytest.raises(LocalizedError) as e:
-        w._hs_cast_open("Kitchen TV", ("pirat", "7", False), "s_old")
+        w._hs_cast_open("Kitchen TV", ("pirat", "7", False))
     assert e.value.key == "hsw_full_status"
     assert asked == [("pirat", "7", "192.168.1.60", False, "s_old")]
-    monkeypatch.setattr(sw, "open_cast", lambda *a: (_ for _ in ()).throw(sl.LinkError(sl.INVALID)))
+    assert w._hs_cast_sid == "s_old"           # a refusal changes nothing
+    monkeypatch.setattr(sw, "open_cast",
+                        lambda *a, **k: (_ for _ in ()).throw(sl.LinkError(sl.INVALID)))
     with pytest.raises(LocalizedError) as e:
         w._hs_cast_open("Kitchen TV", ("pirat", "7", False))
     assert e.value.key == "cast_err_server" and tr("cast_err_server")
@@ -208,13 +214,14 @@ def test_the_cast_window_is_opened_on_the_server_s_way(monkeypatch):
     assert _W(served=())._hs_cast_via(CHANNEL) is False
 
 
-def _dialog(window, ctx):
+def _dialog(window, ctx, live=True, as_is=False):
     """CastDialog's own steps on a stand-in, each worker run at once."""
     from dopeiptv.ui.cast_dialog import CastDialog
     said = []
     d = types.SimpleNamespace(
         window=window, stream_title="News", codecs=[], start=0.0, duration=0.0,
-        height=0, fps=0.0, url="", source="", said=said,
+        height=0, fps=0.0, url="", source="", said=said, live=live,
+        _plays_as_is=lambda name: as_is,
         _tracks_for=lambda name: (None, None), _quality_for=lambda name: "original",
         _expected=lambda name: {}, _keep_in=lambda c, a, s: None,
         _set_status=said.append, _banner=lambda device, title: said.append(("banner", device)),
@@ -247,8 +254,8 @@ class _Win(_W):
             return name                 # CastHub.cast: the device it went to
         hub.cast = cast
 
-    def _hs_cast_open(self, name, plan, replaces=""):
-        self.steps.append(("open", name, plan, replaces))
+    def _hs_cast_open(self, name, plan):
+        self.steps.append(("open", name, plan, self._hs_cast_sid))
         return sw.Cast("s_new", URL)
 
     def stop_local_playback_for_cast(self):
@@ -273,7 +280,7 @@ def test_a_refusal_changes_nothing_and_keeps_a_running_cast():
     w = _Win()
     w._cast_device = "Kitchen TV"
 
-    def refuse(name, plan, replaces=""):
+    def refuse(name, plan):
         raise LocalizedError("hs_err_busy")
     w._hs_cast_open = refuse
     d = _dialog(w, {"server": ("pirat", "7", False)})
@@ -311,7 +318,7 @@ def test_a_cast_stopped_while_the_server_opened_lets_its_cast_go(monkeypatch):
     dropped = []
     w._hs_cast_drop = lambda sid=None: dropped.append(sid)
 
-    def open_then_stop(name, plan, replaces=""):
+    def open_then_stop(name, plan):
         w._cast_zap_gen += 1
         return sw.Cast("s_late", URL)
     w._hs_cast_open = open_then_stop
@@ -358,3 +365,116 @@ def test_its_words_are_in_every_language():
     for f in glob.glob(os.path.join(os.path.dirname(mw_home_cast.__file__), "..", "locale",
                                     "*.json")):
         assert json.load(open(f, encoding="utf-8")).get("cast_err_server"), f
+
+
+# -- films and episodes ---------------------------------------------------------------
+
+class _Store:
+    def __init__(self, kind="xtream"):
+        self.kind = kind
+
+    def get(self, sid):
+        return {"id": sid, "kind": self.kind}
+
+
+FILM = {"stream_id": 42, "name": "A film", "_kind": "movie"}
+EPISODE = {"id": 901, "name": "Pilot", "_kind": "episode", "series_id": 9}
+
+
+def _titled(**kw):
+    w = _W(**kw)
+    w.matches = {"pirat"}
+    w.playlist_store = _Store()
+    return w
+
+
+def test_a_film_or_an_episode_the_server_s_account_has_is_cast_through_it():
+    w = _titled()
+    assert w._hs_cast_title_plan(FILM, "movie") == mw_home_cast.TitlePlan("pirat", "42", "", False)
+    assert w._hs_cast_title_plan(EPISODE, "episode") == mw_home_cast.TitlePlan(
+        "pirat", "901", "9", False)
+    w.series_ctx = {"series_id": 11}
+    assert w._hs_cast_title_plan({"id": 5, "_kind": "episode"}, "episode").series == "11"
+    assert _titled(scopes=("watch",), watch=False)._hs_cast_title_plan(FILM, "movie")
+
+
+@pytest.mark.parametrize("change", ["not_matched", "m3u", "live", "no_id", "switch_off"])
+def test_otherwise_a_title_is_the_provider_s(change):
+    w = _titled(watch=change != "switch_off")
+    if change == "not_matched":
+        w.matches = set()
+    if change == "m3u":
+        w.playlist_store = _Store("m3u")
+    kind = "live" if change == "live" else "movie"
+    it = {"name": "A film"} if change == "no_id" else FILM
+    assert w._hs_cast_title_plan(it, kind) is None
+
+
+def test_a_title_s_cast_takes_the_place_of_the_film_played_here(monkeypatch):
+    w = _titled()
+    asked = []
+
+    def opened(paired, source, stream, receiver, private, replaces, **title):
+        asked.append((source, receiver, replaces, title))
+        return sw.Cast("s_film", URL)
+    monkeypatch.setattr(sw, "open_cast", opened)
+    w._hsw_direct = types.SimpleNamespace(file=True, sid="s_here")
+    plan = mw_home_cast.TitlePlan("pirat", "42", "", False)
+    assert w._hs_cast_open("Kitchen TV", plan).session == "s_film"
+    assert asked == [("pirat", "192.168.1.60", "s_here", {"film": "42", "series": ""})]
+
+
+def test_a_cast_of_the_other_kind_is_let_go_first(monkeypatch):
+    w = _titled()
+    order = []
+    monkeypatch.setattr("dopeiptv.ui.mw_home_watch._end_all",
+                        lambda paired, sids, at_once=False: order.append(("end", sids)))
+    monkeypatch.setattr(sw, "open_cast", lambda *a, **k: order.append(("open", a[5])) or
+                        sw.Cast("s_film", URL))
+    w._hs_cast_took(sw.Cast("s_live", URL), file=False)
+    w._hs_cast_open("Kitchen TV", mw_home_cast.TitlePlan("pirat", "42", "", False))
+    assert order == [("end", ["s_live"]), ("open", "")]
+    w._hs_cast_took(sw.Cast("s_film", URL), file=True)
+    order.clear()
+    w._hs_cast_open("Kitchen TV", mw_home_cast.TitlePlan("pirat", "43", "", False))
+    assert order == [("open", "s_film")]       # the same kind: replaced there
+
+
+def test_a_film_cast_through_the_server_is_told_its_length(monkeypatch):
+    monkeypatch.setattr("dopeiptv.ui.cast_dialog.probe_tracks",
+                        lambda url: {"duration": 5400.0} if url == URL else {})
+    w = _Win()
+    ctx = {"server": mw_home_cast.TitlePlan("pirat", "42", "", False)}
+    d = _dialog(w, ctx, live=False)
+    assert d.duration == 5400.0 and ctx["duration"] == 5400.0
+    assert w._hs_cast_file is True
+    looked = []
+    monkeypatch.setattr("dopeiptv.ui.cast_dialog.probe_tracks", lambda url: looked.append(url))
+    _dialog(_Win(), {"server": mw_home_cast.TitlePlan("pirat", "42", "", False)},
+            live=False, as_is=True)
+    assert looked == []                        # a TV or a Kodi plays it as it is
+
+
+def test_the_server_is_asked_for_the_title_and_its_answer_checked(monkeypatch):
+    sent = []
+
+    def answer(paired, method, path, body, **kw):
+        sent.append(body)
+        return {"session": "s_" + "1" * 20, "kind": "film", "source": "pirat", "film": "42",
+                "cast_url": URL}
+    monkeypatch.setattr(sl, "request", answer)
+    monkeypatch.setattr(sw, "read_opened",
+                        lambda a: types.SimpleNamespace(session=a["session"], direct=False))
+    got = sw.open_cast(object(), "pirat", "", "192.168.1.60", film="42")
+    assert got.url == URL and "stream" not in sent[0] and sent[0]["film"] == "42"
+    with pytest.raises(sl.LinkError):
+        sw.open_cast(object(), "pirat", "", "192.168.1.60", film="43")
+
+
+def test_the_cast_window_and_the_title_zap_take_the_server_s_way_first():
+    import inspect
+    from dopeiptv.ui import mw_cast
+    src = inspect.getsource(mw_cast._CastMixin._open_cast_dialog)
+    assert src.index("_hs_cast_title_plan") < src.index("_hsw_viewer_direct")
+    zap = inspect.getsource(mw_cast._CastMixin._cast_zap)
+    assert zap.index("_hs_cast_title_plan") < zap.index("_hsw_viewer_direct")

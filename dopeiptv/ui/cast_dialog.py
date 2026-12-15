@@ -788,12 +788,11 @@ class CastDialog(QDialog):
         quality = self._quality_for(name)
         more = self._expected(name)
         plan = ctx["server"]
-        # The server's cast the TV reads now, if any: replaced there.
-        replaces = str(getattr(self.window, "_hs_cast_sid", "") or "")
         opener = self.window._hs_cast_open
+        titled = not self.live
 
         def opened(got) -> None:
-            self.window._hs_cast_took(got)
+            self.window._hs_cast_took(got, titled)
             ctx["row_url"] = ctx["row_source"] = got.url
             self.url = self.source = got.url
             self._keep_in(ctx, audio, subs)
@@ -802,6 +801,15 @@ class CastDialog(QDialog):
                 stop()
 
             def work():
+                if titled and self.duration <= 0 and not self._plays_as_is(name):
+                    # A Chromecast is told a film's length (the strip moves
+                    # within it): one look into the server's file.
+                    try:
+                        found = probe_tracks(got.url) or {}
+                    except Exception:  # noqa: BLE001 - no length is no refusal
+                        found = {}
+                    self.duration = float(found.get("duration") or 0.0)
+                    ctx["duration"] = self.duration
                 if kodi == "https":
                     self.window.cast.kodi.use_https(name)
                 return self.window.cast.cast(name, got.url, self.stream_title,
@@ -817,7 +825,11 @@ class CastDialog(QDialog):
             if not getattr(self.window, "_cast_device", None):
                 self._banner(None, "")
 
-        self._later(lambda: opener(name, plan, replaces), opened, refused)
+        self._later(lambda: opener(name, plan), opened, refused)
+
+    def _plays_as_is(self, name: str) -> bool:
+        """A DLNA TV or a Kodi plays the address as it is: told no length."""
+        return self._is_dlna(name) or self._is_kodi(name)
 
     def _add_by_address(self) -> None:
         """Add a Chromecast, a TV or a Kodi by its address - or forget the

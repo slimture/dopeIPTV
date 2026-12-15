@@ -1646,9 +1646,13 @@ second connection is opened (`services/server_sessions.py`'s `cast`,
 
 What this cannot hide: the address and its token cross the home network
 unencrypted, as any TV's stream does - whoever reads the home network's
-traffic can watch that channel until the cast ends. Films and episodes
-are cast the same way (a file session with `"cast"`); the app casts
-channels so today.
+traffic can watch that channel until the cast ends.
+
+Films and episodes are cast the same way: a file session (`"film"`, or
+`"series"` and `"episode"`) with `"cast"`. Its `replaces` is the device's
+own session of the same kind - the cast before it, or the file session
+the device plays the title through - else `404`; the app lets a cast of
+the other kind go before it asks, so one TV never holds two connections.
 
 ## 10. Recordings and series rules
 

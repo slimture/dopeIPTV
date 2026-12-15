@@ -292,22 +292,34 @@ class Cast:
 
 
 def open_cast(paired: sl.Paired, source: str, stream: str, receiver: str,
-              private: bool = False, replaces: str = "") -> Cast:
+              private: bool = False, replaces: str = "", *, film: str = "",
+              series: str = "") -> Cast:
     """A cast of channel *stream* of *source* to *receiver* (an address on
     the home network, or HERE for a converter on this computer): a session
     of the server's read over plain http on its tuner's port - the
-    channel's one connection, whoever else watches it. *replaces*: the
-    cast it takes the place of (a change of channel on the TV). Its
-    address read as from outside - http on the home network, a token of
-    its own -, the token handed to the log's mask. LinkError as
-    ``open_session``."""
-    body: dict[str, Any] = {"source": source, "stream": str(stream), "private": bool(private),
-                            "cast": receiver}
+    channel's one connection, whoever else watches it. With *film* a film
+    (or with *series* too, that series' episode *film*) instead, *stream*
+    unused: a file session of the server's, one connection. *replaces*:
+    this device's session of the same kind it takes the place of (a change
+    of channel on the TV, the film played here). Its address read as from
+    outside - http on the home network, a token of its own -, the token
+    handed to the log's mask. LinkError as ``open_session``."""
+    ids: dict[str, str] = {}
+    if film:
+        ids = {"series": str(series), "episode": str(film)} if series else {"film": str(film)}
+        body: dict[str, Any] = {"source": source, **ids}
+    else:
+        body = {"source": source, "stream": str(stream)}
+    body.update(private=bool(private), cast=receiver)
     if replaces and _SESSION.fullmatch(replaces):
         body["replaces"] = replaces
     answer = sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
                         timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT)
     opened = read_opened(answer)
+    if ids and (answer.get("source") != source
+                or answer.get("kind") != ("episode" if series else "film")
+                or any(answer.get(k) != v for k, v in ids.items())):
+        raise sl.LinkError(sl.BAD_ANSWER)
     url = answer.get("cast_url") if isinstance(answer, dict) else None
     m = _CAST_URL.fullmatch(url) if isinstance(url, str) else None
     if opened.direct or m is None or not 0 < int(m.group(2)) < 65536 \

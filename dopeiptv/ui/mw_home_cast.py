@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+from dataclasses import dataclass
 from typing import Any
 
 from ..core import privacy
@@ -42,6 +43,16 @@ def _sl() -> Any:
     return server_link
 
 
+@dataclass(frozen=True)
+class TitlePlan:
+    """A film - or with *series* that series' episode *ident* - cast
+    through the server: a file session of its, one connection."""
+    source: str
+    ident: str
+    series: str
+    private: bool
+
+
 class _HomeCastMixin:
     """MainWindow mixin: casting a channel through the home server."""
 
@@ -49,6 +60,9 @@ class _HomeCastMixin:
     #: the cast's context, which a cast window opened and closed again
     #: replaces - ended as the cast ends, replaced by the next one.
     _hs_cast_sid = ""
+    #: Whether that cast is of a film or an episode (a file session there):
+    #: the server replaces a cast only with one of the same kind.
+    _hs_cast_file = False
 
     def _hs_cast_plan(self, it: Any, source_id: str | None = None
                       ) -> tuple[str, str, bool] | None:
@@ -75,6 +89,48 @@ class _HomeCastMixin:
         key = self._item_key(it)
         return source, str(it["stream_id"]), bool(privacy.playback_private("live", key))
 
+    def _hs_cast_title_plan(self, it: Any, kind: str, source_id: str | None = None
+                            ) -> TitlePlan | None:
+        """A film or an episode (*kind*) of row *it* cast through the paired
+        server, as the player here plays it through the server
+        (mw_home_watch's ``_hsw_plan``): a served Xtream source the server's
+        account matches, Watch through the server on or a device that only
+        watches. None: the provider's to cast as before."""
+        paired = self._hs_paired()
+        if paired is None or not paired.may("watch") or kind not in ("movie", "episode"):
+            return None
+        if not isinstance(it, dict):
+            return None
+        from ..core import offline
+        if offline.on():
+            return None
+        if not (_sl().watch_here(self.settings) or not paired.may("control")):
+            return None
+        local = self._cast_source_of(source_id)
+        if not local:
+            return None
+        _known, matches = self._hs_account_sources(local)
+        source = self._hs_live_source(local)
+        if not source or source not in matches:
+            return None
+        store = getattr(self, "playlist_store", None)
+        playlist = (store.get(local) if store else None) or {}
+        if (playlist.get("kind") or "xtream") != "xtream":
+            return None
+        series = ""
+        if kind == "episode":
+            ctx = it.get("_series_ctx") or getattr(self, "series_ctx", None) or {}
+            series = str(it.get("series_id") or ctx.get("series_id") or "")
+            ident = str(it.get("id") or "")
+            if not series:
+                return None
+        else:
+            ident = str(it.get("stream_id") or "")
+        if not ident:
+            return None
+        key = self._item_key(it)
+        return TitlePlan(source, ident, series, bool(privacy.playback_private(kind, key)))
+
     def _hs_cast_receiver(self, name: str) -> str:
         """(off the window's thread) Who reads a cast to device *name*: the
         converter here for a Chromecast or an Apple TV (``HERE``), the
@@ -97,26 +153,45 @@ class _HomeCastMixin:
                 log.info("cast: the device's name did not resolve (%s)", e)
         raise LocalizedError("cast_err_server")
 
-    def _hs_cast_open(self, name: str, plan: tuple[str, str, bool], replaces: str = "") -> Any:
-        """(off the window's thread) The server's cast of *plan* to device
-        *name*: a server_watch.Cast - LocalizedError when it cannot be had."""
+    def _hs_cast_open(self, name: str, plan: Any) -> Any:
+        """(off the window's thread) The server's cast of *plan* (a channel's
+        (source, stream, private), or a TitlePlan) to device *name*, in place
+        of the server's cast the TV reads - or, for a film, of the one the
+        player here reads through the server: a server_watch.Cast -
+        LocalizedError when it cannot be had. A cast of the other kind is let
+        go first: never two connections for one TV."""
         paired = self._hs_paired()
         if paired is None:
             raise LocalizedError("cast_err_server")
         receiver = self._hs_cast_receiver(name)
-        source, stream, private = plan
+        file = isinstance(plan, TitlePlan)
+        if self._hs_cast_sid and self._hs_cast_file != file:
+            self._hs_cast_drop()
+        replaces = self._hs_cast_sid
+        if file and not replaces:
+            here = getattr(self, "_hsw_direct", None)
+            if here is not None and getattr(here, "file", False):
+                replaces = str(getattr(here, "sid", "") or "")
         try:
-            got = _sw().open_cast(paired, source, stream, receiver, private, replaces)
+            if file:
+                got = _sw().open_cast(paired, plan.source, "", receiver, plan.private, replaces,
+                                      film=plan.ident, series=plan.series)
+            else:
+                source, stream, private = plan
+                got = _sw().open_cast(paired, source, stream, receiver, private, replaces)
         except Exception as e:  # noqa: BLE001 - said as the server's refusal
             log.info("cast: the home server would not cast the channel (%s)", e)
             raise LocalizedError(_WHY.get(str(getattr(e, "code", "")), "cast_err_server")) from e
-        log.info("cast: through the home server, on its connection to the channel")
+        log.info("cast: through the home server, on its connection to the %s",
+                 "title" if file else "channel")
         return got
 
-    def _hs_cast_took(self, got: Any) -> None:
-        """The server's cast *got* is the one the TV reads from now on (the
-        one it replaced is gone there)."""
+    def _hs_cast_took(self, got: Any, file: bool = False) -> None:
+        """The server's cast *got* - of a film or an episode when *file* -
+        is the one the TV reads from now on (the one it replaced is gone
+        there)."""
         self._hs_cast_sid = str(getattr(got, "session", "") or "")
+        self._hs_cast_file = bool(file)
 
     def _hs_cast_end(self, sid: str | None = None) -> None:
         """The server's cast ended there - *sid*, else the one the TV reads -,
@@ -224,9 +299,9 @@ class _HomeCastMixin:
         """(off the window's thread, mw_cast's ``_cast_zap_work``) The
         server's cast of the channel picked, in place of the one the TV
         reads: its address into *ctx*. Stopped meanwhile (*gen*): let go."""
-        got = self._hs_cast_open(device, ctx["server"], self._hs_cast_sid)
+        got = self._hs_cast_open(device, ctx["server"])
         if gen != self._cast_zap_gen:
             self._hs_cast_drop(got.session)
             raise LocalizedError("cast_stopped")
-        self._hs_cast_took(got)
+        self._hs_cast_took(got, isinstance(ctx["server"], TitlePlan))
         ctx.update(url=got.url, source=got.url, row_url=got.url, row_source=got.url)

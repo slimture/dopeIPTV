@@ -124,8 +124,13 @@ class _CastMixin(_CastMomentMixin):
         via = getattr(self, "_hs_cast_via", None)
         if live and callable(via) and via(it, source_id):
             return
+        # A film or an episode the same way: a file session of the server's.
+        titled = getattr(self, "_hs_cast_title_plan", None)
+        server = (titled(it, self._play_kind_for(it), source_id)
+                  if not live and callable(titled) else None)
         viewer = getattr(self, "_hsw_viewer_direct", None)
-        if (viewer and (it.get("stream_id") is not None or row_kind in ("live", "movie", "episode", "vod"))
+        if (server is None and viewer
+                and (it.get("stream_id") is not None or row_kind in ("live", "movie", "episode", "vod"))
                 and viewer(source_id or self._conn_source())):
             self._show_toast(tr("hs_err_scope"), 6000)
             return
@@ -197,11 +202,13 @@ class _CastMixin(_CastMomentMixin):
         # The way in every stream takes: Nerd's VPN guard, and the account's
         # connections - the TV, Kodi or the converter here holds one.
         # A station is on no account and takes no source's headers.
-        if (self._vpn_guard_blocks(source) or not radio and (
+        # Through the home server none of it: the provider is the server's.
+        if server is None and (self._vpn_guard_blocks(source) or not radio and (
                 not self._cast_pin_ok(url, source, source_id=src)
                 or not self._conn_ok_cast(source, source_id=src))):
             return
-        self._cast_route_from(src, outside=radio or bool(it.get("_outside")))
+        self._cast_route_from(src, outside=radio or server is not None
+                              or bool(it.get("_outside")))
         # Remember what is being cast, not just where to. Pausing a live
         # channel is answered from the provider's archive, and that needs the
         # channel's own id long after this dialog is gone.
@@ -287,10 +294,15 @@ class _CastMixin(_CastMomentMixin):
             "buffer": buffer,
             "buffer_hold": hold,
         }
+        if server is not None:
+            # Its address comes as the server casts it (mw_home_cast).
+            self._cast_ctx.update(server=server, row_url="", row_source="")
+            url = source = ""
         CastDialog(self, url, title, self._local_codecs(),
                    self._local_audio_index(), start,
                    self._local_tracks(it),
-                   probe=not clearkey and not self._busy_elsewhere(it), source=source,
+                   probe=(not clearkey and server is None
+                          and not self._busy_elsewhere(it)), source=source,
                    live=play_kind == "live").exec()
         if not getattr(self, "_cast_device", None):
             if feed is not None:
@@ -795,6 +807,12 @@ class _CastMixin(_CastMomentMixin):
             took = via(url, title, icon_url, key, item)
             if took is not None:
                 return bool(took)
+        if kind in ("movie", "episode") and not catchup and item \
+                and self._cast_runs():
+            titled = getattr(self, "_hs_cast_title_plan", None)
+            server = titled(item, kind) if callable(titled) else None
+            if server is not None:
+                return self._cast_title(url, title, icon_url, key, kind, item, server)
         viewer = getattr(self, "_hsw_viewer_direct", None)
         if (viewer and kind in ("live", "movie", "episode") and self._cast_runs()
                 and viewer(self._conn_source())):
@@ -880,16 +898,19 @@ class _CastMixin(_CastMomentMixin):
         return True
 
     def _cast_title(self, url: str, title: str, icon_url, key, kind: str,
-                    item) -> bool:
+                    item, server: Any = None) -> bool:
         """A film or an episode picked while a cast runs: to the same
         receiver, from its resume point, as a local start would - the
-        scrobbles, a media server's report, History, the episode queue."""
+        scrobbles, a media server's report, History, the episode queue.
+        *server*: through the paired home server (mw_home_cast's
+        TitlePlan) - its address comes as the server casts it."""
         timer = getattr(self, "_preview_timer", None)
         if timer is not None:
             timer.stop()
         device = self._cast_device
         src = self._cast_source_of()
-        if not self._cast_pin_ok(url, source_id=src) or not self._conn_ok_cast(url, source_id=src):
+        if server is None and (not self._cast_pin_ok(url, source_id=src)
+                               or not self._conn_ok_cast(url, source_id=src)):
             return True
         old = self._cast_ctx or {}
         if old.get("key") == key and old.get("kind") == kind:
@@ -898,7 +919,7 @@ class _CastMixin(_CastMomentMixin):
         kodi = self._kodi_plain_ask(device) if self._cast_is_kodi(device) else "send"
         if not kodi:
             return True                 # its login not sent: the TV left as it is
-        self._cast_route_from(src)
+        self._cast_route_from(src, outside=server is not None)
         self._save_cast_position()
         self._failover_leave(url, key)
         self._trakt_stop_current()
@@ -925,6 +946,8 @@ class _CastMixin(_CastMomentMixin):
             "_zap_pending": True,
             "_kodi_https": kodi == "https",
         }
+        if server is not None:
+            self._cast_ctx.update(server=server, url="", source="", row_url="", row_source="")
         self._last_playback = {"url": url, "title": title,
                                "icon_url": icon_url, "key": key,
                                "kind": kind, "item": item,
@@ -1001,8 +1024,8 @@ class _CastMixin(_CastMomentMixin):
         if gen != self._cast_zap_gen:
             raise LocalizedError("cast_stopped")
         if ctx.get("server") is not None:
-            # On the home server's connection to the channel, in place of
-            # the server's cast the TV reads (mw_home_cast).
+            # On the home server's connection to the channel or the title,
+            # in place of the server's cast the TV reads (mw_home_cast).
             self._hs_cast_zap_open(device, ctx, gen)
             settle = False
         else:
