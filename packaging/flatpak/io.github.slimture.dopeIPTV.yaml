@@ -151,8 +151,8 @@ modules:
         # Its PGP signature checked against Greg Hudson's release key
         # (C4493CB739F4A89F9852CBC20CBA08575F8372DF, the key that signed the
         # 1.21.3 shipped before) when it was pinned.
-        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz
-        sha256: fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
+        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.4.tar.gz
+        sha256: f5e132ab96875c4baeadaa14073ee90c10af30da69c1be931a19410fd47cd06d
 
   # --- dopeiptv-wg: wireguard-go in user space for WireGuard in the server
   #     (packaging/wireguard/, docs/design/remote-access.md 8.1), built from
@@ -196,19 +196,19 @@ modules:
         dest: goproxy/github.com/google/btree/@v
         dest-filename: v1.1.3.info
       - type: file
-        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.60.0.mod
-        sha256: 25c02ae7b3768133bc5e104ad669c3413f6b0362bd659925ec2586361a1e947f
+        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.61.0.mod
+        sha256: 4c1c560f3aa1b05248e7ae098a068b89a9b77a0ad5eabc8a39b6b58cad6cd2fd
         dest: goproxy/golang.org/x/crypto/@v
-        dest-filename: v0.60.0.mod
+        dest-filename: v0.61.0.mod
       - type: file
-        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.60.0.zip
-        sha256: 9e6c799df7d9d95a47ca1773ba0d141ca6068059c9169bc79c18fe0e5b5e27a1
+        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.61.0.zip
+        sha256: 65d1f92aa6115ad9e15e0e636e2ab81ec10e3975a91c648a42b63183cc2c0bc0
         dest: goproxy/golang.org/x/crypto/@v
-        dest-filename: v0.60.0.zip
+        dest-filename: v0.61.0.zip
       - type: inline
-        contents: '{"Version":"v0.60.0"}'
+        contents: '{"Version":"v0.61.0"}'
         dest: goproxy/golang.org/x/crypto/@v
-        dest-filename: v0.60.0.info
+        dest-filename: v0.61.0.info
       - type: file
         url: https://proxy.golang.org/golang.org/x/exp/@v/v0.0.0-20250711185948-6ae5c78190dc.mod
         sha256: 6c744305a5aaff56b64f371454dd10b5f3c8987cddc7d1df162af8e95ff90f3d
@@ -224,33 +224,33 @@ modules:
         dest: goproxy/golang.org/x/exp/@v
         dest-filename: v0.0.0-20250711185948-6ae5c78190dc.info
       - type: file
-        url: https://proxy.golang.org/golang.org/x/net/@v/v0.63.0.mod
-        sha256: e1b8a8430820a5fec0f88a7c6894f12b13d97db28e0b7f29d03d6687bffc737a
+        url: https://proxy.golang.org/golang.org/x/net/@v/v0.65.0.mod
+        sha256: 37a1bbb96716ed4d2710d97e0b0009c1811a5fd00ac732bf3adb737840383e74
         dest: goproxy/golang.org/x/net/@v
-        dest-filename: v0.63.0.mod
+        dest-filename: v0.65.0.mod
       - type: file
-        url: https://proxy.golang.org/golang.org/x/net/@v/v0.63.0.zip
-        sha256: e155ed7fbcd5c8b799daca68c0a7bdf31eb793bda052eda207d1faf25863fffc
+        url: https://proxy.golang.org/golang.org/x/net/@v/v0.65.0.zip
+        sha256: b3aebf558583782a18b000993e0c0c0322fd011db5170718cc4650a4c4dab36b
         dest: goproxy/golang.org/x/net/@v
-        dest-filename: v0.63.0.zip
+        dest-filename: v0.65.0.zip
       - type: inline
-        contents: '{"Version":"v0.63.0"}'
+        contents: '{"Version":"v0.65.0"}'
         dest: goproxy/golang.org/x/net/@v
-        dest-filename: v0.63.0.info
+        dest-filename: v0.65.0.info
       - type: file
-        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.mod
+        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.51.0.mod
         sha256: 9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831
         dest: goproxy/golang.org/x/sys/@v
-        dest-filename: v0.50.0.mod
+        dest-filename: v0.51.0.mod
       - type: file
-        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.zip
-        sha256: b115e8a144a7c9d1df3ffb8af20b283e162844b5b624a97ee342955cca69b9e6
+        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.51.0.zip
+        sha256: 10f9cb628114e11cc863455fadc93013e1b666dc99267c37eb9125dabab4b02c
         dest: goproxy/golang.org/x/sys/@v
-        dest-filename: v0.50.0.zip
+        dest-filename: v0.51.0.zip
       - type: inline
-        contents: '{"Version":"v0.50.0"}'
+        contents: '{"Version":"v0.51.0"}'
         dest: goproxy/golang.org/x/sys/@v
-        dest-filename: v0.50.0.info
+        dest-filename: v0.51.0.info
       - type: file
         url: https://proxy.golang.org/golang.org/x/time/@v/v0.16.0.mod
         sha256: da66f925904a97b705fe18dde79496d718dca9af2a755bd31da151a9b1a0eaaa
@@ -340,8 +340,8 @@ modules:
         done
     sources:
       - type: file
-        url: https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl
-        sha256: d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
+        url: https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl
+        sha256: 81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
       - type: file
         url: https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl
         sha256: ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
@@ -352,26 +352,26 @@ modules:
         url: https://files.pythonhosted.org/packages/0a/d2/0f5006892e07ea342d57dbeda46027e99a097ffb6218bee1e37f9776ed95/casttube-0.2.1-py3-none-any.whl
         sha256: 36f118007f9eead3959cf30de03c1640b53a263569ff2a3971c0521826c835b2
       - type: file
-        url: https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl
-        sha256: e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1
+        url: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+        sha256: 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
       - type: file
         url: https://files.pythonhosted.org/packages/e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87a0997fe3f402/cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
         sha256: b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96
       - type: file
-        url: https://files.pythonhosted.org/packages/18/24/bad3ac4271589df29cf5ce2f5ae490518a5739358052bd0d61209e6fea54/charset_normalizer-3.5.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
-        sha256: 34276fd796040bf0993ab33a369aa572e6979c7aab225a88893667ad8eac8f7a
+        url: https://files.pythonhosted.org/packages/aa/a8/0fed9cde3b8197c99b0981bc53ee7f84cc38a3805a4c5f1c1003cda50588/charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
+        sha256: ee9de080e8d6221bbe4ba2667367b1cee0f47a53f60ffc5e431b698cd2f2b214
       - type: file
         url: https://files.pythonhosted.org/packages/1a/f1/b474e930c4d910328780e3940da76f5aa5cbc48ce1fc14e44d239d9ea9db/cryptography-50.0.2-cp311-abi3-manylinux_2_28_x86_64.whl
         sha256: 4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856
       - type: file
-        url: https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl
-        sha256: ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+        url: https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl
+        sha256: 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
       - type: file
         url: https://files.pythonhosted.org/packages/9c/1f/19ebc343cc71a7ffa78f17018535adc5cbdd87afb31d7c34874680148b32/ifaddr-0.2.0-py3-none-any.whl
         sha256: 085e0305cfe6f16ab12d72e2024030f5d52674afad6911bb1eee207177b8a748
       - type: file
-        url: https://files.pythonhosted.org/packages/db/f3/3996583dd2906297a637af12114deddf7658af6e683fedb83be061983fb5/protobuf-7.36.2-cp310-abi3-manylinux2014_x86_64.whl
-        sha256: 89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2
+        url: https://files.pythonhosted.org/packages/ab/dd/0bc7e56284e996545738a7b59fd96c41ace162f6f542aa6a9ddf6e55f670/protobuf-7.37.0-cp310-abi3-manylinux2014_x86_64.whl
+        sha256: b711b8fea9ed92527a2239b1fc22b6f70a05ef1d58ff602d4698e35f10b271c7
       - type: file
         url: https://files.pythonhosted.org/packages/56/ed/46dfe384d86f4dbdcbb19505bbbf39aea686a6507db9984e735544e4c6a9/pychromecast-14.1.1-py2.py3-none-any.whl
         sha256: c7a4f56790b3b4c3790baf7426a0ee9345a0bf082effe485b1f23eb049f1ca54
@@ -382,8 +382,8 @@ modules:
         url: https://files.pythonhosted.org/packages/68/2a/869f7452ba0368b4e1ddbe9679f6fbf1ade5251861a87e1f58acd4215e1b/pyqt6-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl
         sha256: b432aa5ffbdaf90a0b909fd47cb1aa908808ae20928561beed0db9fe2ac6347e
       - type: file
-        url: https://files.pythonhosted.org/packages/d1/e5/c296a9bcde5ef9bbbc5249079422266ccd9c583d117c27d0e832861e9767/pyqt6_qt6-6.12.0-py3-none-manylinux_2_34_x86_64.whl
-        sha256: b76e9962e83cf7daff9bb7ab169c804f37b77ab2d7393d3b380351f5a2441ee0
+        url: https://files.pythonhosted.org/packages/f7/eb/4540b5d63a68629b62acb02c4163becdd8d41dca6784fa0fc7feffec6ca5/pyqt6_qt6-6.12.1-py3-none-manylinux_2_34_x86_64.whl
+        sha256: 33208952342131e0477a461e31c654b679fa71b2b32af96422587ed0ea3e47ca
       - type: file
         url: https://files.pythonhosted.org/packages/bd/cc/6bee3cf016e053fa41579518614b835723ec33746ef8022e78302a9d905a/pyqt6_sip-13.13.1-cp314-cp314-manylinux1_x86_64.manylinux_2_5_x86_64.whl
         sha256: c3bbc6d119c581d3f90a5c3cfc97025e6ae2ccc5bfc87a2fa68fe3d72ec2e631
@@ -397,7 +397,7 @@ modules:
         url: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
         sha256: 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
       - type: file
-        url: https://files.pythonhosted.org/packages/c6/28/bb668a4d33352b57b660b2ebf19fecd8d74d4475606413f91c725b2b34cd/zeroconf-0.154.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
-        sha256: 6d381533c64def2117928dd275343d74292ca0d4af0df7a5d38e62c1ed30e20e
+        url: https://files.pythonhosted.org/packages/a0/d3/d0317f41a01ba2382e70568a606b330e07a7440a509e202227044863b916/zeroconf-0.154.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 01c4f261f22897e9d26eea3da87b374b146f61c3b2d4131d0f1637654ce87eb5
       - type: dir
         path: ../..

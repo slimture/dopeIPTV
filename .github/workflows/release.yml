@@ -59,7 +59,7 @@ jobs:
     name: yt-dlp release, by its signature
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: Pin the newest yt-dlp release whose signature checks out
@@ -96,7 +96,7 @@ jobs:
       GOFLAGS: -mod=readonly -trimpath -buildvcs=false
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: Go from Ubuntu's signed archive
@@ -162,7 +162,7 @@ jobs:
     # A test build publishes what was built; a release fails loud.
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
@@ -241,7 +241,7 @@ jobs:
           else
             echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
       - name: Build tools (pip and build, as pinned)
@@ -320,7 +320,7 @@ jobs:
     runs-on: ${{ matrix.runs_on }}
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
@@ -399,7 +399,7 @@ jobs:
           else
             echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
       - name: System deps (Qt runtime, fpm, appimagetool, what mpv and FFmpeg build on)
@@ -1027,7 +1027,7 @@ jobs:
     # A test build publishes what was built, whatever the leg.
     continue-on-error: ${{ matrix.experimental || (inputs.nightly_version || '') != '' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
@@ -1120,7 +1120,7 @@ jobs:
           else
             echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
       - name: System deps from conda-forge, libmpv built here
@@ -1689,7 +1689,7 @@ jobs:
             mpv_arch: aarch64
             cmake_arch: ARM64
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
@@ -1768,7 +1768,7 @@ jobs:
           else
             echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
       - name: Python build deps
@@ -1813,7 +1813,7 @@ jobs:
         shell: bash
         env:
           # Bump deliberately: the pinned tag is what makes this reproducible.
-          VULKAN_LOADER_TAG: v1.4.362
+          VULKAN_LOADER_TAG: v1.4.369
         run: |
           # libmpv hard-links vulkan-1.dll - the Khronos Vulkan loader - and
           # Windows does not ship it; graphics drivers install it. On a PC
@@ -2217,7 +2217,7 @@ jobs:
       volumes:
         - /var/lib/flatpak
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
@@ -2449,7 +2449,7 @@ jobs:
     runs-on: ${{ matrix.runs_on }}
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: This run's .deb
@@ -2571,7 +2571,7 @@ jobs:
     env:
       REPLACE: ${{ inputs.replace_macos_dmg || '' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: The wheel and the source package
@@ -2669,10 +2669,10 @@ jobs:
     name: Known vulnerabilities in what is shipped
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
       - name: pip-audit, as pinned
@@ -2692,7 +2692,7 @@ jobs:
     env:
       TAG: ${{ inputs.replace_macos_dmg || github.ref_name }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: Tidy the release notes

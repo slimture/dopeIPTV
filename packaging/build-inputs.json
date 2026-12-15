@@ -41,27 +41,21 @@
       ]
     },
     "libmpv-windows-x86_64": {
-      "what": "libmpv for Windows x64 with FFmpeg linked in (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-11-19-b7339522cd, the one in dopeIPTV 1.6.8. Upstream keeps a build 30 days; the release that shipped it keeps it for good.",
-      "sha256": "09812b50e5a3a7197c2dc55b6a097fab00be5b9f4f8280b61d4f9a1f7c7bbcdb",
+      "what": "libmpv for Windows x64 with FFmpeg linked in (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-12-01-6a98198312, the newest build older than two weeks on 2026-12-15. Upstream keeps a build 30 days: the release of ours that ships it goes in as the second source, and keeps it for good.",
+      "sha256": "0761df1699a2b7d6de40ed435bb3395e9c0b897eecfc16d0622a8eaacef5d10f",
       "sources": [
-        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-19-b7339522cd/mpv-dev-x86_64-20261119-git-b7339522cd.7z",
-         "sha256": "bbfd070048054d407ef1b5ea0cc9b4c1e744a9651c8bf7aa9e3420b5f4fc2a10",
-         "take": "7z:libmpv-2.dll"},
-        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v1.6.8/dopeIPTV-1.6.8-windows-x64.zip",
-         "sha256": "f05a45920c5e488d6d7a96ed6b8c7529fce3b43f34a882131aba73c04de21001",
-         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
+        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-x86_64-20261201-git-6a98198312.7z",
+         "sha256": "2d34512097c473685d5fc7d0188a1eaaffbef27a33320bf2b59d64e75dba6152",
+         "take": "7z:libmpv-2.dll"}
       ]
     },
     "libmpv-windows-aarch64": {
-      "what": "libmpv for Windows on ARM (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-11-19-b7339522cd, the one in dopeIPTV 1.6.8.",
-      "sha256": "45ac86954e3ebcdd543e4c29a03ea11da5c0dc61018a6f9c891220570e652d23",
+      "what": "libmpv for Windows on ARM (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-12-01-6a98198312, as for x64.",
+      "sha256": "34ef027d4bc63e427dc593bdb2bad2bd1fe11487ce5a12f7f1b559e811a39758",
       "sources": [
-        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-19-b7339522cd/mpv-dev-aarch64-20261119-git-b7339522cd.7z",
-         "sha256": "7c3b4e78b9982e26b539b7730559f6695d16307a81eebff1866e9742ec49fcc4",
-         "take": "7z:libmpv-2.dll"},
-        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v1.6.8/dopeIPTV-1.6.8-windows-arm64.zip",
-         "sha256": "aa817de373fbca2f816da23f7ae8227194eca5881710db101093ef0809741396",
-         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
+        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-aarch64-20261201-git-6a98198312.7z",
+         "sha256": "21b6b1a9c014e683d9e545939027b940dc81134de37d3c2a97faae896fed05be",
+         "take": "7z:libmpv-2.dll"}
       ]
     },
     "ffmpeg-windows": {
@@ -113,8 +107,8 @@
     "vulkan-loader": {
       "what": "Khronos' Vulkan loader, built from source into vulkan-1.dll (shipped on Windows).",
       "url": "https://github.com/KhronosGroup/Vulkan-Loader",
-      "tag": "v1.4.362",
-      "commit": "b8b96a2862bff1eed468e602d43f706beae89cf1"
+      "tag": "v1.4.369",
+      "commit": "bdeb6dc40fe4330a7dda0aa630a5b80c65c5f8f3"
     },
     "mpv": {
       "what": "mpv's source, built into libmpv for the Linux packages (the tag packaging/linux-media/build.sh names) and for the Intel Mac build at the version conda-forge's mpv package has.",

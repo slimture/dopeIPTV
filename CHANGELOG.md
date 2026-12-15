@@ -45,6 +45,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   really begins (the key frame before the moment asked) as its `start`.
   `library_subtitles` in `info`.
 
+### Changed
+
+- Newer parts in every package: Windows' mpv and FFmpeg from
+  mpv-winbuild's 1 December build and the Vulkan loader 1.4.369; Qt
+  6.12.1 and the Python packages' newest releases (the same in the
+  Flatpak); Kerberos 1.22.4 in the Flatpak; WireGuard in the server with
+  Go's newest crypto, net and sys modules. Each is the newest release at
+  least two weeks old; the build actions moved the same way.
+
 ## [2.0.0]
 
 ### Added
