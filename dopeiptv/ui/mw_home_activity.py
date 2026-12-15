@@ -780,7 +780,19 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 if (not sip.isdeleted(sub) and sub.isVisible() and self._hs_paired() == p
                         and self._hs_activity_allowed(p) and not self._offline()):
                     fill(_broadcasts(st), online=st is not None)
-            self._hsw_job(lambda: sl.watching(p), done, lambda _e: None)
+
+            def failed(err: Any) -> None:
+                # It does not answer: where this computer can wake it, offered
+                # here (ui/mw_home_wake.py).
+                if (sip.isdeleted(sub) or not sub.isVisible() or self._hs_paired() != p
+                        or getattr(err, "code", "") != sl.UNREACHABLE
+                        or not self._hs_wake_known(p)):
+                    return
+                sub.clear()
+                sub.addAction(tr("hs_wake"), lambda _checked=False: self._hs_wake(p))
+                sub.addSeparator()
+                sub.addAction(tr("btn_settings"), settings)
+            self._hsw_job(lambda: sl.watching(p), done, failed)
 
         fill(())
         sub.aboutToShow.connect(ask)

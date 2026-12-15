@@ -62,6 +62,7 @@ from ..i18n import tr
 from . import message_box
 from .mw_home_activity import _HomeActivityMixin, watching_words
 from .mw_home_tv import _HomeTvMixin
+from .mw_home_wake import _HomeWakeMixin, wake_learnt, wake_words
 from .notices import hub_of
 from .qt_i18n import format_when
 
@@ -161,7 +162,7 @@ class _HsShown(QObject):
         return False
 
 
-class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
+class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
     """MainWindow mixin: the home server's remote."""
 
     _hs_cache: tuple[str, str, Any] | None = None
@@ -197,10 +198,13 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
         self._hs_switch_stamp = None
         self._hs_menu_play = ()
         self._hs_next_action = None
+        self._hs_wake_stop()
         sl = _sl()
         if paired is None:
             sl.forget(self.settings)
         else:
+            if not self._hs_wake_known(paired):
+                self.settings.remove(sl.K_WAKE)     # another server's card: not this one's
             sl.save(self.settings, paired)
             self.settings.remove(sl.K_SOURCES)
         self._hs_cache = None
@@ -303,11 +307,12 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
 
         def done(got: tuple[str, Any]) -> None:
             if got[0] == "ok" and self._hs_paired() == paired:
-                srcs, learnt = got[1]
+                srcs, learnt, wake = got[1]
                 self._hs_keep_sources(srcs)
                 self._hs_keep_learnt(learnt)
-        run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired))), done,
-                  lambda _m: None)
+                self._hs_wake_keep(paired, wake)
+        run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired),
+                                           wake_learnt(paired))), done, lambda _m: None)
 
     def _hs_takes(self, source: str) -> bool:
         """Whether a recording of *source* goes to the server: paired, may
@@ -695,6 +700,8 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
         status.setTextFormat(Qt.TextFormat.PlainText)
         status.setWordWrap(True)
         status_row = s.widget(status, search="tuners recordings disk")
+        wake_btn = QPushButton(tr("hs_wake"))
+        wake_row = s.layout_row(hbox(wake_btn), search="wake-on-lan wol")
         from PyQt6.QtWidgets import QVBoxLayout, QWidget
         watching = QWidget()
         column = QVBoxLayout(watching)
@@ -715,6 +722,7 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
         c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch"))
         c.shown_if(who_row, lambda: paired_now() is not None and bool(music("_mu_who_known")))
         s.shown_if(status_row, lambda: paired_now() is not None)
+        s.shown_if(wake_row, lambda: state["reached"] is False and state.get("wake") is True)
         s.shown_if(watching_row, lambda: state.get("watching") is not None)
         if hooks is not None:
             hooks.paired = lambda: paired_now() is not None
@@ -812,7 +820,7 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
             pair_btn.setEnabled(False)
             say(tr("hs_pairing"))
 
-            def work() -> sl_types.Paired:
+            def work() -> tuple[sl_types.Paired, Any]:
                 new = sl.pair(where, given_code, who)
                 if old is not None and (old.sid != new.sid or old.device != new.device):
                     try:
@@ -820,21 +828,23 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
                     except sl.LinkError as e:
                         log.info("home server: the old pairing not taken away there (%s)",
                                  e.code)
-                return _learnt(new) or new
+                new = _learnt(new) or new
+                return new, wake_learnt(new)
 
             def done(got: tuple[str, Any]) -> None:
                 state["busy"] = False
+                if got[0] == "ok":
+                    new, wake = got[1]
+                    self._hs_set(new)
+                    self._hs_wake_keep(new, wake)
                 if not alive():
-                    if got[0] == "ok":
-                        self._hs_set(got[1])
                     return
                 pair_btn.setEnabled(True)
                 if got[0] != "ok":
                     say(error_words(got[1]), error=True)
                     return
-                self._hs_set(got[1])
                 state["reached"] = True
-                say(tr("hs_paired_ok", name=got[1].name))
+                say(tr("hs_paired_ok", name=new.name))
                 window = form["window"]
                 if window is not None and not sip.isdeleted(window) and window.isVisible():
                     window.accept()
@@ -962,7 +972,7 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
                     srcs = sl.sources(p)
                 except sl.LinkError:
                     srcs = None
-                return st, devs, srcs, _learnt(p)
+                return st, devs, srcs, _learnt(p), wake_learnt(p)
 
             def done(got: tuple[str, Any]) -> None:
                 state["asking"] = False
@@ -970,16 +980,21 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
                     return
                 if got[0] != "ok":
                     show_watching()
-                    status.setText(error_words(got[1]))
+                    if state.get("waking"):
+                        return          # the wake-up's own words stand meanwhile
+                    status.setText(unreachable_words(p, got[1]))
                     if state["reached"] is not False:
                         state["reached"] = False
                         redraw()
+                    else:
+                        s.refresh()
                     return
                 if state["reached"] is not True:
                     state["reached"] = True
                     redraw()
-                st, devs, srcs, learnt = got[1]
+                st, devs, srcs, learnt, wake = got[1]
                 self._hs_keep_learnt(learnt)
+                self._hs_wake_keep(p, wake)
                 now = paired_now() or p
                 if now != p:
                     redraw()            # what this computer may do there changed
@@ -999,6 +1014,37 @@ class _HomeServerMixin(_HomeTvMixin, _HomeActivityMixin):
             run_async(self.pool, _try(work), done, failed)
 
         timer.timeout.connect(ask_now)
+
+        def unreachable_words(p: sl_types.Paired, code: str) -> str:
+            """The error's words, and where it does not answer whether this
+            computer can wake it."""
+            words = error_words(code)
+            state["wake"] = code == sl.UNREACHABLE and self._hs_wake_known(p)
+            if code == sl.UNREACHABLE:
+                words += "\n" + tr("hs_wake_can" if state["wake"] else "hs_wake_cannot")
+            return words
+
+        def do_wake() -> None:
+            p = paired_now()
+            if p is None or state.get("waking"):
+                return
+            state["waking"] = True
+            wake_btn.setEnabled(False)
+            status.setText(tr("hs_waking", name=p.name))
+
+            def woke(outcome: str) -> None:
+                state["waking"] = False
+                if not alive() or sip.isdeleted(wake_btn):
+                    return
+                wake_btn.setEnabled(True)
+                words = wake_words(outcome, p.name)
+                if words:
+                    status.setText(words)
+                if outcome == "awake" and paired_now() == p:
+                    ask_now()
+            self._hs_wake(p, woke)
+
+        wake_btn.clicked.connect(do_wake)
 
         def who_told() -> None:
             if alive():

@@ -94,7 +94,11 @@ K_WATCH = "home_server_watch"
 #: Where Record now records while the server may record it: "server" (the
 #: default), "here" or "both" (ui/mw_rec_now_server.py) - this computer's.
 K_REC_NOW = "home_server_rec_now"
-KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN, K_WATCH, K_REC_NOW)
+#: The server's network card as this computer learnt it at home, to wake it
+#: (core/server_wake.py) - kept with the pairing: this computer's, never
+#: synced or in a backup, forgotten with it.
+K_WAKE = "home_server_wake"
+KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN, K_WATCH, K_REC_NOW, K_WAKE)
 DEFAULT_PORT = 3676
 #: An answer is read no further than this; the stored record neither.
 ANSWER_MAX = 4 * 1024 * 1024
@@ -428,6 +432,18 @@ def _tls(sock: socket.socket, host: str, pin: bytes | None,
     return tls, seen
 
 
+#: Where this thread's last connection at home to a pinned key landed (an
+#: address), until ``_went`` takes it.
+_LANDED = threading.local()
+
+
+def _peer_of(sock: socket.socket) -> str:
+    try:
+        return str(sock.getpeername()[0]).split("%", 1)[0]
+    except (OSError, IndexError):
+        return ""
+
+
 class _Conn(http.client.HTTPSConnection):
     """One connection to the home server: landed at home, then its key."""
 
@@ -444,7 +460,9 @@ class _Conn(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         """Connected and the key compared - nothing sent yet: every
-        LinkError from here says so (``UNMADE``)."""
+        LinkError from here says so (``UNMADE``). Where a connection at home
+        to the pinned key landed is noted for this thread (``_went``)."""
+        _LANDED.peer = ""
         try:
             if self._cut:
                 raise LinkError(UNREACHABLE)
@@ -454,9 +472,12 @@ class _Conn(http.client.HTTPSConnection):
             if self._cut:
                 sock.close()
                 raise LinkError(UNREACHABLE)
+            peer = _peer_of(sock)
             self.sock, self.seen = _tls(sock, self.host, self._pin, self._keep, self._sni)
         except LinkError as e:
             raise LinkError(e.code, e.status, UNMADE, e.error) from None
+        if self._pin is not None and not self._away:
+            _LANDED.peer = peer
 
     def _keep(self, tls: ssl.SSLSocket) -> None:
         self._live = tls
@@ -565,6 +586,12 @@ class _Route:
 #: The way that answered last, per server id, and whether it was from away.
 _LAST: dict[str, _Route] = {}
 _LAST_LOCK = threading.Lock()
+#: Where the last request at home landed, per server id: its address and
+#: when (``home_peer``) - none once a way from away answered.
+_HOME_PEER: dict[str, tuple[str, float]] = {}
+#: How long after a request at home its address is still the server's to
+#: look up in this computer's neighbour table (core/server_wake.learn).
+HOME_PEER_FRESH_S = 60.0
 #: While requests go over the internet, how often the pairing's own address
 #: is tried first again: back home, the way at home is the one to use.
 HOME_AGAIN_S = 300.0
@@ -598,7 +625,13 @@ def _routes(paired: Paired) -> list[_Route]:
 
 
 def _went(paired: Paired, route: _Route) -> None:
+    peer = "" if route.away else str(getattr(_LANDED, "peer", "") or "")
+    _LANDED.peer = ""
     with _LAST_LOCK:
+        if route.away:
+            _HOME_PEER.pop(paired.sid, None)
+        elif peer:
+            _HOME_PEER[paired.sid] = (peer, time.monotonic())
         if _LAST.get(paired.sid) != route:
             _LAST[paired.sid] = route
             if route.away:
@@ -616,11 +649,26 @@ def where(paired: Paired | None) -> str:
     return "" if last is None else ("away" if last.away else "home")
 
 
+def home_peer(paired: Paired | None, fresh: float = HOME_PEER_FRESH_S) -> str:
+    """The address the last request to *paired* landed on at home - its own
+    key on the connection -, while that was within *fresh* seconds and no way
+    from away answered since; "" else (core/server_wake.learn)."""
+    if paired is None:
+        return ""
+    with _LAST_LOCK:
+        got = _HOME_PEER.get(paired.sid)
+        last = _LAST.get(paired.sid)
+    if got is None or last is None or last.away or time.monotonic() - got[1] > fresh:
+        return ""
+    return got[0]
+
+
 def _forget_ways() -> None:
     """The ways learnt so far forgotten (the tests; a pairing forgotten)."""
     with _LAST_LOCK:
         _LAST.clear()
         _HOME_TRIED.clear()
+        _HOME_PEER.clear()
     with _MET_LOCK:
         _MET.clear()
         _MET_ASKED.clear()
@@ -950,7 +998,7 @@ def save(settings: Any, paired: Paired) -> None:
 
 
 def forget(settings: Any) -> None:
-    for key in (K_PAIRED, K_TOKEN, K_SOURCES):
+    for key in (K_PAIRED, K_TOKEN, K_SOURCES, K_WAKE):
         settings.remove(key)
     _forget_ways()
 
