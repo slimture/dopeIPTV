@@ -140,6 +140,9 @@ FILE_IDLE_S = 120.0
 FILE_WRITE_S = 60.0
 #: A file's bytes handed on at a time.
 FILE_CHUNK = 256 * 1024
+#: A read waiting this long or more for the provider - or for the read
+#: before it - is said in the log (a seek that stalls, told apart).
+SLOW_S = 3.0
 #: A direct hold's title, at most.
 TITLE_MAX = 120
 #: How often the sessions are looked at.
@@ -229,10 +232,13 @@ class Session:
     flow_gen: int = 0
     flowing: float = 0.0
     #: A file session's title (services/server_vod.Title): a film or an
-    #: episode read from the provider, one read at a time (``file_gen``,
-    #: the provider's answer it reads now ``file_resp``).
+    #: episode read from the provider, one read at a time (``file_gen``
+    #: the newest read asked for, ``file_live`` the one that may stream -
+    #: the one before streams on until the newer opens in its place -, the
+    #: provider's answer it reads now ``file_resp``).
     file: Any = None
     file_gen: int = 0
+    file_live: int = 0
     file_resp: Any = field(default=None, repr=False)
     #: Held while a read opens the provider's answer: the next waits for
     #: it - and closes it - before it opens its own.
@@ -1432,7 +1438,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
     file's end, the session ends, a newer read, *alive* says no, or the
     reader goes. ``HEAD`` asks the provider nothing."""
     from ..core import nerd, offline
-    from ..core.dvr_ingest import _hard_close, open_for
+    from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
     from ..core.num import digits
     from . import vod_serve
     from .server_api import SAFE_HEADERS
@@ -1486,30 +1492,46 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
     try:
         src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
                    _server=str(pl.get("server") or ""))
-        headers = {"Accept-Encoding": "identity"}
+        # The provider sees the player it would see playing directly: its
+        # user agent (the person's own, or the playlist's, over it - as
+        # the player has them: dvr_ingest._open_source), never a library's.
+        headers = {"Accept-Encoding": "identity", "User-Agent": USER_AGENT}
         rng = vod_serve.asked_range(h.headers.get("Range"))
         if rng:
             headers["Range"] = rng
         # One connection to the provider at a time: a read still opening is
         # waited for (it sees it is no longer the newest and closes what it
-        # opened), the one that reads now closed, then this one opened.
+        # opened), the one that reads now closed, then this one opened. The
+        # one before streams on until then - a read that gives up first
+        # (a newer one came, the provider is slow) cuts nothing.
+        asked = time.monotonic()
         if not s.file_opening.acquire(timeout=40.0):
             raise _api_error(503, "unavailable", "the provider is slow to answer",
                              headers={"Retry-After": "5"})
         try:
+            waited = time.monotonic() - asked
+            if waited >= SLOW_S:
+                log.info("server: a title's read waited %.1f s for the one before it", waited)
             with sessions._lock:
                 newest = s.file_gen == gen and not s.ended
+                if newest:
+                    s.file_live = gen
                 before, s.file_resp = (s.file_resp, None) if newest else (None, s.file_resp)
             if before is not None:
                 _hard_close(before)
             if not newest:
                 raise _api_error(409, "superseded",
                                  "a newer read of this session took its place")
+            began = time.monotonic()
             try:
                 resp = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
             except Exception as e:  # noqa: BLE001 - the provider's to answer
-                log.info("server: a title not opened (%s)", type(e).__name__)
+                log.info("server: a title not opened (%s, after %.1f s)", type(e).__name__,
+                         time.monotonic() - began)
                 raise _api_error(502, "source", "the provider did not answer") from e
+            took = time.monotonic() - began
+            if took >= SLOW_S:
+                log.info("server: the provider took %.1f s to answer a title's read", took)
             with sessions._lock:
                 newest = s.file_gen == gen and not s.ended and not held.gone
                 if newest:
@@ -1558,7 +1580,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
         looked = time.monotonic()
         try:
             for chunk in resp.iter_content(FILE_CHUNK):
-                if s.ended or held.gone or s.file_gen != gen or not sessions.api.running:
+                if s.ended or held.gone or s.file_live != gen or not sessions.api.running:
                     break
                 if time.monotonic() - looked >= ALIVE_S:
                     looked = time.monotonic()

@@ -68,7 +68,7 @@ class Movie:
 
     def _open(self, want: str) -> Any:
         from ..core import nerd, offline
-        from ..core.dvr_ingest import _hard_close, open_for
+        from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
         if offline.stream_refusal(self.url) or nerd.blocks_stream(self.url, self._source.get("_kind")):
             return None
         with self._ready:
@@ -81,7 +81,7 @@ class Movie:
                 before, self._response = self._response, None
             if before is not None:
                 _hard_close(before)
-            headers = {"Accept-Encoding": "identity"}
+            headers = {"Accept-Encoding": "identity", "User-Agent": USER_AGENT}
             if want:
                 headers["Range"] = want
             response = open_for(self._source, self.url, stream=True, timeout=(10, 30), headers=headers)

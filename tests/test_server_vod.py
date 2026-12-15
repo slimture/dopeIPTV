@@ -40,6 +40,7 @@ class Files(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.opened: list[str] = []
         self.ranges: list[str | None] = []
+        self.agents: list[str | None] = []
         self.now = 0
         self.most = 0
         self.hold = threading.Event()
@@ -58,6 +59,7 @@ class _Handler(BaseHTTPRequestHandler):
         with srv.lock:
             srv.opened.append(self.path)
             srv.ranges.append(self.headers.get("Range"))
+            srv.agents.append(self.headers.get("User-Agent"))
             srv.now += 1
             srv.most = max(srv.most, srv.now)
         try:
@@ -519,6 +521,72 @@ def test_a_newer_read_closes_the_one_before_first(served, monkeypatch):
         time.sleep(0.02)
     assert not live, "every answer closed"
     assert got["first"][0] != 200 or len(got["first"][2]) < len(BODY), "the read before ended"
+
+
+def test_the_provider_sees_the_player_s_user_agent_never_a_library_s(served):
+    """A seek through the server stalled where it played at once directly:
+    the provider saw "python-requests/..." from the server, the player's
+    own name from the player."""
+    from dopeiptv.core.dvr_ingest import USER_AGENT
+    from dopeiptv.core.nerd import DEFAULT_UA
+    _home, api, _host, _client, files, _f = served
+    token, _ = _pair(api, "watch")
+    s = _play(api, token, {"source": "p1", "film": "1"})[2]
+    path = f"/api/v1/sessions/{s['session']}/file"
+    assert _read(api, path, token, {"Range": "bytes=1000-"})[0] == 206
+    assert _read(api, path, token, {"Range": "bytes=9000-"})[0] == 206
+    assert USER_AGENT == DEFAULT_UA, "the player's own"
+    assert files.agents[-2:] == [USER_AGENT, USER_AGENT]
+
+
+def test_the_read_that_plays_streams_on_until_a_newer_one_opens_in_its_place(served):
+    """A seek's read waiting for the one before it to open cuts nothing yet:
+    the read that plays goes on until the newer one opens in its place - a
+    seek given up meanwhile left the player with no stream at all."""
+    _home, api, _host, _client, files, _f = served
+    token, _ = _pair(api, "watch")
+    s = _play(api, token, {"source": "p1", "film": "12"})[2]
+    path = f"/api/v1/sessions/{s['session']}/file"
+    session = ss.sessions_of(api)._by_id[s["session"]]
+    files.hold.clear()
+    got: dict[str, object] = {}
+
+    def read(name: str, headers: dict | None = None) -> None:
+        try:
+            got[name] = _read(api, path, token, headers)
+        except Exception as e:  # noqa: BLE001 - said as no data
+            got[name] = (0, {}, repr(e).encode())
+    first = threading.Thread(target=read, args=("first",), daemon=True)
+    first.start()
+    end = time.monotonic() + 10
+    while files.now < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert files.now == 1
+    # A read before the seek still opening: the seek waits for it.
+    assert session.file_opening.acquire(timeout=5)
+    try:
+        second = threading.Thread(target=read, args=("second", {"Range": "bytes=500000-"}),
+                                  daemon=True)
+        second.start()
+        end = time.monotonic() + 10
+        while session.file_gen < 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert session.file_gen == 2, "the seek asked"
+        files.hold.set()
+        first.join(10)
+        assert not first.is_alive()
+        status, _h, data = got["first"]
+        assert status == 200 and data == BODY, "the read that plays was not cut"
+        end = time.monotonic() + 10
+        while files.now and time.monotonic() < end:
+            time.sleep(0.02)
+        assert files.now == 0
+    finally:
+        session.file_opening.release()
+    second.join(10)
+    status, _h, data = got["second"]
+    assert status == 206 and data == BODY[500000:]
+    assert files.most == 1, "one read from the provider at a time"
 
 
 def test_a_full_account_is_said_as_for_a_channel_and_the_next_episode_takes_its_place(served):

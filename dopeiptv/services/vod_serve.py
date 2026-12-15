@@ -238,7 +238,7 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
     and that no web page asks, checked) on *handler*: only a title that
     export wrote (``server.strm_wrote``)."""
     from ..core import nerd, offline
-    from ..core.dvr_ingest import _hard_close, open_for
+    from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
     from .home_server import MARK, SAFE_HEADERS
 
     def own_headers() -> None:
@@ -303,7 +303,7 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
         src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
                    _server=str(pl.get("server") or ""))
         # The bytes as they are: a size and a range mean the file's own.
-        headers = {"Accept-Encoding": "identity"}
+        headers = {"Accept-Encoding": "identity", "User-Agent": USER_AGENT}
         rng = asked_range(handler.headers.get("Range"))
         if rng:
             headers["Range"] = rng
