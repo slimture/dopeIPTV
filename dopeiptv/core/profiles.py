@@ -80,6 +80,8 @@ EMOJI = ("🦊", "🐼", "🐯", "🐸", "🦄", "🐙", "🚀", "⚽", "🎮", 
 OWN_KEYS = frozenset({
     "music_lists",
     "music_stars",
+    # Who this profile is on the paired home server (core/server_viewer.py).
+    "home_server_viewer",
     # Your statistics.
     "viewing_stats",
     # Watched marks and Watch later (the cache file).

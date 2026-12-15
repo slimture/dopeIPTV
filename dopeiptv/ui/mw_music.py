@@ -26,7 +26,8 @@ Beside one's own library the paired home server's, where it shares music
 with this computer (ui/mw_music_server.py, a base of this mixin): each on
 a shelf of its own (``_mu_shelves``), the one shown read through
 ``_mu_tracks``, ``_mu_lib`` and the rest; the folders' walk always fills
-this computer's own.
+this computer's own. The server's playlists and stars are those of the
+viewer this profile is there (ui/mw_music_viewer.py, a base too).
 """
 
 from __future__ import annotations
@@ -48,7 +49,8 @@ from ..i18n import tr
 from .list_place import PlaceCard, line_of
 from .music_place import SECTIONS, MusicPlace
 from .mw_music_lists import MusicLists, ordered, song_id
-from .mw_music_server import OWN, SERVER, MusicServer, Shelf, server_song, shelved
+from .mw_music_server import OWN, SERVER, MusicServer, Shelf, server_song, shelved, tid_of
+from .mw_music_viewer import WHO_ROW, MusicViewer
 
 #: The section shown, and the albums' and artists' Grid / List.
 SECTION_KEY = "music_section"
@@ -100,7 +102,7 @@ def track_row(t: music.Track, cover: str = "") -> dict:
     return row
 
 
-class _MusicMixin(MusicLists, MusicServer):
+class _MusicMixin(MusicLists, MusicViewer, MusicServer):
     _mu_page: MusicPlace | None = None
     #: The shelf shown: its songs, their index by song id, the folders'
     #: covers, an album's embedded picture or artwork address, what was
@@ -147,7 +149,7 @@ class _MusicMixin(MusicLists, MusicServer):
         self._mu_page = page
         v = page.view
         v.dress_fn = self._mu_dress
-        v.stars_on = lambda: self._mu_at == OWN
+        v.stars_on = self._mu_has_stars
         v.activated.connect(self._mu_activate)
         v.star.connect(self._mu_toggle_star)
         v.menu.connect(self._mu_menu)
@@ -155,7 +157,7 @@ class _MusicMixin(MusicLists, MusicServer):
         page.stations.activated.connect(self._mu_station_play)
         page.stations.menu.connect(self._mu_station_menu)
         page.back_requested.connect(self._mu_back)
-        page.note_action.connect(self._mu_add_folder)
+        page.note_action.connect(self._mu_note_action)
         page.filter.textChanged.connect(lambda _t: self._mu_render())
         page.header.view_changed.connect(self._mu_section_picked)
         page.header.sort_changed.connect(self._mu_sort)
@@ -223,11 +225,11 @@ class _MusicMixin(MusicLists, MusicServer):
         if not self._mu_showing() or self._profile_kids():
             return
         name = item.data(Qt.ItemDataRole.UserRole)
-        if self._mu_at != OWN:
-            self._mu_library_pick(OWN)      # the playlists are this computer's
-        elif self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
+        if name == WHO_ROW:
+            self._mu_side_lists.setCurrentRow(-1)
+            self._mu_who_choose()           # nobody is chosen on the server yet
             return
-        if name and name not in self._mu_lists():
+        if self._mu_open == ("list", name) or (name and name not in self._mu_lists()):
             return
         self.settings.setValue(SECTION_KEY, "lists")
         self._mu_parents.clear()
@@ -237,8 +239,8 @@ class _MusicMixin(MusicLists, MusicServer):
 
     def _mu_section(self) -> str:
         v = str(self.settings.value(SECTION_KEY, "albums") or "albums")
-        if v == "lists" and self._mu_at == SERVER:
-            return "albums"                 # the playlists are this computer's
+        if v == "lists" and not self._mu_lists_offered():
+            return "albums"                 # a server that keeps no playlists
         return v if v in SECTIONS else "albums"
 
     def _mu_layout(self) -> str:
@@ -348,14 +350,16 @@ class _MusicMixin(MusicLists, MusicServer):
             return
         # A file's path, or a server song's name: what the place knows it by.
         path = str((lp.get("item") or {}).get("_path") or url)
-        if action in ("star", "add") and server_song(path) and offset < 0:
-            return                          # neither stars nor playlists for the server's
+        if action in ("star", "add") and server_song(path) and offset < 0 and not (
+                self._mu_stars_kept() if action == "star" else self._mu_who_on()):
+            return                  # the server's: its viewer's, with one chosen
         if action == "star":
             if offset < 0:
                 self._mu_toggle_star(path)
             else:
                 i = self._track_index + 1 + offset
-                if 0 <= i < len(self._track_queue):
+                # A server song to come shows the server's mark, never a star.
+                if 0 <= i < len(self._track_queue) and not self._track_queue[i].get("_srv_song"):
                     self._mu_toggle_star(self._track_queue[i].get("_path", ""))
             return
         if action == "play":
@@ -515,6 +519,8 @@ class _MusicMixin(MusicLists, MusicServer):
         shelf = self._mu_shelf(at)
         shelf.tracks = list(tracks)
         shelf.index = {song_id(t.path): t for t in shelf.tracks}
+        shelf.tids = {tid_of(t.path): key for key, t in shelf.index.items()} if at == SERVER \
+            else {}
         shelf.covers = dict(covers)
         shelf.lib = music.Library(shelf.tracks, shelf.covers)
         if at == OWN:
@@ -650,7 +656,7 @@ class _MusicMixin(MusicLists, MusicServer):
                 self._mu_list_timer.start()
                 self._mu_side_refresh()
             queue = section == "queue" and self._mu_open is None
-            page.set_sections(section, lists=self._mu_at == OWN)
+            page.set_sections(section, lists=self._mu_lists_offered())
             self._mu_tools(page)
             page.show_queue(queue)
             if queue:
@@ -671,7 +677,7 @@ class _MusicMixin(MusicLists, MusicServer):
         layout = "list" if album or (opened is None and self._mu_section() == "songs") \
             else self._mu_layout()
         page.set_layout(layout, "square")
-        page.view.set_favorites(self._mu_stars() if self._mu_at == OWN else ())
+        page.view.set_favorites(self._mu_stars())
         page.view.set_items(cards)
         page.header.set_title(title)
         page.header.set_count(self._mu_srv_header(page, count))
@@ -687,8 +693,11 @@ class _MusicMixin(MusicLists, MusicServer):
                                                    and self._mu_section() == "songs"),
                                 self._mu_layout())
         self._mu_render_head()
+        page.set_note_kind("folder")
         if cards:
             page.set_note("")
+        elif self._mu_who_note(page):
+            pass                            # the server's playlists: its viewer's
         elif self._mu_srv_note(page):
             pass                            # the server's library: its own words
         elif opened == ("list", "") and not page.filter.text().strip():
@@ -1042,7 +1051,8 @@ class _MusicMixin(MusicLists, MusicServer):
         if not isinstance(data, tuple):
             return
         tracks = self._mu_tracks_of(data)
-        own = self._mu_at == OWN            # stars and playlists: this computer's
+        # Stars and playlists: this computer's, or the server's viewer's.
+        own = self._mu_at == OWN or self._mu_who_on()
         m = QMenu(self)
         if data[0] in ("album", "artist", "list"):
             m.addAction(tr("btn_play"), lambda: self._mu_play(tracks))
@@ -1061,7 +1071,7 @@ class _MusicMixin(MusicLists, MusicServer):
             m.addAction(tr("ctx_rename"), partial(self._mu_name_list, old=data[1]))
             m.addAction(tr("btn_remove"), partial(self._mu_delete_list, data[1]))
         else:
-            if data[0] == "song":
+            if data[0] == "song" and self._mu_has_stars():
                 path = data[1].path
                 chosen = song_id(path) in self._mu_stars()
                 m.addAction(tr("ctx_remove_from_favorites" if chosen else "ctx_add_to_favorites"),

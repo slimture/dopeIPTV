@@ -371,6 +371,16 @@ class _BuildMixin(_BuildDetailMixin):
         self._mu_side_title = QLabel(objectName="SectionLabel")
         self._mu_side_title.setMinimumWidth(0)
         header.addWidget(self._mu_side_title, 1)
+        # Who this profile is on the home server, while its library shows
+        # (mw_music_viewer): the avatar, a click changes it.
+        self._mu_side_who = QToolButton(objectName="SectionToggle")
+        self._mu_side_who.setAccessibleName(tr("hs_viewer_row"))    # who, once one is chosen
+        self._mu_side_who.setAutoRaise(True)
+        self._mu_side_who.setFixedSize(30, 26)
+        self._mu_side_who.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mu_side_who.clicked.connect(lambda: self._mu_who_choose())
+        self._mu_side_who.hide()
+        header.addWidget(self._mu_side_who)
         self._mu_side_add = QToolButton(objectName="SectionToggle")
         self._mu_side_add.setAccessibleName(tr("pl_dropped_title"))
         self._mu_side_add.setAutoRaise(True)

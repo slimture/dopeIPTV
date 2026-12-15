@@ -287,7 +287,13 @@ docs/design/server-api.md, steps 2 and 3)
   told as a direct hold - ui/mw_home_watch.py, step 4; on by default, only
   for a pairing that may watch; off, channels play here directly too and
   the counts and direct holds go on, as its hint says; this computer's,
-  never synced or in a backup); `home_server_sources` (no row: the server's sources as last asked)
+  never synced or in a backup), You on the server (`home_server_viewer`:
+  which of the household's profiles this profile is on the server - its
+  music playlists and favorite songs there; "<server id>:<profile id>",
+  never a PIN; This profile's, shown where the server shares music with
+  this computer once it said who; Choose who you are… opens the profiles
+  to pick from - ui/mw_music_viewer.py; this computer's, never synced or
+  in a backup); `home_server_sources` (no row: the server's sources as last asked)
 - Status shows channels in use, what records and comes next and the server's disk.
   Watching now lists active live channels and device names for paired adults
   while the page is open. The idle video area shows current broadcasts,

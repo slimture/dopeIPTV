@@ -725,6 +725,27 @@ class _HomeServerMixin(_HomeActivityMixin):
         record_row = record.parentWidget()
         watch = c.toggle(tr("hs_watch"), sl.watch_here(self.settings), tr("hs_watch_hint"))
         watch_row = watch.parentWidget()
+        # Who this profile is on the server (ui/mw_music_viewer.py): its
+        # playlists and favorite songs there are theirs - shown where the
+        # server shares music with this computer, once it said who.
+        from .profiles_ui import ProfileAvatar
+
+        def music(name: str, *args: Any) -> Any:
+            # The Music place's side of it; a window without that place
+            # has nobody to be there, and the row stays hidden.
+            fn = getattr(self, name, None)
+            return fn(*args) if callable(fn) else None
+
+        own = getattr(ctx, "own", None)
+        who_avatar = ProfileAvatar(None, 24)
+        who_avatar.hide()
+        who_name = QLabel()
+        who_name.setTextFormat(Qt.TextFormat.PlainText)     # a name from the server
+        who_btn = QPushButton(tr("hs_viewer_choose"))
+        who_btn.clicked.connect(lambda: music("_mu_who_choose"))
+        who_row = c.row(tr("hs_viewer_row"), hbox(who_avatar, who_name, who_btn, stretch=False),
+                        tr("hs_viewer_intro", name=tr("hs_title")),
+                        badge=own() if callable(own) else None)
 
         # -- its status, and its devices (admin)
         s = page.card(tr("hs_card_status"))
@@ -750,6 +771,7 @@ class _HomeServerMixin(_HomeActivityMixin):
         c.shown_if(server_row, lambda: paired_now() is not None)
         c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record"))
         c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch"))
+        c.shown_if(who_row, lambda: paired_now() is not None and bool(music("_mu_who_known")))
         s.shown_if(status_row, lambda: paired_now() is not None)
         s.shown_if(watching_row, lambda: state.get("watching") is not None)
         if hooks is not None:
@@ -776,6 +798,11 @@ class _HomeServerMixin(_HomeActivityMixin):
                                (" " + tr("srv_pair_control_gives") if p.may("control") else ""))
                 if not address.text().strip():
                     address.setText(p.address)
+                who = music("_mu_who_viewer")
+                who_avatar.set_profile(who)
+                who_avatar.setVisible(who is not None)
+                who_name.setText(who.name if who is not None else "")
+                who_row.hint_label.setText(tr("hs_viewer_intro", name=p.name))
             if hooks is not None:
                 hooks.refresh()
             else:
@@ -1031,15 +1058,21 @@ class _HomeServerMixin(_HomeActivityMixin):
 
         timer.timeout.connect(ask_now)
 
+        def who_told() -> None:
+            if alive():
+                redraw()
+
         def shown() -> None:
             redraw()
             if paired_now() is not None:
+                music("_mu_who_wanted", who_told)
                 ask_now()
                 admin.ask()             # once as shown: never under the person's edits
                 timer.start()
 
         def hidden() -> None:
             timer.stop()
+            music("_mu_who_wanted", None)
             show_watching()
 
         _HsShown(page, shown, hidden)

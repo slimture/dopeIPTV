@@ -12,11 +12,11 @@ the pool, at most every ``LOOK_S``); the catalogue is read only once the
 server's library is the one shown, again when the server's counts change,
 its scan ends or ``RESCAN_S`` passed.
 
-The server's library is the place's own albums, artists, songs and queue
-- nothing of playlists or stars, which belong to a viewer on the server
-this computer does not choose yet. Its header carries the server's pill,
-and so does the picture while one of its songs plays; a server song in the
-queue says "On the server". A song plays from the server through the
+The server's library is the place's own albums, artists, songs and queue;
+its playlists and stars are those of the viewer this profile is on the
+server (ui/mw_music_viewer.py), none while nobody is chosen. Its header
+carries the server's pill, and so does the picture while one of its songs
+plays; a server song in the queue says "On the server". A song plays from the server through the
 app's relay on loopback (core/server_relay.Relay.music_url: pinned TLS,
 Range), under its name in the app - never an address kept anywhere: the
 relay's address is made again each time the song starts. Nothing in
@@ -67,10 +67,15 @@ def server_song(path: Any) -> bool:
     return isinstance(path, str) and path.startswith(PREFIX)
 
 
+def tid_of(path: Any) -> str:
+    """A server song's id on its server, from its name in the app."""
+    return str(path).rpartition("/")[2].partition(".")[0]
+
+
 class Shelf:
     """One library's songs as the place holds them."""
 
-    __slots__ = ("tracks", "index", "covers", "inner", "asked", "retry", "lib")
+    __slots__ = ("tracks", "index", "covers", "inner", "asked", "retry", "lib", "tids")
 
     def __init__(self) -> None:
         self.tracks: list = []
@@ -80,6 +85,8 @@ class Shelf:
         self.asked: set[str] = set()
         self.retry: dict[str, float] = {}
         self.lib: Any = None
+        #: The server's library: each song's key in ``index`` by its id there.
+        self.tids: dict[str, str] = {}
 
 
 def shelved(name: str) -> property:
@@ -196,6 +203,7 @@ class MusicServer:
         self._mu_srv_error = ""
         self._mu_srv_loading = False
         self._mu_srv_asked = 0.0        # asked at once when it may be had again
+        self._mu_who_reset()
         self.__dict__.get("_mu_shelves", {}).pop(SERVER, None)
         self.__dict__.pop("_mu_srv_kept", None)
         self.__dict__.pop("_mu_srv_waiting", None)
@@ -260,6 +268,8 @@ class MusicServer:
                 self._mu_at = SERVER
             if self._mu_at == SERVER:
                 self._mu_srv_fresh()
+            elif callable(self.__dict__.get("_mu_who_told")):
+                self._mu_who_look()         # Settings shows who one is there
             self._mu_render()
 
         run_async(self.pool, work, done, lambda _m: done(("error", "unreachable")))
@@ -297,7 +307,8 @@ class MusicServer:
 
     def _mu_srv_fresh(self) -> None:
         """The catalogue read when none is, when the server's counts
-        changed since, or when it is old."""
+        changed since, or when it is old - and who this profile is there."""
+        self._mu_who_look()
         state = self._mu_srv_state
         if state is None or self._mu_srv_loading:
             return

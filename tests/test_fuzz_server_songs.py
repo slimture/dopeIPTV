@@ -2,7 +2,12 @@
 (tests/fuzz_util.py; core/server_songs.py): how its scan stands
 (``read_state``), a page of its albums and of its songs (``read_albums``,
 ``read_tracks``), the two laid out as the place's tracks (``tracks_of``,
-then core/music.Library) and a song's name in the app (``parse``). The
+then core/music.Library), a song's name in the app (``parse``), what is its
+viewer's own there - their playlists, a playlist's songs, their starred
+songs (``read_lists``, ``read_ids``, ``read_stars``) - and who this
+computer is there (core/server_viewer.py: ``read_viewers``, ``kept``, and
+``pick``, which never picks a profile the answer did not hold nor one with
+a PIN that is not chosen already). The
 server is another computer: each gives values of their type and in range -
 ids in their own form, a format the app plays as music, plain words no
 longer than their most, every song once under a name that is no path - and
@@ -16,6 +21,8 @@ import unicodedata
 from dopeiptv.core import music
 from dopeiptv.core import server_link as sl
 from dopeiptv.core import server_songs as ss
+from dopeiptv.core import server_viewer as sv
+from dopeiptv.core.profiles import COLOURS
 from tests import fuzz_util as fz
 
 SID = "c" * 32
@@ -152,3 +159,96 @@ def test_fuzz_a_song_s_name_in_the_app():
     fz.fuzz("server-songs-name", target, make,
             seeds=[good, good + "\n", good.replace(".flac", ".exe"), "", None, 7,
                    good.replace(SID, "../" + SID[3:])])
+
+
+LISTS = {"items": [{"id": "ml_" + "1" * 20, "name": "Morgon", "tracks": 2, "revision": "a" * 16,
+                    "cover": "/api/v1/music/tracks/t_" + "1" * 20 + "/cover"},
+                   {"id": "ml_" + "2" * 20, "name": "Star", "tracks": 0, "revision": "b" * 16,
+                    "cover": None}],
+         "total": 2, "next": "c_abc"}
+IDS = {"items": [{"id": "t_" + "1" * 20, "title": "Honey"}, {"id": "t_" + "2" * 20},
+                 {"id": "t_" + "1" * 20}], "total": 3, "next": None}
+STARS = {"tracks": ["t_" + "2" * 20, "t_" + "1" * 20, "t_" + "2" * 20]}
+VIEWERS = {"items": [{"id": "me", "name": "Me", "initials": "ME", "colour": "teal", "emoji": None,
+                      "kids": False, "pin": True},
+                     {"id": "p_9f", "name": "Lisa", "initials": "L", "colour": "pink",
+                      "emoji": "🦊", "kids": True, "pin": False},
+                     {"id": "bo", "name": "Bo", "initials": "B", "colour": "green",
+                      "emoji": "", "kids": False, "pin": False}],
+           "chosen": "bo"}
+
+
+def test_fuzz_the_viewer_s_playlists_and_stars():
+    def target(answers: tuple) -> None:
+        lists, ids, stars = answers
+        try:
+            rows, nxt = ss.read_lists(lists)
+        except sl.LinkError:
+            rows, nxt = [], None
+        assert len(rows) <= ss.PAGE and _cursor_ok(nxt)
+        for r in rows:
+            assert ss._LID.fullmatch(r.id) and ss._REV.fullmatch(r.revision)
+            assert r.name and _plain(r.name, ss.LIST_NAME_MAX)
+            assert type(r.count) is int and 0 <= r.count <= ss.LIST_SONGS_MAX
+        try:
+            got, nxt = ss.read_ids(ids)
+        except sl.LinkError:
+            got, nxt = [], None
+        assert len(got) <= ss.PAGE and _cursor_ok(nxt)
+        assert all(ss._TID.fullmatch(t) for t in got)
+        try:
+            starred = ss.read_stars(stars)
+        except sl.LinkError:
+            starred = ()
+        assert len(starred) <= ss.STARS_MAX and len(set(starred)) == len(starred)
+        assert all(ss._TID.fullmatch(t) for t in starred)
+
+    def make(rng: random.Random) -> tuple:
+        return fz.json_value(rng, LISTS), fz.json_value(rng, IDS), fz.json_value(rng, STARS)
+    fz.fuzz("server-songs-own", target, make,
+            seeds=[(LISTS, IDS, STARS), ({}, {}, {}), ([], None, []),
+                   ({"items": [LISTS["items"][0]] * 3}, {"items": [[]]}, {"tracks": {}}),
+                   ({"items": [{**LISTS["items"][0], "name": "x" * 101}]}, IDS,
+                    {"tracks": ["t_" + "1" * 20] * 5 + [None, 7, "../t"]})])
+
+
+def test_fuzz_who_this_computer_is_on_the_server():
+    def target(given: tuple) -> None:
+        answer, mine, name, alone = given
+        try:
+            have = sv.read_viewers(answer)
+        except sl.LinkError:
+            return
+        assert len(have.items) <= sv.MOST and len({v.id for v in have.items}) == len(have.items)
+        for v in have.items:
+            assert sv._ID.fullmatch(v.id) and v.name and _plain(v.name, sv.NAME_MAX)
+            assert v.colour in COLOURS and len(v.emoji) <= sv.EMOJI_MAX
+            assert not any(c.isascii() for c in v.emoji)
+            assert type(v.kids) is bool and type(v.pin) is bool
+            assert isinstance(v.initials(), str)
+        assert have.chosen == "" or have.of(have.chosen) is not None
+        kept = sv.kept(mine, SID)
+        assert kept == "" or sv._ID.fullmatch(kept)
+        pid, put = sv.pick(have, kept, name if isinstance(name, str) else "", alone is True)
+        assert type(put) is bool
+        if not pid:
+            assert not put
+            return
+        who = have.of(pid)
+        assert who is not None, "never a profile the server did not name"
+        # Chosen there already, or to be chosen - and then never one with a PIN.
+        assert put is (pid != have.chosen)
+        assert not (put and who.pin)
+
+    def make(rng: random.Random) -> tuple:
+        mine = rng.choice(["", f"{SID}:me", f"{SID}:bo", f"{SID}:p_9f", f"{'d' * 32}:bo",
+                           f"{SID}:../x"]) if rng.random() < 0.8 else fz.odd_value(rng)
+        name = rng.choice(["", "Me", "bo", " BO ", "Lisa", "Ｂｏ"]) \
+            if rng.random() < 0.8 else fz.odd_value(rng)
+        return fz.json_value(rng, VIEWERS), mine, name, rng.random() < 0.5
+    fz.fuzz("server-viewer", target, make, allowed=(),
+            seeds=[(VIEWERS, "", "Me", False), (VIEWERS, f"{SID}:me", "", True),
+                   ({"items": VIEWERS["items"] * 40, "chosen": "me"}, "", "Bo", False),
+                   ({}, "", "", True), ([], None, None, None),
+                   ({"items": [{"id": "a", "name": "A", "pin": True}], "chosen": None},
+                    f"{SID}:a", "A", True)])

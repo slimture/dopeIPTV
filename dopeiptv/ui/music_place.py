@@ -43,6 +43,8 @@ _SECTION_WORDS = {"albums": "music_albums", "artists": "music_artists",
                   "songs": "music_songs", "lists": "menu_playlists", "queue": "music_queue"}
 #: An album's cover in its head.
 COVER = 168
+#: The calm word's button, by what it offers.
+_NOTE_WORDS = {"folder": "music_add_folder", "who": "hs_viewer_choose"}
 
 
 def _star_box(rect, card, rtl, stars=True):
@@ -325,6 +327,9 @@ class MusicPlace(ListPlace):
 
     def __init__(self, loader=None, parent=None) -> None:
         self.NOTE_ACTION = tr("music_add_folder")
+        #: What the calm word's button offers: a folder added ("folder"),
+        #: or who one is on the home server chosen ("who").
+        self.note_kind = "folder"
         super().__init__(tr("nav_music"), loader, parent)
         self.queue.set_host(self.area)
         self.queue.moved.connect(lambda rect: self.reveal(self.queue, rect))
@@ -384,6 +389,14 @@ class MusicPlace(ListPlace):
         if was != bool(name):
             self._fit_controls(force=True)
 
+    def set_note_kind(self, kind: str) -> None:
+        """What the calm word's button says (``note_kind``); the window
+        acts on it."""
+        self.note_kind = kind if kind in _NOTE_WORDS else "folder"
+        words = tr(_NOTE_WORDS[self.note_kind])
+        if self.note_btn.text() != words:
+            self.note_btn.setText(words)
+
     def set_libraries(self, on: bool) -> None:
         """Two libraries to choose from (this computer's and a server's):
         the header's line says which one this is and how much it holds -
@@ -435,7 +448,7 @@ class MusicPlace(ListPlace):
     def retranslate(self) -> None:
         self.setAccessibleName(tr("nav_music"))
         super().retranslate()
-        self.note_btn.setText(tr("music_add_folder"))
+        self.note_btn.setText(tr(_NOTE_WORDS[self.note_kind]))
         self.stations.set_title(tr("radio_cat_favorites"))
         self.head.retranslate()
         self.queue_bar.retranslate()

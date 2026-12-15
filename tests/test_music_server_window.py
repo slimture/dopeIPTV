@@ -2,7 +2,9 @@
 answers stood in for, ui/mw_music_server.py): LIBRARY in the left column
 only while the server shares music with this computer - never in a kids
 profile -, two libraries that never mix, the server's shown with its pill in
-the header and no playlists or stars, a song of it played through the relay
+the header, its playlists asking who one is and no star while nobody is
+chosen there (tests/test_music_viewer_window.py chooses), a song of it
+played through the relay
 under its name in the app with nothing kept in History, the queue and Now
 playing saying where it is from, Now playing's jump back to its library, a
 cover fetched once into the app's cache, and a server that cannot be reached
@@ -34,7 +36,7 @@ QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
 from PyQt6.QtWidgets import QApplication
 app = QApplication.instance() or QApplication([])
 
-from dopeiptv.core import server_link, server_songs
+from dopeiptv.core import server_link, server_songs, server_viewer
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.i18n import set_language, tr
 from dopeiptv.providers.client import DemoClient
@@ -100,6 +102,18 @@ def cover(p, t):
 
 
 server_songs.look, server_songs.catalogue, server_songs.cover = look, catalogue, cover
+# Who this computer is there: two of the household and neither its namesake, so
+# it is the person's to say - nobody is chosen in this file.
+whos = []
+
+
+def viewers(p):
+    whos.append(p.sid)
+    return server_viewer.Viewers((server_viewer.Viewer("anna", "Anna"),
+                                  server_viewer.Viewer("bo", "Bo", "green")), "")
+
+
+server_viewer.viewers = viewers
 
 
 class Relay:
@@ -168,7 +182,7 @@ until(lambda: w._mu_lib is not None and len(w._mu_tracks) == 2)
 pump(10)
 out["unpaired"] = [libs.isVisible(), w._mu_side_lib_title.isVisible(), looks == [],
                    page.header._count_full, page.origin.isVisible(),
-                   w._mu_side_lists.isVisible()]
+                   w._mu_side_lists.isVisible(), whos == []]
 
 # Paired with a server that shares music: LIBRARY, this computer's still shown.
 state["paired"] = paired
@@ -182,16 +196,22 @@ out["offered"] = [[libs.item(i).text(), libs.item(i).data(ms.COUNT_ROLE),
 out["offered_at"] = [w._mu_at, libs.currentRow(), [c.title for c in page.view.items()],
                      page.header._count_full, reads == [], w._mu_side_lib_title.text()]
 
-# The server's library picked: its albums alone, its pill, no playlists or stars.
+# The server's library picked: its albums alone, its pill, and - nobody chosen
+# there - no star, its playlists asking who one is.
 QTest.mouseClick(libs.viewport(), Qt.MouseButton.LeftButton,
                  pos=libs.visualItemRect(libs.item(1)).center())
 until(lambda: w._mu_at == ms.SERVER and len(page.view.items()) == 2)
+until(lambda: w._mu_who_state == "ask")
 pump(5)
+side = w._mu_side_lists
 out["server"] = [sorted(c.title for c in page.view.items()), page.header._count_full,
                  page.origin.isVisible(), page.origin.name(), page.origin.accessibleName(),
                  page.header.switch.keys(), page.view.stars_shown(), libs.currentRow(),
                  w._mu_side_lists.isVisible(), w._mu_side_add.isVisible(),
                  s.value(ms.LIB_KEY), page.new_list.isVisible()]
+out["nobody"] = [[side.item(i).text() for i in range(side.count())],
+                 w._mu_side_who.isVisible(), w._mu_side_title.isVisible(), len(whos),
+                 s.value("home_server_viewer", "")]
 out["names"] = sorted(t.path for t in w._mu_tracks)
 w._mu_section_picked("artists")
 out["server_artists"] = sorted(c.title for c in page.view.items())
@@ -225,9 +245,9 @@ out["controls"] = [controls.star.isVisible(), controls.add.isVisible(),
                    controls.prev.isVisible(), controls.next.isVisible()]
 out["pill"] = [w.player.origin_name(), w._mu_srv_pill()]
 out["gapless"] = w._np_next_song() is None
-stars_before = list(w._mu_stars())
+stars_before = [list(w._mu_stars("own")), list(w._mu_stars("server"))]
 w._mu_toggle_star(lp["key"])
-out["no_star"] = w._mu_stars() == stars_before
+out["no_star"] = [list(w._mu_stars("own")), list(w._mu_stars("server"))] == stars_before
 out["cover_now"] = until(lambda: w.player.now_playing().art is not None, 5.0)
 
 # The next song: its own address, made for that play.
@@ -271,9 +291,9 @@ def slot(row):
 own_slot, srv_slot = slot(0), slot(1)
 inks = {srv_slot.pixel(x, y) for x in range(srv_slot.width()) for y in range(srv_slot.height())}
 out["mark_drawn"] = [len(inks) > 1, own_slot != srv_slot, controls.names.stringList()]
-before_star = list(w._mu_stars())
+before_star = [list(w._mu_stars("own")), list(w._mu_stars("server"))]
 controls.tracks.star.emit(1)
-out["mark_no_star"] = list(w._mu_stars()) == before_star
+out["mark_no_star"] = [list(w._mu_stars("own")), list(w._mu_stars("server"))] == before_star
 w._mu_section_picked("queue")
 pump(5)
 out["queue_lines"] = [[c.title, tr("hs_rec_where") in (getattr(c, "line", "") or "")]
@@ -351,8 +371,8 @@ def _tid(n: int) -> str:
 
 
 def test_nothing_of_it_while_no_server_is_paired(seen):
-    libs, title, unasked, count, pill, lists = seen["unpaired"]
-    assert not libs and not title and unasked
+    libs, title, unasked, count, pill, lists, nobody_asked = seen["unpaired"]
+    assert not libs and not title and unasked and nobody_asked
     assert count == "1 album" and not pill and lists
 
 
@@ -366,15 +386,19 @@ def test_library_names_both_with_their_albums_and_shows_this_computer_s(seen):
     assert title == "LIBRARY"
 
 
-def test_the_server_s_library_is_its_own_with_its_pill_and_no_playlists(seen):
+def test_the_server_s_library_is_its_own_with_its_pill_and_nobody_s_playlists(seen):
     (cards, count, pill, name, words, sections, stars, row, lists, add, kept,
      new_list) = seen["server"]
     assert cards == ["Honey", "Omslag"]
     assert count == "2 albums · plays through the home server"
     assert pill and name == "NAS" and words == "Streaming from Home server · NAS"
-    assert sections == ["albums", "artists", "songs", "queue"]
-    assert not stars and row == 1 and not lists and not add and not new_list
+    assert sections == ["albums", "artists", "songs", "lists", "queue"]
+    assert not stars and row == 1 and not add and not new_list
     assert kept == "server"
+    # Nobody is chosen there: the column's one row asks who, nothing is kept.
+    rows, avatar, title, asked, choice = seen["nobody"]
+    assert lists and rows == ["Choose who you are…"] and title and not avatar
+    assert asked == 1 and choice == ""
     assert seen["server_artists"] == ["Bob Hund", "Robyn"]
     assert seen["server_songs"] == ["Honey", "Missing U", "Tralala"]
 

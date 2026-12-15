@@ -3282,6 +3282,24 @@ server's library is the one shown; an album is the server's own (its
 `album_id`), a cover the JPEG of `GET /tracks/<id>/cover` kept in the app's
 cache, and a song plays from `GET /tracks/<id>/file` through the app's
 relay on loopback (pinned TLS, byte ranges, the token never in the address
-the player is given). It has no viewer on the server yet, so it uses
-neither 20.4 nor 20.5: no playlists and no stars in the server's library.
-A server that cannot be reached is said nowhere outside that library.
+the player is given). A server that cannot be reached is said nowhere
+outside that library.
+
+Each profile of the computer says which of the household's profiles it is
+on the server (9.6; core/server_viewer.py, ui/mw_music_viewer.py), and the
+server's library then has that viewer's playlists (20.4) and starred songs
+(20.5; the star only where `music_favorites` is among the capabilities).
+It is found without asking where it can be - the profile it chose before
+on this server, else its namesake, else the household's only grown-up
+profile; with one profile on the computer, what the device watches as
+already - and chosen with `PUT /viewer` on a profile switch. A profile
+with a PIN is never chosen that way: the server's Playlists say "Choose who
+you are…", nothing pops up, and the PIN is asked for when the person
+chooses; no PIN is kept on the computer, only which profile
+(`home_server_viewer`, the profile's own, never synced or in a backup).
+Playlists are changed one at a time, each from the playlist as last read
+with its revision, so a change made on a phone meanwhile is refused
+(`changed`), read again and said; a star is one `PUT` or `DELETE`. The
+alias `Star` is never created or renamed to. The computer's own playlists
+and stars stay its own: a playlist holds the songs of its own library
+alone.

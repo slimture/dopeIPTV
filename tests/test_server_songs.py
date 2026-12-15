@@ -62,7 +62,8 @@ def shared(served, tmp_path, monkeypatch):
 def test_music_is_looked_for_only_where_this_computer_may_have_it(shared):
     api, _folder = shared
     p = _paired(api)
-    assert ss.look(p) == ss.State(albums=2, artists=2, tracks=4)
+    # ... and that this server keeps starred songs (its ``music_favorites``).
+    assert ss.look(p) == ss.State(albums=2, artists=2, tracks=4, stars=True)
     assert ss.look(replace(p, kids=True)) is None, "a child's device asks nothing"
     assert ss.look(replace(p, scopes=())) is None
     with pytest.raises(link.LinkError):

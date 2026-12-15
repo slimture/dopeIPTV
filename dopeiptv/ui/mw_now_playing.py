@@ -188,8 +188,8 @@ class _NowPlayingMixin:
                           coming=coming[0] if coming else "", following=coming[1:],
                           music=music, song_key=item.get("_song_id", ""),
                           songs=self._np_song_rows() if music else (),
-                          favorites=frozenset(self._mu_stars()) if music else frozenset(),
-                          stars=not item.get("_srv_song"))
+                          favorites=frozenset(self._mu_all_stars()) if music else frozenset(),
+                          stars=not item.get("_srv_song") or self._mu_stars_kept())
 
     def _np_cached(self, icon) -> QPixmap | None:
         if not isinstance(icon, str) or not icon:
