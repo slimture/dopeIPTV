@@ -1729,6 +1729,9 @@ def make_box_client(playlist: dict):
     if kind == "satip":
         from .satip import SatIPClient
         return SatIPClient(*args)
+    if kind == "dvb":
+        from .dvb import DvbClient
+        return DvbClient(*args)
     from .hdhomerun import HDHomeRunClient
     return HDHomeRunClient(*args)
 
@@ -1945,7 +1948,8 @@ def _note_own_names(playlist: dict) -> None:
     server at home by its public name stays reachable, its pictures too."""
     options = playlist.get("options") or {}
     kind = str(playlist.get("kind") or "xtream")
-    for key in ("server", "url", "epg_url", "portal"):
+    # A DVB tuner's "server" is no host: the device on this computer.
+    for key in ("url", "epg_url", "portal") if kind == "dvb" else ("server", "url", "epg_url", "portal"):
         value = playlist.get(key)
         if isinstance(value, str) and value.strip():
             dest_guard.note_own(value.strip())
@@ -2002,7 +2006,11 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
 
     def theirs(address: Any) -> str:
         """*address* as the source's own word may be played: what a stream
-        can be from where the source is (core/stream_address.py)."""
+        can be from where the source is (core/stream_address.py) - a DVB
+        tuner's, only its own channels' (core/dvb_tuner.py)."""
+        if kind == "dvb":
+            from ..core.dvb_tuner import where
+            return str(address) if where(str(address or "")) is not None else ""
         return stream_address.played(address, remote, kind, internet=internet, home_ok=home_ok)
 
     persons, paths = _rule_hosts(source)
@@ -2194,7 +2202,9 @@ def _is_ip(host: str) -> bool:
 
 def _is_remote(kind: str, server: str) -> bool:
     """Whether a source's addresses come over the network: every kind but a
-    playlist file on this computer (core/stream_address.py)."""
+    playlist file and a DVB tuner on this computer (core/stream_address.py)."""
+    if kind == "dvb":
+        return False
     return kind != "m3u" or server.strip().lower().startswith(("http://", "https://"))
 
 
@@ -2351,7 +2361,7 @@ def _make_client(playlist: dict):
         return M3UClient(playlist.get("server", ""), stable=stable,
                          map_path=m3u_ids.map_path(os.path.dirname(cache), pid)
                          if cache else "")
-    if kind in BOX_KINDS:
+    if kind in BOX_KINDS or kind == "dvb":
         return make_box_client(playlist)
     if kind in MEDIA_KINDS:
         return make_media_client(playlist)

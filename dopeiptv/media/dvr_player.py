@@ -27,6 +27,7 @@ from PyQt6.QtCore import QTimer
 
 from typing import TYPE_CHECKING
 
+from ..core.dvb_tuner import is_tuner
 from ..core.local_buffer import BufferWindow, buffer_window, own_buffer
 from ..core.log import log
 from ..core.privacy import url_for_log
@@ -82,6 +83,16 @@ class LiveHookRefused(RuntimeError):
     of its own beside the server's. Its words are said on the video."""
 
 
+class TunerRefused(LiveHookRefused):
+    """A DVB tuner's channel (core/dvb_tuner.py) that could not be tuned:
+    only the rewind buffer reads it, so nothing else is tried. *words* say
+    why on the video."""
+
+    def __init__(self, words: str) -> None:
+        super().__init__("a DVB tuner's channel not tuned")
+        self.words = words
+
+
 class DvrPlayerMixin:
     _dvr: "DvrSession | None" = None
     _dvr_pool: "DvrPool | None" = None
@@ -128,6 +139,8 @@ class DvrPlayerMixin:
     # -- settings --------------------------------------------------------------
 
     def _dvr_wanted(self, url: str) -> bool:
+        if is_tuner(url):
+            return True     # a DVB tuner's channel: only the buffer reads it
         if not own_buffer(self._settings):
             return False
         parts = urlparse(url or "")
@@ -149,7 +162,7 @@ class DvrPlayerMixin:
         try:
             from ..core import stream_extras
             minutes = self._live_rewind_minutes()       # type: ignore[attr-defined]
-            return ((minutes > 0 or self.server_shares(url))
+            return ((minutes > 0 or self.server_shares(url) or is_tuner(url))
                     and not stream_extras.skips_buffer(url) and self._dvr_wanted(url))
         except Exception as e:
             log.debug("DVR: whether a buffer is opened not known: %s", e)
@@ -203,6 +216,9 @@ class DvrPlayerMixin:
                 self._dvr_pool = None
             return None
         minutes = self._live_rewind_minutes()
+        if is_tuner(url):
+            # Rewind off: a minute of it all the same, with no rewind row.
+            minutes = max(minutes, 1)
         try:
             if self._dvr_pool is None:
                 self._dvr_pool = self._dvr_new_pool(minutes * 60)

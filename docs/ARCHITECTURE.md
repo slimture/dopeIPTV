@@ -61,6 +61,8 @@ dopeiptv/
                        SiliconDust's guide, UDP discovery
     satip.py           SAT>IP servers: SSDP, tuners per system, the server's
                        lists or an M3U, RTSP over TCP/UDP or HTTP
+    dvb.py             A DVB tuner of this computer's own (Linux): its
+                       channels as rows, the first login's channel search
     vdr.py             VDR through restfulapi, its streams from
                        streamdev-server
     dvbviewer.py       DVBViewer Media Server's web API (port 8089) and its
@@ -212,6 +214,9 @@ dopeiptv/
                        off
     rtsp.py            A SAT>IP source's RTSP transport for mpv and the
                        recorder
+    dvb_tuner.py       A DVB stick through the system's dvbv5-scan and
+                       dvbv5-zap: the channels file read strictly, the
+                       tools by argument list, the rewind buffer's input
     ts_scramble.py     Is a transport stream encrypted? (its first packets)
     ts_analysis.py     Nerd: a simple TR 101 290, read from the rewind buffer
     teletext.py        Teletext in plain Python: TS to pages, a page drawn as
@@ -468,6 +473,8 @@ dopeiptv/
                        Details
     box_finder.py      Box and media-server kinds in the add-a-source forms;
                        "Find on my network"
+    dvb_fields.py      A DVB tuner's fields: tuner, reception, region's scan
+                       file, Search for channels again
     media_signin.py    Signing in to Jellyfin, Emby or Plex in the source
                        dialog and the welcome
     mw_trakt.py        Trakt / watched / watchlist mixin (the sync reads

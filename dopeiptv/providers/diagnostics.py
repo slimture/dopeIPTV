@@ -20,7 +20,11 @@ from ..i18n import tr
 def diagnose_stream(url: str, client=None) -> str:
     """Return one human sentence explaining why *url* wouldn't play. Checks the
     provider account first (expiry / connection limit / status), then probes
-    the stream URL itself for an HTTP status."""
+    the stream URL itself for an HTTP status. A DVB tuner's channel is
+    said in its own words (core/dvb_tuner.py) - nothing to ask a server."""
+    from ..core import dvb_tuner
+    if dvb_tuner.is_tuner(url):
+        return dvb_tuner.words(url)
     reason = _account_reason(client)
     if reason:
         return reason

@@ -25,7 +25,7 @@ import time
 import zlib
 from typing import Any, Callable, Iterator
 
-from ..core import safe_xml, source_load
+from ..core import dvb_tuner, safe_xml, source_load
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.remote_api import stream_path
@@ -190,7 +190,9 @@ class Share:
 
     def stream_url(self, source_id: str, stream_id: str) -> str | None:
         """The source's own address for a channel this app listed and hands
-        out (``handed_out``), or None."""
+        out (``handed_out``), or None - also for a DVB tuner's channel, whose
+        address only this computer's own rewind buffer can open
+        (core/dvb_tuner.py; server mode's restream serves it)."""
         pl = next((p for p in self.shared_sources() if str(p.get("id")) == source_id), None)
         if pl is None:
             return None
@@ -199,6 +201,8 @@ class Share:
         if row is None:
             return None
         url = self._client(pl).live_url(row["stream_id"], "ts")
+        if dvb_tuner.is_tuner(url):
+            return None
         log.info("share: %s from %s to a player", for_log(row.get("name")), pl.get("name"))
         return str(url) if url else None
 

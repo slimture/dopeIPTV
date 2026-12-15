@@ -27,11 +27,12 @@ KIND_LABELS = {"enigma2": "playlist_kind_enigma2", "tvheadend": "playlist_kind_t
                "hdhomerun": "playlist_kind_hdhomerun", "vdr": "playlist_kind_vdr",
                "dvbviewer": "playlist_kind_dvbviewer", "nextpvr": "playlist_kind_nextpvr",
                "mythtv": "playlist_kind_mythtv", "satip": "playlist_kind_satip",
-               "jellyfin": "playlist_kind_jellyfin",
+               "dvb": "playlist_kind_dvb", "jellyfin": "playlist_kind_jellyfin",
                "emby": "playlist_kind_emby", "plex": "playlist_kind_plex"}
 SHORT_NAMES = {"enigma2": "Enigma2", "tvheadend": "Tvheadend", "hdhomerun": "HDHomeRun",
                "vdr": "VDR", "dvbviewer": "DVBViewer", "nextpvr": "NextPVR", "mythtv": "MythTV",
-               "satip": "SAT>IP", "jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex"}
+               "satip": "SAT>IP", "dvb": "DVB", "jellyfin": "Jellyfin", "emby": "Emby",
+               "plex": "Plex"}
 # Each with the port its kind listens on (a bare host gets it too; a SAT>IP
 # server is found at its address, its RTSP port is 554).
 PLACEHOLDERS = {"enigma2": "http://192.168.1.10", "tvheadend": "http://192.168.1.20:9981",
@@ -46,9 +47,18 @@ LOGIN_KINDS = ("enigma2", "tvheadend", "vdr", "dvbviewer", "nextpvr", "mythtv")
 PIN_KINDS = ("nextpvr",)
 
 
-def add_box_kinds(combo) -> None:
+#: A DVB tuner of this computer's own (ui/dvb_fields.py): Linux, a tuner there.
+TUNER_KIND = "dvb"
+
+
+def add_box_kinds(combo, current: str = "") -> None:
+    """The boxes' kinds, and a DVB tuner where one is offered - or the
+    source edited is one."""
     for kind in BOX_KINDS:
         combo.addItem(tr(KIND_LABELS[kind]), kind)
+    from .dvb_fields import offered
+    if offered(current):
+        combo.addItem(tr(KIND_LABELS[TUNER_KIND]), TUNER_KIND)
 
 
 def add_media_kinds(combo) -> None:
@@ -57,7 +67,7 @@ def add_media_kinds(combo) -> None:
 
 
 def retranslate_box_kinds(combo) -> None:
-    for kind in BOX_KINDS + MEDIA_KINDS:
+    for kind in (*BOX_KINDS, TUNER_KIND, *MEDIA_KINDS):
         i = combo.findData(kind)
         if i >= 0:
             combo.setItemText(i, tr(KIND_LABELS[kind]))

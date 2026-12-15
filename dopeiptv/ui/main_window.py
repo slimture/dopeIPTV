@@ -1480,6 +1480,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Offline mode: its downloads as its lists, nothing asked of it.
         candidate = (self._offline_source_switched(pid) if self._offline()
                      else make_client(pl))
+        # A DVB tuner's channel search for an earlier switch ends with this
+        # one (providers/dvb.py): one search, one tuner.
+        stop = getattr(getattr(self, "_switch_scan", None), "stop_scan", None)
+        if callable(stop):
+            stop()
+        self._switch_scan = candidate if hasattr(candidate, "stop_scan") else None
 
         def finish():
             self._hide_busy()
@@ -1492,6 +1498,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return True
 
         def done(_auth):
+            if self._switch_scan is candidate:
+                self._switch_scan = None
             if not finish():
                 return
             self._use_source(pid, candidate, _auth, then)
@@ -1499,6 +1507,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         def fail(msg):
             if not finish():
                 return
+            if hasattr(candidate, "stop_scan") and self._switch_scan is not candidate:
+                return          # its search given up for a later switch
             self._set_status("")
             # No source in use yet (a first start's sync or backup brought
             # it): the strip says it could not be reached, with Try again
@@ -4458,6 +4468,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # could not replace it. Ended here; the worker waiting on it returns.
         from ..providers.epg import stop_parsers
         stop_parsers()
+        # A DVB tuner's channel search still running ends now, not after the
+        # wait below (core/dvb_tuner.py).
+        from ..core import dvb_tuner
+        dvb_tuner.stop_all()
         for pool in (self.pool, self._logo_pool, self._art_pool,
                      getattr(self, "_local_walk_threads", None),
                      getattr(self, "_local_art_threads", None)):

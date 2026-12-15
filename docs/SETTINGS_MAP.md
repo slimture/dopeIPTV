@@ -180,7 +180,12 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   alone, named PIN), a media server's sign-in (`token`, options `user_id`,
   `server_id`, `connections`), `mac` (Stalker); a SAT>IP server's channel
   lists, option `m3u` (empty: the server's own), and where Find on my
-  network found its description, option `description` (not shown); how many
+  network found its description, option `description` (not shown); a DVB
+  tuner of this computer's (Linux): `server` its tuner (picked, never
+  typed), options `dvb_system` (antenna, cable or dish), `dvb_scan` (the
+  region's scan file) and `dvb_scan_id` (new with Search for channels
+  again, or another reception or region: the channels searched for anew),
+  `conn_limit` 1 (one channel at a time, not shown); how many
   connections at once (Xtream, M3U, Stalker), option `conn_limit`: left out
   for Automatic (what the provider says), 1-50, or `none` for no limit -
   the person's word wins over the provider's; Recordings may use another

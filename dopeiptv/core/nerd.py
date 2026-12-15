@@ -65,7 +65,8 @@ VPN_PATTERNS = re.compile(r"^(wg|tun|tap|ppp|ipsec|tailscale|nordlynx|proton|mul
 
 _TRUE = ("1", "true", "yes", "on")
 # Sources on the home network: no proxy unless one is named for them.
-BOX_KINDS = ("enigma2", "tvheadend", "hdhomerun", "vdr", "dvbviewer", "nextpvr", "mythtv", "satip")
+BOX_KINDS = ("enigma2", "tvheadend", "hdhomerun", "vdr", "dvbviewer", "nextpvr", "mythtv",
+             "satip", "dvb")
 # Media servers: the same while their address is on the home network.
 MEDIA_KINDS = ("jellyfin", "emby", "plex")
 

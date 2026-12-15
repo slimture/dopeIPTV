@@ -99,7 +99,7 @@ def test_what_to_watch_offers_four_answers_each_its_own_form(app):
         assert ov._c_title.text() == heading
         offered = {ov._conn_kind.itemData(i) for i in range(ov._conn_kind.count())}
         assert kinds <= offered and not offered - kinds - {"stalker", "vdr", "dvbviewer", "nextpvr",
-                                                             "mythtv"}
+                                                             "mythtv", "dvb"}
         ov._c_back.click()
         assert ov._stack.currentIndex() == PAGE_CHOOSE
     # The heading follows the kind picked.

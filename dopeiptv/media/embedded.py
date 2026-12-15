@@ -19,7 +19,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import (
-    channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address, stream_extras,
+    channel_prefs, deinterlace, dvb_tuner, hwdec, night_mode, player_info, stream_address,
+    stream_extras,
 )
 from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
@@ -33,7 +34,7 @@ from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
 from . import transport
-from .dvr_player import DvrPlayerMixin, LiveHookRefused
+from .dvr_player import DvrPlayerMixin, LiveHookRefused, TunerRefused
 from .gapless import GaplessMixin
 from .now_playing import NowPlayingMixin
 from .key_watch import KeyWatchMixin
@@ -2155,7 +2156,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # never the provider's address in its place (a second
             # connection beside the server's).
             log.warning("play: the home server's channel not played here (%s)", e)
-            self.refusal = tr("hsw_not_played")
+            self.refusal = getattr(e, "words", "") or tr("hsw_not_played")
             try:
                 if self.video.mpv is not None:
                     self.video.mpv.command("stop")
@@ -2265,15 +2266,23 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 raise
             except Exception as e:
                 log.debug("server mode's hook: %s", e)
+        # A DVB tuner's channel only the buffer reads (core/dvb_tuner.py):
+        # one that cannot be tuned now is said, nothing opened for it.
+        tuner = source is None and dvb_tuner.is_tuner(url)
+        why = dvb_tuner.refusal(url) if tuner and live else ""
+        if why:
+            raise TunerRefused(why)
         # buffer_key: the channel, whatever its address - a portal hands
         # out a new one each time - so its history is found again.
         if source is None and local_buffer and own_buffer:
             source = self._dvr_start(url, buffer_key)
-        elif source is None and live and own_buffer and self.server_shares(url):
+        elif source is None and live and (own_buffer and self.server_shares(url) or tuner):
             # Rewind off, server mode on: the channel goes through the
             # server's buffer all the same - a device asking for it joins
             # this connection - with no rewind row (local_buffer stays off).
             source = self._dvr_start(url, buffer_key)
+        if tuner and source is None:
+            raise TunerRefused(dvb_tuner.words(url))
         self._local_buffer_enabled = local_buffer
         self._local_buffer_ready = False
         self._bar_view = self._chosen_bar()

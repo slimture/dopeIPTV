@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import rec_mp4
+from .dvb_tuner import is_tuner
 from .log import log
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
@@ -46,6 +47,8 @@ def piped(url: str) -> bool:
     buffer's. An HLS playlist the recorder must fetch itself, segment by
     segment, is read through the app's bridge under an alias that names
     nothing of it (core/net_bridge.py, ``Bridge.alias``)."""
+    if is_tuner(url):
+        return True     # a DVB tuner's channel: the app reads dvbv5-zap
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -2486,7 +2489,7 @@ class RecordingManager(QObject):
             j["error"] = "no VPN up (Nerd's VPN guard)"
             log.info("record: %s not started - no VPN up", for_log(j.get("title")))
             return
-        if not fetchable(str(j.get("url") or "")):
+        if not (fetchable(str(j.get("url") or "")) or is_tuner(str(j.get("url") or ""))):
             # A playlist's "address" that is no stream's (concat:, subfile:,
             # gopher:...): the recorder would read this computer's files with
             # it, or send what it says to a port. Never handed to one.
@@ -2596,7 +2599,7 @@ class RecordingManager(QObject):
                 return
             j["_alias"] = (bridge, read)
             env = {**os.environ, **net_bridge.child_env(bridge)}
-        elif not web and self._goes_privately(kind, exe, url, j):
+        elif not web and not feed and self._goes_privately(kind, exe, url, j):
             listed = self._private_list(kind, exe, url, j)
             if not listed:
                 self._not_started(j, NO_PRIVATE_FILE)
