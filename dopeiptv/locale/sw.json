@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Washa kicheza wavuti",
   "srv_web_step_open": "1. Kwenye kifaa unachotaka kutazamia, fungua anwani hii kwenye kivinjari chake:",
   "srv_web_qr": "Kwenye simu, elekeza kamera kwenye msimbo – anwani itafunguka yenyewe.",
+  "srv_web_away": "Ukiwa mbali na nyumbani, WireGuard ikiwa imewashwa kwenye kifaa:",
+  "srv_web_away_note": "Kila kifaa kinahitaji wasifu wake wa WireGuard – uunde chini ya “{away}” kwenye ukurasa huu. Anwani inafanya kazi tu WireGuard ikiwa imewashwa kwenye kifaa.",
   "srv_web_open_here": "Fungua kwenye kompyuta hii",
   "srv_web_step_ask": "2. Bonyeza “{button}” huko. Msimbo uleule ukionekana hapa, bonyeza “{allow}”.",
   "srv_web_none": "Bado hakuna kivinjari kinachoomba.",

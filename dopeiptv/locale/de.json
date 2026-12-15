@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Web-Player einschalten",
   "srv_web_step_open": "1. Öffne diese Adresse im Webbrowser des Geräts, auf dem du schauen willst:",
   "srv_web_qr": "Auf einem Handy: Richte die Kamera auf den Code – die Adresse öffnet sich von selbst.",
+  "srv_web_away": "Unterwegs, mit eingeschaltetem WireGuard im Gerät:",
+  "srv_web_away_note": "Jedes Gerät braucht ein eigenes WireGuard-Profil – lege es unter „{away}“ auf dieser Seite an. Die Adresse funktioniert nur, solange WireGuard im Gerät eingeschaltet ist.",
   "srv_web_open_here": "Auf diesem Computer öffnen",
   "srv_web_step_ask": "2. Tippe dort auf „{button}“. Wenn hier derselbe Code erscheint, tippe auf „{allow}“.",
   "srv_web_none": "Noch fragt kein Browser.",

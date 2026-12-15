@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "开启网页播放器",
   "srv_web_step_open": "1. 在你想观看的设备上，用网页浏览器打开这个地址：",
   "srv_web_qr": "在手机上，把相机对准二维码——地址会自动打开。",
+  "srv_web_away": "外出时，在设备上开启 WireGuard 后：",
+  "srv_web_away_note": "每台设备都需要自己的 WireGuard 配置——在本页的“{away}”中创建。只有在设备上开启 WireGuard 时，这个地址才能使用。",
   "srv_web_open_here": "在这台电脑上打开",
   "srv_web_step_ask": "2. 在那里点“{button}”。当同样的代码出现在这里时，点“{allow}”。",
   "srv_web_none": "还没有浏览器请求观看。",

@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Aktifkan pemutar web",
   "srv_web_step_open": "1. Di perangkat tempat Anda ingin menonton, buka alamat ini di browser webnya:",
   "srv_web_qr": "Di ponsel, arahkan kamera ke kode – alamatnya terbuka sendiri.",
+  "srv_web_away": "Di luar rumah, dengan WireGuard menyala di perangkat:",
+  "srv_web_away_note": "Setiap perangkat perlu profil WireGuard sendiri – buat di “{away}” di halaman ini. Alamat ini hanya berfungsi selama WireGuard menyala di perangkat.",
   "srv_web_open_here": "Buka di komputer ini",
   "srv_web_step_ask": "2. Tekan “{button}” di sana. Saat kode yang sama muncul di sini, tekan “{allow}”.",
   "srv_web_none": "Belum ada browser yang meminta.",

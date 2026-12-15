@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "웹 플레이어 켜기",
   "srv_web_step_open": "1. 시청할 기기의 웹 브라우저에서 이 주소를 여세요:",
   "srv_web_qr": "휴대폰에서는 카메라를 코드에 비추면 주소가 저절로 열립니다.",
+  "srv_web_away": "집 밖에서는 기기에서 WireGuard를 켠 상태로:",
+  "srv_web_away_note": "기기마다 자체 WireGuard 프로필이 필요합니다 – 이 페이지의 ‘{away}’에서 만드세요. 이 주소는 기기에서 WireGuard가 켜져 있을 때만 작동합니다.",
   "srv_web_open_here": "이 컴퓨터에서 열기",
   "srv_web_step_ask": "2. 그곳에서 ‘{button}’을(를) 누르세요. 같은 코드가 여기에 나타나면 ‘{allow}’을(를) 누르세요.",
   "srv_web_none": "아직 요청한 브라우저가 없습니다.",

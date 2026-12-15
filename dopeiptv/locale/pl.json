@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Włącz odtwarzacz w przeglądarce",
   "srv_web_step_open": "1. Na urządzeniu, na którym chcesz oglądać, otwórz ten adres w przeglądarce:",
   "srv_web_qr": "Na telefonie skieruj aparat na kod – adres otworzy się sam.",
+  "srv_web_away": "Poza domem, z włączonym WireGuard na urządzeniu:",
+  "srv_web_away_note": "Każde urządzenie potrzebuje własnego profilu WireGuard – utwórz go w sekcji „{away}” na tej stronie. Adres działa tylko wtedy, gdy WireGuard jest włączony na urządzeniu.",
   "srv_web_open_here": "Otwórz na tym komputerze",
   "srv_web_step_ask": "2. Naciśnij tam „{button}”. Gdy tutaj pojawi się ten sam kod, naciśnij „{allow}”.",
   "srv_web_none": "Żadna przeglądarka jeszcze nie prosi.",

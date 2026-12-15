@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Web oynatıcıyı aç",
   "srv_web_step_open": "1. İzlemek istediğiniz cihazda bu adresi web tarayıcısında açın:",
   "srv_web_qr": "Telefonda kamerayı koda tutun – adres kendiliğinden açılır.",
+  "srv_web_away": "Evden uzakta, cihazda WireGuard açıkken:",
+  "srv_web_away_note": "Her cihazın kendine ait bir WireGuard profili olmalı – bu sayfada “{away}” altında oluşturun. Adres yalnızca cihazda WireGuard açıkken çalışır.",
   "srv_web_open_here": "Bu bilgisayarda aç",
   "srv_web_step_ask": "2. Orada “{button}” düğmesine basın. Aynı kod burada göründüğünde “{allow}” düğmesine basın.",
   "srv_web_none": "Henüz izin isteyen bir tarayıcı yok.",

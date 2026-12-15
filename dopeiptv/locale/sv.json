@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Slå på webbspelaren",
   "srv_web_step_open": "1. Öppna den här adressen i webbläsaren på enheten du vill titta på:",
   "srv_web_qr": "På en telefon: rikta kameran mot koden – adressen öppnas av sig själv.",
+  "srv_web_away": "Utanför hemmet, med WireGuard på i enheten:",
+  "srv_web_away_note": "Varje enhet behöver en egen WireGuard-profil – skapa den under ”{away}” på den här sidan. Adressen fungerar bara medan WireGuard är på i enheten.",
   "srv_web_open_here": "Öppna på den här datorn",
   "srv_web_step_ask": "2. Tryck på ”{button}” där. När samma kod syns här trycker du på ”{allow}”.",
   "srv_web_none": "Ingen webbläsare frågar än.",

@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Activer le lecteur web",
   "srv_web_step_open": "1. Sur l'appareil où vous voulez regarder, ouvrez cette adresse dans le navigateur web :",
   "srv_web_qr": "Sur un téléphone, pointez l'appareil photo vers le code – l'adresse s'ouvre toute seule.",
+  "srv_web_away": "Hors de chez vous, avec WireGuard activé sur l'appareil :",
+  "srv_web_away_note": "Chaque appareil a besoin de son propre profil WireGuard – créez-le sous « {away} » sur cette page. L'adresse ne fonctionne que tant que WireGuard est activé sur l'appareil.",
   "srv_web_open_here": "Ouvrir sur cet ordinateur",
   "srv_web_step_ask": "2. Appuyez sur « {button} » là-bas. Quand le même code apparaît ici, appuyez sur « {allow} ».",
   "srv_web_none": "Aucun navigateur ne demande pour l'instant.",

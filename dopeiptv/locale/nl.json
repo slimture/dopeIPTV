@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "De webspeler aanzetten",
   "srv_web_step_open": "1. Open dit adres in de webbrowser van het apparaat waarop je wilt kijken:",
   "srv_web_qr": "Op een telefoon: richt de camera op de code – het adres opent vanzelf.",
+  "srv_web_away": "Buitenshuis, met WireGuard aan op het apparaat:",
+  "srv_web_away_note": "Elk apparaat heeft een eigen WireGuard-profiel nodig – maak het onder ‘{away}’ op deze pagina. Het adres werkt alleen zolang WireGuard aan staat op het apparaat.",
   "srv_web_open_here": "Openen op deze computer",
   "srv_web_step_ask": "2. Druk daar op ‘{button}’. Als hier dezelfde code verschijnt, druk je op ‘{allow}’.",
   "srv_web_none": "Er vraagt nog geen browser.",

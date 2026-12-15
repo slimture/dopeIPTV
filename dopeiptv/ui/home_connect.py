@@ -128,15 +128,27 @@ def web_address(api: Any) -> str:
     return web_addresses_of(api)[0]
 
 
-def web_addresses_of(api: Any) -> tuple[str, str]:
-    """The web player's address on the home network and on this computer
-    (loopback) - ("", "") while it is off. Asked off the window's thread."""
+def web_addresses_of(api: Any) -> tuple[str, str, str]:
+    """The web player's address on the home network, on this computer
+    (loopback) and through WireGuard's tunnel - the server's own address
+    there, the one address a device away reaches, "" while WireGuard does
+    not run -; ("", "", "") while it is off. Asked off the window's
+    thread."""
     home = getattr(api, "home", None)
     if home is None or not getattr(getattr(home, "config", None), "web", False):
-        return "", ""
-    from ..services.web_player import web_addresses
+        return "", "", ""
+    from ..services.web_player import ROOT, web_addresses
     every = web_addresses(home)
-    return every[0], every[-1]
+    away = ""
+    keeper = getattr(api, "wg", None)
+    try:
+        if keeper is not None and keeper.running():
+            ip, port = str(keeper.server_ip or ""), int(keeper.home_port or 0)
+            if ip and port:
+                away = f"http://{ip}:{port}{ROOT}/"
+    except Exception:  # noqa: BLE001 - a tunnel stopping meanwhile: none
+        away = ""
+    return every[0], every[-1], away
 
 
 class _Window(QDialog):
@@ -625,7 +637,8 @@ class WebDialog(_Window):
     """A web browser, for someone who has never done it: the web player
     turned on here where it is off - what it means said first, the press
     the yes -, then what to do on the other device in two steps (its
-    address with Copy, Open on this computer and a QR code for a phone;
+    address with Copy, Open on this computer and a QR code for a phone -
+    and, while WireGuard runs, the tunnel's address a device away opens;
     "Ask to watch" pressed there), and each browser asking with its code,
     Allow and Deny right here (ui/web_asks_ui.py's answers: never allowed
     by itself, Allow for a child… while the household has kids profiles).
@@ -642,7 +655,7 @@ class WebDialog(_Window):
         self._api_of, self._pool = api_of, pool
         self._web_on, self._turn_on = web_on, turn_on
         self._asks_of, self._decided, self._open_url = asks_of, decided, open_url
-        self._addresses = ("", "")
+        self._addresses = ("", "", "")
         self._asking = False
         self._codes: tuple[str, ...] = ()
         # -- off: what it is, and what turning it on means
@@ -682,6 +695,24 @@ class WebDialog(_Window):
         qr_row.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignTop)
         qr_row.addWidget(self.qr_words, 1, Qt.AlignmentFlag.AlignVCenter)
         on_col.addLayout(qr_row)
+        # -- away: the tunnel's own address, while WireGuard runs
+        self.away = QWidget()
+        away_col = QVBoxLayout(self.away)
+        away_col.setContentsMargins(0, 4, 0, 0)
+        away_col.setSpacing(6)
+        away_col.addWidget(_label(tr("srv_web_away"), 13, P["text2"], bold=True))
+        self.away_address = _value(17)
+        self.away_address.setAccessibleName(tr("srv_web_away"))
+        away_col.addWidget(self.away_address)
+        away_tools = QHBoxLayout()
+        self.away_copy = copy_button(lambda: self._addresses[2], tr("srv_web_away"))
+        away_tools.addWidget(self.away_copy)
+        away_tools.addStretch(1)
+        away_col.addLayout(away_tools)
+        away_col.addWidget(_label(tr("srv_web_away_note", away=tr("srv_away_card")), 12,
+                                  P["muted"]))
+        self.away.setVisible(False)
+        on_col.addWidget(self.away)
         on_col.addSpacing(6)
         on_col.addWidget(_label(tr("srv_web_step_ask", button=tr("webp_ask_go"),
                                    allow=tr("srv_allow")), 13, P["text"], bold=True))
@@ -723,13 +754,13 @@ class WebDialog(_Window):
         self.on.setVisible(on and bool(self._addresses[0]))
         if on and api is not None and not self._addresses[0] and not self._asking:
             self._asking = True
-            run_async(self._pool, web_addresses_of, self._got, lambda _m: self._got(("", "")),
+            run_async(self._pool, web_addresses_of, self._got, lambda _m: self._got(("", "", "")),
                       api)
         if on:
             self._show_asks()
         self.fit()
 
-    def _got(self, got: tuple[str, str]) -> None:
+    def _got(self, got: tuple[str, str, str]) -> None:
         if sip.isdeleted(self):
             return
         self._asking = False
@@ -737,6 +768,8 @@ class WebDialog(_Window):
         self.address.setText(got[0])
         self.qr.set_text(got[0])
         self.open_btn.setEnabled(bool(got[1]))
+        self.away_address.setText(got[2])
+        self.away.setVisible(bool(got[2]))
         self._sync()
 
     def _go(self) -> None:

@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Uključi web-player",
   "srv_web_step_open": "1. Na uređaju na kojem želiš gledati otvori ovu adresu u web-pregledniku:",
   "srv_web_qr": "Na telefonu usmjeri kameru prema kodu – adresa se otvori sama.",
+  "srv_web_away": "Izvan kuće, s uključenim WireGuardom na uređaju:",
+  "srv_web_away_note": "Svaki uređaj treba vlastiti WireGuard profil – napravi ga pod „{away}” na ovoj stranici. Adresa radi samo dok je WireGuard uključen na uređaju.",
   "srv_web_open_here": "Otvori na ovom računalu",
   "srv_web_step_ask": "2. Ondje pritisni „{button}”. Kad se ovdje pojavi isti kod, pritisni „{allow}”.",
   "srv_web_none": "Još nijedan preglednik ne traži.",

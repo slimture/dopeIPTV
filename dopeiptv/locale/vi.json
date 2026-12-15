@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Bật trình phát web",
   "srv_web_step_open": "1. Trên thiết bị bạn muốn xem, mở địa chỉ này trong trình duyệt web:",
   "srv_web_qr": "Trên điện thoại, hướng camera vào mã – địa chỉ sẽ tự mở.",
+  "srv_web_away": "Khi ra ngoài, với WireGuard đang bật trên thiết bị:",
+  "srv_web_away_note": "Mỗi thiết bị cần một hồ sơ WireGuard riêng – tạo trong “{away}” trên trang này. Địa chỉ chỉ hoạt động khi WireGuard đang bật trên thiết bị.",
   "srv_web_open_here": "Mở trên máy tính này",
   "srv_web_step_ask": "2. Nhấn “{button}” ở đó. Khi mã giống vậy hiện ở đây, nhấn “{allow}”.",
   "srv_web_none": "Chưa có trình duyệt nào xin phép.",

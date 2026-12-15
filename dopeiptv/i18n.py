@@ -2629,6 +2629,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_web_turn_on": {"en": "Turn on the web player"},
     "srv_web_step_open": {"en": "1. On the device you want to watch on, open this address in its web browser:"},
     "srv_web_qr": {"en": "On a phone, point the camera at the code - the address opens by itself."},
+    "srv_web_away": {"en": "Away from home, with WireGuard on in the device:"},
+    "srv_web_away_note": {"en": "Each device needs a WireGuard profile of its own - make one under “{away}” on this page. The address works only while WireGuard is on in the device."},
     "srv_web_open_here": {"en": "Open on this computer"},
     "srv_web_step_ask": {"en": "2. Press “{button}” there. When the same code shows here, press “{allow}”."},
     "srv_web_none": {"en": "No browser is asking yet."},

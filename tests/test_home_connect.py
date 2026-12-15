@@ -378,12 +378,12 @@ HOME_WEB = "http://192.168.1.5:3675/web/"
 HERE_WEB = "http://127.0.0.1:3675/web/"
 
 
-def _web(monkeypatch, kids=(), running=True):
+def _web(monkeypatch, kids=(), running=True, wg=None):
     from dopeiptv.services import web_player
     from dopeiptv.ui import home_connect
     monkeypatch.setattr(web_player, "web_addresses", lambda _home: [HOME_WEB, HERE_WEB])
     home = SimpleNamespace(config=SimpleNamespace(web=False))
-    api = SimpleNamespace(home=home, kids_profiles=lambda: list(kids))
+    api = SimpleNamespace(home=home, kids_profiles=lambda: list(kids), wg=wg)
     asks = _Asks()
     state: dict = {"turned": 0, "opened": [], "decided": 0}
 
@@ -425,6 +425,7 @@ def test_a_web_browser_is_turned_on_and_let_in_from_one_window(app, monkeypatch)
     step = i18n.tr("srv_web_step_ask", button=i18n.tr("webp_ask_go"), allow=i18n.tr("srv_allow"))
     assert step in [lbl.text() for lbl in d.findChildren(QLabel)]
     assert d.none.isVisibleTo(d) and not _rows(d)
+    assert not d.away.isVisibleTo(d), "no WireGuard: no address for away"
     asks.waiting.append(SimpleNamespace(code="482915", who="192.168.1.20",
                                         browser="Firefox on Linux"))
     d._sync()
@@ -473,4 +474,24 @@ def test_a_web_browser_s_window_waits_for_a_server_still_starting(app, monkeypat
     assert d.waiting.isVisibleTo(d) and not d.go_btn.isEnabled()
     d.go_btn.click()
     assert state["turned"] == 0
+    d.close()
+
+
+def test_a_web_browser_away_is_given_the_tunnel_s_own_address(app, monkeypatch):
+    """Through WireGuard a device reaches the server's address in the tunnel
+    alone: that address, while WireGuard runs - never the home one."""
+    keeper = SimpleNamespace(running=lambda: True, server_ip="10.44.7.1", home_port=3675)
+    d, _asks, _state = _web(monkeypatch, wg=keeper)
+    d.go_btn.click()
+    assert d.away.isVisibleTo(d)
+    assert d.away_address.text() == "http://10.44.7.1:3675/web/"
+    d.away_copy.click()
+    assert QApplication.clipboard().text() == "http://10.44.7.1:3675/web/"
+    note = i18n.tr("srv_web_away_note", away=i18n.tr("srv_away_card"))
+    assert note in [lbl.text() for lbl in d.findChildren(QLabel)]
+    d.close()
+    stopped = SimpleNamespace(running=lambda: False, server_ip="10.44.7.1", home_port=3675)
+    d, _asks, _state = _web(monkeypatch, wg=stopped)
+    d.go_btn.click()
+    assert not d.away.isVisibleTo(d) and d.away_address.text() == ""
     d.close()

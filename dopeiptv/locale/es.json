@@ -4444,6 +4444,8 @@
   "srv_web_turn_on": "Activar el reproductor web",
   "srv_web_step_open": "1. En el dispositivo en el que quieres ver, abre esta dirección en su navegador web:",
   "srv_web_qr": "En un móvil, apunta la cámara al código: la dirección se abre sola.",
+  "srv_web_away": "Fuera de casa, con WireGuard activo en el dispositivo:",
+  "srv_web_away_note": "Cada dispositivo necesita su propio perfil de WireGuard: créalo en «{away}» en esta página. La dirección solo funciona mientras WireGuard está activo en el dispositivo.",
   "srv_web_open_here": "Abrir en este ordenador",
   "srv_web_step_ask": "2. Pulsa «{button}» allí. Cuando aparezca aquí el mismo código, pulsa «{allow}».",
   "srv_web_none": "Todavía no lo pide ningún navegador.",
