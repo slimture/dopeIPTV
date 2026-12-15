@@ -3,11 +3,12 @@
 While the window says what plays is another computer's (``set_origin``: a
 paired home server's stream) a pill there names it - its icon, its name, a
 chevron - and a click opens the window's own menu for it (watch only here,
-stop here, stop on the server). It is up with the player's controls:
-always in the docked player, whose bar is always there, and in full screen
+stop here, stop on the server). It is up with the player's controls: in
+the docked player while the pointer moves over the picture and
+``HOVER_MS`` after, as the docked scrubber comes and goes, in full screen
 and a pop-out that hides its bar with their controls, going with them - and
 for ``FIRST_MS`` from the moment a stream's origin is told, so one joined
-in full screen says where it is from. The TIMESHIFT and speed pills sit
+anywhere says where it is from. The TIMESHIFT and speed pills sit
 beside it; stats for nerds, which lie in the same corner, have it to
 themselves while they show.
 
@@ -33,6 +34,9 @@ from ..ui.theme import P, corner_radius, tinted
 #: How long the pill stays up from the moment a stream's origin is told,
 #: whatever the controls do (ms).
 FIRST_MS = 8000
+#: How long the pill stays up in the docked player after the pointer last
+#: moved over the picture (ms) - the player's controls' own fade.
+HOVER_MS = 3000
 #: The picture's own ground, for the ink that must read on the pill there.
 _GLASS = "#141418"
 
@@ -260,6 +264,10 @@ class OriginPillMixin:
         self._origin_first.setSingleShot(True)
         self._origin_first.setInterval(FIRST_MS)
         self._origin_first.timeout.connect(self._origin_sync)
+        self._origin_hover = QTimer(self)
+        self._origin_hover.setSingleShot(True)
+        self._origin_hover.setInterval(HOVER_MS)
+        self._origin_hover.timeout.connect(self._origin_sync)
         self.stats_shown.connect(lambda _on: self._origin_sync())
 
     # -- what the window says ---------------------------------------------------
@@ -331,7 +339,15 @@ class OriginPillMixin:
             return self.fs_controls.isVisible()
         if self._in_popout() and self._popout_autohide:
             return self.bar.isVisible()
-        return True
+        return self._origin_hover.isActive()
+
+    def _origin_reveal(self) -> None:
+        """The pointer moved over the picture: up for HOVER_MS from now
+        where nothing else decides it (the docked player)."""
+        if self._origin is None:
+            return
+        self._origin_hover.start()
+        self._origin_sync()
 
     def _origin_menu_open(self) -> bool:
         menu = getattr(self, "_origin_menu", None)

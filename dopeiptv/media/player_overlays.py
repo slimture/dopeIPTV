@@ -98,6 +98,7 @@ class PlayerOverlaysMixin:
             self._reveal_center()
         self._reveal_sleep_badge()              # nothing without a timer
         self._reveal_skip()                     # nothing outside a marked stretch
+        self._origin_reveal()                   # nothing without another's stream
 
     # -- timeline in the docked bar -------------------------------------------
 

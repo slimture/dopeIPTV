@@ -3,8 +3,9 @@ the card where the picture would be while nothing plays
 (ui/server_activity.py).
 
 The pill is the player's: a sibling of the video like the TIMESHIFT pill,
-up with the controls - always in the docked player, with full screen's and
-an auto-hiding pop-out's bar - and for its first moments whatever they do;
+up with the controls - in the docked player while the pointer moves over the
+picture and a moment after, with full screen's and an auto-hiding pop-out's
+bar - and for its first moments whatever they do;
 never for another stream than the one it was told of, never with stats for
 nerds in the same corner; the TIMESHIFT and speed pills beside it; a click
 opens the window's menu; one line in the picture's middle while the window
@@ -167,7 +168,19 @@ assert b.isHidden()
 p.set_origin("Home", tip="Streaming from Home · C2", icon=icon, menu=fill)
 assert not p._origin_first.isActive() and b.isHidden()
 p.set_fullscreen_ui(False)
+# Docked: up while the pointer moves over the picture and a moment after,
+# as the scrubber - never there all the time.
+p._origin_hover.stop()
+p._origin_sync()
+assert b.isHidden(), "past its first moments with no move over the picture"
+p._pointer_over_picture()
 assert b.isVisible() and (b.x(), b.y()) == corner()
+assert p._origin_hover.isActive() and p._origin_hover.interval() == origin_pill.HOVER_MS
+p._origin_hover.stop()
+p._origin_sync()
+assert b.isHidden(), "gone again once the pointer rests"
+p._pointer_over_picture()
+assert b.isVisible()
 
 # A click opens the window's menu, filled as it opens; the pill stays up
 # while it is open.
@@ -176,9 +189,15 @@ pump()
 menu = p._origin_menu
 assert filled == [menu] and [a.text() for a in menu.actions()] == ["Watch only here", "Stop here"]
 assert menu.isVisible() and p._origin_menu_open()
+p._origin_hover.stop()
+p._origin_sync()
+assert b.isVisible(), "up while its menu is open, the pointer resting or not"
 menu.close()
 pump()
-assert not p._origin_menu_open() and b.isVisible()
+p._origin_sync()
+assert not p._origin_menu_open() and b.isHidden()
+p._pointer_over_picture()
+assert b.isVisible()
 # With no menu it only says where the stream is from: no chevron, no click.
 with_menu = b.width()
 p.set_origin("Home", tip="Streaming from Home · C2", icon=icon, menu=None)
@@ -197,6 +216,7 @@ p._origin_first.stop()            # past its first moments
 host = QWidget()
 host.resize(900, 560)
 p.start_mirror(host)
+p._pointer_over_picture()
 assert b.parent() is host and wait.parent() is host and not b.isHidden()
 p.set_popout_autohide(True)
 p._hide_popout_bar()
@@ -204,6 +224,7 @@ assert p.bar.isHidden() and b.isHidden()
 p.reveal_pop_overlays()
 assert not p.bar.isHidden() and not b.isHidden()
 p.stop_mirror()
+p._pointer_over_picture()
 assert b.parent() is p and wait.parent() is p and not b.isHidden()
 pump()
 assert (b.x(), b.y()) == corner()
