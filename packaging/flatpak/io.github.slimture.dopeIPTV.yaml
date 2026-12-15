@@ -17,6 +17,9 @@ app-id: io.github.slimture.dopeIPTV
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
+# Go, for dopeiptv-wg below - at build time only; nothing of it is in the app.
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
 command: dopeiptv
 
 # What the sandbox lets the app do - each line with what needs it, and
@@ -150,6 +153,161 @@ modules:
         # 1.21.3 shipped before) when it was pinned.
         url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz
         sha256: fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
+
+  # --- dopeiptv-wg: wireguard-go in user space for WireGuard in the server
+  #     (packaging/wireguard/, docs/design/remote-access.md 8.1), built from
+  #     source as release.yml's wireguard job builds it for the other
+  #     packages: pure Go, GOTOOLCHAIN=local (go.mod's line never fetches
+  #     another), -mod=readonly. Its modules are the ones go.sum names, as
+  #     sources laid out as a module proxy of their own that GOPROXY points
+  #     at - tools/flatpak_go_sources.py writes those lines from go.sum and
+  #     checks each file against it, flatpak-builder checks each against
+  #     its sha256 and Go against go.sum again as it builds; no checksum
+  #     server is asked (GOSUMDB off: go.sum names every module). The app
+  #     finds it in /app/bin (core/wireguard.program). ---
+  - name: dopeiptv-wg
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin
+      env:
+        GOTOOLCHAIN: local
+        GOFLAGS: -mod=readonly -modcacherw -trimpath -buildvcs=false
+        GOSUMDB: 'off'
+        CGO_ENABLED: '0'
+    build-commands:
+      - GOPROXY="file://${PWD}/goproxy" GOPATH="${PWD}/.go" GOCACHE="${PWD}/.gocache"
+        go build -ldflags "-s -w -buildid=" -o "${FLATPAK_DEST}/bin/dopeiptv-wg" .
+    sources:
+      - type: dir
+        path: ../wireguard
+      # go-sources begin
+      - type: file
+        url: https://proxy.golang.org/github.com/google/btree/@v/v1.1.3.mod
+        sha256: 671a2227c5628cbb94ce027ab4232858c4f0dd0cbb98aaa83d7a265d7ec194d7
+        dest: goproxy/github.com/google/btree/@v
+        dest-filename: v1.1.3.mod
+      - type: file
+        url: https://proxy.golang.org/github.com/google/btree/@v/v1.1.3.zip
+        sha256: 11b736bc8252b52fecdf346d3707ccf3a2b6d458ba21b4f843616fc12eeb30b2
+        dest: goproxy/github.com/google/btree/@v
+        dest-filename: v1.1.3.zip
+      - type: inline
+        contents: '{"Version":"v1.1.3"}'
+        dest: goproxy/github.com/google/btree/@v
+        dest-filename: v1.1.3.info
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.60.0.mod
+        sha256: 25c02ae7b3768133bc5e104ad669c3413f6b0362bd659925ec2586361a1e947f
+        dest: goproxy/golang.org/x/crypto/@v
+        dest-filename: v0.60.0.mod
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.60.0.zip
+        sha256: 9e6c799df7d9d95a47ca1773ba0d141ca6068059c9169bc79c18fe0e5b5e27a1
+        dest: goproxy/golang.org/x/crypto/@v
+        dest-filename: v0.60.0.zip
+      - type: inline
+        contents: '{"Version":"v0.60.0"}'
+        dest: goproxy/golang.org/x/crypto/@v
+        dest-filename: v0.60.0.info
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/exp/@v/v0.0.0-20250711185948-6ae5c78190dc.mod
+        sha256: 6c744305a5aaff56b64f371454dd10b5f3c8987cddc7d1df162af8e95ff90f3d
+        dest: goproxy/golang.org/x/exp/@v
+        dest-filename: v0.0.0-20250711185948-6ae5c78190dc.mod
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/exp/@v/v0.0.0-20250711185948-6ae5c78190dc.zip
+        sha256: 01d8fecd44e904b86e66c78cf6b403b27312513c0534455ee7b9c86600d9b7aa
+        dest: goproxy/golang.org/x/exp/@v
+        dest-filename: v0.0.0-20250711185948-6ae5c78190dc.zip
+      - type: inline
+        contents: '{"Version":"v0.0.0-20250711185948-6ae5c78190dc"}'
+        dest: goproxy/golang.org/x/exp/@v
+        dest-filename: v0.0.0-20250711185948-6ae5c78190dc.info
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/net/@v/v0.63.0.mod
+        sha256: e1b8a8430820a5fec0f88a7c6894f12b13d97db28e0b7f29d03d6687bffc737a
+        dest: goproxy/golang.org/x/net/@v
+        dest-filename: v0.63.0.mod
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/net/@v/v0.63.0.zip
+        sha256: e155ed7fbcd5c8b799daca68c0a7bdf31eb793bda052eda207d1faf25863fffc
+        dest: goproxy/golang.org/x/net/@v
+        dest-filename: v0.63.0.zip
+      - type: inline
+        contents: '{"Version":"v0.63.0"}'
+        dest: goproxy/golang.org/x/net/@v
+        dest-filename: v0.63.0.info
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.mod
+        sha256: 9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831
+        dest: goproxy/golang.org/x/sys/@v
+        dest-filename: v0.50.0.mod
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.zip
+        sha256: b115e8a144a7c9d1df3ffb8af20b283e162844b5b624a97ee342955cca69b9e6
+        dest: goproxy/golang.org/x/sys/@v
+        dest-filename: v0.50.0.zip
+      - type: inline
+        contents: '{"Version":"v0.50.0"}'
+        dest: goproxy/golang.org/x/sys/@v
+        dest-filename: v0.50.0.info
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/time/@v/v0.16.0.mod
+        sha256: da66f925904a97b705fe18dde79496d718dca9af2a755bd31da151a9b1a0eaaa
+        dest: goproxy/golang.org/x/time/@v
+        dest-filename: v0.16.0.mod
+      - type: file
+        url: https://proxy.golang.org/golang.org/x/time/@v/v0.16.0.zip
+        sha256: ac27777be8088859ba3b1bea3648064dc95ff8bac3023b1b059d1ab126dc729e
+        dest: goproxy/golang.org/x/time/@v
+        dest-filename: v0.16.0.zip
+      - type: inline
+        contents: '{"Version":"v0.16.0"}'
+        dest: goproxy/golang.org/x/time/@v
+        dest-filename: v0.16.0.info
+      - type: file
+        url: https://proxy.golang.org/golang.zx2c4.com/wintun/@v/v0.0.0-20230126152724-0fa3db229ce2.mod
+        sha256: 261a59cf47651c915030e1669fc1b86879c473fc5abe7222a36f637df93da00f
+        dest: goproxy/golang.zx2c4.com/wintun/@v
+        dest-filename: v0.0.0-20230126152724-0fa3db229ce2.mod
+      - type: file
+        url: https://proxy.golang.org/golang.zx2c4.com/wintun/@v/v0.0.0-20230126152724-0fa3db229ce2.zip
+        sha256: 06599222daa6af8547045c446cefa9a2bab19d57bde1fc6436114308d79a2b4b
+        dest: goproxy/golang.zx2c4.com/wintun/@v
+        dest-filename: v0.0.0-20230126152724-0fa3db229ce2.zip
+      - type: inline
+        contents: '{"Version":"v0.0.0-20230126152724-0fa3db229ce2"}'
+        dest: goproxy/golang.zx2c4.com/wintun/@v
+        dest-filename: v0.0.0-20230126152724-0fa3db229ce2.info
+      - type: file
+        url: https://proxy.golang.org/golang.zx2c4.com/wireguard/@v/v0.0.0-20261024220952-b3bc704ef0ee.mod
+        sha256: 87e5574c17f1c8d3badd9195d933237c289c07b5813f4e60ceae36c7b270e288
+        dest: goproxy/golang.zx2c4.com/wireguard/@v
+        dest-filename: v0.0.0-20261024220952-b3bc704ef0ee.mod
+      - type: file
+        url: https://proxy.golang.org/golang.zx2c4.com/wireguard/@v/v0.0.0-20261024220952-b3bc704ef0ee.zip
+        sha256: e370e340c37f7b35d35f56d06c8a489613f2b02bf52146bbda6a55336c8b05f6
+        dest: goproxy/golang.zx2c4.com/wireguard/@v
+        dest-filename: v0.0.0-20261024220952-b3bc704ef0ee.zip
+      - type: inline
+        contents: '{"Version":"v0.0.0-20261024220952-b3bc704ef0ee"}'
+        dest: goproxy/golang.zx2c4.com/wireguard/@v
+        dest-filename: v0.0.0-20261024220952-b3bc704ef0ee.info
+      - type: file
+        url: https://proxy.golang.org/gvisor.dev/gvisor/@v/v0.0.0-20261008000517-3b87f090dbda.mod
+        sha256: 7a678398b7c88e50b6d6c33253f28e804d6788471f206ece53e3a2d12c32dd7e
+        dest: goproxy/gvisor.dev/gvisor/@v
+        dest-filename: v0.0.0-20261008000517-3b87f090dbda.mod
+      - type: file
+        url: https://proxy.golang.org/gvisor.dev/gvisor/@v/v0.0.0-20261008000517-3b87f090dbda.zip
+        sha256: 95f02328a5ee7f20f996c2cd41c76777d6ac68aa1d84379d988cdfd33ea8f885
+        dest: goproxy/gvisor.dev/gvisor/@v
+        dest-filename: v0.0.0-20261008000517-3b87f090dbda.zip
+      - type: inline
+        contents: '{"Version":"v0.0.0-20261008000517-3b87f090dbda"}'
+        dest: goproxy/gvisor.dev/gvisor/@v
+        dest-filename: v0.0.0-20261008000517-3b87f090dbda.info
+      # go-sources end
 
   # --- the dopeIPTV app + its Python deps, all from vendored wheels ---
   - name: dopeiptv

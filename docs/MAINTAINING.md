@@ -402,7 +402,10 @@ Nothing a build runs or ships is "whatever is newest that day":
   six cross-compiled programs the package jobs put beside ffmpeg.
   *To take newer modules:* `go get` them on a Go of the series the job
   installs and commit `go.mod` and `go.sum` (gVisor after 2026-10-08 needs
-  Go 1.27, so it waits for Ubuntu's `golang-1.27-go`).
+  Go 1.27, so it waits for Ubuntu's `golang-1.27-go`) - and run
+  `python3 tools/flatpak_go_sources.py --write`, which writes the Flatpak's
+  sources for them (`tests/test_flatpak_manifest.py` fails until it has).
+  The Flatpak builds it too, with Flathub's Go extension for its runtime.
 - **The Linux packages' mpv and FFmpeg** are built in the release job by
   `packaging/linux-media/build.sh`, from source every time (never a cache):
   FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,

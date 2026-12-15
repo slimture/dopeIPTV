@@ -88,8 +88,13 @@ class WgError(Exception):
     """The program could not be had, or said no: *why* in its own words."""
 
 
+#: Where the Flatpak puts it (packaging/flatpak's dopeiptv-wg module).
+FLATPAK_PROGRAM = "/app/bin/" + NAME
+
+
 def program() -> str | None:
-    """``dopeiptv-wg``: a packaged build's own, else the one ``DOPEIPTV_WG``
+    """``dopeiptv-wg``: a packaged build's own - beside a frozen build's
+    files, or the Flatpak's in /app/bin -, else the one ``DOPEIPTV_WG``
     names; None for none (WireGuard is then not offered)."""
     exe = NAME + (".exe" if sys.platform == "win32" else "")
     if getattr(sys, "frozen", False):
@@ -97,6 +102,9 @@ def program() -> str | None:
         for cand in (os.path.join(base, exe), os.path.join(os.path.dirname(sys.executable), exe)):
             if os.path.isfile(cand) and os.access(cand, os.X_OK):
                 return cand
+    if (os.environ.get("FLATPAK_ID") and os.path.isfile(FLATPAK_PROGRAM)
+            and os.access(FLATPAK_PROGRAM, os.X_OK)):
+        return FLATPAK_PROGRAM
     named = os.environ.get(ENV, "")
     if named and os.path.isabs(named) and os.path.isfile(named) and os.access(named, os.X_OK):
         return named

@@ -2358,6 +2358,13 @@ jobs:
               *) echo "::error::the Flatpak does not call itself official: ${got}"; exit 1 ;;
             esac
           fi
+          # 2b) WireGuard in the server: dopeiptv-wg built from source into
+          #     /app/bin (the manifest's dopeiptv-wg module), found by the app.
+          if ! flatpak run --command=python3 "$APP" -c \
+              'import sys; from dopeiptv.core import wireguard as w; sys.exit(0 if w.program() == w.FLATPAK_PROGRAM else 1)'; then
+            echo "::error::the Flatpak's app does not find dopeiptv-wg in /app/bin"
+            exit 1
+          fi
           # 3) The app started as a user starts it, its window on a virtual
           #    screen: it must reach Qt and still run 15 s later, with no
           #    library or module missing on the way.

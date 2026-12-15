@@ -1273,7 +1273,12 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   libraries have, is still to come. Beside ffmpeg in each package, it is -
   like ffmpeg - outside the build manifest, which lists the package's own
   files: the release's signed checksums and, on macOS, the app's signature
-  cover it. Not in the Flatpak yet.
+  cover it. The Flatpak builds it from the same source in its own build,
+  without the network: Flathub's Go extension for its runtime, and the
+  modules go.sum names as sources whose sha256 the manifest pins - each
+  checked against go.sum by tools/flatpak_go_sources.py as the lines are
+  written, and by Go again as it builds (no checksum server asked: go.sum
+  names them all).
 
 ### The tuner without its token, when the person lets a device in
 

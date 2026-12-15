@@ -522,8 +522,11 @@ later; 3675 inside a tunnel.
   (the specs' `_find_wireguard`, `DOPEIPTV_WG_BIN`), the .deb and so the
   Docker image too. Like ffmpeg it is outside the build manifest, which
   lists the package's own files: the release's signed checksums and, on
-  macOS, the app's signature cover it. Not in the Flatpak yet (its build
-  has no Go).
+  macOS, the app's signature cover it. The Flatpak builds it from the
+  same source in its own build, without the network: Flathub's Go
+  extension, and the modules go.sum names as sources laid out as a module
+  proxy of their own (the manifest's `dopeiptv-wg` module,
+  tools/flatpak_go_sources.py); the app finds it in /app/bin.
 - The router asked to let the UDP port in while WireGuard runs
   (port_map's *protocol*, services/wg_keeper.py's `_router_apply`, kept in
   `nerd_server_wg_router_kept`); 3675 inside the tunnel through a door of

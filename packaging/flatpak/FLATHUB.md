@@ -75,6 +75,23 @@ pip download --only-binary=:all: --python-version 3.14 --implementation cp \
 # `- type: file` entries.
 ```
 
+## dopeiptv-wg's Go modules (when `packaging/wireguard/go.sum` changes)
+
+`dopeiptv-wg` (WireGuard in the server) is built in its own module with
+Flathub's Go extension (`org.freedesktop.Sdk.Extension.golang`, at build
+time only). Its Go modules are sources like the wheels: each `.mod` and
+`.zip` go.sum names, from Go's module proxy with its sha256, laid out as a
+proxy of its own that `GOPROXY=file://` points at. They are written - and
+each checked against go.sum's hash first - by
+
+```bash
+python3 tools/flatpak_go_sources.py --write
+```
+
+which replaces the lines between `# go-sources begin` and `# go-sources end`.
+`tests/test_flatpak_manifest.py` fails while they name other modules than
+go.sum does.
+
 `cryptography` (the server's API makes its key and certificate with it)
 comes as its `cp311-abi3-manylinux_2_28_x86_64` wheel, with `cffi`'s
 `cp314-cp314-manylinux2014_x86_64` one and `pycparser`'s `py3-none-any`;

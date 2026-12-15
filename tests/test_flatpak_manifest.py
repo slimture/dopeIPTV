@@ -164,3 +164,92 @@ def test_the_wheels_are_the_release_lock_s_and_carry_the_api_s_cryptography():
         assert wheels.get(name) == lock.get(name), name
     assert re.search(r"/cryptography-[\d.]+-cp311-abi3-manylinux_2_28_x86_64\.whl\n\s+sha256: "
                      r"[0-9a-f]{64}\n", text)
+
+
+# -- dopeiptv-wg (WireGuard in the server), built from source ------------------------------------
+
+def _go_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "flatpak_go_sources", os.path.join(ROOT, "tools", "flatpak_go_sources.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _block(text: str, name: str) -> str:
+    start = text.index(f"\n  - name: {name}\n")
+    end = text.find("\n  - name: ", start + 5)
+    return text[start:end if end > 0 else len(text)]
+
+
+def test_dopeiptv_wg_is_built_from_source_with_go_offline():
+    """The SDK's Go extension, the toolchain it has (go.mod's line never
+    fetches another), go.sum's modules alone, and before the app."""
+    text = _manifest()
+    assert "sdk-extensions:\n  - org.freedesktop.Sdk.Extension.golang\n" in text
+    wg = _block(text, "dopeiptv-wg")
+    assert text.index("\n  - name: dopeiptv-wg\n") < text.index("\n  - name: dopeiptv\n")
+    for want in ("append-path: /usr/lib/sdk/golang/bin", "GOTOOLCHAIN: local",
+                 "-mod=readonly", "GOSUMDB: 'off'", "CGO_ENABLED: '0'",
+                 'GOPROXY="file://${PWD}/goproxy"', "path: ../wireguard",
+                 '-o "${FLATPAK_DEST}/bin/dopeiptv-wg"'):
+        assert want in wg, want
+    # Nothing in it reaches the network: every source is go.sum's or ours.
+    assert "GOPROXY=https" not in wg and "GOFLAGS=-mod=mod" not in wg
+
+
+def test_the_go_sources_are_exactly_what_go_sum_names():
+    """tools/flatpak_go_sources.py's lines: for each module go.sum names its
+    .mod and .zip from Go's proxy with a sha256, and its .info, laid out as
+    a proxy's own paths - no module more, none left out."""
+    tool = _go_tool()
+    with open(tool.GO_SUM, encoding="utf-8") as fh:
+        sums = tool.read_sum(fh.read())
+    text = _manifest()
+    part = text[text.index(tool.BEGIN):text.index(tool.END)]
+    files = re.findall(r"- type: file\n\s+url: (\S+)\n\s+sha256: ([0-9a-f]{64})\n"
+                       r"\s+dest: (\S+)\n\s+dest-filename: (\S+)\n", part)
+    infos = re.findall(r"- type: inline\n\s+contents: '\{\"Version\":\"([^\"]+)\"\}'\n"
+                       r"\s+dest: (\S+)\n\s+dest-filename: (\S+)\n", part)
+    want = set()
+    for (module, version), hashes in sums.items():
+        base = f"{tool.DEST}/{tool.escape(module)}/@v"
+        for kind in hashes:
+            want.add((f"{tool.PROXY}/{tool.escape(module)}/@v/{tool.escape(version)}.{kind}",
+                      base, f"{tool.escape(version)}.{kind}"))
+        assert (version, base, f"{tool.escape(version)}.info") in infos, module
+    assert {(url, dest, name) for url, _sha, dest, name in files} == want
+    assert len(files) == len(want) and len(infos) == len(sums)
+
+
+def test_the_tool_hashes_a_module_as_go_does():
+    """Go's dirhash h1 - what go.sum holds - of golang.org/x/time v0.16.0's
+    go.mod as the proxy serves it."""
+    tool = _go_tool()
+    mod = b"module golang.org/x/time\n\ngo 1.26.0\n"
+    assert tool.h1([("go.mod", mod)]) == "h1:rVKOqvZeKvrDKTQiAHJ7wmwP0RzleSphoEA9RcdLA0s="
+    with open(tool.GO_SUM, encoding="utf-8") as fh:
+        assert "golang.org/x/time v0.16.0/go.mod h1:rVKOqvZeKvrDKTQiAHJ7wmwP0RzleSphoEA9RcdLA0s=" in fh.read()
+    assert tool.escape("github.com/BurntSushi/toml") == "github.com/!burnt!sushi/toml"
+    assert tool.put(f"a\n      {tool.BEGIN}\nold\n      {tool.END}\nb\n", ["new"]) == \
+        f"a\n      {tool.BEGIN}\nnew\n      {tool.END}\nb\n"
+
+
+def test_the_app_finds_the_flatpaks_program(tmp_path, monkeypatch):
+    from dopeiptv.core import wireguard as wg
+    prog = tmp_path / "dopeiptv-wg"
+    prog.write_text("#!/bin/sh\n")
+    prog.chmod(0o755)
+    monkeypatch.setattr(wg, "FLATPAK_PROGRAM", str(prog))
+    monkeypatch.delenv(wg.ENV, raising=False)
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    assert wg.program() is None, "only in the Flatpak"
+    monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
+    assert wg.program() == str(prog)
+    prog.chmod(0o644)
+    assert wg.program() is None, "one that does not run is none"
+    flow = open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8").read()
+    job = flow[flow.index("\n  flatpak:\n"):]
+    assert "w.program() == w.FLATPAK_PROGRAM" in job
