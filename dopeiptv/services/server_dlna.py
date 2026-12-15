@@ -25,7 +25,19 @@ files over HTTP with one Range. No eventing (SUBSCRIBE: 501). SSDP on UDP
 1900, IPv4 (``Dlna._datagram``): an M-SEARCH answered only to a device let
 in (``read_search``, within DATAGRAM_MAX); NOTIFY alive and byebye only to
 those - the group on this computer's own home interfaces while every home
-device is let in, else each address listed, by unicast. No Qt.
+device is let in, else each address listed, by unicast.
+
+Pictures: a film's, a video's, a series' and an episode's the one the
+library found beside it (an episode without one its series'), a song's
+its folder's or the one inside it, an album its first song's - never one
+looked up online -, each named twice as ``upnp:albumArtURI``, DLNA's
+``JPEG_TN`` and ``JPEG_SM`` (``ART_SIDES``: 160 and 480 pixels a side at
+most), at ``/dlna/art/<size>/<id>.jpg`` by the library's own id
+(``_ART``) behind the same door as the files; made once from the library's
+JPEG (server_library.poster_bytes, server_music.cover_bytes - only inside
+its folder, never through a link) and kept in memory (``ART_KEPT``,
+``ART_BYTES``); a song found to have none no longer named. No Qt but
+QtGui's QImage where a picture is made smaller (server_lineup.to_picture).
 """
 from __future__ import annotations
 
@@ -38,6 +50,7 @@ import threading
 import time
 import uuid
 import zlib
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -73,8 +86,19 @@ DEVICE = "urn:schemas-upnp-org:device:MediaServer:1"
 CDS = "urn:schemas-upnp-org:service:ContentDirectory:1"
 CMS = "urn:schemas-upnp-org:service:ConnectionManager:1"
 FLAGS = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+#: A picture's sizes as DLNA's profiles: JPEG_TN at most 160 pixels a side,
+#: JPEG_SM within 640 x 480 - 480 a side, so a poster on end fits it too.
+ART_SIDES = {"tn": 160, "sm": 480}
+ART_PROFILES = {"tn": "JPEG_TN", "sm": "JPEG_SM"}
+#: A picture as sent: made smaller here (CI=1), no seeking, interactive or
+#: background (DLNA 1.5).
+ART_FLAGS = "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=00f00000000000000000000000000000"
+#: Pictures (and "none"s) kept in memory, and their bytes all together.
+ART_KEPT = 1000
+ART_BYTES = 16 * 1024 * 1024
 SERVER = f"dopeIPTV/{__version__} UPnP/1.0 DLNADOC/1.50"
 _MEDIA = re.compile(r"^/dlna/media/((?:l|t)_[0-9a-f]{20})(\.[a-z0-9]{1,5})?$")
+_ART = re.compile(r"^/dlna/art/(tn|sm)/((?:l|t|s)_[0-9a-f]{20})\.jpg$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f" + chr(0xD800) + "-" + chr(0xDFFF)
                       + chr(0xFFFE) + chr(0xFFFF) + "]")
@@ -118,6 +142,8 @@ class Entry:
     artist: str = ""
     album: str = ""
     track: int = 0
+    #: The id of the picture shown beside it (``_ART``), "" for none.
+    art: str = ""
 
 
 def mime_of(it: Any) -> str:
@@ -151,12 +177,14 @@ class Tree:
                 self._item(it, f"{it.fid}.{part}", it.title, _MOVIE if part == "films" else _VIDEO)
                 hold(it.fid, part, it.iid)
         for s in snap.series.values():
+            show_art = s.sid if s.picture else ""
             self.nodes[s.sid] = Entry(s.sid, f"{s.fid}.series", s.title, _FOLDER,
-                                      kids=[e.iid for e in s.episodes])
+                                      kids=[e.iid for e in s.episodes], art=show_art)
             for e in s.episodes:
                 tag = f"S{e.season} E{e.episode}"
-                self._item(e, s.sid, e.title if e.title.startswith(tag) else f"{tag} · {e.title}",
-                           _VIDEO)
+                ep = self._item(e, s.sid, e.title if e.title.startswith(tag)
+                                else f"{tag} · {e.title}", _VIDEO)
+                ep.art = ep.art or show_art
             hold(s.fid, "series", s.sid)
         self._music(snap, hold)
         for f in snap.folders:
@@ -170,15 +198,33 @@ class Tree:
             self.nodes["0"].kids.append(f.fid)
 
     def _item(self, it: Any, parent: str, title: str, cls: str) -> Entry:
-        e = Entry(it.iid, parent, title, cls, item=it, mime=mime_of(it))
+        # A song's cover may be inside it: named until it is found to have none.
+        art = it.iid if it.picture or it.kind == "song" else ""
+        e = Entry(it.iid, parent, title, cls, item=it, mime=mime_of(it), art=art)
         self.nodes[it.iid] = e
         return e
+
+    def art_source(self, aid: str) -> str | None:
+        """What picture *aid* is made from - the picture file's path (a
+        song's own path with it: its cover may be inside it) -, None for
+        none. Only ever a key in memory, never told."""
+        if aid.startswith("s_"):
+            show = self.snap.series.get(aid)
+            return show.picture if show is not None and show.picture else None
+        entry = self.nodes.get(aid)
+        it = entry.item if entry is not None else None
+        if it is None:
+            return None
+        if it.kind == "song":
+            return f"{it.path}\0{it.picture}"
+        return str(it.picture) or None
 
     def _music(self, snap: Any, hold: Callable[[str, str, str], None]) -> None:
         index = getattr(snap, "music", None)
         if index is None:
             return
         rows = index.rows.get("tracks") or {}
+        albums: list[str] = []
         songs = sorted((it for it in index.files.values() if it.iid in rows),
                        key=lambda it: (str(rows[it.iid].get("album") or "").lower(),
                                        int(rows[it.iid].get("disc") or 0),
@@ -192,6 +238,7 @@ class Tree:
                 if parent not in self.nodes:
                     self.nodes[parent] = Entry(parent, f"{it.fid}.music", album, _FOLDER)
                     hold(it.fid, "music", parent)
+                    albums.append(parent)
                 self.nodes[parent].kids.append(it.iid)
             else:
                 hold(it.fid, "music", it.iid)
@@ -199,15 +246,31 @@ class Tree:
             e.duration = num.whole(row.get("duration"), 0, lo=0, hi=10 ** 7)
             e.artist, e.album = str(row.get("artist") or ""), album
             e.track = num.whole(row.get("track"), 0, lo=0, hi=10 ** 5)
+        for oid in albums:
+            first = self.nodes[oid].kids[:1]
+            self.nodes[oid].art = self.nodes[first[0]].art if first else ""
 
 
-def didl(entries: list[Entry], base: str) -> str:
+def art_uris(aid: str, base: str) -> str:
+    """Picture *aid* as a TV reads it: one ``upnp:albumArtURI`` per size,
+    the thumbnail (JPEG_TN) first."""
+    return "".join(f'<upnp:albumArtURI dlna:profileID="{ART_PROFILES[size]}">'
+                   f"{_x(f'{base}/dlna/art/{size}/{aid}.jpg')}</upnp:albumArtURI>"
+                   for size in ART_SIDES)
+
+
+def didl(entries: list[Entry], base: str, art_ok: Callable[[str], bool] | None = None) -> str:
+    """*entries* as DIDL-Lite; a picture named where *art_ok* (none known
+    to be missing) lets it."""
     out = ['<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
            'xmlns:dc="http://purl.org/dc/elements/1.1/" '
-           'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">']
+           'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+           'xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">']
     for e in entries:
         ids = f"id={quoteattr(e.oid)} parentID={quoteattr(e.parent)} restricted=\"1\""
         head = f"<dc:title>{_x(e.title)}</dc:title><upnp:class>{e.cls}</upnp:class>"
+        if e.art and (art_ok is None or art_ok(e.art)):
+            head += art_uris(e.art, base)
         if e.item is None:
             out.append(f'<container {ids} searchable="0" childCount="{len(e.kids)}">{head}'
                        "</container>")
@@ -232,7 +295,8 @@ def didl(entries: list[Entry], base: str) -> str:
     return "".join(out)
 
 
-def browse(tree: Tree, args: dict[str, str], base: str) -> tuple[int, dict[str, str]]:
+def browse(tree: Tree, args: dict[str, str], base: str,
+           art_ok: Callable[[str], bool] | None = None) -> tuple[int, dict[str, str]]:
     """A Browse: (0, its answer's values) or (a UPnP error code, {})."""
     node = tree.nodes.get(args.get("ObjectID", ""))
     if node is None:
@@ -250,7 +314,7 @@ def browse(tree: Tree, args: dict[str, str], base: str) -> tuple[int, dict[str, 
         total = len(node.kids)
     else:
         return 402, {}
-    return 0, {"Result": didl(shown, base), "NumberReturned": str(len(shown)),
+    return 0, {"Result": didl(shown, base, art_ok), "NumberReturned": str(len(shown)),
                "TotalMatches": str(total), "UpdateID": str(tree.update_id)}
 
 
@@ -408,6 +472,9 @@ class Dlna:
         self._said_none = False
         self._joined: set[str] = set()
         self.port = SSDP_PORT
+        self._art: OrderedDict[tuple[str, str, str], bytes] = OrderedDict()
+        self._art_bytes = 0
+        self._art_lock = threading.Lock()
 
     @property
     def on(self) -> bool:
@@ -461,6 +528,8 @@ class Dlna:
             self._control(h, CDS if path.endswith("cds") else CMS)
         elif _MEDIA.match(path) and reading:
             self._media(h, method, _MEDIA.match(path).group(1), who)  # type: ignore[union-attr]
+        elif (art := _ART.match(path)) and reading:
+            self._picture(h, method, art.group(2), art.group(1))
         else:
             h._text(404, "not found")
 
@@ -481,7 +550,8 @@ class Dlna:
             tree = self.tree()
             code = 0
             if action == "Browse":
-                code, values = browse(tree, args, h._base())
+                code, values = browse(tree, args, h._base(),
+                                      lambda aid: not self.art_none(tree, aid))
             elif action == "GetSystemUpdateID":
                 values = {"Id": str(tree.update_id)}
             else:
@@ -492,7 +562,9 @@ class Dlna:
         elif service == CMS and action == "GetProtocolInfo":
             from .server_rec import TYPES
             kinds = sorted(set(TYPES.values()) | {"audio/mpeg", "audio/flac", "audio/mp4", "audio/ogg"})
-            values = {"Source": ",".join(f"http-get:*:{k}:*" for k in kinds), "Sink": ""}
+            pictures = [f"http-get:*:image/jpeg:DLNA.ORG_PN={p}" for p in ART_PROFILES.values()]
+            values = {"Source": ",".join([f"http-get:*:{k}:*" for k in kinds] + pictures),
+                      "Sink": ""}
         elif service == CMS and action == "GetCurrentConnectionIDs":
             values = {"ConnectionIDs": "0"}
         elif service == CMS and action == "GetCurrentConnectionInfo":
@@ -536,6 +608,83 @@ class Dlna:
                                                "contentFeatures.dlna.org": FLAGS})
         except ApiError:
             h._text(404, "not found")
+
+    # -- pictures -------------------------------------------------------------------------
+    def _picture(self, h: Any, method: str, aid: str, size: str) -> None:
+        data = self.picture(self.tree(), aid, size)
+        if data is None:
+            h._text(404, "not found")
+            return
+        from .server_xtream_vod import send_picture
+        asked = str(h.headers.get("transferMode.dlna.org") or "").strip()
+        send_picture(h, self.server, data, method, {
+            "transferMode.dlna.org": asked if asked in ("Interactive", "Background") else "Interactive",
+            "contentFeatures.dlna.org": f"DLNA.ORG_PN={ART_PROFILES[size]};{ART_FLAGS}"})
+
+    def picture(self, tree: Tree, aid: str, size: str) -> bytes | None:
+        """Picture *aid* of *tree* at *size* (``ART_SIDES``) as a JPEG, made
+        once and kept; None when it has none."""
+        src = tree.art_source(aid)
+        if src is None or size not in ART_SIDES:
+            return None
+        key = (aid, src, size)
+        with self._art_lock:
+            got = self._art.get(key)
+            if got is not None:
+                self._art.move_to_end(key)
+                return got or None
+        made = self._library_picture(tree, aid)
+        if made:
+            from .server_lineup import to_picture
+            made = to_picture(made, ART_SIDES[size], "JPEG")
+        with self._art_lock:
+            for kept in ((size,) if made else tuple(ART_SIDES)):
+                self._keep((aid, src, kept), made or b"")
+        return made or None
+
+    def art_none(self, tree: Tree, aid: str) -> bool:
+        """Whether picture *aid* was looked for and there is none (a song
+        without a cover): no longer named in a Browse."""
+        src = tree.art_source(aid)
+        with self._art_lock:
+            return src is None or self._art.get((aid, src, "tn")) == b""
+
+    def _keep(self, key: tuple[str, str, str], data: bytes) -> None:
+        """(under _art_lock) *data* kept, the oldest let go past ART_KEPT
+        pictures or ART_BYTES bytes."""
+        old = self._art.pop(key, None)
+        self._art_bytes -= len(old) if old is not None else 0
+        self._art[key] = data
+        self._art_bytes += len(data)
+        while self._art and (len(self._art) > ART_KEPT or self._art_bytes > ART_BYTES):
+            _key, gone = self._art.popitem(last=False)
+            self._art_bytes -= len(gone)
+
+    def _library_picture(self, tree: Tree, aid: str) -> bytes | None:
+        """Picture *aid* as the library makes it (a JPEG, POSTER_SIDE at
+        most): only a file inside its shared folder, never through a link,
+        nothing looked up online."""
+        from ..core.recording import _inside
+        from . import server_library as sl
+        shelf = sl.shelf_of(self.server.api)
+        if shelf is None:
+            return None
+        snap = tree.snap
+        if aid.startswith("s_"):
+            show = snap.series.get(aid)
+            return sl.poster_bytes(shelf, snap.folder(show.fid), show.picture) \
+                if show is not None and show.picture else None
+        entry = tree.nodes.get(aid)
+        it: Any = entry.item if entry is not None else None
+        folder = snap.folder(it.fid) if it is not None else None
+        if it is None or folder is None:
+            return None
+        if it.kind == "song":
+            if not _inside(folder.path, it.path):
+                return None
+            from .server_music import cover_bytes
+            return cover_bytes(self.server.api, shelf, snap, it, online=False)
+        return sl.poster_bytes(shelf, folder, it.picture) if it.picture else None
 
     # -- SSDP ------------------------------------------------------------------------------
     def apply(self) -> None:

@@ -632,9 +632,10 @@ def picture(handler: Any, server: Any, out: Any, login: Any, which: str, n: int,
     send_picture(handler, server, data, method)
 
 
-def send_picture(handler: Any, server: Any, data: bytes, method: str) -> None:
+def send_picture(handler: Any, server: Any, data: bytes, method: str,
+                 extra: dict[str, str] | None = None) -> None:
     """A JPEG to a player, kept a day, with its strong ETag (``304`` and no
-    body when asked again with it)."""
+    body when asked again with it); *extra* headers beside (a DLNA TV's)."""
     from .server_api import SAFE_HEADERS, etag_of, tag_asked
     handler._idle_limit(30.0)
     tag = etag_of(data)
@@ -644,7 +645,7 @@ def send_picture(handler: Any, server: Any, data: bytes, method: str) -> None:
         handler.send_header("Content-Type", "image/jpeg")
         handler.send_header("Content-Length", str(len(data)))
     for k, v in {**SAFE_HEADERS, "Cache-Control": "private, max-age=86400", "ETag": tag,
-                 "X-dopeIPTV-Server": server.mark}.items():
+                 "X-dopeIPTV-Server": server.mark, **(extra or {})}.items():
         handler.send_header(k, v)
     handler.end_headers()
     if method != "HEAD" and not same:

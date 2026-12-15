@@ -1496,6 +1496,22 @@ computer unless the person shared that folder. A DLNA client has no
 profile, so every shared folder is listed to it - the folders not marked
 for kids too; the switch's hint and its question say so.
 
+The pictures a TV shows beside them (`upnp:albumArtURI`) come from the
+same folders and through the same door: `/dlna/art/<size>/<id>.jpg` by
+the library's own id - never a path -, every check above asked first,
+paced with the rest. A film's, a series' or an episode's is the picture
+the library found beside it, read only while it is inside its folder by
+every spelling and without following a link
+(`server_library.poster_bytes`: `_inside`, `O_NOFOLLOW`, at most 16 MiB
+read); a song's is its folder's, or the one inside the song once the song
+itself is still inside its folder and no link (`_library_picture`).
+Nothing is looked up on the internet for a TV
+(`server_music.cover_bytes`' *online* False), whatever the album search
+allows the paired apps. A picture is decoded by the server's one way
+(`server_lineup.to_picture`: its size read from its header first,
+`PIXELS_MAX`) and sent only as the JPEG made of it, 160 or 480 pixels a
+side; kept in memory, `ART_KEPT` pictures and `ART_BYTES` at most.
+
 What it reads from outside is held as the rest: a SOAP body of at most 16
 KiB (`SOAP_MAX`) through `core/safe_xml.py` - no DTD, no entity -, at most
 16 arguments of 1 KiB, numbers through `core/num.py` (out of range: UPnP's

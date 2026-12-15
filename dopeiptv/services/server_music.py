@@ -303,16 +303,18 @@ def favorites(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, method: str, iid: st
         return {"id": iid, "favorite": method == "PUT"}
 
 
-def cover_bytes(api: Any, shelf: sl.Shelf, snap: sl.Snapshot, it: sl.Item) -> bytes | None:
+def cover_bytes(api: Any, shelf: sl.Shelf, snap: sl.Snapshot, it: sl.Item,
+                online: bool = True) -> bytes | None:
     """A song's cover as a JPEG of at most POSTER_SIDE: the picture in its
     shared folder, else its own embedded one, else - where the person lets
-    it - the album's looked up online (services/server_art.py); None."""
+    it and *online* - the album's looked up online (services/server_art.py);
+    None."""
     from . import server_lineup
     data = sl.poster_bytes(shelf, snap.folder(it.fid), it.picture) if it.picture else None
     if data is None:
         tags, raw = audiotags.read_tags(it.path, want_cover=True)
         data = server_lineup.to_picture(raw, sl.POSTER_SIDE, "JPEG") if raw else None
-        if not data:
+        if not data and online:
             data = shelf.art.album(api, it.path, tags, sl.POSTER_SIDE)
     return data or None
 
