@@ -49,7 +49,7 @@ from typing import Any
 
 from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
 
-from ..core import connections, multicast
+from ..core import connections
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.restream import channel_key
@@ -1201,6 +1201,7 @@ class _ServerMixin:
         srv = self._home
         if srv is None or not connections.is_network(url):
             return None
+        from ..core import multicast
         if multicast.group_of(url) is not None:
             # The player joins the group itself, as it always has: no
             # account connection to share or make room for, and the

@@ -36,7 +36,6 @@ from PyQt6.QtCore import QTimer
 
 from ..core import local_listing as local_order
 from ..core import local_watch as lw
-from ..core import net_shares
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
@@ -50,6 +49,7 @@ POLL_TICK_MS = 30_000
 
 def _remote_drives() -> list[str]:
     """Windows: the drive letters mapped to network shares."""
+    from ..core import net_shares
     return net_shares.remote_drives()
 
 

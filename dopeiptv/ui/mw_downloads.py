@@ -162,6 +162,31 @@ def _resolve_with(sources: dict, clients: dict, job: dl.Job) -> tuple[str, dict 
     return str(url or ""), src
 
 
+class _ServerLibrary:
+    """core/server_download.Library made the first time a job of the paired
+    server's library asks for it - its pairing code stays off the start."""
+
+    def __init__(self, paired_now: Any) -> None:
+        self._paired_now = paired_now
+        self._made: Any = None
+
+    def _library(self) -> Any:
+        if self._made is None:
+            from ..core.server_download import Library
+            from ..core.workers import checked_picture
+            self._made = Library(self._paired_now, checked_picture)
+        return self._made
+
+    def open(self, job: Any, range_header: str) -> Any:
+        return self._library().open(job, range_header)
+
+    def about(self, job: Any) -> dict:
+        return self._library().about(job)
+
+    def picture(self, job: Any, which: str) -> bytes | None:
+        return self._library().picture(job, which)
+
+
 class _DownloadsMixin:
     """MainWindow mixin: downloads."""
 
@@ -194,12 +219,10 @@ class _DownloadsMixin:
         self._dl_done_ids = set()
         self._dl_sources: dict = {}
         self._dl_clients: dict = {}
-        from ..core.server_download import Library
-        from ..core.workers import checked_picture
         self._dl_paired: Any = None
         self.downloads = dl.Downloads(self.settings, resolve=self._dl_resolve,
                                       picture=self._dl_picture,
-                                      server=Library(lambda: self._dl_paired, checked_picture))
+                                      server=_ServerLibrary(lambda: self._dl_paired))
         self._dl_trust()
         t = QTimer(self)
         t.setInterval(TICK_MS)

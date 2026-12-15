@@ -23,7 +23,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
 from ..core.audiotags import display_name, read_tags
-from ..core import library, local_art, net_shares
+from ..core import library, local_art
 from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
@@ -71,9 +71,11 @@ def _dir_row(p: str) -> dict:
     return row
 
 
-#: A gvfs mount's folder, "smb-share:server=nas,share=video", as "nas/video"
-#: (core/net_shares.gvfs_label).
-_pretty_gvfs = net_shares.gvfs_label
+def _pretty_gvfs(name: str) -> str:
+    """A gvfs mount's folder, "smb-share:server=nas,share=video", as
+    "nas/video" (core/net_shares.gvfs_label)."""
+    from ..core.net_shares import gvfs_label
+    return gvfs_label(name)
 
 #: The category column's two rows that are buttons, not folders: "+ Add
 #: folder…" and "+ Add a network share…" - last, in that order.

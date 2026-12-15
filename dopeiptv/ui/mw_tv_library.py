@@ -16,7 +16,6 @@ from typing import Any, Callable
 
 from PyQt6.QtCore import QTimer
 
-from ..core import tv_library as tl
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
@@ -39,6 +38,12 @@ def _minutes(seconds: Any) -> str:
         return ""
     return f"{s // 60}:{s % 60:02d}" if s > 0 else ""
 
+
+
+def _tl() -> Any:
+    """core/tv_library, loaded the first time the library is shown."""
+    from ..core import tv_library
+    return tv_library
 
 class _TvLibraryMixin:
     """TV mode's Library (the module's docstring)."""
@@ -69,9 +74,9 @@ class _TvLibraryMixin:
         return tr("hs_title") if self._tvl_paired() is not None else ""
 
     def _tvl_categories(self, where: str) -> list[str]:
-        if where == tl.SERVER and self._tvl_paired() is None:
+        if where == _tl().SERVER and self._tvl_paired() is None:
             return []
-        return tl.categories(where, self._tvl_kids())
+        return _tl().categories(where, self._tvl_kids())
 
     # -- reading ----------------------------------------------------------------------------
     def _tvl_rows(self, where: str, cat: str, opened: dict | None, done: Done) -> None:
@@ -79,7 +84,7 @@ class _TvLibraryMixin:
         *opened*), handed to *done* (rows, the word for none) - again as
         they come in, for what is still being read."""
         try:
-            if where == tl.SERVER:
+            if where == _tl().SERVER:
                 self._tvl_server_rows(cat, opened, done)
             else:
                 self._tvl_here_rows(cat, opened, done)
@@ -99,19 +104,19 @@ class _TvLibraryMixin:
 
     def _tvl_here_rows(self, cat: str, opened: dict | None, done: Done) -> None:
         kids = self._tvl_kids()
-        if cat == tl.DOWNLOADS:
+        if cat == _tl().DOWNLOADS:
             done(self._tvl_downloads(opened), "")
             return
         if kids:
             done([], "")
             return
-        if cat in (tl.FILMS, tl.SERIES, tl.VIDEOS):
+        if cat in (_tl().FILMS, _tl().SERIES, _tl().VIDEOS):
             self._tvl_videos_rows(cat, opened, done)
-        elif cat == tl.MUSIC:
-            self._tvl_music_rows(tl.HERE, opened, done)
-        elif cat == tl.RECORDINGS:
+        elif cat == _tl().MUSIC:
+            self._tvl_music_rows(_tl().HERE, opened, done)
+        elif cat == _tl().RECORDINGS:
             self._tvl_recordings(done)
-        elif cat == tl.RADIO:
+        elif cat == _tl().RADIO:
             done(self._tvl_radio(), tr("tvl_no_stations"))
         else:
             done([], "")
@@ -138,9 +143,9 @@ class _TvLibraryMixin:
                     continue
                 entry = cache.get(root)
                 if not isinstance(entry, dict):
-                    entry = tl.walk(root, stop=lambda: self._tvl_roots() != roots)
-                parts.append(tl.from_entry(entry, root))
-            return tl.merged(parts)
+                    entry = _tl().walk(root, stop=lambda: self._tvl_roots() != roots)
+                parts.append(_tl().from_entry(entry, root))
+            return _tl().merged(parts)
 
         def took(videos: Any) -> None:
             self._tvl_videos_reading = False
@@ -152,7 +157,7 @@ class _TvLibraryMixin:
             self._tvl_videos_reading = False
             log.info("tv: this computer's library was not read: %s", e)
             if self._tvl_videos is None:
-                self._tvl_videos = tl.Videos()
+                self._tvl_videos = _tl().Videos()
                 self._tvl_videos_roots = roots
 
         run_async(self.pool, work, took, failed)
@@ -201,26 +206,26 @@ class _TvLibraryMixin:
         return ""
 
     def _tvl_videos_of(self, cat: str, opened: dict | None) -> list[dict]:
-        videos = self._tvl_videos or tl.Videos()
+        videos = self._tvl_videos or _tl().Videos()
         self.__dict__.pop("_tvl_posters", None)
-        if cat == tl.SERIES:
+        if cat == _tl().SERIES:
             if opened is not None:
                 name = str(opened.get("_series_title") or "")
-                rows = tl.episode_rows(videos, name)
+                rows = _tl().episode_rows(videos, name)
                 for r in rows:
                     r["_sub"] = ""
                     words = str(r.get("name") or "")
                     if words.startswith(f"{name} · "):
                         r["name"] = words[len(name) + 3:]
                 return rows
-            rows = tl.series_rows(videos)
+            rows = _tl().series_rows(videos)
             for r in rows:
                 r["_open"] = True
                 r["stream_icon"] = r.get("stream_icon") or self._tvl_poster(
                     {**r, "_poster_kind": "tv", "_clean_title": r["name"]})
             return rows
-        rows = [dict(r) for r in (videos.films if cat == tl.FILMS else videos.videos)]
-        if cat == tl.FILMS:
+        rows = [dict(r) for r in (videos.films if cat == _tl().FILMS else videos.videos)]
+        if cat == _tl().FILMS:
             for r in rows:
                 r["stream_icon"] = self._tvl_poster(r)
         return rows
@@ -231,10 +236,10 @@ class _TvLibraryMixin:
         ready = getattr(self, "_mu_ready", None)
         if callable(ready):
             ready()
-        return self._mu_shelf(SERVER if where == tl.SERVER else OWN)
+        return self._mu_shelf(SERVER if where == _tl().SERVER else OWN)
 
     def _tvl_music_rows(self, where: str, opened: dict | None, done: Done) -> None:
-        if where == tl.SERVER:
+        if where == _tl().SERVER:
             self._mu_srv_look()
             state = getattr(self, "_mu_srv_state", None)
             if state is not None and not self._tvl_shelf(where).tracks:
@@ -252,12 +257,12 @@ class _TvLibraryMixin:
         if ready():
             show()
             return
-        done([], tr("local_scanning") if where == tl.HERE else tr("hs_lib_loading"))
+        done([], tr("local_scanning") if where == _tl().HERE else tr("hs_lib_loading"))
 
         def ready_or_gone() -> bool:
             if ready():
                 return True
-            if where == tl.SERVER:
+            if where == _tl().SERVER:
                 if getattr(self, "_mu_srv_state", None) is not None \
                         and not getattr(self, "_mu_srv_loading", False):
                     self._mu_srv_fresh()
@@ -281,9 +286,9 @@ class _TvLibraryMixin:
                          x for x in (t.artist or album.artist, _minutes(t.length)) if x)}
                     for i, t in enumerate(album.tracks)]
         rows = []
-        for a in lib.albums[:tl.ROWS_MAX]:
+        for a in lib.albums[:_tl().ROWS_MAX]:
             cover = a.cover or shelf.inner.get(a.key, "")
-            if not cover and where == tl.SERVER:
+            if not cover and where == _tl().SERVER:
                 cover = self._mu_srv_cover_kept(a, shelf)
                 if not cover:
                     self._mu_srv_cover(a, shelf)
@@ -300,7 +305,7 @@ class _TvLibraryMixin:
             return
 
         def work() -> list[dict]:
-            rows = rec.files()[:tl.ROWS_MAX]
+            rows = rec.files()[:_tl().ROWS_MAX]
             for r in rows:
                 when = ""
                 try:
@@ -359,12 +364,12 @@ class _TvLibraryMixin:
         if paired is None:
             done([], tr("hs_lib_none"))
             return
-        if cat == tl.MUSIC:
-            self._tvl_music_rows(tl.SERVER, opened, done)
-        elif cat == tl.RECORDINGS:
+        if cat == _tl().MUSIC:
+            self._tvl_music_rows(_tl().SERVER, opened, done)
+        elif cat == _tl().RECORDINGS:
             self._tvl_srv_recordings(done)
-        elif cat in (tl.FILMS, tl.SERIES, tl.VIDEOS):
-            if cat == tl.SERIES and opened is not None:
+        elif cat in (_tl().FILMS, _tl().SERIES, _tl().VIDEOS):
+            if cat == _tl().SERIES and opened is not None:
                 self._tvl_srv_episodes(opened, done)
             else:
                 self._tvl_srv_library(cat, done)
@@ -402,11 +407,11 @@ class _TvLibraryMixin:
 
         def show() -> None:
             sid, _on, films, series, videos = self._tvl_srv_lib
-            if cat == tl.SERIES:
+            if cat == _tl().SERIES:
                 rows = [{**self._hs_lib_show_row(sid, s), "_open": True} for s in series]
             else:
-                rows = [self._hs_lib_file(sid, it) for it in (films if cat == tl.FILMS else videos)]
-            done(rows[:tl.ROWS_MAX], tr("hs_lib_empty"))
+                rows = [self._hs_lib_file(sid, it) for it in (films if cat == _tl().FILMS else videos)]
+            done(rows[:_tl().ROWS_MAX], tr("hs_lib_empty"))
 
         if ready():
             show()
@@ -449,7 +454,7 @@ class _TvLibraryMixin:
                 except (TypeError, ValueError, OverflowError, OSError):
                     pass
                 r["_sub"] = " · ".join(x for x in (str(r.get("_channel") or ""), when) if x)
-            done(rows[:tl.ROWS_MAX], "")
+            done(rows[:_tl().ROWS_MAX], "")
 
         if ready():
             show()
@@ -462,26 +467,26 @@ class _TvLibraryMixin:
                   opened: dict | None) -> None:
         """*row* of *cat* played through the window's own path for it."""
         try:
-            if cat == tl.MUSIC:
+            if cat == _tl().MUSIC:
                 self._tvl_play_song(where, row)
-            elif where == tl.SERVER:
-                if cat == tl.RECORDINGS:
+            elif where == _tl().SERVER:
+                if cat == _tl().RECORDINGS:
                     self._hs_rec_play(row)
                 else:
                     self._hs_lib_play(row)
-            elif cat == tl.DOWNLOADS:
+            elif cat == _tl().DOWNLOADS:
                 item = row.get("_dl")
                 if item is not None:
                     self._dl_play(item)
-            elif cat == tl.RADIO:
+            elif cat == _tl().RADIO:
                 self._radio_play(row)
-            elif cat == tl.RECORDINGS:
+            elif cat == _tl().RECORDINGS:
                 self._tvl_play_file(str(row.get("_path") or ""), str(row.get("name") or ""),
                                     "recording")
             else:
                 path = str(row.get("_path") or "")
                 queue = [str(r.get("_path") or "") for r in rows] \
-                    if cat == tl.SERIES and opened is not None else [path]
+                    if cat == _tl().SERIES and opened is not None else [path]
                 self._pb_play_local(path, [p for p in queue if p])
         except ValueError:
             self._show_toast(tr("tv_nothing_here"), 3000)

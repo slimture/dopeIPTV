@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from typing import Any
 
 from ..core import offline
 from ..core.log import log
@@ -126,12 +127,17 @@ def numeric_c() -> bool:
         return False
 
 
-def throwaway_mpv():
-    """A core that shows and plays nothing, to try options on (Nerd's
-    checks); None without libmpv, or where libmpv would make none."""
+def throwaway_mpv(sound: bool = False, **options: Any):
+    """A core that shows nothing: one that plays nothing either, to try
+    options on (Nerd's checks), or with *sound* one that plays sound alone
+    (media/side_music.py), *options* over these; None without libmpv, or
+    where libmpv would make none. An option this libmpv lacks raises."""
     if _libmpv is None or not numeric_c():
         return None
-    return _libmpv.MPV(vo="null", ao="null", terminal=False, idle=True)
+    made: dict[str, Any] = {"vo": "null", "terminal": False, "idle": True}
+    if not sound:
+        made["ao"] = "null"
+    return _libmpv.MPV(**{**made, **options})
 
 
 # Set by probe_opengl() when the display offers no OpenGL at all.

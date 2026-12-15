@@ -34,7 +34,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .log import log
-from .net_shares import gvfs_label
 
 
 @dataclass
@@ -226,6 +225,7 @@ def root_name(path: str) -> str:
     trimmed = path.rstrip(os.sep)
     name = os.path.basename(trimmed)
     if name and os.path.basename(os.path.dirname(trimmed)) == "gvfs":
+        from .net_shares import gvfs_label
         name = gvfs_label(name)
     return name or path
 

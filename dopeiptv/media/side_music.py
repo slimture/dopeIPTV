@@ -51,19 +51,21 @@ class SideMusic(QObject):
     # -- the core ------------------------------------------------------------------------
     def _make(self) -> Any:
         from . import open_guard
-        from .players import _libmpv, numeric_c
-        if _libmpv is None or not numeric_c():
+        from .players import _libmpv, throwaway_mpv
+        if _libmpv is None:
             return None
         last: Exception | None = None
         for extra in _UNUSED:
             try:
-                core = _libmpv.MPV(vid="no", vo="null", terminal=False, idle=True,
-                                   keep_open="no", force_window="no", **extra)
+                core = throwaway_mpv(sound=True, vid="no", keep_open="no",
+                                     force_window="no", **extra)
                 break
             except Exception as e:      # an option this libmpv does not have
                 last = e
         else:
             log.warning("side music: no core (%s)", last)
+            return None
+        if core is None:
             return None
         outputs = ""
         if sys.platform == "darwin":
