@@ -98,7 +98,8 @@ CODE: dict[str, list[dict]] = {
                   # One of a person's own files whose NFO names its id
                   # (after 1.7.3): the poster asked by that id alone.
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
-                   "names": ["TmdbClient.poster_by_id", "TmdbClient.poster_by_imdb",
+                   "names": ["TmdbClient.poster_by_id", "TmdbClient.match_by_id",
+                             "TmdbClient.poster_by_imdb", "TmdbClient.match_by_imdb",
                              "TmdbClient._poster_url"]}]},
         # Podcasts (after 1.7.3): Apple's search, the words typed and the
         # store's country alone.
@@ -400,7 +401,7 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_a_request_that_says_it_was_forwarded_is_refused",
         "test_a_foreign_host_and_a_web_page_are_refused",
         "test_a_kids_device_takes_its_kids_profile_s_allowed_list",
-        "test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody",
+        "test_paired_adults_see_live_channels_but_never_private_viewing",
         "test_the_page_shows_a_code_only_on_this_computer",
         "test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code",
         "test_a_denied_or_run_out_browser_is_gone",
@@ -929,7 +930,7 @@ def main(argv: list[str]) -> int:
         released = ""
     if version and released != commit:
         try:
-            version += f" ({git(app, 'describe', '--tags', '--always', commit)})"
+            version += f" ({git(app, 'describe', '--tags', '--match', 'v[0-9]*', '--always', commit)})"
         except subprocess.CalledProcessError:
             version += f" ({commit[:12]})"
     data = {"ref": a.ref, "commit": commit, "version": version,
