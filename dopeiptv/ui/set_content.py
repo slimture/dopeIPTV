@@ -313,6 +313,8 @@ def build_local(ctx: SettingsContext) -> None:
     # Selected from the start: Remove says what it would remove.
     loc_list.setCurrentRow(0)
     loc_add = QPushButton(tr("btn_add"))
+    # A share the system mounted, picked from a list (ui/net_share_dialog.py).
+    loc_share = QPushButton(tr("set_local_add_share"))
     loc_del = QPushButton(tr("btn_remove"))
     loc_empty = QLabel(tr("set_local_none"))
     loc_empty.setObjectName("SettingsHint")
@@ -323,7 +325,7 @@ def build_local(ctx: SettingsContext) -> None:
                      lambda: loc_list.count() == 0)
     folders.shown_if(folders.widget(loc_list, tr("set_card_folders")),
                      lambda: loc_list.count() > 0)
-    folders.layout_row(hbox(loc_add, loc_del))
+    folders.layout_row(hbox(loc_add, loc_share, loc_del))
 
     def loc_empty_state() -> None:
         folders.refresh()
@@ -347,15 +349,27 @@ def build_local(ctx: SettingsContext) -> None:
             win.cat_list.blockSignals(False)
             win._load_local_categories()
 
+    def loc_take(path: str) -> bool:
+        dirs = win._local_dirs()
+        if not path or path in dirs:
+            return False
+        win._save_local_dirs(dirs + [path])
+        loc_fill(path)                  # in its place A-Z, picked
+        loc_refresh_side()
+        return True
+
     def loc_add_dir():
         start = (win.settings.value("local_open_dir", "")
                  or os.path.expanduser("~"))
-        path = file_pick.folder(d, tr("local_add_folder_title"), start)
-        dirs = win._local_dirs()
-        if path and path not in dirs:
-            win._save_local_dirs(dirs + [path])
-            loc_fill(path)              # in its place A-Z, picked
-            loc_refresh_side()
+        loc_take(file_pick.folder(d, tr("local_add_folder_title"), start))
+
+    def loc_add_share():
+        from .net_share_dialog import NetShareDialog
+        dialog = NetShareDialog(d, win._local_dirs, loc_take, win.pool)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def loc_del_dir():
         it = loc_list.currentItem()
@@ -369,6 +383,7 @@ def build_local(ctx: SettingsContext) -> None:
         loc_refresh_side()
 
     loc_add.clicked.connect(loc_add_dir)
+    loc_share.clicked.connect(lambda _c=False: loc_add_share())
     loc_del.clicked.connect(loc_del_dir)
 
 

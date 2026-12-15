@@ -29,6 +29,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from .channel_list import OWN_ROLE
 from .mw_fav_folders import FAV_NEW, fav_cat_group
+from .mw_local import ADD_ROWS
 
 
 # Sentinel for "no pending category to reselect" - distinct from None, which
@@ -628,12 +629,13 @@ class _ListsMixin:
 
     def _category_entered(self, item) -> None:
         """Enter on a category: what a click on it does - the "+ Add folder"
-        row's picker, and a category's own click (the Guide following it,
-        a series' page or the Search page giving way to its list)."""
+        row's picker, "+ Add a network share…"'s window, and a category's
+        own click (the Guide following it, a series' page or the Search page
+        giving way to its list)."""
         if item is None:
             return
-        if self.mode == "local" and item.data(Qt.ItemDataRole.UserRole) == "__add__":
-            self._local_add_folder()
+        if self.mode == "local" and item.data(Qt.ItemDataRole.UserRole) in ADD_ROWS:
+            self._local_add_row(item.data(Qt.ItemDataRole.UserRole))
             return
         if item.data(Qt.ItemDataRole.UserRole) == FAV_NEW:
             self._fav_new_folder_here()
@@ -649,14 +651,15 @@ class _ListsMixin:
         # (mw_guide's _guide_category_double_clicked).
         self._cat_changed_at = time.monotonic()
         cat = cur.data(Qt.ItemDataRole.UserRole)
-        if self.mode == "local" and cat == "__add__":
-            # The "+ Add folder" row is a button, not a category: a click
-            # opens the picker (it rebuilds the list and selects the new
-            # folder). The keyboard only comes to rest on it - Tab into the
-            # list, the arrows - and Enter opens it (_category_entered): a
-            # file window thrown up by a key that only moved was a trap.
+        if self.mode == "local" and cat in ADD_ROWS:
+            # The "+ Add folder" and "+ Add a network share…" rows are
+            # buttons, not categories: a click opens the picker or the
+            # shares' window (each rebuilds the list and selects the new
+            # folder). The keyboard only comes to rest on them - Tab into
+            # the list, the arrows - and Enter opens them (_category_entered):
+            # a window thrown up by a key that only moved was a trap.
             if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
-                self._local_add_folder()
+                self._local_add_row(cat)
             return
         if cat == FAV_NEW:
             # "+ New folder…" under ★ Favourites, the same kind of button: a

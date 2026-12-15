@@ -23,7 +23,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
 from ..core.audiotags import display_name, read_tags
-from ..core import library, local_art
+from ..core import library, local_art, net_shares
 from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
@@ -71,18 +71,14 @@ def _dir_row(p: str) -> dict:
     return row
 
 
-def _pretty_gvfs(name: str) -> str:
-    """A gvfs mount dir is named "smb-share:server=nas,share=video" - label it
-    "nas/video". Unknown schemes keep their raw mount name."""
-    if ":" in name:
-        _scheme, _, rest = name.partition(":")
-        kv = dict(p.partition("=")[::2] for p in rest.split(",") if "=" in p)
-        host, share = kv.get("server"), kv.get("share")
-        if host and share:
-            return f"{host}/{share}"
-        if host:
-            return host
-    return name
+#: A gvfs mount's folder, "smb-share:server=nas,share=video", as "nas/video"
+#: (core/net_shares.gvfs_label).
+_pretty_gvfs = net_shares.gvfs_label
+
+#: The category column's two rows that are buttons, not folders: "+ Add
+#: folder…" and "+ Add a network share…" - last, in that order.
+ADD_FOLDER, ADD_SHARE = "__add__", "__share__"
+ADD_ROWS = (ADD_FOLDER, ADD_SHARE)
 
 
 class _LocalFilesMixin(_LocalLibraryMixin):
@@ -172,40 +168,69 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)
             self.cat_list.addItem(it)
-        add = QListWidgetItem(tr("local_add_folder"))
-        add.setData(Qt.ItemDataRole.UserRole, "__add__")
-        self.cat_list.addItem(add)
+        for words, row in ((tr("local_add_folder"), ADD_FOLDER),
+                           (tr("local_add_share"), ADD_SHARE)):
+            add = QListWidgetItem(words)
+            add.setData(Qt.ItemDataRole.UserRole, row)
+            self.cat_list.addItem(add)
         self.cat_list.blockSignals(False)
-        if self.cat_list.count() > 1:
+        if self.cat_list.count() > len(ADD_ROWS):
             self._select_remembered_cat()
         else:
-            # Nothing registered and nothing mounted: don't auto-select the
+            # Nothing registered and nothing mounted: don't auto-select an
             # add row (that would pop the picker on every visit) - just say
-            # what the + row is for.
+            # what the + rows are for.
             self._render_rows([], "rec", tr("local_add_hint"))
+
+    def _local_add_path(self, path: str) -> bool:
+        """*path* one of Local files' folders, the column to land on it once
+        it is read again; False when it is one already (or none)."""
+        dirs = self._local_dirs()
+        if not path or path in dirs:
+            return False
+        self._save_local_dirs(dirs + [path])
+        self._last_cat[self.mode] = path   # land on the new folder
+        return True
+
+    def _local_reload_roots(self) -> None:
+        self.cat_list.blockSignals(True)
+        self.cat_list.clear()
+        self.cat_list.blockSignals(False)
+        self._load_local_categories()
+
+    def _local_add_row(self, row: str) -> None:
+        """One of the column's add rows pressed (``ADD_ROWS``)."""
+        if row == ADD_SHARE:
+            self._local_add_share()
+        else:
+            self._local_add_folder()
 
     def _local_add_folder(self) -> None:
         from . import file_pick
         start = (self.settings.value("local_open_dir", "")
                  or os.path.expanduser("~"))
         path = file_pick.folder(self, tr("local_add_folder_title"), start)
-        dirs = self._local_dirs()
-        if path and path not in dirs:
-            self._save_local_dirs(dirs + [path])
-            self._last_cat[self.mode] = path   # land on the new folder
-        self.cat_list.blockSignals(True)
-        self.cat_list.clear()
-        self.cat_list.blockSignals(False)
-        self._load_local_categories()
+        self._local_add_path(path)
+        self._local_reload_roots()
+
+    def _local_add_share(self) -> None:
+        """"+ Add a network share…": the shares the system has mounted, not
+        yet among the folders, each added with a click, and how to mount one
+        (ui/net_share_dialog.py) - dopeIPTV signs in to no server itself.
+        The column read again as it closes, on the last one added."""
+        from .net_share_dialog import NetShareDialog
+        dialog = NetShareDialog(self, self._local_dirs, self._local_add_path, self.pool)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+        self._local_reload_roots()
 
     def _local_remove_folder(self, path: str) -> None:
         """Forget a registered folder (nothing on disk is touched)."""
         self._save_local_dirs([d for d in self._local_dirs() if d != path])
         self._last_cat.pop(self.mode, None)
-        self.cat_list.blockSignals(True)
-        self.cat_list.clear()
-        self.cat_list.blockSignals(False)
-        self._load_local_categories()
+        self._local_reload_roots()
 
     def _local_view(self) -> str:
         """"folders" (plain browsing) or "series" (the library view that
@@ -244,7 +269,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         if rescan is not None and rescan():     # the paired server's: asked again
             return
         root = self._current_cat
-        if not isinstance(root, str) or root == "__add__":
+        if not isinstance(root, str) or root in ADD_ROWS:
             return
         if self._local_view() == "series" \
                 and not getattr(self, "_local_ctx", None):
@@ -632,7 +657,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             return True
         cat = getattr(self, "_current_cat", None)
         return (self._local_view() == "folders" and isinstance(cat, str)
-                and cat != "__add__" and not server_kind(cat))
+                and cat not in ADD_ROWS and not server_kind(cat))
 
     def _local_search_hook(self) -> bool:
         """The search box in a folder (main_window._apply_filter): a new
@@ -850,7 +875,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._local_resort()
         elif self._local_view() == "series" and not getattr(self, "_local_ctx", None):
             root = self._current_cat
-            if isinstance(root, str) and root and root != "__add__":
+            if isinstance(root, str) and root and root not in ADD_ROWS:
                 self._load_local_library(root)
         else:
             self._local_rescan()

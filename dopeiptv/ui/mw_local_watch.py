@@ -36,11 +36,13 @@ from PyQt6.QtCore import QTimer
 
 from ..core import local_listing as local_order
 from ..core import local_watch as lw
+from ..core import net_shares
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from .mw_home_library import ROOT as SERVER_ROOT
 from .mw_home_library import kind_of as server_kind
+from .mw_local import ADD_ROWS
 
 #: How often the light re-walk looks whether it is due.
 POLL_TICK_MS = 30_000
@@ -48,17 +50,7 @@ POLL_TICK_MS = 30_000
 
 def _remote_drives() -> list[str]:
     """Windows: the drive letters mapped to network shares."""
-    if not sys.platform.startswith("win"):
-        return []
-    try:
-        import ctypes
-        import string
-        get = ctypes.windll.kernel32.GetDriveTypeW      # type: ignore[attr-defined]
-        mask = ctypes.windll.kernel32.GetLogicalDrives()  # type: ignore[attr-defined]
-        return [f"{c}:" for i, c in enumerate(string.ascii_uppercase)
-                if mask >> i & 1 and get(f"{c}:\\") == 4]   # DRIVE_REMOTE
-    except Exception:
-        return []
+    return net_shares.remote_drives()
 
 
 def plan_job(dirs: list[str], kind: str = "folder") -> lw.Plan:
@@ -107,7 +99,7 @@ class _LocalWatchMixin:
         root = getattr(self, "_current_cat", None)
         # A server catalogue is not a directory on this machine. A quiet
         # rescan of the sidebar sentinel would replace its rows with [].
-        if (not isinstance(root, str) or not root or root in ("__add__", SERVER_ROOT)
+        if (not isinstance(root, str) or not root or root in (*ADD_ROWS, SERVER_ROOT)
                 or server_kind(root)):
             return None
         if self._local_search_text() or getattr(self, "_local_series", None):

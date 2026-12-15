@@ -221,7 +221,8 @@ class _Cats:
 
 def test_the_category_column_lists_the_folders_a_to_z(monkeypatch):
     """#71: the folders added and the system's shares and discs in one list
-    A-Z - not in the order they were added - with Add folder last."""
+    A-Z - not in the order they were added - with Add folder and Add a
+    network share last."""
     w = _Stub()
     w.cat_list = _Cats()
     w._select_remembered_cat = lambda: None
@@ -232,8 +233,9 @@ def test_the_category_column_lists_the_folders_a_to_z(monkeypatch):
                                               ("Backup", "/media/u/Backup")]))
     w._load_local_categories()
     assert [n for n, _p in w.cat_list.rows] == [
-        "alpha", "Backup", "Movies", "nas/video", "Zeta", tr("local_add_folder")]
-    assert w.cat_list.rows[-1][1] == "__add__"
+        "alpha", "Backup", "Movies", "nas/video", "Zeta", tr("local_add_folder"),
+        tr("local_add_share")]
+    assert [p for _n, p in w.cat_list.rows[-2:]] == ["__add__", "__share__"]
     assert w._local_dirs() == ["/m/Zeta", "/m/alpha", "/m/Movies"]
 
 
@@ -248,7 +250,9 @@ def test_search_filters_the_listing(tmp_path):
 
 def test_gvfs_mount_names_are_prettified():
     assert _pretty_gvfs("smb-share:server=nas,share=video") == "nas/video"
-    assert _pretty_gvfs("sftp:host=box.local") == "sftp:host=box.local"
+    # SSHFS through gvfs names its host as host=, not server=.
+    assert _pretty_gvfs("sftp:host=box.local") == "box.local"
+    assert _pretty_gvfs("sftp:host=box.local,user=me") == "box.local"
     assert _pretty_gvfs("plain-usb-disk") == "plain-usb-disk"
 
 

@@ -51,6 +51,7 @@ from ..core.log import log
 from ..i18n import tr
 from .list_place import line_of
 from .local_place import LocalCard, LocalPlace
+from .mw_local import ADD_ROWS
 from .series_cards import minutes_text
 from .theme import P
 
@@ -163,6 +164,7 @@ class _PlaceLocalMixin:
         v.selectionModel().selectionChanged.connect(self._lp_selected)
         place.back_requested.connect(self._lp_back)
         place.add_requested.connect(self._local_add_folder)
+        place.share_requested.connect(self._local_add_share)
         place.rescan.clicked.connect(self._local_rescan)
         place.header.view_changed.connect(self._lp_view_picked)
         place.header.sort_changed.connect(self._lp_sort_picked)
@@ -450,7 +452,7 @@ class _PlaceLocalMixin:
         no folder added yet, or another place's category still the window's
         (a TV category "1" was shown as the folder, and no "Add folder")."""
         cat = getattr(self, "_current_cat", None)
-        if not isinstance(cat, str) or not cat or cat == "__add__":
+        if not isinstance(cat, str) or not cat or cat in ADD_ROWS:
             return ""
         cur = self.cat_list.currentItem() if hasattr(self, "cat_list") else None
         if cur is None or cur.data(Qt.ItemDataRole.UserRole) != cat:
@@ -578,7 +580,7 @@ class _PlaceLocalMixin:
             return
         no_roots = not self._lp_root() and not any(
             isinstance(self.cat_list.item(i).data(Qt.ItemDataRole.UserRole), str)
-            and self.cat_list.item(i).data(Qt.ItemDataRole.UserRole) != "__add__"
+            and self.cat_list.item(i).data(Qt.ItemDataRole.UserRole) not in ADD_ROWS
             for i in range(self.cat_list.count()))
         if no_roots:
             place.set_note(tr("local_add_hint"), add=True)

@@ -34,6 +34,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .log import log
+from .net_shares import gvfs_label
 
 
 @dataclass
@@ -219,6 +220,16 @@ def _ordered(part: list[dict], order: str) -> list[dict]:
     return folders + files
 
 
+def root_name(path: str) -> str:
+    """What a folder added to Local files is called: its own name - a gvfs
+    mount's ("smb-share:server=nas,share=video") read as "nas/video"."""
+    trimmed = path.rstrip(os.sep)
+    name = os.path.basename(trimmed)
+    if name and os.path.basename(os.path.dirname(trimmed)) == "gvfs":
+        name = gvfs_label(name)
+    return name or path
+
+
 def roots_in_order(added: Iterable[str],
                    mounted: Iterable[tuple[str, str]] = ()) -> list[tuple[str, str]]:
     """Local files' folders as they are listed - the category column, the
@@ -226,14 +237,16 @@ def roots_in_order(added: Iterable[str],
     path) for each folder added, by its own name, and each share or disc the
     system mounted that is not one of them, by its label; by name without
     regard to case, then by path (two folders of one name). Each path once;
-    the order they were added in is kept where it is stored."""
+    the order they were added in is kept where it is stored. A share gvfs
+    mounted that was added goes by its server and share ("nas/video"), as
+    when it is listed by itself."""
     seen: set[str] = set()
     out: list[tuple[str, str]] = []
     for path in added:
         if not isinstance(path, str) or not path or path in seen:
             continue
         seen.add(path)
-        out.append((os.path.basename(path.rstrip(os.sep)) or path, path))
+        out.append((root_name(path), path))
     for label, path in mounted:
         if not path or path in seen:
             continue

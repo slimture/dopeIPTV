@@ -149,6 +149,7 @@ files = [
     "dopeiptv/core/cache_file.py",
     "dopeiptv/core/local_listing.py",
     "dopeiptv/core/local_watch.py",
+    "dopeiptv/core/net_shares.py",
     "dopeiptv/core/search_all.py",
     "dopeiptv/core/every_source.py",
     "dopeiptv/core/genres.py",

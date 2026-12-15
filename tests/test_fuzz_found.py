@@ -660,3 +660,15 @@ def test_a_server_id_that_is_no_text_lays_out_no_songs():
     for bad in (10 ** 30, None, b"c" * 32, ["c" * 32]):
         assert ss.tracks_of(bad, [], [row]) == []    # type: ignore[arg-type]
     assert len(ss.tracks_of("c" * 32, [], [row])) == 1
+
+
+def test_a_mount_points_control_characters_never_name_a_share():
+    """Found by net-shares-linux: a share whose name came from its mount
+    point alone ("/\\x00") was named by the point as it was, and a gvfs
+    folder it could not read by its own raw name - a control character on
+    screen. Every name is cleaned now, an empty one no share."""
+    from dopeiptv.core import net_shares as ns
+    assert [s.name for s in ns.linux_shares("\x00 /\x00 cifs rw 0 0\n")] == ["/"]
+    gvfs = ns.linux_shares("", [("/run/user/1000/gvfs", ["smb-share:s\x18erver=nsh"])])
+    assert [s.name for s in gvfs] == ["smb-share:server=nsh"]
+    assert ns.gvfs_label("\x00") == ""
