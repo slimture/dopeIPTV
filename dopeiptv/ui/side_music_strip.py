@@ -3,9 +3,11 @@
 a note on a tile -, its title, its artist and how far it got, previous,
 play / pause and next, its own volume, and Stop. The cover and the words
 one button (`opened`): the Music place on the song, as Now playing opens
-what the player plays. Drawn in P's colours on the same calm surface as
-Watch together's strip; every control named for a screen reader; mirrored
-right to left by the layout."""
+what the player plays. No surface of its own: a hairline above and below
+in the theme's line colour, its words, buttons and volume in the theme's
+inks - so it is calm on every theme (the selection colour it had stood out
+where a theme's is strong, Kanagawa's teal); every control named for a
+screen reader; mirrored right to left by the layout."""
 
 from __future__ import annotations
 
@@ -220,11 +222,17 @@ class SideMusicStrip(QWidget):
         ink = QColor(P["text"])
         wash = f"rgba({ink.red()},{ink.green()},{ink.blue()},0.07)"
         self.setStyleSheet(
-            f"QWidget#SideMusicStrip {{ background:{P['sel']}; border-radius:10px; }}"
+            f"QWidget#SideMusicStrip {{ background:transparent; border:none;"
+            f" border-top:1px solid {P['border']}; border-bottom:1px solid {P['border']}; }}"
             f"QWidget#SideMusicOpen:hover {{ background:{wash}; border-radius:8px; }}"
             f"QToolButton {{ background:transparent; border:none; border-radius:15px; }}"
             f"QToolButton:hover {{ background:{P['hover']}; }}"
-            f"QToolButton:focus {{ border:2px solid {P['accent']}; }}")
+            f"QToolButton:focus {{ border:2px solid {P['accent']}; }}"
+            f"QSlider::groove:horizontal {{ height:4px; background:{P['hover']}; border-radius:2px; }}"
+            f"QSlider::sub-page:horizontal {{ background:{P['text2']}; border-radius:2px; }}"
+            f"QSlider::handle:horizontal {{ background:{P['text']}; width:12px; height:12px;"
+            f" margin:-4px 0; border-radius:6px; }}"
+            f"QSlider::handle:horizontal:focus {{ border:2px solid {P['accent']}; }}")
         self.title.setStyleSheet(
             f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
         self.line.setStyleSheet(f"font-size:11px; color:{P['muted']}; background:transparent;")
