@@ -98,6 +98,23 @@ def test_a_channel_waiting_to_come_back_holds_the_account(tmp_path):
     assert w._dl_hold_reason(job) == ""
 
 
+def test_counts_that_cannot_be_read_hold_it_as_a_full_account(tmp_path, monkeypatch):
+    """An outside review of 2.0.1: a count that failed said "not crowded"
+    and a download took the account on a guess. Not known now holds it -
+    it waits, or asks - as a full account does."""
+    w = W(tmp_path)
+    job = _job(w)
+    assert w._dl_hold_reason(job) == ""
+
+    def broken(*_a, **_k):
+        raise RuntimeError("the ledger is gone")
+    monkeypatch.setattr(W, "_conn_by_account", broken)
+    assert w._dl_crowded("a1b2c3d4") is True
+    assert w._dl_hold_reason(job) == "connection"
+    job.go_ahead = True                             # the person's one more connection
+    assert w._dl_hold_reason(job) == ""
+
+
 def test_the_player_about_to_open_holds_the_waiting_downloads_too(tmp_path):
     """The last beat (up to a second old) let a waiting download run; the
     player opens a stream now: the download is held before the worker can

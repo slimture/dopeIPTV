@@ -338,7 +338,9 @@ class _DownloadsMixin:
         """Whether one more connection to *source*'s account - the
         download's - would go over its limit, or with none known whether
         something else of the app's uses it now (a channel waiting for the
-        app's reconnect too: _dl_player_waiting)."""
+        app's reconnect too: _dl_player_waiting). Counts that cannot be
+        read are not known: crowded - the download waits or asks, never
+        takes the account on a guess (an outside review of 2.0.1)."""
         try:
             if uses is None:
                 uses = list(self._conn_uses()) + self._dl_player_waiting()
@@ -348,9 +350,9 @@ class _DownloadsMixin:
             if cap:
                 return self._conn_ledger().check(key, listed, 1, limit=cap) is not None
             return own > 0
-        except Exception as e:      # counting must never stand in the way
+        except Exception as e:      # not known: it waits, as a full account
             log.debug("downloads: the account's connections not counted: %s", e)
-            return False
+            return True
 
     def _dl_player_waiting(self) -> list[Use]:
         """The player's connection while a channel waits for the app's

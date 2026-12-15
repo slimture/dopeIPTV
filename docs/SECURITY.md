@@ -2599,10 +2599,13 @@ Assistant, multiview, the command palette and TV mode; the search across
 sources takes each source's own (`services/search_sources.Plan.allowed`,
 `core/search_all.visible`, which since 1.6.11 also leaves out what a kids
 profile's lists leave out - a row of no category, or of one the source
-does not list). A channel of another source - failover's, the Search
-page's - is not played for a kids profile at all (the door,
-`_kids_may_play`, has no row of the source in use to judge it by), and
-server mode is the household's, never a profile's.
+does not list). A channel of another source - Every source's, the Search
+page's, failover's - is played for a kids profile only when that source's
+own lists, read for this profile, hold it: its hidden and locked
+categories, the kids rules and what a grown-up allows, as its own lists
+would show it (the door, `_kids_may_play`'s *key*,
+`ui/mw_every_source._other_source_listed`); while they have not been read,
+none is. Server mode is the household's, never a profile's.
 
 *Why:* without the mode the app knows a category by its name and a row by
 what the provider says of it; with it, by a grown-up's choice.

@@ -1,4 +1,9 @@
-"""Missing Music covers. Only search by actual tags, never by file names."""
+"""Missing Music covers from Apple's search. ``lookup`` asks by a track's
+own tags alone, never by file names; ``search`` - Local files' shelves -
+by an artist and an album both, from a track's tags or a folder named
+"Artist - Album" (ui/mw_local_library.py). Either way: never while offline
+mode is on or a playback is private (``allowed``), the album whose artist
+and title are those very words, its picture on Apple's own host."""
 from __future__ import annotations
 
 import re
@@ -18,6 +23,9 @@ _pending: dict[tuple[str, str], threading.Event] = {}
 _asked: deque[float] = deque()
 _ART = re.compile(r"https://is[0-9]{1,2}(?:-ssl)?\.mzstatic\.com/image/thumb/"
                   r"[a-zA-Z0-9._~%/-]{1,768}/100x100bb\.jpg")
+#: The cover as the app asks for it (the same picture at 600 pixels).
+_BIG = re.compile(r"https://is[0-9]{1,2}(?:-ssl)?\.mzstatic\.com/image/thumb/"
+                  r"[a-zA-Z0-9._~%/-]{1,768}/600x600bb\.jpg")
 
 
 def allowed(path: str) -> bool:
@@ -30,14 +38,39 @@ def _name(value: Any) -> str:
     return " ".join(unicodedata.normalize("NFC", value).split())
 
 
-def _search(artist: str, album: str) -> str:
+def names(artist: Any, album: Any) -> tuple[str, str]:
+    """(*artist*, *album*) as the search may send them: one line of a name
+    each, "" for anything else."""
+    return _name(artist), _name(album)
+
+
+def cover_ok(url: Any) -> bool:
+    """Whether *url* is a cover the search gave: Apple's own picture host,
+    at the size the app asks for - a remembered one too."""
+    return isinstance(url, str) and bool(_BIG.fullmatch(url)) and "/../" not in url
+
+
+def search(artist: str, album: str, timeout: float = 3) -> str:
+    """The cover of the album *artist* and *album* name, both - nothing is
+    asked for one alone: the album whose artist and title are those very
+    words, its picture on Apple's own host, the answer read no further
+    than 128 KiB and no redirect followed. "" for none; a network error
+    raises. The caller has asked ``allowed`` first."""
+    artist, album = names(artist, album)
+    if not artist or not album:
+        return ""
+    return _search(artist, album, timeout)
+
+
+def _search(artist: str, album: str, timeout: float = 3) -> str:
     query = {"term": artist + " " + album, "entity": "album", "limit": 5}
-    with requests.get("https://itunes.apple.com/search", params=query, timeout=3,
+    with requests.get("https://itunes.apple.com/search", params=query, timeout=timeout,
                       stream=True, allow_redirects=False) as response:
         if response.status_code != 200:
             return ""
         result = safe_json.loads(read_capped(response, limit=128 * 1024))
-    for row in result.get("results", [])[:5]:
+    rows = result.get("results") if isinstance(result, dict) else None
+    for row in (rows if isinstance(rows, list) else [])[:5]:
         if (isinstance(row, dict) and _name(row.get("artistName")).casefold() == artist.casefold()
                 and _name(row.get("collectionName")).casefold() == album.casefold()):
             url = row.get("artworkUrl100")

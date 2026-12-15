@@ -118,7 +118,7 @@
       "commit": "bdeb6dc40fe4330a7dda0aa630a5b80c65c5f8f3"
     },
     "mpv": {
-      "what": "mpv's source, built into libmpv for the Linux packages (the tag packaging/linux-media/build.sh names) and for the Intel Mac build at the version conda-forge's mpv package has.",
+      "what": "mpv's source, built into libmpv for the Linux packages (the tag packaging/linux-media/build.sh names) and for the Intel Mac build at the version release.yml pins conda-forge's mpv package to - a tag listed here alone.",
       "url": "https://github.com/mpv-player/mpv.git",
       "tags": {
         "v0.40.0": "e48ac7ce08462f5e33af6ef9deeac6fa87eef01e",

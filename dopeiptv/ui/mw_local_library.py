@@ -1897,7 +1897,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         library's at every slice of its walk, a folder's rows read in slices
         - takes its art from there, and a folder is never read twice for it
         while a job for it is under way."""
-        if self.settings.value("music_art_online", "true") != "true":
+        if self.settings.value("music_art_online", "true") != "true" \
+                or offline.on() or privacy.private():
             return
         memo = self._local_art_memo()
         busy = getattr(self, "_local_art_busy", None)
@@ -1949,37 +1950,35 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         state: dict = {}
 
         def job():
-            import urllib.parse
-
-            from ..core._lazy_requests import requests
+            # The music player's own search (providers/album_art.py): an
+            # artist and an album both - a lone folder name is never sent -,
+            # never while offline or a playback is private, the album whose
+            # artist and title are those words, its picture on Apple's host
+            # alone (an outside review of 2.0.1: the first hit of any query
+            # had been taken, wherever its picture was).
+            from ..providers import album_art
             out, came, changed = {}, {}, False
             asked = failed = looked = 0
             for d in dirs:
                 if asked >= self._ART_BATCH or looked >= self._ART_LOOK:
                     break
                 looked += 1
-                artist, album = self._album_id(d, d in albums)
-                if not (artist or album):
+                artist, album = album_art.names(*self._album_id(d, d in albums))
+                if not (artist and album):
                     came[d] = ""
                     continue
+                if not album_art.allowed(d) or privacy.title_private(album):
+                    continue          # not now: asked again later
                 ck = f"{artist}|{album}".lower()
                 if ck in cache:
-                    url = cache[ck]
+                    url = cache[ck] if album_art.cover_ok(cache[ck]) else ""
                 else:
                     asked += 1
-                    q = urllib.parse.urlencode(
-                        {"term": f"{artist} {album}".strip(),
-                         "entity": "album", "limit": 1})
                     try:
-                        # requests, not urllib: its certificates travel with
-                        # the app (a bundled Python on macOS has none).
-                        res = requests.get("https://itunes.apple.com/search?" + q,
-                                           timeout=8).json()
-                        hit = (res.get("results") or [None])[0] or {}
-                        url = (hit.get("artworkUrl100") or "").replace(
-                            "100x100bb", "600x600bb")
+                        url = album_art.search(artist, album, timeout=8)
                     except Exception as e:
-                        log.debug("album art lookup failed (%s): %s", ck, e)
+                        # Never the album's name in the log.
+                        log.debug("album art lookup failed: %s", type(e).__name__)
                         failed += 1
                         continue          # not cached: asked again later
                     cache[ck] = url

@@ -1164,9 +1164,13 @@ jobs:
           python3 tools/build_inputs.py fetch "$MM_INPUT" "${RUNNER_TEMP}/micromamba.tar.bz2"
           tar -xjf "${RUNNER_TEMP}/micromamba.tar.bz2" -C "$MM" bin/micromamba
           ENVDIR="${RUNNER_TEMP}/mpvenv"
+          # mpv at a version packaging/build-inputs.json lists with its
+          # tag's commit (tests/test_release_inputs.py): its source below is
+          # built from that tag, and a version nobody looked at stops the
+          # build - conda-forge moving on is no reason to build another.
           MAMBA_ROOT_PREFIX="$MM/root" "$MM/bin/micromamba" create -y \
             -p "$ENVDIR" -c conda-forge --override-channels \
-            mpv ffmpeg meson ninja pkg-config
+            mpv=0.42.0 ffmpeg meson ninja pkg-config
           # conda-forge's own libmpv cannot be used: it leaves
           # cfstr_from_cstr and cfstr_get_cstr (mpv's macOS helpers) to a
           # flat-namespace lookup that only the mpv program answers, so
@@ -1181,9 +1185,9 @@ jobs:
           echo "mpv ${MPV_VER}"
           git clone --quiet --depth 1 --branch "v${MPV_VER}" \
             https://github.com/mpv-player/mpv.git "${RUNNER_TEMP}/mpv-src"
-          # The tag's commit as packaging/build-inputs.json names it; a
-          # version it does not know yet (conda-forge moved on) is said.
-          python3 tools/build_inputs.py verify-git mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}" --unknown-ok
+          # The tag's commit as packaging/build-inputs.json names it: an
+          # unlisted tag, or one moved since, stops the build.
+          python3 tools/build_inputs.py verify-git mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}"
           cd "${RUNNER_TEMP}/mpv-src"
           # mpv's own bug, and why conda-forge's libmpv is broken too: the
           # CoreAudio outputs use cfstr_from_cstr/cfstr_get_cstr from

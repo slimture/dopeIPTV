@@ -705,6 +705,25 @@ def test_album_art_is_found_for_tracks_albums_and_artists(tmp_path,
     assert w._cover_in(str(album)).endswith("cover.jpg")
 
 
+#: A cover as the music player's search gives it (providers/album_art.py).
+COVER = "https://is1-ssl.mzstatic.com/image/thumb/Music/a/600x600bb.jpg"
+
+
+def _fake_search(monkeypatch, answer=COVER):
+    """The music player's own album search (providers/album_art.search),
+    answered with *answer*: what it was asked, (artist, album) each time."""
+    from dopeiptv.providers import album_art
+    asked = []
+
+    def search(artist, album, timeout=3):
+        asked.append((artist, album))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(album_art, "search", search)
+    return asked
+
+
 def test_online_album_art_is_asked_once_and_only_when_needed(tmp_path,
                                                              monkeypatch):
     """Albums without their own art are looked up online; a row that
@@ -717,20 +736,7 @@ def test_online_album_art_is_asked_once_and_only_when_needed(tmp_path,
     album.mkdir()
     (album / "01.flac").write_bytes(b"x")
 
-    calls = []
-
-    class _Resp:
-        def json(self):
-            return {"results": [{"artworkUrl100": "https://art/a100x100bb.jpg"}]}
-
-    def fake_get(url, timeout=0):
-        calls.append(url)
-        return _Resp()
-
-    # requests, whose certificates travel with the app (urllib found none
-    # in the Mac build).
-    from dopeiptv.core._lazy_requests import requests as _rq
-    monkeypatch.setattr(_rq, "get", fake_get, raising=False)
+    calls = _fake_search(monkeypatch, COVER)
     jobs = []
     monkeypatch.setattr(ml, "run_async",
                         lambda pool, fn, done, err=None: jobs.append(
@@ -747,8 +753,8 @@ def test_online_album_art_is_asked_once_and_only_when_needed(tmp_path,
     w._local_fetch_album_art([row])
     fn, done = jobs[-1]
     done(fn())
-    assert row["stream_icon"] == "https://art/a600x600bb.jpg"
-    assert len(calls) == 1
+    assert row["stream_icon"] == COVER
+    assert calls == [("Kanye West", "Donda")]
 
     # Asked again: served from the cache, no second request.
     row2 = dict(row, stream_icon="")
@@ -757,7 +763,7 @@ def test_online_album_art_is_asked_once_and_only_when_needed(tmp_path,
     fn, done = jobs[-1]
     done(fn())
     assert len(calls) == 1
-    assert row2["stream_icon"] == "https://art/a600x600bb.jpg"
+    assert row2["stream_icon"] == COVER
 
     # A row that already has real art is never looked up.
     calls.clear()
@@ -773,19 +779,7 @@ def _art_lookups(monkeypatch):
     pool's jobs run at once."""
     import dopeiptv.ui.mw_local as ml
     import dopeiptv.ui.mw_local_library as mll
-    from dopeiptv.core._lazy_requests import requests as _rq
-    asked = []
-
-    class _Resp:
-        def json(self):
-            return {"results": [{"artworkUrl100":
-                                 "https://is1-ssl.mzstatic.com/a/100x100bb.jpg"}]}
-
-    def fake_get(url, timeout=0):
-        asked.append(url)
-        return _Resp()
-
-    monkeypatch.setattr(_rq, "get", fake_get, raising=False)
+    asked = _fake_search(monkeypatch)
 
     def now(pool, fn, done, err=None):
         done(fn())
@@ -857,11 +851,56 @@ def test_music_folders_still_get_their_album_cover(tmp_path, monkeypatch):
     w.all_items = rows
     w._local_fetch_album_art(rows)
     assert len(asked) == 3, asked
-    cover = "https://is1-ssl.mzstatic.com/a/600x600bb.jpg"
+    cover = COVER
     assert track["stream_icon"] == cover
     assert video["stream_icon"] == ""                # its own frame, not the album's
     assert rows[2]["stream_icon"] == cover and rows[3]["stream_icon"] == cover
     assert w._album_id(str(discs)) == ("Pink Floyd", "The Wall")
+
+
+def test_the_album_search_is_the_music_players_own(tmp_path, monkeypatch):
+    """An outside review of 2.0.1: Local files' shelves asked Apple with
+    any words and took the first hit, wherever its picture was. Now the
+    music player's own search: an artist and an album both - a lone folder
+    name is never sent -, nothing while offline or viewing privately, and a
+    remembered cover only from Apple's picture host."""
+    import json
+
+    from dopeiptv.core import offline, privacy
+    album = tmp_path / "Kanye West - Donda"
+    album.mkdir()
+    (album / "01.flac").write_bytes(b"x")
+    lone = tmp_path / "Holiday 2019"
+    lone.mkdir()
+    (lone / "01.mp3").write_bytes(b"x")
+    w, asked = _art_lookups(monkeypatch)
+
+    def rows():
+        return [{"_kind": "localalbum", "_key": k, "_path": str(d), "stream_icon": ""}
+                for k, d in (("a", album), ("l", lone))]
+    # Viewing privately, or offline: nothing asked, nothing remembered.
+    privacy.set_private(True)
+    try:
+        w.all_items = rows()
+        w._local_fetch_album_art(w.all_items)
+    finally:
+        privacy.set_private(False)
+    monkeypatch.setattr(offline, "on", lambda: True)
+    w._local_fetch_album_art(rows())
+    monkeypatch.setattr(offline, "on", lambda: False)
+    assert asked == [] and w._local_art_memo() == {}
+    # Then: the album by its artist and its title; the lone folder never.
+    w.all_items = rows()
+    w._local_fetch_album_art(w.all_items)
+    assert asked == [("Kanye West", "Donda")]
+    assert w.all_items[0]["stream_icon"] == COVER and w.all_items[1]["stream_icon"] == ""
+    # A cover remembered from elsewhere than Apple's host is not used.
+    w.settings.setValue("music_art_v1", json.dumps({"kanye west|donda": "https://evil.example/a.jpg"}))
+    w._local_art_found = {}
+    again = rows()[:1]
+    w.all_items = again
+    w._local_fetch_album_art(again)
+    assert again[0]["stream_icon"] == ""
 
 
 def _show_folder(tmp_path):
@@ -1194,18 +1233,7 @@ def test_a_known_miss_never_hogs_the_album_art_batch(tmp_path, monkeypatch):
     """An album iTunes has never heard of keeps its folder icon, so it
     stays a candidate row forever - leaving it in the batch meant every
     round asked about the same forty and the rest stayed blank."""
-    seen = []
-
-    class _Resp:
-        def json(self):
-            return {"results": []}             # nothing matches: a miss
-
-    def _get(url, timeout=0):
-        seen.append(url)
-        return _Resp()
-
-    from dopeiptv.core._lazy_requests import requests as _rq
-    monkeypatch.setattr(_rq, "get", _get, raising=False)
+    seen = _fake_search(monkeypatch, "")      # nothing matches: a miss
 
     w = _Stub()
     w.list_model = type("M", (), {"refresh_all": lambda self: None})()
