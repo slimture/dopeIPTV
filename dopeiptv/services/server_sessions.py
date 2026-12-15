@@ -656,16 +656,39 @@ class Sessions:
         ch = viewer.channel
         return bool(ch.joined_app or ch.pool.active is ch.session)
 
+    def _unread_own(self, dev: sd.Device) -> Session | None:
+        """*dev*'s own channel session nobody reads now - the one read least
+        lately - that a new session of it may take the place of when it
+        holds as many as it may: an app swiped away or crashed cannot say
+        goodbye, and would wait SESSION_IDLE_S out. Never a cast (a TV
+        paused), a direct hold, a film's or an episode's (a player reads a
+        file in parts, so no read now says nothing), nor one that shares
+        the hosting window's read of its channel (9.4's handover)."""
+        r = self._restream()
+        with self._lock:
+            mine = [s for s in self._by_id.values()
+                    if s.device_id == dev.id and not s.ended and not s.direct
+                    and s.file is None and s.viewer is not None and not s.cast_key
+                    and s.reading <= 0]
+        mine = [s for s in mine if getattr(s.viewer, "follow", "") != "host"
+                and not self._with_player(s.viewer) and not r.viewer_gone(s.viewer)]
+        return min(mine, key=lambda s: s.seen, default=None)
+
     def _admit(self, dev: sd.Device, asked: Asked, ch: Any, title: Any, who: str, host: str,
-               alive: Any, follow: str, attempt: tuple = ()) -> tuple[int, dict[str, Any]]:
+               alive: Any, follow: str, attempt: tuple = (),
+               unread: Session | None = None) -> tuple[int, dict[str, Any]]:
+        """*unread*: the device's own session nobody reads, which this one
+        takes the place of as ``replaces`` would (``_unread_own``) - always
+        a new session, with its own key: the device that left it knows
+        neither its id nor its key."""
         playing_file = bool(asked.film or asked.series)
-        old: Session | None = None
-        if asked.replaces:
+        old: Session | None = unread
+        if asked.replaces and unread is None:
             old = self.find(dev, asked.replaces)
             # A session of the same kind alone: a channel's, or a file's.
             if old.device_id != dev.id or old.direct or (old.file is not None) != playing_file:
                 raise _api_error(404, "not_found", "no such session", field="replaces")
-        if old is not None and old.private == asked.private \
+        if old is not None and unread is None and old.private == asked.private \
                 and old.cast_receiver == asked.cast and (
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
@@ -717,6 +740,13 @@ class Sessions:
                     raise _api_error(409, "connection_limit", "the previous session is still in use",
                                      holders=[{"device": THE_SERVER, "source": ch.source,
                                                "stream": ch.stream, "channel": ch.name}])
+            if old is None and not playing_file and not follow and not attempt:
+                gone = self._unread_own(dev)
+                if gone is not None:
+                    log.info("server: a session of %s nobody read gives way to its new one",
+                             dev.name)
+                    return self._admit(dev, asked, ch, title, who, host, alive, follow, attempt,
+                                       unread=gone)
             raise _api_error(409, "too_many_sessions",
                              "this device holds as many sessions as the server has tuners")
         try:

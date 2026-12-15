@@ -192,6 +192,26 @@ def test_desktop_stream_and_control_over_the_away_route(watching, monkeypatch): 
         sw.end(away, opened.session, at_once=True)
 
 
+def test_a_device_away_ends_its_own_session_at_once(watching, monkeypatch):  # noqa: F811
+    """An app relaunched over mobile data ends the sessions it remembers
+    with ``?at_once=1``: from away as at home, its channel let go now -
+    without it the grace keeps the connection a while."""
+    from dopeiptv.core import server_watch as sw
+    home, api, _host, prov = watching
+    p = _paired(api, "watch")
+    api.set_remote(True, remote_find.master(api.store.settings))
+    away = _away_paired(api, p)
+    _from_outside(monkeypatch)
+    kept = sw.open_session(away, "p1", "1")
+    sl.request(away, "DELETE", f"/api/v1/sessions/{kept.session}", expected=(204,))
+    assert api.sessions.all() == [] and home.restream.in_use() == 1, "the grace"
+    again = sw.open_session(away, "p1", "1")
+    assert prov.connections == {"/live/1.ts": 1}, "taken back from its grace"
+    sl.request(away, "DELETE", f"/api/v1/sessions/{again.session}?at_once=1", expected=(204,))
+    assert api.sessions.all() == [] and home.restream.in_use() == 0
+    assert sl.where(away) == "away"
+
+
 def test_away_the_internet_s_way_answers_with_the_hidden_name(served, monkeypatch):
     _home, api, _host, settings = served
     p = _paired(api)

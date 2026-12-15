@@ -174,6 +174,18 @@ def _open(api, token, body):
     return Client(api, token).call("POST", "/api/v1/sessions", body)
 
 
+def _read_ended(api, token, sid, wait=10.0):
+    """Wait until the server noticed a closed read of session *sid*: it
+    learns the player went only once a write fails."""
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        status, _h, view = Client(api, token).call("GET", f"/api/v1/sessions/{sid}")
+        if status != 200 or not view.get("reading"):
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"{sid} still read after {wait} s")
+
+
 def test_a_session_is_plain_mpegts_with_the_device_s_token_or_its_own_key(watching):
     home, api, _host, prov = watching
     token, _d = _pair(api, "watch")
@@ -260,12 +272,15 @@ def test_phone_rejoins_its_channel_after_the_player_adopted_the_same_buffer(watc
     # The window is watching the phone's stream, not the other way round.
     # A phone that lost its answer now presses Watch here too.
     window = _window(host, _live("1"))
-    assert _open(api, phone, body)[0] == 409   # no shared buffer in the player yet
+    # No shared buffer in the player yet: its own session nobody reads gives
+    # way to a new one, on the channel's one connection.
+    status, _, lost = _open(api, phone, body)
+    assert status == 201 and lost["replaced"] == first["session"], lost
     host.pool().adopt(home.restream.session_of("p1", "1"))
     host.app = 1
     assert Client(api, phone).call("GET", "/api/v1/host")[2]["playing"]["shared"]
     status, _, again = _open(api, phone, body)
-    assert status == 200 and again["session"] == first["session"] and "stream_key" not in again
+    assert status == 200 and again["session"] == lost["session"] and "stream_key" not in again
     assert again["host"] and _read(api, f"/api/v1/sessions/{again['session']}/stream.ts", phone)[0] == 200
     assert prov.connections == {"/live/1.ts": 1}
     window["state"] = _live("1", private=True)
@@ -474,6 +489,60 @@ def test_a_session_ended_at_once_lets_its_unshared_channel_go_now(watching):
     # Another device's session stopped by an admin keeps its grace.
     assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{b['session']}?at_once=1")[0] == 204
     assert home.restream.in_use() == 1, "at_once is a device's own word alone"
+
+
+def test_a_device_s_unread_session_gives_way_to_its_new_one(watching, monkeypatch):
+    """An app swiped away or crashed cannot say goodbye: on one tuner its
+    next session takes the place of its own that nobody reads, as
+    ``replaces`` would - a new session with a key of its own, on the
+    channel's one connection - instead of a 409 for SESSION_IDLE_S."""
+    home, api, _host, prov = watching
+    monkeypatch.setattr(home, "total", lambda: 1)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    first = _open(api, phone, {"source": "p1", "stream": "1"})[2]
+    assert _read(api, f"/api/v1/sessions/{first['session']}/stream.ts", phone)[0] == 200
+    _read_ended(api, phone, first["session"])
+    # The same channel again, knowing neither the id nor the key.
+    status, _h, again = _open(api, phone, {"source": "p1", "stream": "1"})
+    assert status == 201 and again["replaced"] == first["session"], again
+    assert again["session"] != first["session"] and len(again["stream_key"]) == 22
+    assert Client(api, phone).call("GET", f"/api/v1/sessions/{first['session']}")[0] == 404
+    path = f"/api/v1/sessions/{again['session']}/stream.ts?key={again['stream_key']}"
+    assert _read(api, path)[0] == 200
+    _read_ended(api, phone, again["session"])
+    assert prov.connections == {"/live/1.ts": 1}, "the channel's one connection, never opened again"
+    # Another channel: its connection handed over, one session left.
+    status, _h, other = _open(api, phone, {"source": "p1", "stream": "2"})
+    assert status == 201 and other["replaced"] == again["session"], other
+    assert [s.id for s in api.sessions.all()] == [other["session"]]
+    assert home.restream.in_use() == 1
+
+
+def test_a_session_being_read_or_cast_never_gives_way(watching, monkeypatch):
+    """A session read now - a player playing - and a cast (a TV paused)
+    keep their place: the device's new one is refused as before."""
+    home, api, _host, _prov = watching
+    monkeypatch.setattr(home, "total", lambda: 1)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    s = _open(api, phone, {"source": "p1", "stream": "1"})[2]
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    try:
+        conn.request("GET", f"/api/v1/sessions/{s['session']}/stream.ts",
+                     headers={"Authorization": f"Bearer {phone}"})
+        r = conn.getresponse()
+        assert r.status == 200 and r.read(188)[:1] == b"\x47"
+        status, _h, err = _open(api, phone, {"source": "p1", "stream": "2"})
+        assert status == 409 and err["error"]["code"] == "too_many_sessions", err
+        assert Client(api, phone).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 200
+    finally:
+        conn.close()
+    assert Client(api, phone).call("DELETE", f"/api/v1/sessions/{s['session']}?at_once=1")[0] == 204
+    cast = _open(api, phone, {"source": "p1", "stream": "1", "cast": "here"})
+    assert cast[0] == 201, cast
+    status, _h, err = _open(api, phone, {"source": "p1", "stream": "2"})
+    assert status == 409 and err["error"]["code"] == "too_many_sessions", err
+    assert Client(api, phone).call("GET", f"/api/v1/sessions/{cast[2]['session']}")[0] == 200
 
 
 def test_a_private_session_is_named_to_nobody(watching_private):

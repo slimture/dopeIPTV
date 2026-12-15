@@ -910,17 +910,17 @@ looked at. (`logo` is `null` when there is none.)
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?, "cast"?}` | `watch` | `201` a session (with `"cast"` its `cast_url` too, 9.7); `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `403 outside` (a channel the source lists as a multicast group, asked from away or through WireGuard: such a channel is watched on the home network alone), `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
+| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?, "cast"?}` | `watch` | `201` a session (with `"cast"` its `cast_url` too, 9.7; `"replaced"` the session it took the place of - the one `replaces` named, or the device's own that nobody read, 9.1); `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `403 outside` (a channel the source lists as a multicast group, asked from away or through WireGuard: such a channel is watched on the home network alone), `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `POST /api/v1/sessions/join` `{"source", "stream", "follow", "private"?, "replaces"?, "attempt"?}` | adult `watch` | Only an existing live broadcast (9.2). Same session response, refuses a stale or private target. |
-| `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
+| `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | `200 {"items": [...]}`, each as `GET /api/v1/sessions/<id>` gives it without `stream_key`: a device without `admin` gets its own alone; one with `admin` every device's, another device's with its `device` (its name) - and a private one of another device only `session`, `direct`, `private`, `expires_idle`, `cast`/`external` where so, and `device`. A client that tidies up after itself ends only the items without `device`: the others play for someone else |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
 | `POST /api/v1/host/play` | `control` | Source and channel, film or series + episode IDs (9.4). `200` as `GET host`, `409 question`, `conflict`, `refused`, `other_source` or `no_window`. |
 | `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
 | `POST /api/v1/host/seek` | `control` | `{"id": "m_…", "position": seconds}` (9.4). `200` as `GET host`; `409 conflict` or `no_window`. |
 | `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
-| `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
+| `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it - from away too (a device's own route) |
 | `POST /api/v1/sessions` `{"source", "film"}` or `{"source", "series", "episode"}`, `GET /api/v1/sessions/<id>/file` | `watch` | a film or an episode through the server (9.5) |
 | `PUT /api/v1/sessions/<id>/position` `{"position", "length"}` | the session's device | `200 {"kept": true}`: where its film or episode is, kept for the profile it watches as (9.6) |
 
@@ -1060,6 +1060,20 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   requests at once never pass it - with its direct holds (9.3) at most the
   server's tuners and `HOLD_KINDS` (2) in all; `SESSIONS_MAX` (256) for the
   whole server.
+- **A device's own session nobody reads gives way to its new one.** An app
+  swiped away or crashed cannot end its session, which would count until
+  `SESSION_IDLE_S` is out - on one tuner, its next `POST` a `409
+  too_many_sessions`. So where the device holds as many sessions as it
+  may, a new live session (no `replaces`, no `follow`) takes the place of
+  its own channel session that no `stream.ts` reads now - the one read
+  least lately - as `replaces` naming it would: `201`, a new session with
+  a key of its own (the device that left it knows neither), `"replaced"`
+  naming the old one, on the channel's one connection when it is the same
+  channel; refused, the old one plays on as after any refused change.
+  Never a cast (a TV paused), a direct hold, a film's or an episode's
+  session (a player reads a file in parts), nor one the hosting window
+  reads with it (9.4). A read whose client went is seen as ended once a
+  write to it fails - on a live channel within a second or so.
 
 ### 9.2 When the account is full
 
