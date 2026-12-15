@@ -127,6 +127,14 @@ Kodi rows belong here
   window ("Add a device by address…", `cast_added_devices`) and the Kodis
   added by hand (`kodi_devices`), each with Remove (adding is in the cast
   window, where the device is tried); link → Nerd › Network (other networks)
+- Cast to this computer: let devices at home cast to this computer
+  (`cast_receiver`, off by default - a UPnP renderer on the home network,
+  asked the first time each device sends something; ui/mw_cast_rx.py), the
+  name on the network (`cast_receiver_name`: after "dopeIPTV on", plain
+  text, at most 40 characters; empty, "Computer" and four letters of its
+  own id), the devices always allowed with Forget them
+  (`cast_receiver_allowed`). `cast_receiver_uuid` (no row): the receiver's
+  own id. All four this computer's: never synced, never in a backup
 
 **TV mode and remotes** (`tv`; "TV mode" in the sidebar) - TV mode was a
 section of General, the phone remote only in the View menu

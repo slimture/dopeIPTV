@@ -151,6 +151,7 @@ requests they send it.
 | A web page in a browser at home slowing the phone remote or the remote API with requests they refuse anyway | `core/home_gate.front`: after who asks and the Host, a web page's request - by the browser's own headers, `cross_site` - is refused before anything is counted (`CROSS_SITE`), so it uses up no budget; the phone remote still shows its page opened from a link elsewhere, which opens nothing (`phone_remote.from_another_site`) |
 | Sending the player, through the remote API, to a service on this computer or to a link-local host (a router's page, a cloud's metadata service) | `core/remote_api.play_refusal`, on the server's thread: an address that names this computer - loopback in any spelling, localhost, 0.0.0.0, an IPv4 address inside IPv6, an empty host - or a link-local or metadata host, or whose name resolves to one now, is refused with the reason (400); AceStream's engine at `127.0.0.1:6878/ace/` and the home network stay, and a script on this computer, which reaches them itself, plays as before (`remote_api.asker`) |
 | Opening connections by the thousand, or holding them open | `core/exclusive_bind.py`: 256 at once, 64 per address (`ConnectionLimitMixin`), a client that says nothing let go (`IdleTimeoutMixin`) |
+| Casting to this computer: a server with no token (core/cast_receiver.py, `services/cast_receiver.py`) | Off until turned on (Settings → Casting). A device's "Play to" has no token to give, so what guards it is the home and the person: only a device on one of this computer's own networks is answered (`home_net.LocalNetworks`, as server mode's tuner - never a public address, a VPN's peer or a neighbour's network), its SSDP answered and announced there alone; never a web page (`home_gate.cross_site`, and SOAPAction needs a CORS preflight it never answers), a Host that is no name of the home (DNS rebinding) or a proxied request; a budget per address and in all; a body read to 64 KiB within 10 s, parsed with `core/safe_xml.py`. Nothing plays before the person answers the question in the window (`ui/mw_cast_rx.py`: Refuse is what Enter and Escape answer; it closes after a minute), and the address sent passes a link's rules and the remote API's - a stream's address, never a file, this computer, a link-local host or a web page for yt-dlp, looked up off the window's thread (`cast_receiver.uri_refusal`); it plays as an address opened by hand from outside (no source's login or headers, no History). Only the device whose cast plays pauses, seeks or stops it, and only it is told the address. A kids profile plays nothing sent |
 | Reaching the app's servers from the internet | `core/home_net.is_home_client`: loopback, the private ranges, link-local and IPv6 ULA, never a public address |
 | Making a playlist's addresses name a host of its choosing, so the token goes there | `home_net.host_for_addresses` (`core/remote_api.py`, `services/home_server.py`) |
 | A cast's own server (a file for a DLNA TV, the converter, the AirPlay bridge) | A 144-bit token in the path, compared in constant time, one stream, stopped with the cast (`providers/dlna.py`, `providers/cast_bridge.py`, `providers/airplay_bridge.py`) |
@@ -2568,6 +2569,22 @@ network until the person listed it under Nerd, a feature the remote is not.
 Every request still needs the token or the phone's signature, a few wrong
 tries lock the address out, and a request from a public address is refused
 before anything is read.
+
+### Cast to this computer trusts a device's name and address
+
+A device let in for good ("Always allow this device") is known by the
+address it asks from and the name its request gives (`cast_receiver.Device`):
+another device on the home network that takes that address and says that
+name casts without the question. What it can do then is play a stream's
+address in the player - never a file of this computer or this computer
+itself - and pause, seek or stop that cast. There is no eventing (GENA):
+devices ask the state again.
+
+*Why:* a "Play to" sends no token and no key the app could check, and a
+question at every cast is the very thing "Always" is there to spare. The
+list is this computer's alone, never synced or in a backup, shown with
+Forget them under Settings → Casting; the receiver is off until turned on,
+and only this computer's own networks reach it.
 
 ### The Watch together relay sees who is in a room
 

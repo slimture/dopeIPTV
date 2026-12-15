@@ -932,11 +932,14 @@ def build_casting(ctx: SettingsContext) -> None:
         tr("set_cast_keep_buffer"), is_on("cast_keep_buffer", "false"),
         tr("set_cast_keep_buffer_hint"))
     win._cast_added_card(casting.card(tr("set_card_cast_added")), nerd_link)
+    # This computer as a receiver (mw_cast_rx): off unless turned on.
+    cast_rx_commit = win._cast_rx_card(casting.card(tr("set_card_cast_rx")))
 
     def commit_casting(put, changed: set, final: bool) -> None:
         if cast_pause_box.value() != cast_pause_mb:
             put("cast_pause_gb", f"{cast_pause_box.value() / 1000:g}")
         put("cast_keep_buffer", flag(cast_buffer_box))
+        cast_rx_commit(put, changed)
     ctx.page_commits["casting"] = commit_casting
 
 

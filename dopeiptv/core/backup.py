@@ -135,6 +135,9 @@ _LEFT_OUT = frozenset({
     # The phone remote: its address (the token in it), its port and whether
     # it is on belong to this computer and its home network.
     "phone_remote", "phone_remote_token", "phone_remote_port",
+    # Cast to this computer likewise: on or off, its name and id, the
+    # devices of its home always let in (ui/mw_cast_rx.py).
+    "cast_receiver", "cast_receiver_name", "cast_receiver_uuid", "cast_receiver_allowed",
     # This install's own id at Jellyfin, Emby and Plex: each computer has its
     # own (providers/mediaserver.py).
     "media_device_id",
