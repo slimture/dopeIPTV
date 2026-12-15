@@ -4377,5 +4377,11 @@
   "lb_note": "Wat er wordt verstuurd: de artiest, titel, het album en de lengte van een nummer zoals de tags ze vermelden, en dat dopeIPTV het stuurde – bij het begin en zodra het de helft van zijn lengte of vier minuten heeft gespeeld. Alleen muziek: nooit een zender, film, radiostation of podcast, en niets tijdens privé kijken of offline werken.",
   "restore_listenbrainz": "Muziek naar ListenBrainz sturen: de nummers die hier spelen gaan naar dat account",
   "tvl_no_folders": "Je films, series en video's komen uit de mappen die je toevoegt in Lokale bestanden.",
-  "tvl_no_stations": "Zenders die je bewaart in Radio verschijnen hier."
+  "tvl_no_stations": "Zenders die je bewaart in Radio verschijnen hier.",
+  "srv_dlna": "Delen met tv's via DLNA",
+  "srv_dlna_hint": "De eigen media-app van een tv of spelconsole vindt de gedeelde mappen en speelt ze af - allemaal, ook de mappen die niet voor kinderen gemarkeerd zijn.",
+  "srv_dlna_ask": "De eigen media-app van een tv of spelconsole kan dan elke gedeelde map doorbladeren en afspelen - ook de mappen die niet voor kinderen gemarkeerd zijn. DLNA kent geen token of login: de apparaten die de tuner zonder token mogen gebruiken kunnen dat, geen andere. Verder niets op deze computer, niets op internet.\n\nDelen via DLNA?",
+  "srv_dlna_off": "Nu mag geen apparaat binnen zonder het token, dus vindt geen enkel ze: laat er een binnen onder Instellingen › Nerd › Bediening en automatie, Apparaten zonder het token.",
+  "srv_dlna_devices": "Nu kunnen alleen {hosts} ze vinden en afspelen.",
+  "srv_dlna_home": "Nu kan elk apparaat op de netwerken van deze computer ze vinden en afspelen - ook de telefoon van een gast of een smart-tv."
 }

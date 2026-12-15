@@ -348,11 +348,13 @@ class Servable(Protocol):
 
 
 def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
-               mark: str | None = None, alive: Any = None) -> None:
+               mark: str | None = None, alive: Any = None,
+               headers: dict[str, str] | None = None) -> None:
     """The recording *item* to handler *h*: whole or the range asked; *ctype*
     its type where its extension does not say it (the library's HLS);
     *mark* the server's kind where *h* has no API (the Xtream output's);
-    *alive*, asked every ALIVE_S while it is read, saying no ends it."""
+    *alive*, asked every ALIVE_S while it is read, saying no ends it;
+    *headers* more of them with the file (DLNA's, services/server_dlna.py)."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(item.path, flags)
@@ -381,7 +383,8 @@ def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
         first, last = want if isinstance(want, tuple) else (0, size - 1)
         length = max(0, last - first + 1)
         h.send_response(206 if isinstance(want, tuple) else 200)
-        extra = {"Content-Type": ctype, "Content-Length": str(length), "Accept-Ranges": "bytes"}
+        extra = {"Content-Type": ctype, "Content-Length": str(length), "Accept-Ranges": "bytes",
+                 **(headers or {})}
         if isinstance(want, tuple):
             extra["Content-Range"] = f"bytes {first}-{last}/{size}"
         for k, v in {**base, **extra}.items():

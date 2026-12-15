@@ -66,6 +66,7 @@ from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
 from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, MediaTraffic,
                              Restreamer, channel_for_log, ffmpeg_opener, is_hls, write_media)
+from . import server_dlna
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
 
@@ -382,6 +383,10 @@ class Config:
     xtream: bool = False
     #: What devices call the server (K_NAME, hdhr.own_name).
     name: str = hdhr.FRIENDLY_NAME
+    #: The shared folders as a DLNA media server too (server_dlna.K_DLNA:
+    #: off), and its device's UDN, made once it is on.
+    dlna: bool = False
+    dlna_uuid: str = ""
     #: The ports the tuner may not move to (``avoided_ports``), as the
     #: settings were read - what the page refuses.
     avoid: frozenset[int] = frozenset()
@@ -586,6 +591,7 @@ def read_config(settings: Any) -> Config:
     if not hdhr.valid_device_id(device):
         device = hdhr.new_device_id()
         settings.setValue(K_DEVICE, device)
+    dlna = server_dlna.is_on(settings)
     return Config(port=_int(settings.value(K_PORT, DEFAULT_PORT), DEFAULT_PORT, 1024, 65535),
                   tuners=_int(settings.value(K_TUNERS, 0), 0, 0, MAX_TUNERS),
                   sources=parse_sources(settings.value(K_SOURCES, "")),
@@ -596,6 +602,7 @@ def read_config(settings: Any) -> Config:
                   metrics=read_flag(settings.value(K_METRICS, False)),
                   xtream=read_flag(settings.value(K_XTREAM, False)),
                   name=hdhr.own_name(settings.value(K_NAME, "")),
+                  dlna=dlna, dlna_uuid=server_dlna.uuid_of(settings) if dlna else "",
                   avoid=frozenset(avoided_ports(settings)))
 
 
@@ -871,6 +878,8 @@ class HomeServer:
         # by what every address at home asks together.
         self.ask_rate = RateLimiter(rate=ASK_RATE, burst=ASK_BURST, total_rate=ASK_TOTAL_RATE,
                                     total_burst=ASK_TOTAL_BURST, spare=home_gate.this_computer)
+        #: The shared folders as a DLNA media server (services/server_dlna.py).
+        self.dlna = server_dlna.Dlna(self)
 
     def refused_name(self, host: str | None) -> bool:
         """A tuner endpoint asked under a name that is not the home's
@@ -925,6 +934,7 @@ class HomeServer:
                                  allowed=self._may_discover)
             if udp.start():
                 self._udp = udp
+        self.dlna.apply()
         threading.Thread(target=self._learn_limits, name="home-server-limits",
                          daemon=True).start()
         self.guides.start()
@@ -989,6 +999,7 @@ class HomeServer:
         that play go on. A device is told (``settings.changed``) whether it
         moved or stayed - the port it listens on is in the settings."""
         moved = self._move(port)
+        self.dlna.apply()
         api = self.api
         if moved is not None and api is not None:
             api.events.publish("settings.changed", {})
@@ -1033,6 +1044,7 @@ class HomeServer:
         return True
 
     def stop(self) -> None:
+        self.dlna.stop()
         api, self.api = self.api, None
         if api is not None:
             api.stop()
@@ -1184,6 +1196,7 @@ class HomeServer:
             self.config = config
         with self._lineup_lock:
             self._lineup = None
+        self.dlna.apply()
 
     # -- tuners ------------------------------------------------------------------------------
     def _client_of(self, pid: str) -> Any:
@@ -1869,6 +1882,11 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             query = parse_qs(parts.query, keep_blank_values=False)
             reading = method in ("GET", "HEAD")
             try:
+                if path == "/dlna" or path.startswith("/dlna/"):
+                    # The shared folders for a TV's own media app: no token
+                    # (a DLNA client carries none) - the tuner's door alone.
+                    server.dlna.handle(self, method, path, who)
+                    return
                 cast = _CAST.match(path)
                 if cast:
                     self._cast(cast.group(1), method, who)

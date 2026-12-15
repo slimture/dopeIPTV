@@ -4377,5 +4377,11 @@
   "lb_note": "Što se šalje: izvođač, naslov, album i trajanje pjesme kako ih navode njezine oznake te da ju je poslao dopeIPTV – kad počne i kad odsvira pola svog trajanja ili četiri minute. Samo glazba: nikad kanal, film, radijska postaja ili podcast, i ništa tijekom privatnog gledanja ili rada izvan mreže.",
   "restore_listenbrainz": "Slanje glazbe na ListenBrainz: pjesme koje se ovdje sviraju idu na taj račun",
   "tvl_no_folders": "Vaši filmovi, serije i videozapisi dolaze iz mapa koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje."
+  "tvl_no_stations": "Postaje koje spremite u Radiju pojavljuju se ovdje.",
+  "srv_dlna": "Dijeli s televizorima putem DLNA",
+  "srv_dlna_hint": "Vlastita medijska aplikacija televizora ili igraće konzole pronalazi dijeljene mape i reproducira ih - sve, i one koje nisu označene za djecu.",
+  "srv_dlna_ask": "Vlastita medijska aplikacija televizora ili igraće konzole tada može pregledavati i reproducirati svaku dijeljenu mapu - i one koje nisu označene za djecu. DLNA nema token ni prijavu: to mogu uređaji kojima je dopušteno koristiti tuner bez tokena, i nijedan drugi. Ništa drugo s ovog računala, ništa na internetu.\n\nDijeliti putem DLNA?",
+  "srv_dlna_off": "Trenutačno nijedan uređaj nije pušten bez tokena pa ih nijedan ne nalazi: pusti jedan u Postavke › Nerd › Upravljanje i automatika, Uređaji bez tokena.",
+  "srv_dlna_devices": "Trenutačno ih samo {hosts} mogu pronaći i reproducirati.",
+  "srv_dlna_home": "Trenutačno ih svaki uređaj na mrežama ovog računala može pronaći i reproducirati - i mobitel gosta ili pametni televizor."
 }

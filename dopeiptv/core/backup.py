@@ -180,6 +180,11 @@ _LEFT_OUT = frozenset({
     "nerd_server_library_track_limit",
     "nerd_server_library_convert",
     "nerd_server_library_remux",
+    # Whether the server's folders are shared by DLNA too, and its device's
+    # UDN (services/server_dlna.KEYS): asked here, never turned on by a
+    # backup put back; the UDN is this computer's own.
+    "nerd_server_dlna",
+    "nerd_server_dlna_uuid",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

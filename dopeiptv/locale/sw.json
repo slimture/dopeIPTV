@@ -4377,5 +4377,11 @@
   "lb_note": "Kinachotumwa: msanii, jina, albamu na urefu wa wimbo kama lebo zake zinavyosema, na kwamba dopeIPTV ndiyo iliyoutuma - unapoanza, na unapokuwa umecheza nusu ya urefu wake au dakika nne. Muziki pekee: kamwe si chaneli, filamu, kituo au podikasti, na hakuna kitu wakati wa kutazama kwa faragha au kufanya kazi nje ya mtandao.",
   "restore_listenbrainz": "Kutuma muziki kwa ListenBrainz: nyimbo zinazochezwa hapa huenda kwenye akaunti hiyo",
   "tvl_no_folders": "Filamu, mfululizo na video zako zinatoka kwenye folda unazoongeza katika Faili za ndani.",
-  "tvl_no_stations": "Vituo unavyohifadhi kwenye Redio vinaonekana hapa."
+  "tvl_no_stations": "Vituo unavyohifadhi kwenye Redio vinaonekana hapa.",
+  "srv_dlna": "Shiriki na TV kupitia DLNA",
+  "srv_dlna_hint": "Programu ya midia ya TV au ya koni ya michezo hupata folda zilizoshirikiwa na kuzicheza - zote, hata zile zisizowekwa alama kwa watoto.",
+  "srv_dlna_ask": "Kisha programu ya midia ya TV au ya koni ya michezo itaweza kuvinjari na kucheza kila folda iliyoshirikiwa - hata zile zisizowekwa alama kwa watoto. DLNA haina tokeni wala kuingia: vifaa vinavyoruhusiwa kutumia tuner bila tokeni vinaweza kufanya hivyo, na hakuna kingine. Hakuna kingine kutoka kompyuta hii, hakuna chochote kwenye intaneti.\n\nShiriki kupitia DLNA?",
+  "srv_dlna_off": "Sasa hakuna kifaa kinachoruhusiwa bila tokeni, kwa hiyo hakuna kinachozipata: ruhusu kimoja kwenye Mipangilio › Nerd › Udhibiti na otomatiki, Vifaa visivyo na tokeni.",
+  "srv_dlna_devices": "Sasa ni {hosts} pekee vinavyoweza kuzipata na kuzicheza.",
+  "srv_dlna_home": "Sasa kila kifaa kwenye mitandao ya kompyuta hii kinaweza kuzipata na kuzicheza - hata simu ya mgeni au TV janja."
 }

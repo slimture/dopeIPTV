@@ -471,6 +471,10 @@ SETTINGS_DENY = frozenset({
     "nerd_server_library_track_limit",
     "nerd_server_library_convert",
     "nerd_server_library_remux",
+    # Whether the server's folders are shared by DLNA too, and its device's
+    # UDN (services/server_dlna.KEYS) - this computer's own yes, its own id.
+    "nerd_server_dlna",
+    "nerd_server_dlna_uuid",
     # Whether the server starts with this computer: what the desktop's
     # Background portal said here (core/server_autostart.py) - another
     # computer's desktop never said it.

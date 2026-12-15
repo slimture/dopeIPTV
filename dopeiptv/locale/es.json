@@ -4377,5 +4377,11 @@
   "lb_note": "Qué se envía: el artista, el título, el álbum y la duración de una canción tal como los indican sus etiquetas, y que lo envió dopeIPTV - cuando empieza y cuando ha sonado la mitad de su duración o cuatro minutos. Solo música: nunca un canal, una película, una emisora ni un pódcast, y nada en la visualización privada ni al trabajar sin conexión.",
   "restore_listenbrainz": "Envío de música a ListenBrainz: las canciones que suenan aquí van a esa cuenta",
   "tvl_no_folders": "Tus películas, series y vídeos vienen de las carpetas que añades en Archivos locales.",
-  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí."
+  "tvl_no_stations": "Las emisoras que guardas en Radio aparecen aquí.",
+  "srv_dlna": "Compartir con televisores por DLNA",
+  "srv_dlna_hint": "La app multimedia propia de un televisor o una consola encuentra las carpetas compartidas y las reproduce: todas, también las que no están marcadas para niños.",
+  "srv_dlna_ask": "La app multimedia propia de un televisor o una consola podrá explorar y reproducir todas las carpetas compartidas, también las que no están marcadas para niños. DLNA no tiene token ni inicio de sesión: pueden hacerlo los dispositivos a los que dejas usar el sintonizador sin su token, y ningún otro. Nada más de este equipo, nada en internet.\n\n¿Compartir por DLNA?",
+  "srv_dlna_off": "Ahora ningún dispositivo puede entrar sin el token, así que ninguno las encuentra: deja entrar uno en Ajustes › Nerd › Control y automatismos, Dispositivos sin el token.",
+  "srv_dlna_devices": "Ahora solo {hosts} pueden encontrarlas y reproducirlas.",
+  "srv_dlna_home": "Ahora cualquier dispositivo de las redes de este equipo puede encontrarlas y reproducirlas, también el móvil de un invitado o una tele inteligente."
 }

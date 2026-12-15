@@ -1,6 +1,9 @@
 """Settings > Home server's "Your files" (services/server_library.py): the
 folders of this computer the server shares with the devices paired with it,
-as Local files sorts them. Outside Nerd, shown while server mode's switch is
+as Local files sorts them - and, with "Share with TVs by DLNA" (asked about
+first, this computer's alone), with the devices let use the tuner without
+its token through their own media app (services/server_dlna.py), its hint
+saying who that is now. Outside Nerd, shown while server mode's switch is
 on, never for a kids profile (ui/set_home_run.py builds it). The switch is
 asked about first (No the default) and is this computer's alone - never
 synced, never in a backup -, as are the folders: each a folder here, never a
@@ -42,6 +45,22 @@ def state_text(st: dict[str, Any] | None, shared: int) -> str:
         return tr("srv_lib_walking", **counts)
     text = tr("srv_lib_found", **counts)
     return text + ("\n" + tr("srv_video_limited") if st.get("video_limited") else "")
+
+
+def dlna_text(settings: Any) -> str:
+    """What DLNA does, and whom it answers now: the tuner's door
+    (home_server.open_mode_of) - nobody, the devices listed, or every
+    device of this computer's networks."""
+    from ..services import home_server as hs
+    mode = hs.open_mode_of(settings)
+    hosts = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, ""))[0]
+    if mode == hs.OPEN_HOME:
+        door = tr("srv_dlna_home")
+    elif mode == hs.OPEN_DEVICES and hosts:
+        door = tr("srv_dlna_devices", hosts=", ".join(hosts))
+    else:
+        door = tr("srv_dlna_off")
+    return tr("srv_dlna_hint") + "\n" + door
 
 
 def music_text(scan: dict[str, Any]) -> str:
@@ -159,6 +178,7 @@ def card(ctx: SettingsContext, page: Any,
          server_on: ToggleSwitch) -> Callable[[Callable[[str, str], Any]], bool]:
     """The card on *page*, its rows shown while *server_on* is; its commit
     (put) -> whether anything was written."""
+    from ..services import server_dlna as sd
     from ..services import server_library as sl
     from ..services import server_transcode as st
     win = ctx.win
@@ -214,6 +234,11 @@ def card(ctx: SettingsContext, page: Any,
     c.shown_if(counts.parentWidget(), lambda: sharing() and music.isChecked() and bool(counts.text()))
     c.shown_if(said.parentWidget(), lambda: sharing() and bool(said.text()))
     c.shown_if(add_row, sharing)
+    dlna = ToggleSwitch(sd.is_on(settings))
+    dlna.setAccessibleName(tr("srv_dlna"))
+    dlna_row = c.row(tr("srv_dlna"), dlna, dlna_text(settings),
+                     search="DLNA UPnP TV console media server smart TV PlayStation Xbox")
+    c.shown_if(dlna_row, sharing)
     file_limits = {}
     for key, label in ((sl.K_TRACK_LIMIT, "srv_song_limit"), (sl.K_VIDEO_LIMIT, "srv_video_limit")):
         step = Stepper(lo=1, hi=sl.MAX_LIMITS[key], value=sl.file_limit(settings, key), width=162)
@@ -242,6 +267,9 @@ def card(ctx: SettingsContext, page: Any,
     def state_words() -> None:
         if sip.isdeleted(state):
             return
+        hint = getattr(dlna_row, "hint_label", None)
+        if hint is not None and not sip.isdeleted(hint) and hint.text() != dlna_text(settings):
+            hint.setText(dlna_text(settings))
         text = ""
         scan = None
         if sharing():
@@ -287,6 +315,18 @@ def card(ctx: SettingsContext, page: Any,
         c.refresh()
         soon()
     switch.toggled.connect(toggled)
+
+    def dlna_toggled(want: bool) -> None:
+        if want and not sd.is_on(settings):
+            from . import message_box
+            if not message_box.confirm(ctx.dialog, tr("srv_dlna"), tr("srv_dlna_ask"),
+                                       default_yes=False):
+                dlna.blockSignals(True)
+                dlna.setChecked(False)
+                dlna.blockSignals(False)
+                return
+        soon()
+    dlna.toggled.connect(dlna_toggled)
 
     def changed() -> None:
         say("")
@@ -344,6 +384,11 @@ def card(ctx: SettingsContext, page: Any,
                 else:
                     wrote = True
         folders_changed = wrote
+        if dlna.isChecked() != sd.is_on(settings):
+            if put(sd.K_DLNA, "true" if dlna.isChecked() else "false") is False:
+                dlna.setChecked(sd.is_on(settings))
+            else:
+                wrote = True
         for key, step in limits.items():
             number = step.spin.value()
             if number != st.job_limit(settings, key):
@@ -364,6 +409,7 @@ def card(ctx: SettingsContext, page: Any,
         return wrote
 
     commit.switch = switch  # type: ignore[attr-defined]
+    commit.dlna = dlna  # type: ignore[attr-defined]
     commit.limits = limits  # type: ignore[attr-defined]
     commit.file_limits = file_limits  # type: ignore[attr-defined]
     commit.rows = rows  # type: ignore[attr-defined]

@@ -1451,6 +1451,62 @@ person lets in an address, not a name.
 home network another device could take that address. Never a web page
 (`cross_site`), never under a name that is not a home's (`tuner_host_ok`).
 
+### The shared folders over DLNA, with no token
+
+A TV's or a game console's own media app speaks DLNA / UPnP and carries no
+token, login or session: it finds a media server by SSDP and reads what the
+server's description names. *Share with TVs by DLNA* (Settings > Home
+server > Your files, `nerd_server_dlna`; off, asked about first, this
+computer's alone - never synced, never in a backup, as the device's UDN,
+`nerd_server_dlna_uuid`, made once from `secrets`) is therefore an honest
+exception to rule 7's token, the way the HDHomeRun endpoints are, and it
+borrows their door rather than opening one of its own
+(`services/server_dlna.py`, `home_server.open_to`): only the devices let
+use the tuner without its token are answered - nobody by default
+(`OPEN_OFF`, and the switch's line says it answers nobody), the addresses
+listed, or every device on this computer's own networks
+(`home_net.LocalNetworks`, never every private range). Every request under
+`/dlna/` asks, in this order: the switch on, the device let in, not
+through WireGuard's door (`home_gate.from_away`), not a web page
+(`cross_site`: an Origin or a cross-site Sec-Fetch-Site), under a home name
+or an address (`host_ok`: a DNS rebinding's public name refused), paced per
+address (`RATE`, `BURST`); a public address never reaches it
+(`home_gate.at_home` before anything).
+
+What it serves is the server's shared folders and nothing else: the
+library's own Snapshot (`services/server_library.py`) as UPnP objects -
+never a path, only the library's HMAC ids -, a file only when it is still
+inside its folder by every spelling (`_inside`) and opened without
+following a link (`O_NOFOLLOW` in `server_rec.serve_file`), its folder
+looked at again every second while it is read with the device still let
+in (*alive*). Never the recordings, the settings or anything else of the
+computer unless the person shared that folder. A DLNA client has no
+profile, so every shared folder is listed to it - the folders not marked
+for kids too; the switch's hint and its question say so.
+
+What it reads from outside is held as the rest: a SOAP body of at most 16
+KiB (`SOAP_MAX`) through `core/safe_xml.py` - no DTD, no entity -, at most
+16 arguments of 1 KiB, numbers through `core/num.py` (out of range: UPnP's
+402); an SSDP datagram of at most 2 KiB and 20 lines (`read_search`); both
+fuzzed (`tests/test_fuzz_dlna.py`). SSDP is IPv4 on UDP 1900, its group
+joined on this computer's own home interfaces alone
+(`server_mdns.own_home`): an M-SEARCH is answered by unicast only to a
+device let in, from port 1900 or one above 1023 (no answer bounced onto a
+service's port), a few a second per address and for all together; the
+announcements (NOTIFY alive, every 10 minutes, and byebye as it stops or
+the door changes) go only where the door lets - the group on each home
+interface while every home device is let in, else each IPv4 address listed
+by unicast, never the group (which every device on the link hears). Not
+started for a server on loopback alone (`--standby`) or without its
+discovery (`--no-discovery`).
+
+*Honest limits:* DLNA has no secret, so a device is trusted by its address
+alone - another device of the home network that takes a listed device's
+address reads the shared folders, as it could use the tuner. The files go
+over plain http on the home network: whoever reads that traffic reads what
+plays. A device let in sees every shared folder, kids' or not. No eventing
+(SUBSCRIBE is refused), so a TV notices a change when it browses again.
+
 ### A cast hands the TV the stream address
 
 A DLNA TV, a Kodi and an Apple TV fetch the stream themselves, and so does

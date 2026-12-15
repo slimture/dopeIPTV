@@ -4377,5 +4377,11 @@
   "lb_note": "Det här skickas: en låts artist, titel, album och längd som dess taggar anger dem, och att dopeIPTV skickade den – när den börjar och när den har spelats halva sin längd eller fyra minuter. Bara musik: aldrig en kanal, en film, en radiostation eller en podd, och inget i privat läge eller när du arbetar offline.",
   "restore_listenbrainz": "Skickar musik till ListenBrainz: låtarna som spelas här hamnar på det kontot",
   "tvl_no_folders": "Dina filmer, serier och videor kommer från mapparna du lägger till i Lokala filer.",
-  "tvl_no_stations": "Stationer du sparar i Radio visas här."
+  "tvl_no_stations": "Stationer du sparar i Radio visas här.",
+  "srv_dlna": "Dela med tv-apparater via DLNA",
+  "srv_dlna_hint": "En tv:s eller spelkonsols egen mediaapp hittar de delade mapparna och spelar dem - alla, även de som inte är markerade för barn.",
+  "srv_dlna_ask": "En tv:s eller spelkonsols egen mediaapp kan då bläddra i och spela alla delade mappar - även de som inte är markerade för barn. DLNA har ingen token eller inloggning: de enheter som får använda tunern utan token kan göra det, inga andra. Inget annat på den här datorn, inget på internet.\n\nDela via DLNA?",
+  "srv_dlna_off": "Just nu är ingen enhet insläppt utan token, så ingen hittar dem: släpp in en under Inställningar › Nerd › Fjärr och automation, Enheter utan token.",
+  "srv_dlna_devices": "Just nu kan bara {hosts} hitta och spela dem.",
+  "srv_dlna_home": "Just nu kan alla enheter på den här datorns nätverk hitta och spela dem - även en gästs mobil eller en smart-tv."
 }

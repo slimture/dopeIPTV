@@ -4377,5 +4377,11 @@
   "lb_note": "Šta se šalje: izvođač, naslov, album i trajanje pesme kako ih navode njene oznake, i to da ju je poslao dopeIPTV – kada počne i kada se pusti pola njenog trajanja ili četiri minuta. Samo muzika: nikada kanal, film, radio-stanica ili podkast, i ništa tokom privatnog gledanja ili rada van mreže.",
   "restore_listenbrainz": "Slanje muzike na ListenBrainz: pesme koje se ovde puštaju idu na taj nalog",
   "tvl_no_folders": "Vaši filmovi, serije i video snimci dolaze iz fascikli koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde."
+  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde.",
+  "srv_dlna": "Deli sa televizorima preko DLNA",
+  "srv_dlna_hint": "Sopstvena medijska aplikacija televizora ili konzole za igre pronalazi deljene fascikle i reprodukuje ih - sve, i one koje nisu označene za decu.",
+  "srv_dlna_ask": "Sopstvena medijska aplikacija televizora ili konzole za igre tada može da pregleda i reprodukuje svaku deljenu fasciklu - i one koje nisu označene za decu. DLNA nema token ni prijavu: to mogu uređaji kojima je dozvoljeno da koriste tjuner bez tokena, i nijedan drugi. Ništa drugo sa ovog računara, ništa na internetu.\n\nDeliti preko DLNA?",
+  "srv_dlna_off": "Trenutno nijedan uređaj nije pušten bez tokena, pa ih nijedan ne pronalazi: pustite jedan u Podešavanja › Nerd › Upravljanje i automatika, Uređaji bez tokena.",
+  "srv_dlna_devices": "Trenutno samo {hosts} mogu da ih pronađu i reprodukuju.",
+  "srv_dlna_home": "Trenutno svaki uređaj na mrežama ovog računara može da ih pronađe i reprodukuje - i telefon gosta ili pametni televizor."
 }

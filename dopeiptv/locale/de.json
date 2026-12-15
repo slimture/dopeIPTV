@@ -4377,5 +4377,11 @@
   "lb_note": "Gesendet wird: Interpret, Titel, Album und Länge eines Songs, wie seine Tags sie angeben, und dass dopeIPTV ihn gesendet hat – wenn er beginnt und sobald er die Hälfte seiner Länge oder vier Minuten gelaufen ist. Nur Musik: nie ein TV-Sender, ein Film, ein Radiosender oder ein Podcast, und nichts beim privaten Ansehen oder beim Offline-Arbeiten.",
   "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto",
   "tvl_no_folders": "Deine Filme, Serien und Videos kommen aus den Ordnern, die du in Lokale Dateien hinzufügst.",
-  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier."
+  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier.",
+  "srv_dlna": "Per DLNA mit Fernsehern teilen",
+  "srv_dlna_hint": "Die eigene Medien-App eines Fernsehers oder einer Spielkonsole findet die freigegebenen Ordner und spielt sie ab - alle, auch die nicht für Kinder markierten.",
+  "srv_dlna_ask": "Die eigene Medien-App eines Fernsehers oder einer Spielkonsole kann dann jeden freigegebenen Ordner durchsuchen und abspielen - auch die nicht für Kinder markierten. DLNA kennt kein Token und keine Anmeldung: Das können die Geräte, die den Tuner ohne Token nutzen dürfen, und keine anderen. Sonst nichts auf diesem Computer, nichts im Internet.\n\nPer DLNA teilen?",
+  "srv_dlna_off": "Jetzt ist kein Gerät ohne Token zugelassen, also findet sie keines: Lass eines herein unter Einstellungen › Nerd › Steuerung & Automatik, Geräte ohne Token.",
+  "srv_dlna_devices": "Jetzt können nur {hosts} sie finden und abspielen.",
+  "srv_dlna_home": "Jetzt kann jedes Gerät in den Netzwerken dieses Computers sie finden und abspielen - auch das Handy eines Gastes oder ein Smart-TV."
 }

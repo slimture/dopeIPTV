@@ -489,6 +489,10 @@ OWN_WAYS_OUT = {
                                            "server's cast"),
     "services/server_mdns.py": (None, "the home server's mDNS answer: to the link's multicast "
                                       "group, or to the home address that asked"),
+    "services/server_dlna.py": (None, "the shared folders' SSDP: an M-SEARCH answered to a home "
+                                      "device let in, NOTIFY to the home network's group on "
+                                      "this computer's own home interfaces or to the devices "
+                                      "let in"),
 }
 
 

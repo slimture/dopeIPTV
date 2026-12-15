@@ -4377,5 +4377,11 @@
   "lb_note": "Ce qui est envoyé : l'artiste, le titre, l'album et la durée d'un morceau tels que ses tags les donnent, et le fait que dopeIPTV l'a envoyé – au début du morceau, puis une fois qu'il a joué la moitié de sa durée ou quatre minutes. Seulement de la musique : jamais une chaîne, un film, une station ou un podcast, et rien en visionnage privé ni en travaillant hors ligne.",
   "restore_listenbrainz": "Envoi de la musique à ListenBrainz : les morceaux joués ici vont sur ce compte",
   "tvl_no_folders": "Vos films, séries et vidéos viennent des dossiers que vous ajoutez dans Fichiers locaux.",
-  "tvl_no_stations": "Les stations que vous gardez dans Radio apparaissent ici."
+  "tvl_no_stations": "Les stations que vous gardez dans Radio apparaissent ici.",
+  "srv_dlna": "Partager avec les téléviseurs par DLNA",
+  "srv_dlna_hint": "L'application multimédia d'un téléviseur ou d'une console de jeu trouve les dossiers partagés et les lit – tous, y compris ceux qui ne sont pas marqués pour les enfants.",
+  "srv_dlna_ask": "L'application multimédia d'un téléviseur ou d'une console de jeu peut alors parcourir et lire tous les dossiers partagés – y compris ceux qui ne sont pas marqués pour les enfants. DLNA n'a ni jeton ni identifiant : les appareils autorisés à utiliser le tuner sans son jeton peuvent le faire, aucun autre. Rien d'autre de cet ordinateur, rien sur Internet.\n\nPartager par DLNA ?",
+  "srv_dlna_off": "Pour l'instant, aucun appareil n'est autorisé sans le jeton, donc aucun ne les trouve : laissez-en entrer un dans Paramètres › Nerd › Pilotage & automatismes, Appareils sans le jeton.",
+  "srv_dlna_devices": "Pour l'instant, seuls {hosts} peuvent les trouver et les lire.",
+  "srv_dlna_home": "Pour l'instant, tout appareil des réseaux de cet ordinateur peut les trouver et les lire – le téléphone d'un invité ou une télé connectée aussi."
 }

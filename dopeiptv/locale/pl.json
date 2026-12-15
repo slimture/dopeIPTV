@@ -4377,5 +4377,11 @@
   "lb_note": "Co jest wysyłane: wykonawca, tytuł, album i długość utworu według jego tagów oraz to, że wysłał go dopeIPTV – gdy się zaczyna i gdy odtworzy połowę swojej długości lub cztery minuty. Tylko muzyka: nigdy kanał, film, stacja ani podcast, i nic podczas oglądania prywatnego ani pracy offline.",
   "restore_listenbrainz": "Wysyłanie muzyki do ListenBrainz: utwory odtwarzane tutaj trafiają na to konto",
   "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
-  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj."
+  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj.",
+  "srv_dlna": "Udostępniaj telewizorom przez DLNA",
+  "srv_dlna_hint": "Własna aplikacja multimedialna telewizora lub konsoli znajduje udostępnione foldery i je odtwarza - wszystkie, także te nieoznaczone dla dzieci.",
+  "srv_dlna_ask": "Własna aplikacja multimedialna telewizora lub konsoli będzie mogła przeglądać i odtwarzać każdy udostępniony folder - także te nieoznaczone dla dzieci. DLNA nie ma tokenu ani logowania: mogą to robić urządzenia, którym pozwolono korzystać z tunera bez tokenu, i żadne inne. Nic więcej z tego komputera, nic w internecie.\n\nUdostępnić przez DLNA?",
+  "srv_dlna_off": "Teraz żadne urządzenie nie jest wpuszczone bez tokenu, więc żadne ich nie znajdzie: wpuść jakieś w Ustawienia › Nerd › Pilot i automatyzacja, Urządzenia bez tokenu.",
+  "srv_dlna_devices": "Teraz tylko {hosts} mogą je znaleźć i odtwarzać.",
+  "srv_dlna_home": "Teraz każde urządzenie w sieciach tego komputera może je znaleźć i odtwarzać - także telefon gościa czy smart TV."
 }
