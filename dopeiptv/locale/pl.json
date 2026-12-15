@@ -4377,5 +4377,8 @@
   "lb_note": "Co jest wysyłane: wykonawca, tytuł, album i długość utworu według jego tagów oraz to, że wysłał go dopeIPTV – gdy się zaczyna i gdy odtworzy połowę swojej długości lub cztery minuty. Tylko muzyka: nigdy kanał, film, stacja ani podcast, i nic podczas oglądania prywatnego ani pracy offline.",
   "restore_listenbrainz": "Wysyłanie muzyki do ListenBrainz: utwory odtwarzane tutaj trafiają na to konto",
   "tvl_no_folders": "Twoje filmy, seriale i wideo pochodzą z folderów dodanych w Plikach lokalnych.",
-  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj."
+  "tvl_no_stations": "Stacje zapisane w Radiu pojawią się tutaj.",
+  "srv_login_subsonic": "Aplikacja muzyczna (Subsonic)",
+  "srv_login_api_key": "Klucz API",
+  "srv_subsonic_once": "Wyświetlany tylko ten jeden raz – w aplikacji muzycznej zaloguj się adresem serwera i tym kluczem API, bez nazwy użytkownika i hasła:"
 }

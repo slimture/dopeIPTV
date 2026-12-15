@@ -4377,5 +4377,8 @@
   "lb_note": "Yang dikirim: artis, judul, album, dan durasi lagu seperti yang tertulis di tag-nya, serta bahwa dopeIPTV yang mengirimnya - saat lagu dimulai, dan setelah diputar setengah durasinya atau empat menit. Hanya musik: tidak pernah saluran, film, stasiun, atau podcast, dan tidak ada apa pun saat tontonan pribadi atau saat bekerja offline.",
   "restore_listenbrainz": "Mengirim musik ke ListenBrainz: lagu yang diputar di sini masuk ke akun tersebut",
   "tvl_no_folders": "Film, serial, dan video Anda berasal dari folder yang Anda tambahkan di Berkas lokal.",
-  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini."
+  "tvl_no_stations": "Stasiun yang Anda simpan di Radio muncul di sini.",
+  "srv_login_subsonic": "Aplikasi musik (Subsonic)",
+  "srv_login_api_key": "Kunci API",
+  "srv_subsonic_once": "Hanya ditampilkan kali ini – di aplikasi musik, masuk dengan alamat server dan kunci API ini, tanpa nama pengguna atau kata sandi:"
 }

@@ -177,17 +177,20 @@ def test_fuzz_a_login_a_body_asks_for(tmp_path):
         made = api.new_credential(body.get("kind"), body.get("name"), body.get("kids", False),
                                   body.get("profile", ""))
         dev = store.get(made["device"]["id"])
-        assert dev is not None and dev.kind in ("xtream", "metrics")
+        assert dev is not None and dev.kind in ("xtream", "metrics", "subsonic")
         assert dev.scopes == ((dev.kind,)) and len(dev.name) <= sd.NAME_MAX
         assert not dev.kids or (dev.kind == "xtream" and dev.profile == "k1d5a0b1")
         if dev.kind == "xtream":
             assert store.by_login(made["username"], made["password"]).id == dev.id
+        elif dev.kind == "subsonic":
+            assert store.by_key(made["key"]).id == dev.id
         else:
             assert store.by_token(made["token"]).id == dev.id
         return made
     fz.fuzz("server-new-credential", target, lambda rng: fz.json_body(rng, LOGIN_BODY),
             allowed=(ValueError,), seeds=[json.dumps(LOGIN_BODY).encode(),
-                                          json.dumps({"kind": "metrics"}).encode()])
+                                          json.dumps({"kind": "metrics"}).encode(),
+                                          json.dumps({"kind": "subsonic"}).encode()])
 
 
 def test_fuzz_a_film_s_episode_s_and_picture_s_path():

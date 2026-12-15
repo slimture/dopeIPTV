@@ -341,6 +341,7 @@ files = [
     "dopeiptv/services/server_xtream.py",
     "dopeiptv/services/server_xtream_vod.py",
     "dopeiptv/services/server_xtream_lib.py",
+    "dopeiptv/services/server_subsonic.py",
     "dopeiptv/services/server_rec.py",
     "dopeiptv/services/server_sessions.py",
     "dopeiptv/services/server_host.py",

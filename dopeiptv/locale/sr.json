@@ -4377,5 +4377,8 @@
   "lb_note": "Šta se šalje: izvođač, naslov, album i trajanje pesme kako ih navode njene oznake, i to da ju je poslao dopeIPTV – kada počne i kada se pusti pola njenog trajanja ili četiri minuta. Samo muzika: nikada kanal, film, radio-stanica ili podkast, i ništa tokom privatnog gledanja ili rada van mreže.",
   "restore_listenbrainz": "Slanje muzike na ListenBrainz: pesme koje se ovde puštaju idu na taj nalog",
   "tvl_no_folders": "Vaši filmovi, serije i video snimci dolaze iz fascikli koje dodate u Lokalnim datotekama.",
-  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde."
+  "tvl_no_stations": "Stanice koje sačuvate u Radiju pojavljuju se ovde.",
+  "srv_login_subsonic": "Muzička aplikacija (Subsonic)",
+  "srv_login_api_key": "API ključ",
+  "srv_subsonic_once": "Prikazuje se samo ovaj put – u muzičkoj aplikaciji prijavite se adresom servera i ovim API ključem, bez korisničkog imena i lozinke:"
 }

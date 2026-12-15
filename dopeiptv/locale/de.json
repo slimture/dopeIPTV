@@ -4377,5 +4377,8 @@
   "lb_note": "Gesendet wird: Interpret, Titel, Album und Länge eines Songs, wie seine Tags sie angeben, und dass dopeIPTV ihn gesendet hat – wenn er beginnt und sobald er die Hälfte seiner Länge oder vier Minuten gelaufen ist. Nur Musik: nie ein TV-Sender, ein Film, ein Radiosender oder ein Podcast, und nichts beim privaten Ansehen oder beim Offline-Arbeiten.",
   "restore_listenbrainz": "Musik an ListenBrainz senden: Die hier gespielten Songs gehen an dieses Konto",
   "tvl_no_folders": "Deine Filme, Serien und Videos kommen aus den Ordnern, die du in Lokale Dateien hinzufügst.",
-  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier."
+  "tvl_no_stations": "Sender, die du in Radio speicherst, erscheinen hier.",
+  "srv_login_subsonic": "Eine Musik-App (Subsonic)",
+  "srv_login_api_key": "API-Schlüssel",
+  "srv_subsonic_once": "Nur dieses eine Mal angezeigt – melde dich in der Musik-App mit der Adresse des Servers und diesem API-Schlüssel an, ohne Benutzernamen oder Passwort:"
 }

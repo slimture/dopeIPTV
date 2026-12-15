@@ -23,11 +23,12 @@ hashed and compared with every device's hash with ``hmac.compare_digest``
 (``DeviceStore.by_token``) - a stolen device list opens nothing.
 
 Scopes (``allows``): ``watch`` within ``record`` within ``admin``;
-``metrics`` and ``xtream`` open nothing else. ``control`` - "May change
-this computer's channel" (services/server_host.py) - only beside one of
-the ladder's, and ``admin`` holds it anyway (``shaped``). A kids device is
-never more than ``watch`` - or, an Xtream login's, ``xtream`` alone
-(``parse_one``) -, whatever its record says: never ``control``.
+``metrics``, ``xtream`` and ``subsonic`` open nothing else. ``control`` -
+"May change this computer's channel" (services/server_host.py) - only
+beside one of the ladder's, and ``admin`` holds it anyway (``shaped``). A
+kids device is never more than ``watch`` - or, an Xtream login's,
+``xtream`` alone (``parse_one``) -, whatever its record says: never
+``control``.
 
 Two kinds are made by the admin rather than paired (section 11.3 and 12.1):
 a **metrics token** (kind ``metrics``, scope ``metrics``: a token as above,
@@ -53,6 +54,14 @@ against every login), so a wrong user name and a wrong password answer
 alike; it is read without regard to case, a "-" or a space in the password
 left out (``login_form``: a TV's keyboard often starts with small letters).
 
+A third is made for a music app (services/server_subsonic.py): a
+**Subsonic API key** (kind and scope ``subsonic``, never a kids device's):
+KEY_LEN characters of LOGIN_ALPHABET from ``secrets`` - about 138 bits -,
+shown in groups of four (``new_key``, ``shown``, ``DeviceStore.add_key``)
+and read without regard to case, a "-" or a space left out (``key_form``);
+only its SHA-256 kept, every key's compared in constant time
+(``DeviceStore.by_key``, core/home_gate.hashed_token).
+
 The stored list is read as from outside (``parse_devices``: a settings file
 restored, edited by hand or planted): at most RAW_MAX characters, JSON held
 to core/safe_json's depth, every field checked - a device with any field
@@ -76,12 +85,12 @@ from . import num, safe_json
 
 K_DEVICES = "nerd_server_devices"
 #: Every scope there is, and the ladder of the first three.
-SCOPES = ("watch", "record", "admin", "metrics", "xtream", "control")
+SCOPES = ("watch", "record", "admin", "metrics", "xtream", "control", "subsonic")
 LADDER = ("watch", "record", "admin")
 #: Changing the server's own window's channel (services/server_host.py).
 CONTROL = "control"
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
-         "metrics", "other")
+         "metrics", "subsonic", "other")
 TOKEN_PREFIX = "dpt1_"
 TOKEN_BYTES = 32
 _TOKEN = re.compile(r"dpt1_[A-Za-z0-9_-]{43}")
@@ -115,6 +124,9 @@ SHORT_PASS_LEN = 8
 USER_MAX = 24
 _SHORT_PASS = re.compile(f"[{LOGIN_ALPHABET}]{{{SHORT_PASS_LEN}}}")
 _SHORT_USER = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?")
+#: A music app's API key: log2(31) * 28, about 138 bits.
+KEY_LEN = 28
+_KEY = re.compile(f"[{LOGIN_ALPHABET}]{{{KEY_LEN}}}")
 
 
 class Full(ValueError):
@@ -150,10 +162,27 @@ def new_password() -> str:
 
 
 def shown(password: str) -> str:
-    """A short password as the person is shown it: two groups of four."""
+    """A short password as the person is shown it: two groups of four - a
+    music app's key in groups of four too."""
     if len(password) == SHORT_PASS_LEN:
         return f"{password[:4]}-{password[4:]}"
+    if len(password) == KEY_LEN:
+        return "-".join(password[i:i + 4] for i in range(0, KEY_LEN, 4))
     return password
+
+
+def new_key() -> str:
+    """A music app's API key: KEY_LEN of LOGIN_ALPHABET from ``secrets``."""
+    return "".join(secrets.choice(LOGIN_ALPHABET) for _ in range(KEY_LEN))
+
+
+def key_form(text: Any) -> str | None:
+    """A music app's key as it is kept - capitals, its "-" and spaces left
+    out - or None for text not written as one (never looked up)."""
+    if not isinstance(text, str) or len(text) > KEY_LEN * 3:
+        return None
+    key = re.sub(r"[\s-]+", "", text).upper()
+    return key if _KEY.fullmatch(key) is not None else None
 
 
 def user_of(name: Any, taken: set[str] | frozenset[str] = frozenset()) -> str:
@@ -242,8 +271,8 @@ def shaped(scopes: tuple[str, ...]) -> tuple[str, ...]:
 
 def allows(scopes: Any, need: str) -> bool:
     """Whether *scopes* open *need*: ``watch`` within ``record`` within
-    ``admin``; ``control`` itself or ``admin``; ``metrics`` and ``xtream``
-    only themselves."""
+    ``admin``; ``control`` itself or ``admin``; ``metrics``, ``xtream`` and
+    ``subsonic`` only themselves."""
     have = shaped(clean_scopes(scopes))
     if need == CONTROL:
         return CONTROL in have or "admin" in have
@@ -401,6 +430,16 @@ class DeviceStore:
                 found = d
         return found
 
+    def by_key(self, text: Any) -> Device | None:
+        """The music app whose API key *text* is - compared in constant time
+        with every key's hash (core/home_gate.hashed_token); None for none,
+        and for text not written as a key (``key_form``) alike."""
+        from .home_gate import hashed_token
+        form = key_form(text)
+        keys = {d.id: d.token_sha256 for d in self.devices() if d.may("subsonic")}
+        found = hashed_token(form or "\x00", keys)
+        return self.get(found) if form is not None and found is not None else None
+
     def by_login(self, user: Any, password: Any) -> Device | None:
         """The Xtream login whose user name and password these are - looked
         up together, in constant time against every login's hash
@@ -459,6 +498,15 @@ class DeviceStore:
         user, password = user_of(name, taken), new_password()
         dev = self._put(name, "xtream", ("xtream",), kids, profile, login_hash(user, password))
         return dev, user, shown(password)
+
+    def add_key(self, name: Any) -> tuple[Device, str]:
+        """A music app's API key (kind and scope ``subsonic``): (its record,
+        the key as shown - handed out once, only its hash kept). Full as
+        ``add``."""
+        key = new_key()
+        dev = self._put(clean_name(name, "Music app"), "subsonic", ("subsonic",), False, "",
+                        token_hash(key))
+        return dev, shown(key)
 
     def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
              digest: str) -> Device:

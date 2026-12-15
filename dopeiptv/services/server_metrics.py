@@ -162,11 +162,13 @@ def text(home: Any, api: Any) -> str:
         _metric(out, "dopeiptv_disk_total_bytes", "gauge", "Size of where recordings go.",
                 [('{volume="recordings"}', disk.get("total") or 0)])
     _metric(out, "dopeiptv_devices_paired", "gauge", "Devices paired with the server.",
-            [("", sum(1 for d in devices if d.kind not in ("xtream", "metrics")))])
+            [("", sum(1 for d in devices if d.kind not in ("xtream", "metrics", "subsonic")))])
     _metric(out, "dopeiptv_xtream_logins", "gauge", "Xtream logins kept.",
             [("", sum(1 for d in devices if d.kind == "xtream"))])
     _metric(out, "dopeiptv_metrics_tokens", "gauge", "Metrics tokens kept.",
             [("", sum(1 for d in devices if d.kind == "metrics"))])
+    _metric(out, "dopeiptv_subsonic_keys", "gauge", "Music apps' API keys kept.",
+            [("", sum(1 for d in devices if d.kind == "subsonic"))])
     if api is not None:
         _metric(out, "dopeiptv_event_streams", "gauge", "Event streams open.",
                 [("", api.events.streams())])

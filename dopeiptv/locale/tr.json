@@ -4377,5 +4377,8 @@
   "lb_note": "Gönderilenler: bir şarkının etiketlerinde yazan sanatçı, ad, albüm ve süre, ayrıca onu dopeIPTV'nin gönderdiği - şarkı başladığında ve süresinin yarısı ya da dört dakika çaldığında. Yalnızca müzik: asla bir kanal, film, istasyon ya da podcast değil; gizli izlemede veya çevrimdışı çalışırken hiçbir şey.",
   "restore_listenbrainz": "ListenBrainz'e müzik gönderme: burada çalan şarkılar o hesaba gider",
   "tvl_no_folders": "Filmleriniz, dizileriniz ve videolarınız Yerel dosyalar'a eklediğiniz klasörlerden gelir.",
-  "tvl_no_stations": "Radyo'da sakladığınız istasyonlar burada görünür."
+  "tvl_no_stations": "Radyo'da sakladığınız istasyonlar burada görünür.",
+  "srv_login_subsonic": "Bir müzik uygulaması (Subsonic)",
+  "srv_login_api_key": "API anahtarı",
+  "srv_subsonic_once": "Yalnızca bu kez gösterilir – müzik uygulamasında kullanıcı adı ya da parola olmadan, sunucunun adresi ve bu API anahtarıyla oturum açın:"
 }

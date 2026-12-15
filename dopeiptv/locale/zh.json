@@ -4377,5 +4377,8 @@
   "lb_note": "发送的内容：歌曲标签中的艺人、标题、专辑和时长，以及由 dopeIPTV 发送这一点——歌曲开始时，以及播放到一半或四分钟时。只发送音乐：从不发送频道、电影、电台或播客，隐私观看或离线工作时什么都不发送。",
   "restore_listenbrainz": "向 ListenBrainz 发送音乐：在这里播放的歌曲会进入该账户",
   "tvl_no_folders": "你的电影、剧集和视频来自你在“本地文件”中添加的文件夹。",
-  "tvl_no_stations": "你在“电台”中保存的电台会显示在这里。"
+  "tvl_no_stations": "你在“电台”中保存的电台会显示在这里。",
+  "srv_login_subsonic": "音乐应用（Subsonic）",
+  "srv_login_api_key": "API 密钥",
+  "srv_subsonic_once": "仅显示这一次 - 在音乐应用中，用服务器地址和此 API 密钥登录，无需用户名或密码："
 }

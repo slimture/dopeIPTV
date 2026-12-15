@@ -19,7 +19,8 @@ elsewhere the page shows the dopeiptvctl command that makes one there; and while
 connection settings from sync wait for a person (``api/status``'
 ``sync_held``), how many and the command that shows them
 (``dopeiptv --sync-review``) - the answer is given on the terminal too;
-and the logins for players and Prometheus (services/server_xtream.py,
+and the logins for players, music apps and Prometheus
+(services/server_xtream.py, services/server_subsonic.py,
 services/server_metrics.py: ``api/logins``) - listed by name and kind, one
 made and its secret shown in that answer alone, one revoked after asking,
 what the server refused said in its own words (plain text) -
@@ -83,7 +84,8 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_xtream", "srv_xtream_hint", "srv_metrics", "srv_metrics_hint", "srv_logins_title",
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
          "srv_login_new", "srv_login_once", "srv_login_none", "srv_login_revoke",
-         "srv_login_revoke_ask", "playlist_name", "login_server", "login_username",
+         "srv_login_revoke_ask", "srv_login_subsonic", "srv_login_api_key",
+         "srv_subsonic_once", "playlist_name", "login_server", "login_username",
          "login_password", "nerd_remote_token", "hs_adm_port_refused",
          "hs_adm_port_taken")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -244,7 +246,7 @@ _HTML = """<!doctype html>
         <div class="row"><div class="what"><b id="lLoginName"></b></div>
           <input type="text" id="loginName" maxlength="64" autocomplete="off"></div>
         <div class="row"><div class="what"><b id="lLoginKind"></b></div>
-          <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option></select></div>
+          <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option><option value="subsonic" id="oSubsonic"></option></select></div>
         <div class="row" id="loginKidsRow"><div class="what"><b id="lLoginKids"></b><small id="lLoginNoKids" hidden></small></div>
           <label class="check"><input type="checkbox" id="loginKids"></label></div>
         <div class="row" id="loginProfileRow" hidden><div class="what"><b id="lLoginProfile"></b></div>
@@ -1071,7 +1073,7 @@ async function pairEnd() {
 // Logins for players and Prometheus: listed, one made - its secret in that
 // answer alone, shown once -, one revoked after asking.
 function showLogins(st) {
-  loginCount = st.logins.length; loginsShown();
+  loginCount = st.logins.length; musicShared = !!st.music; loginsShown();
   if (st.away) { const was = awayOn; awayOn = !!st.away.running; if (was !== awayOn) iptvSync(); }
   const box = $("logins");
   box.textContent = "";
@@ -1080,7 +1082,8 @@ function showLogins(st) {
     const r = el("div", "row");
     const w = el("div", "what");
     w.appendChild(el("b", "", d.name));
-    const kind = d.kind === "metrics" ? W.srv_login_metrics : W.srv_login_xtream;
+    const kind = d.kind === "metrics" ? W.srv_login_metrics
+      : d.kind === "subsonic" ? W.srv_login_subsonic : W.srv_login_xtream;
     w.appendChild(el("small", "", [kind, d.seen || ""].filter(Boolean).join(" · ")));
     const b = el("button", "btn", W.srv_login_revoke);
     b.addEventListener("click", async () => {
@@ -1102,17 +1105,20 @@ function showLogins(st) {
   const m = st.made;
   if (m) {
     const lines = m.token ? [W.nerd_remote_token + ": " + m.token]
+      : m.key ? [W.login_server + ": " + st.base, W.srv_login_api_key + ": " + m.key]
       : [W.login_server + ": " + st.base, W.login_username + ": " + m.username,
          W.login_password + ": " + m.password];
+    $("lLoginOnce").textContent = m.key ? W.srv_subsonic_once : W.srv_login_once;
     $("cLoginMade").textContent = lines.join("\n");
     $("loginMade").hidden = false;
   }
 }
-// The logins only where they are wanted: some made, or Xtream or the
-// metrics turned on.
-let loginCount = 0;
+// The logins only where they are wanted: some made, Xtream or the
+// metrics turned on, or songs shared (a music app's key).
+let loginCount = 0, musicShared = false;
 function loginsShown() {
-  $("sLogins").hidden = !(loginCount || (settings && (settings.xtream || settings.metrics)));
+  $("sLogins").hidden = !(loginCount || musicShared
+                          || (settings && (settings.xtream || settings.metrics)));
 }
 function loginKindChanged() {
   const xt = $("loginKind").value === "xtream";
@@ -1162,6 +1168,7 @@ function init() {
   $("hLogins").textContent = W.srv_logins_title; $("lLoginsHint").textContent = W.srv_logins_hint;
   $("lLoginName").textContent = W.playlist_name; $("lLoginKind").textContent = W.srv_login_kind;
   $("oXtream").textContent = W.srv_login_xtream; $("oMetrics").textContent = W.srv_login_metrics;
+  $("oSubsonic").textContent = W.srv_login_subsonic;
   $("lLoginKids").textContent = W.srv_pair_kids; $("lLoginNoKids").textContent = W.srv_pair_no_kids;
   $("lLoginProfile").textContent = W.srv_pair_profile; $("loginNew").textContent = W.srv_login_new;
   $("lLoginOnce").textContent = W.srv_login_once; $("hLoginMore").textContent = W.sp_more;
