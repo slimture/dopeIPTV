@@ -2084,3 +2084,41 @@ No new destinations, credential storage, URL logging or wire fields.
 Tests cover viewing-only access, one and several slots, idle and active
 window commands, all media transitions, delayed buffer identity, explicit
 local playback, cancellation, unavailable routes and lost replies.
+
+## December 2026 - independent AI review of 2.0.1 (testing ec387757)
+
+The owner gave the review kit (`tools/review_kit.py --ref testing`, 26
+parts, the app at ec387757 and the website at 54325272) to an independent
+AI assistant. Its scores: 8 of 10 overall - 9 for installing updates,
+encrypted sync and the first run; 7 for website statistics, local servers,
+casting and the web player; 8 for the rest. It tested the ChaCha20-Poly1305
+implementation against Python's cryptography (108 cases, all alike) and
+the usage count's periods. Every entry of its register, checked against
+the code:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Downloads | A count of the account's connections that failed said "not crowded", so a download could take the account on a guess | medium | 2.0.1: counts that cannot be read count as full - the download waits or asks (`mw_downloads._dl_crowded`, tests/test_downloads_hold.py). A scheduled recording is left as it was: it goes ahead, since a recording the person set up and missed is the worse loss, and its connection is still counted |
+| Music covers | Local files' shelves asked Apple's search with any words - a lone folder's name too - took its first hit and used the picture wherever it was; the music player's own search checked more | medium | 2.0.1: one search for both (`providers/album_art.search`): an artist and an album both, from a track's tags or a folder named "Artist - Album" - a lone folder name never sent -, nothing while offline or a playback is private, the album of those very words, its picture on Apple's host alone, a remembered one too (`cover_ok`); the album's name never in the log (tests/test_local_section.py) |
+| Build chain | The Intel Mac build took whatever mpv conda-forge had and let an unlisted tag through with a warning | medium | 2.0.1: conda-forge's mpv pinned to a version packaging/build-inputs.json lists with its tag's commit; an unlisted or moved tag stops the build (tests/test_release_inputs.py) |
+| Kids profiles | docs/SECURITY.md said a channel of another source is never played for a kids profile; the code plays one when that source's own lists, read for this profile, hold it | info | 2.0.1: the document says what the code does |
+| Posters | When cleaning a title leaves nothing, the raw title is searched | low | Kept: it is the provider's own title as listed - a film named by a year alone ("1917", "2012") is found that way - never a value of the person's |
+| Provider login | An Xtream login over plain http can be read on the way | high | Written down: the provider chooses http; the add-a-source form says so under the address (`SourceFields.plain_http`) |
+| Settings | A readable copy of the settings holds usable logins | high | Written down (docs/SECURITY.md): files 0600 in a 0700 folder, said when that cannot be done; the system's credential store is not used - there is none on many Linux systems or for `--server` |
+| Backups | A backup without logins still names the account and its server | medium | By design: what puts the source back; the file says the logins are out |
+| Logs, reports | Masking depends on known values; free text in a report can name people | low / medium | Written down; the report is shown in full before Send and scrubbed with the person's own values |
+| Updates | A host can hold back a fix; the first copy is trusted as it is | medium / high | Written down: only a newer signed release is taken; builds are not yet reproducible, said on the transparency page |
+| Usage count | The count line says the month a copy was first started | low | Already on the transparency page, with the line itself |
+| Private viewing | Turning it on cannot undo what was written; a buffer a recording or a cast holds can stay | medium | Already: a decision card offers to stop what keeps a buffer on the disk (`mw_privacy._private_ask_kept`) |
+| Sync | The full sync code opens the copy; an earlier copy can be handed back | high / medium | Written down: the code is the key - a new code replaces it; a counter and a stale copy's question guard the rest |
+| Watch together | A room code admits whoever has it; older clients' freshness | medium | A code is the invitation; since 1.6.12 a client without the protocol's proof is not taken at all |
+| Home server | A WireGuard configuration holds the device's private key | medium | The configuration is made as a device is added and the server keeps only its public key; removing the device takes that out at once (`wg_keeper.add_device`, `remove_device`) |
+| Sharing | Nerd's shared playlist sends a player to the source's own address, the login in it | high | Written down (docs/SECURITY.md, "The home network's servers speak plain http"); server mode passes the stream on without the login |
+| Home network | Plain http pages and the players' Xtream login on the home network; DLNA without a login; an admin's approval from away | medium | Written down: the paired API is TLS with a pinned key, the phone's requests are signed, DLNA and the Xtream login are the person's to turn on |
+| Casting | A receiver chosen gets the stream's address, a login in it | high | Written down (docs/SECURITY.md, casting): a receiver fetches the stream itself; the app's converter is used where the stream needs it |
+| Certificates | A source let play unchecked stays so | high | The person's answer for that source, shown on its page (Advanced) and turned off there |
+| Website statistics | Visits stored with second-level times can be linked within a month | medium | Website: under consideration (minutes instead of seconds) |
+| Release signing | Losing the update key would let a changed build be signed | critical (hypothetical) | Written down: the key signs in its own step, the build jobs hold the build key alone |
+
+No finding showed a login of the person's reaching dopeiptv.org, a way in
+for a web page, or a played title leaving the app while viewing privately.
