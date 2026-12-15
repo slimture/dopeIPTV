@@ -246,10 +246,17 @@ def test_a_visit_kept_names_its_visitor_for_its_month_alone():
     assert one["id"] == again["id"] == two["id"], "the same name through the month"
     assert december["id"] not in (one["id"], vid), "another in the next month, and never the mark itself"
     assert one["w"] != again["w"], "a new nonce each time: two visits' seals look nothing alike"
-    # Its times to the second (since December 2026).
-    assert sc.COARSE == 1 and sc.STEP == 1
-    assert one["start"] == 1763550123 and one["end"] - one["start"] == 80
-    assert one["pages"] == [[1763550123, "/", 47]] and one["time"] == 47
+    # Its start to the minute, what happened in it to the second from there
+    # (since 15 December 2026): how long each step took stays exact.
+    assert sc.COARSE == 60 and sc.STEP == 1
+    assert one["start"] == 1763550120 and one["end"] - one["start"] == 80
+    assert one["pages"] == [[1763550120, "/", 47]] and one["time"] == 47
+    late = sc.at_rest({"id": vid, "start": 1763550179, "end": 1763550301,
+                       "pages": [[1763550179, "/", 30], [1763550241, "/help/", 60]], "time": 90},
+                      "2026-11-19", state)
+    assert late["start"] == 1763550120 and late["end"] - late["start"] == 122
+    assert [p[0] - late["start"] for p in late["pages"]] == [0, 62], "the steps apart as they came"
+    assert [p[2] for p in late["pages"]] == [30, 60] and late["time"] == 90
     assert one["source"] == "other" and one["ref"] == "example.net" and one["screen"] == "Phone"
     assert one["blang"] == "sv" and one["os"] == "Linux"
     assert one["ref_page"] == "example.net/t/1", "the page that linked, kept with the visit for its days"
@@ -338,6 +345,34 @@ def test_a_sketch_counts_closely_and_reads_nothing_it_should_not():
     import zlib
     bomb = base64.b64encode(zlib.compress(b"\0" * (sketch.BITS // 8 * 4))).decode()
     assert sketch.decode(bomb) == 0, "never more than a field unpacked"
+
+
+def test_visits_kept_to_the_second_are_written_again_to_the_minute_once():
+    """The visits kept from 30 November to 15 December 2026, to the second,
+    are written once more with their start to the minute: what happened in
+    each keeps its seconds from there, so no step's length changes."""
+    from datetime import datetime, time, timedelta
+    sc, stats = _module()
+    with open(os.path.join(stats, "state.json"), "w") as fh:
+        json.dump({"logs": {}, "kept_since": 2, "rules": 2, "month_ids": 1}, fh)
+    day = datetime.now().astimezone().date() - timedelta(days=2)
+    noon = int(datetime.combine(day, time(12)).astimezone().timestamp())
+    os.makedirs(sc.VISITS_DIR)
+    path = os.path.join(sc.VISITS_DIR, day.isoformat() + ".json")
+    with open(path, "w") as fh:
+        json.dump([{"id": "x", "start": noon + 37, "end": noon + 97, "time": 47,
+                    "pages": [[noon + 37, "/", 20], [noon + 70, "/help/", 27]],
+                    "downloads": [[noon + 90, "dopeIPTV.AppImage"]], "events": [[noon + 80, "donate"]],
+                    "browser": "Firefox", "country": "SE"}], fh)
+    sc.collect()
+    (v,) = sc._load_list(path)
+    assert v["start"] == noon and v["end"] == noon + 60
+    assert v["pages"] == [[noon, "/", 20], [noon + 33, "/help/", 27]] and v["time"] == 47
+    assert v["downloads"] == [[noon + 53, "dopeIPTV.AppImage"]] and v["events"] == [[noon + 43, "donate"]]
+    with open(os.path.join(stats, "state.json")) as fh:
+        assert json.load(fh)["minutes"] == 1
+    sc.collect()                                                            # once, and kept as it is
+    assert sc._load_list(path) == [v]
 
 
 def test_the_old_keys_and_lists_are_made_sketches_once_and_deleted():

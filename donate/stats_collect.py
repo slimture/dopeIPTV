@@ -61,9 +61,10 @@ registered and the page on it without its query, our own links' tag), the
 pages and how long each was looked at, downloads, the tip dialog, what was
 done on the page (stats_events) - and on how many earlier days the visitor
 came, and an admin's own word on the visit (person or robot: "set",
-set_judgement). Its times are kept to the second. Its visitor is named for
-its calendar month (month_id): the admin page can follow a visitor through
-the month, and nothing kept ties two months together. Beside it the
+set_judgement). Its start is kept to the minute and what happened in it to
+the second from there. Its visitor is named for its calendar month
+(month_id): the admin page can follow a visitor through the month, and
+nothing kept ties two months together. Beside it the
 visitor's mark is sealed (seal: random to anyone without the month's key),
 which only this service can open while the key is in its memory - so that
 a visit can go on after a restart. A payment is never on a visit, only in
@@ -232,10 +233,13 @@ except ValueError:
 #: counts per day stay.
 UPDATES_DAYS = 30
 VISIT_GAP = 30 * 60       # a visit ends after half an hour without a page
-#: A kept visit's times, to the second (at_rest): its start and what happened
-#: in it. (Until December 2026 the start was kept to the half hour and the
-#: rest to ten seconds; those visits keep the times they were written with.)
-COARSE = 1
+#: A kept visit's start, to the minute, and what happened in it to the
+#: second from there (at_rest): how long each step took stays exact, the
+#: second it came does not. (Until December 2026 the start was kept to the
+#: half hour and the rest to ten seconds; from 30 November to 15 December
+#: everything to the second, those visits written again to the minute once,
+#: state's "minutes".)
+COARSE = 60
 STEP = 1
 #: A folder on a file system kept in memory (tmpfs) where the month keys may
 #: wait through a restart of the service; "" keeps them in its memory alone.
@@ -1338,14 +1342,24 @@ def _screen_kind(screen: str) -> str:
     return screen or ""
 
 
+def _kept_start(v: dict) -> int:
+    """A visit's start as it is written down (at_rest)."""
+    try:
+        start = int(v.get("start") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return start - start % COARSE
+
+
 def at_rest(v: dict, day: str, state: dict) -> dict:
     """A visit as it is written down. Its visitor named for this month
     (month_id: the same through the month, another in the next) beside the
     mark sealed (seal: nothing to anyone without the month's key, which is
-    in memory alone), its times to the second, a screen by its kind, the
-    browser's language without its country, a link's site and tag as
-    site_of and source_of keep them - and nothing else: no address, no page
-    that linked, no mark of the device."""
+    in memory alone), its start to the minute and what happened in it to
+    the second from there, a screen by its kind, the browser's language
+    without its country, a link's site and tag as site_of and source_of
+    keep them, the page that linked without its query - and nothing else:
+    no address, no mark of the device."""
     vid = v.get("id") or ""
     if vid and not v.get("_lost"):
         v["did"] = month_id(state, day, vid)
@@ -1357,7 +1371,7 @@ def at_rest(v: dict, day: str, state: dict) -> dict:
         start = int(v.get("start") or 0)
     except (TypeError, ValueError):
         start = 0
-    s0 = start - start % COARSE
+    s0 = _kept_start(v)
 
     def t(x) -> int:
         try:
@@ -1959,6 +1973,13 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
                 if _is_day(os.path.basename(f)[:10]):
                     visits.day(os.path.basename(f)[:10])
             state["month_ids"] = 1
+        if state.get("minutes") != 1:
+            # Once: every visit kept written again with its start to the
+            # minute (at_rest, since 15 December 2026).
+            for f in glob.glob(os.path.join(VISITS_DIR, "*.json")):
+                if _is_day(os.path.basename(f)[:10]):
+                    visits.day(os.path.basename(f)[:10])
+            state["minutes"] = 1
         if with_fetch:
             fetch_geo(state)
         db = geo()
@@ -2072,8 +2093,11 @@ def set_judgement(day: str, who: str, start: int, kind: str) -> bool:
         visits = Visits(sketches, state)
         for near in (today.isoformat(), (today - timedelta(days=1)).isoformat()):
             visits.day(near)                    # kept in memory as they are (Visits.save)
+        # Its start as kept (at_rest: to the minute) - today's and
+        # yesterday's are in memory to the second.
+        start -= start % COARSE
         hit = [v for v in visits.day(day)
-               if (v.get("did") or v.get("id")) == who and int(v.get("start") or 0) == start]
+               if (v.get("did") or v.get("id")) == who and _kept_start(v) == start]
         if not hit:
             return False
         for v in hit:

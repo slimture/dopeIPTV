@@ -1235,15 +1235,16 @@
     (v.acts || []).forEach((a) => { const t = actText(a); if (t) { steps.push([a[0], t]); } });
     steps.sort((a, b) => a[0] - b[0]);
     const ol = mk("ol", "steps");
-    // Each step as how long after the visit began (kept to the second).
+    // Each step as how long after the visit began (kept to the second from its
+    // start, which is kept to the minute).
     steps.forEach(([t, text]) => {
       const li = mk("li");
       li.append(mk("span", "t", t > v.start ? "+" + duration(t - v.start) : clock.format(when)), mk("span", "", text));
       ol.append(li);
     });
     body.append(ol);
-    body.append(mk("p", "muted", "Kept " + keptFor() + ", to the second, without the visitor's address; the " +
-                   "visitor's name holds for this calendar month."));
+    body.append(mk("p", "muted", "Kept " + keptFor() + ", its start to the minute and its steps to the second, " +
+                   "without the visitor's address; the visitor's name holds for this calendar month."));
     const facts = mk("dl", "facts");
     if (v.ref_page) {
       const dd = mk("dd", "", "");
