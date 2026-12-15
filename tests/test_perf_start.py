@@ -55,11 +55,16 @@ TOTAL_S = 1.8
 #: (ui/mw_home_watch, ui/fav_icons, ui/mw_local_nfo with core/nfo and
 #: core/cache_file), 385 once Music and Now playing came (core/music,
 #: core/lyrics, media/gapless, media/now_playing, ui/music_place, ui/mw_music,
-#: ui/mw_now_playing), so a little room over that; the whole count above is
-#: what keeps a library chain out - 630, as Python 3.14 and 3.15 import more
-#: of their own than 3.12 and 3.13 (618 and 622 in all with those 385).
-MODULES = 630
-OWN_MODULES = 395
+#: ui/mw_now_playing), 395 once the music player's own parts, its playlists,
+#: the home server's music and who one is there came (media/transport,
+#: media/song_controls, media/song_queue, media/origin_pill, ui/mw_music_lists
+#: with core/music_lists, ui/mw_music_server, ui/mw_music_viewer,
+#: ui/mw_home_controls, ui/mw_home_activity), so a little room over that; the
+#: whole count above is what keeps a library chain out - 645, as Python 3.14
+#: and 3.15 import more of their own than 3.12 and 3.13 (616 in all on 3.13
+#: and 632 on 3.15 with those 395).
+MODULES = 645
+OWN_MODULES = 405
 
 _CHILD = r"""
 import os, sys, time

@@ -95,7 +95,9 @@ def test_a_share_that_comes_back_is_not_read_again(tmp_path, monkeypatch):
         return w
 
     def walk(w):
-        w._mu_walked = 0.0
+        # Due whatever the clock says: time.monotonic() begins near zero on a
+        # machine just started, where a walk "at 0.0" is one made a moment ago.
+        w._mu_walked = float("-inf")
         w._mu_look()
         while tasks:
             work, done = tasks.pop(0)
