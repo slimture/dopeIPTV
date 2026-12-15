@@ -143,6 +143,7 @@ def state(label):
         "strip": bool(strip is not None and strip.isVisible()),
         "local_playing": w._local_is_playing(),
         "queue": [os.path.basename(r.get("_path", "")) for r in (w._track_queue or [])],
+        "marked": os.path.basename(w._sm_song_path() or ""),
     }
 
 
@@ -235,6 +236,57 @@ def seen(tmp_path_factory):
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
     assert line, out.stdout[-2000:] + out.stderr[-4000:]
     return json.loads(line[6:])
+
+
+def test_the_music_place_marks_the_song_beside_the_video(seen):
+    assert seen["song_over_channel"]["marked"] == "one.mp3"
+    assert seen["next"]["marked"] == "two.mp3"
+    assert seen["video_over_song"]["marked"] == "two.mp3"
+    assert seen["stopped"]["marked"] == ""
+
+
+def test_the_mark_is_the_side_song_s_while_a_video_plays():
+    """mw_music's mark: the song beside the video, by its path, in the list
+    and the queue alike - as the player's song is marked."""
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.mw_music import _MusicMixin
+
+    class View:
+        def __init__(self, cards):
+            self.cards, self.marked = cards, "unset"
+
+        def items(self):
+            return self.cards
+
+        def set_playing(self, key):
+            self.marked = key
+
+    song = SimpleNamespace(path="/music/two.mp3")
+    other = SimpleNamespace(path="/music/one.mp3")
+    page = SimpleNamespace(view=View([SimpleNamespace(key="s1", data=("song", other)),
+                                      SimpleNamespace(key="s2", data=("song", song))]),
+                           queue=View([]))
+    fake = SimpleNamespace(
+        _mu_page=page, _track_index=1,
+        _last_playback={"url": "/films/film.mkv", "kind": "local", "item": {"name": "Film"}},
+        player=SimpleNamespace(current_url="/films/film.mkv"),
+        _sm_song_path=lambda: "/music/two.mp3")
+    import dopeiptv.ui.mw_music as mm
+    real = mm.sip.isdeleted
+    mm.sip.isdeleted = lambda _o: False
+    try:
+        _MusicMixin._mu_mark_playing(fake)
+    finally:
+        mm.sip.isdeleted = real
+    assert page.view.marked == "s2" and page.queue.marked == "q1"
+    fake._sm_song_path = lambda: None          # the music over: the film is no song
+    try:
+        mm.sip.isdeleted = lambda _o: False
+        _MusicMixin._mu_mark_playing(fake)
+    finally:
+        mm.sip.isdeleted = real
+    assert page.view.marked is None
 
 
 def test_a_song_over_a_channel_plays_beside_it(seen):

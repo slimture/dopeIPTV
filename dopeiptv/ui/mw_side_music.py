@@ -154,7 +154,7 @@ class _SideMusicMixin:
             rows, i = [dict(item or {}, _path=path, name=lp.get("title") or "")], 0
         # The player's sound off first: never the song twice.
         self._sm_mute_main()
-        if not self._sm_play_row(rows, i, None, start=at):
+        if not self._sm_play_row(rows, i, None, start=at, carry=True):
             self._sm_lift_mute()
             return
         hub = self._sm_hub()
@@ -215,9 +215,12 @@ class _SideMusicMixin:
             self._sm = side
         return self._sm
 
-    def _sm_play_row(self, rows: list, at: int, url: str | None, start: float = 0.0) -> bool:
+    def _sm_play_row(self, rows: list, at: int, url: str | None, start: float = 0.0,
+                     carry: bool = False) -> bool:
         """Row *at* of *rows* played here - from *start* - with the
-        person's level, sound output, even loudness and equaliser."""
+        person's level, sound output, even loudness and equaliser; told to
+        ListenBrainz as a song of its own, or - *carry* - as the player's
+        song going on here."""
         if not (0 <= at < len(rows)):
             return False
         row = rows[at]
@@ -238,7 +241,28 @@ class _SideMusicMixin:
             self._track_index = wi
         self._sm_tries = 0
         self._sm_show(row)
+        lb_song = getattr(self, "_lb_side_song", None)
+        if lb_song is not None:
+            lb_song(row.get("_path"), row, carry)
+        self._sm_mark()
         return True
+
+    def _sm_song_path(self) -> str | None:
+        """The song music beside a video plays, as the Music place knows it
+        (its file's path, a server song's name) - None while none does."""
+        if not self._sm_on() or not (0 <= self._sm_index < len(self._sm_queue)):
+            return None
+        path = self._sm_queue[self._sm_index].get("_path")
+        return str(path) if path else None
+
+    def _sm_mark(self) -> None:
+        """The Music place marks the song beside the video, as it marks the
+        player's (mw_music's _mu_mark_playing)."""
+        try:
+            if getattr(self, "_mu_showing", lambda: False)():
+                self._mu_mark_playing()
+        except Exception as e:
+            log.debug("side music: the Music place not marked (%s)", type(e).__name__)
 
     def _sm_volume(self) -> int:
         if self._sm_level is None:
@@ -327,6 +351,9 @@ class _SideMusicMixin:
             side.close()
             side.deleteLater()
         self._sm_queue, self._sm_index = [], -1
+        lb_end = getattr(self, "_lb_end", None)
+        if lb_end is not None:
+            lb_end(side=True)
         if self._sm_timer is not None:
             self._sm_timer.stop()
         strip = self._sm_strip
@@ -335,6 +362,7 @@ class _SideMusicMixin:
         if lift:
             self._sm_lift_mute()
         self._sm_muted_main = False
+        self._sm_mark()
         self._mpris_soon()
 
     # -- the video's sound --------------------------------------------------------------------
@@ -420,6 +448,9 @@ class _SideMusicMixin:
             strip.set_paused(side.paused)
             strip.show_time(side.position(), side.duration())
             strip.next_btn.setEnabled(self._sm_index + 1 < len(self._sm_queue))
+        lb_paused = getattr(self, "_lb_side_paused", None)
+        if lb_paused is not None:
+            lb_paused(side.paused)
         # The person turned the video's sound on (or off) themselves: it is
         # theirs from then on - not unmuted again when the music ends.
         p = getattr(self, "player", None)

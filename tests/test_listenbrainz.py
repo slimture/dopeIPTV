@@ -461,3 +461,49 @@ def test_a_backup_holds_it_only_with_a_password_and_names_it(tmp_path):
     got = backup.without(b)
     assert not any(k.endswith(lb.TOKEN_KEY) or k.endswith(lb.ON_KEY)
                    for k in got.stores["main"])
+
+
+# -- music beside a video (ui/mw_side_music.py) ------------------------------------------------
+
+SIDE = "srvmusic:" + "b" * 32 + "/al_" + "3" * 20 + "/t_" + "4" * 20 + ".flac"
+
+
+def test_a_song_beside_a_video_is_followed_on_its_own(app):
+    """The player's song and the one beside a video each their own listen:
+    the player's ending leaves the other counting."""
+    w, clock = _on(app)
+    w._lb_started(SONG, "x", _row(), "local")
+    w._lb_side_song(SIDE, _row(_title="Hang With Me", name="Hang With Me"))
+    assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW, lb.PLAYING_NOW]
+    assert w._lb_sender.jobs[1].track.title == "Hang With Me"
+    w._lb_end()                              # the player's song stopped
+    assert w._lb_listening is None and w._lb_side_listening is not None
+    _play(w, clock, 55)
+    singles = [j for j in w._lb_sender.jobs if j.listen_type == lb.SINGLE]
+    assert [j.track.title for j in singles] == ["Hang With Me"]
+    w._lb_side_paused(True)                  # paused beside the video: not listening
+    w._lb_end(side=True)
+    assert w._lb_side_listening is None and len(singles) == 1
+
+
+def test_a_song_moved_beside_a_video_keeps_its_listen(app):
+    """A video over a song: the song goes on beside it, and its listen with
+    it - not told as playing again, the seconds before the move counted."""
+    w, clock = _on(app)
+    w._lb_started(SONG, "x", _row(), "local")
+    _play(w, clock, 30)
+    w._lb_side_song(SONG, _row(), carry=True)
+    w._lb_started("/films/film.mkv", "Film", {"name": "Film"}, "local")   # the video's own start
+    assert w._lb_listening is None and w._lb_side_listening is not None
+    assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW]
+    _play(w, clock, 25)                      # 55 s of a 100 s song in all
+    assert [j.listen_type for j in w._lb_sender.jobs] == [lb.PLAYING_NOW, lb.SINGLE]
+
+
+def test_a_song_beside_a_video_is_not_told_while_viewing_privately(app, monkeypatch):
+    w, clock = _on(app)
+    monkeypatch.setattr(lb, "allowed", lambda kind, key: False)
+    w._lb_side_song(SIDE, _row())
+    _play(w, clock, 120)
+    w._lb_end(side=True)
+    assert w._lb_sender.jobs == []

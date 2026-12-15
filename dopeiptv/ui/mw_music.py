@@ -952,6 +952,9 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         item = lp.get("item")
         if url and isinstance(item, dict) and item.get("_path"):
             url = item["_path"]             # a server song is known by its name
+        beside = getattr(self, "_sm_song_path", lambda: None)()
+        if beside:
+            url = beside                    # the song beside a video (mw_side_music)
         key = None
         if url:
             for c in page.view.items():

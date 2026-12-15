@@ -55,6 +55,10 @@ class _ListenBrainzMixin:
     _lb_timer: QTimer | None = None
     _lb_sender: lb.Sender | None = None
     _lb_gen = 0
+    #: The song music beside a video plays (ui/mw_side_music.py), its own.
+    _lb_side_listening: lb.Listening | None = None
+    _lb_side_gen = 0
+    _lb_side_paused_was = False
     #: The clock the time played is counted by (a test's own).
     _lb_clock = staticmethod(time.monotonic)
 
@@ -71,83 +75,134 @@ class _ListenBrainzMixin:
                 and bool(self._lb_token()))
 
     # -- the player's hooks -----------------------------------------------------------------------
+    # Two songs may be followed at once: the player's (*side* False) and the
+    # one music beside a video plays (*side*, ui/mw_side_music.py).
+
+    def _lb_now(self, side: bool = False) -> Any:
+        return self._lb_side_listening if side else self._lb_listening
+
+    def _lb_put(self, side: bool, listening: Any) -> None:
+        if side:
+            self._lb_side_listening = listening
+        else:
+            self._lb_listening = listening
+
+    def _lb_bump(self, side: bool) -> int:
+        if side:
+            self._lb_side_gen += 1
+            return self._lb_side_gen
+        self._lb_gen += 1
+        return self._lb_gen
 
     def _lb_started(self, key: Any, title: str, item: Any, kind: str,
-                    catchup: bool = False) -> None:
-        """The playback path: something began to play."""
+                    catchup: bool = False, side: bool = False) -> None:
+        """The playback path: something began to play (*side*: a song beside
+        a video)."""
         try:
-            self._lb_end()
-            self._lb_gen += 1
+            self._lb_end(side=side)
+            gen = self._lb_bump(side)
             if catchup or not self._lb_on():
                 return
             what = _lb().what_plays(kind, key, item)
             if what is None or not _lb().allowed(kind, key):
                 return
             now = self._lb_clock()
-            self._lb_listening = _lb().Listening(kind, str(key), time.time(), now)
-            self._lb_timer_on(True)
-            if isinstance(what, _lb().Track):
-                self._lb_known(self._lb_gen, what)
-            else:
-                gen = self._lb_gen
-                run_async(self.pool, _lb().file_track,
-                          lambda t, g=gen: self._lb_known(g, t), None, what)
+            self._lb_put(side, _lb().Listening(kind, str(key), time.time(), now))
+            self._lb_timer_sync()
+            self._lb_learn(what, gen, side)
         except Exception as e:
             log.debug("ListenBrainz: start slipped: %s", type(e).__name__)
 
-    def _lb_known(self, gen: int, track: Any) -> None:
-        """What the song is, once its tags are read: told as playing now."""
+    def _lb_learn(self, what: Any, gen: int, side: bool) -> None:
+        if isinstance(what, _lb().Track):
+            self._lb_known(gen, what, side)
+        else:
+            run_async(self.pool, _lb().file_track,
+                      lambda t, g=gen, s=side: self._lb_known(g, t, s), None, what)
+
+    def _lb_side_song(self, key: Any, item: Any, carry: bool = False) -> None:
+        """Music beside a video began a song - or, *carry*, the song the player
+        played goes on there: its listen goes with it, the time played and
+        whether it was told kept, so moving it costs it nothing."""
         cur = self._lb_listening
-        if gen != self._lb_gen or cur is None or cur.track is not None:
+        if carry and cur is not None and cur.key == str(key):
+            self._lb_end(side=True)
+            gen = self._lb_bump(True)
+            self._lb_side_listening, self._lb_listening = cur, None
+            self._lb_side_paused_was = False
+            if cur.track is None:       # its tags still being read for the player
+                what = _lb().what_plays(cur.kind, key, item)
+                if what is not None:
+                    self._lb_learn(what, gen, True)
+            self._lb_timer_sync()
+            return
+        self._lb_side_paused_was = False
+        self._lb_started(key, "", item, "local", side=True)
+
+    def _lb_side_paused(self, paused: bool) -> None:
+        """Music beside a video paused or went on (its 1 s look)."""
+        if bool(paused) != self._lb_side_paused_was:
+            self._lb_side_paused_was = bool(paused)
+            self._lb_paused(paused, side=True)
+
+    def _lb_known(self, gen: int, track: Any, side: bool = False) -> None:
+        """What the song is, once its tags are read: told as playing now."""
+        cur = self._lb_now(side)
+        if gen != (self._lb_side_gen if side else self._lb_gen) or cur is None \
+                or cur.track is not None:
             return
         if not isinstance(track, _lb().Track):
-            self._lb_end()             # no artist or title of its own: not told
+            self._lb_end(side=side)    # no artist or title of its own: not told
             return
         cur.track = track
-        self._lb_send(_lb().PLAYING_NOW)
-        self._lb_check()
+        self._lb_send(_lb().PLAYING_NOW, side)
+        self._lb_check(side)
 
-    def _lb_paused(self, paused: bool) -> None:
-        cur = self._lb_listening
+    def _lb_paused(self, paused: bool, side: bool = False) -> None:
+        cur = self._lb_now(side)
         if cur is not None:
             try:
                 cur.pause(self._lb_clock(), bool(paused), LB_MOST_S)
-                self._lb_check()
+                self._lb_check(side)
             except Exception as e:
                 log.debug("ListenBrainz: pause slipped: %s", type(e).__name__)
 
-    def _lb_end(self, *_a: Any) -> None:
+    def _lb_end(self, *_a: Any, side: bool = False) -> None:
         """Stopped, played to its end, failed, or another began: this song's
         last seconds counted, then nothing more of it."""
-        self._lb_timer_on(False)
         try:
-            self._lb_tick()
+            self._lb_count(side)
         finally:
-            self._lb_listening = None
+            self._lb_put(side, None)
+            self._lb_timer_sync()
 
     def _lb_tick(self) -> None:
-        cur = self._lb_listening
+        for side in (False, True):
+            self._lb_count(side)
+
+    def _lb_count(self, side: bool) -> None:
+        cur = self._lb_now(side)
         if cur is not None:
             try:
                 cur.count(self._lb_clock(), LB_MOST_S)
-                self._lb_check()
+                self._lb_check(side)
             except Exception as e:
                 log.debug("ListenBrainz: count slipped: %s", type(e).__name__)
 
-    def _lb_check(self) -> None:
-        cur = self._lb_listening
+    def _lb_check(self, side: bool = False) -> None:
+        cur = self._lb_now(side)
         if cur is None:
             return
         if not _lb().allowed(cur.kind, cur.key):
             cur.held = True
         if cur.due():
             cur.sent = True
-            self._lb_send(_lb().SINGLE)
+            self._lb_send(_lb().SINGLE, side)
         if cur.sent or cur.held:
-            self._lb_timer_on(False)
+            self._lb_timer_sync()
 
-    def _lb_send(self, listen_type: str) -> None:
-        cur = self._lb_listening
+    def _lb_send(self, listen_type: str, side: bool = False) -> None:
+        cur = self._lb_now(side)
         if cur is None or cur.track is None or cur.held:
             return
         if not _lb().allowed(cur.kind, cur.key):
@@ -161,6 +216,12 @@ class _ListenBrainzMixin:
         when = int(cur.started_at) if listen_type == _lb().SINGLE else None
         self._lb_sender.put(_lb().Job(token, listen_type, cur.track, cur.kind, cur.key, when))
 
+    def _lb_timer_sync(self) -> None:
+        """The count's timer runs while a song is still to be told."""
+        wanted = any(c is not None and not c.sent and not c.held
+                     for c in (self._lb_listening, self._lb_side_listening))
+        self._lb_timer_on(wanted)
+
     def _lb_timer_on(self, on: bool) -> None:
         if not on:
             if self._lb_timer is not None:
@@ -170,7 +231,8 @@ class _ListenBrainzMixin:
             self._lb_timer = QTimer(self)
             self._lb_timer.setInterval(LB_TICK_MS)
             self._lb_timer.timeout.connect(self._lb_tick)
-        self._lb_timer.start()
+        if not self._lb_timer.isActive():
+            self._lb_timer.start()
 
     # -- Settings > Integrations ------------------------------------------------------------------
 
