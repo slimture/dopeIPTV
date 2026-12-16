@@ -63,6 +63,9 @@ class Window(hs._HomeServerMixin):
     def _hs_takes(self, source: str) -> bool:
         return source == "p1"
 
+    def _hs_rec_id(self, local: str) -> str:
+        return local
+
     def _hs_paired(self) -> Any:
         return object()
 

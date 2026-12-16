@@ -277,3 +277,11 @@ def test_the_choice_is_this_computer_s_never_synced_or_backed_up():
     from dopeiptv.core import backup, sync
     assert rn.WHERE_KEY == sl.K_REC_NOW and sl.K_REC_NOW in sl.KEYS
     assert rn.WHERE_KEY in sync.SETTINGS_DENY and rn.WHERE_KEY in backup._LEFT_OUT
+
+
+def test_record_now_goes_under_the_server_s_id_of_the_source(server):
+    w = Window(playing="live:7")
+    w._hs_rec_id = lambda local: "theirs" if local == "p1" else local
+    assert w._rnow_take(ONE, None, None) is True
+    (source, stream, *_rest), = server.sent["add"]
+    assert (source, stream) == ("theirs", "7")

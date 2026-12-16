@@ -28,7 +28,9 @@ mw_profiles' KIDS_NEVER - decisions 3 and 4).
 **Recording on the server** (step 3): while this computer may record there
 and Record on the server is on (``home_server_record``, the default once
 paired), a programme to come of a source the server serves (``_hs_takes``:
-its id among the server's, as last asked; the channel's name sent with it,
+its id among the server's, as last asked, or - a playlist added on each
+computer - the server's of the same account, ``_hs_rec_source``, sent under
+that id; the channel's name sent with it,
 which the server compares - a legacy "default" id may be another provider
 there) is scheduled on the server -
 padded there as its Settings > Recording says - and a series rule made in
@@ -321,14 +323,41 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired),
                                            wake_learnt(paired))), done, lambda _m: None)
 
-    def _hs_takes(self, source: str) -> bool:
-        """Whether a recording of *source* goes to the server: paired, may
-        record there, Record on the server on, the source one it serves."""
+    def _hs_rec_source(self, local: str) -> str:
+        """The server's id of this computer's source *local* for what is
+        recorded there, "" when it records nothing of it: paired, may record
+        there, Record on the server on, and a source it serves - under the
+        same id, or, a playlist added on each computer having an id of its
+        own on each, the server's of the same account, as watching through
+        it finds that (mw_home_activity's ``_hs_account_sources``; not asked
+        yet: asked now, and offered once the server answered)."""
         paired = self._hs_paired()
-        if paired is None or not paired.may("record") or not _sl().record_here(self.settings):
-            return False
+        if (paired is None or not local or not paired.may("record")
+                or not _sl().record_here(self.settings)):
+            return ""
         self._hs_sources_soon()
-        return bool(source) and source in self._hs_served()
+        served = self._hs_served()
+        known, matches = self._hs_account_sources(local)
+        ours = matches & served
+        if ours:
+            live = self._hs_live_source(local)
+            return live if live in ours else local if local in ours else min(ours)
+        if local in known:
+            return ""                   # another account there under this id
+        if local not in served:
+            if local == self._conn_source():
+                self._hs_check_account(paired)
+            return ""
+        return local
+
+    def _hs_takes(self, source: str) -> bool:
+        """Whether a recording of *source* goes to the server
+        (``_hs_rec_source``)."""
+        return bool(self._hs_rec_source(source))
+
+    def _hs_rec_id(self, local: str) -> str:
+        """The id a recording of *local* is sent to the server under."""
+        return self._hs_rec_source(local) or local
 
     # -- Recordings: the server's (the place's side: mw_rec_server) ------------------------
     def _hs_rec_dress(self, card: Any, it: dict) -> None:
@@ -548,11 +577,12 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         takes the active source's recordings - True: sent (or the person
         cancelled), *here* offered should it not take it. False: record it
         here."""
-        source = str(self._rec_source().get("source") or "")
-        if ch.get("stream_id") is None or not self._hs_takes(source):
+        local = str(self._rec_source().get("source") or "")
+        if ch.get("stream_id") is None or not self._hs_takes(local):
             return False
+        source = self._hs_rec_id(local)
         sl = _sl()
-        way = self._hs_connection_ok(source, "hs_rec_here_btn")
+        way = self._hs_connection_ok(local, "hs_rec_here_btn")
         if way != "server":
             return way != "here"
         paired = self._hs_paired()
@@ -572,12 +602,13 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                      here: Callable[[], None]) -> None:
         """The record menu's Schedule on the server: those times, as given."""
         sl = _sl()
-        source = str(self._rec_source().get("source") or "")
+        local = str(self._rec_source().get("source") or "")
+        source = self._hs_rec_id(local)
         paired = self._hs_paired()
         if paired is None or it.get("stream_id") is None:
             here()
             return
-        way = self._hs_connection_ok(source, "hs_rec_here_btn")
+        way = self._hs_connection_ok(local, "hs_rec_here_btn")
         if way != "server":
             if way == "here":
                 here()
@@ -597,12 +628,13 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         """A series rule made on the server (record)."""
         sl = _sl()
         from ..core import series_rules
-        source = str(self._rec_source().get("source") or "")
+        local = str(self._rec_source().get("source") or "")
+        source = self._hs_rec_id(local)
         paired = self._hs_paired()
         if paired is None:
             here()
             return
-        way = self._hs_connection_ok(source, "hs_series_here_btn")
+        way = self._hs_connection_ok(local, "hs_series_here_btn")
         if way != "server":
             if way == "here":
                 here()

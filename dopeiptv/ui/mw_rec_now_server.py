@@ -141,6 +141,9 @@ class _RecNowServerMixin:
             return
         from .notices import hub_of
         source = str(self._rec_source().get("source") or "")
+        rec_id = getattr(self, "_hs_rec_id", None)
+        if callable(rec_id):
+            source = rec_id(source)     # the server's own id of it (mw_home_server)
         stream, key = str(it["stream_id"]), str(self._item_key(it))
         title = title_override or self.channel_display_name(it)
         name = str(it.get("name") or "")
