@@ -1342,6 +1342,8 @@ QLabel#HomeChip {{
 /* Named through the card: "QFrame#SettingsCard > QWidget" below is more
    specific than the divider alone and made every divider transparent. */
 QFrame#SettingsCard > QFrame#SettingsDivider {{ background: {line}; border: none; }}
+/* Between the entries of a list held in one row (Home server's paired devices). */
+QFrame#SettingsCard QFrame#SettingsRowLine {{ background: {line}; border: none; }}
 /* Controls are filled, not outlined: the fill says "this is a control", and
    a border on top of it was one box too many. High contrast keeps its
    borders - there the outline is the point. */

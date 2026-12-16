@@ -1,6 +1,6 @@
 """Running the home server from the app, in the window (ui/mw_home_admin.py)
 against the real API: a computer paired as admin sees the server's devices
-with Revoke… - never on its own -, the server's settings, Save sending only
+with Remove… - never on its own -, the server's settings, Save sending only
 what changed and asking first before the tuner opens to more devices or
 channels for adults go out (nothing sent on No), and Send the sync code…
 asked first, the code read from this computer's settings and never in what
@@ -93,8 +93,8 @@ def admin_page(dlg):
         return [b for b in page.findChildren(QPushButton)
                 if b.text() == words and b.isVisibleTo(page)]
 
-    # -- the devices: Revoke… on the other device, never on this computer's own
-    settle(lambda: len(buttons(tr("hs_adm_revoke"))) == 1, what="the devices")
+    # -- the devices: Remove… on the other device, never on this computer's own
+    settle(lambda: len(buttons(tr("hs_dev_remove"))) == 1, what="the devices")
     others = device_ids() - {p.device}
     assert len(others) == 1
     # -- the settings, filled as the server says
@@ -127,9 +127,9 @@ def admin_page(dlg):
     app.processEvents()
     assert asked[-1] == tr("hs_adm_adult_q_title")
     assert server_value("adult") is False, "No sends nothing"
-    # -- Revoke… asked first, a danger
-    buttons(tr("hs_adm_revoke"))[0].click()
-    assert asked[-1] == tr("hs_adm_revoke_q_title")
+    # -- Remove… asked first, a danger
+    buttons(tr("hs_dev_remove"))[0].click()
+    assert asked[-1] == tr("hs_dev_remove_q_title")
     settle(lambda: device_ids() == {p.device}, what="revoked")
     # -- Send the sync code…: none here yet, then asked and sent
     settle(lambda: buttons(tr("hs_adm_sync_send")), what="the sync row")

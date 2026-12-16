@@ -138,11 +138,9 @@ K_METRICS = "nerd_server_metrics"
 K_XTREAM = "nerd_server_xtream"
 #: The web player at /web/ (services/web_player.py): off until turned on.
 K_WEB = "nerd_server_web"
-#: The logins the page lists, makes and revokes: made, not paired.
+#: The logins the page lists and makes: made, not paired. Every other device
+#: - the apps and the web browsers paired with a code - it lists apart.
 LOGIN_KINDS = ("xtream", "metrics", "subsonic")
-#: What the page lists and revokes besides: the logins, and the web browsers
-#: paired with the web player (made only by a pairing code).
-LISTED_KINDS = LOGIN_KINDS + ("browser",)
 #: The name devices know the server by (hdhr.own_name): set by its admin on
 #: the page in a browser alone, "" the default - FRIENDLY_NAME. Never the
 #: computer's own name. Kept in a backup, never synced (sync's ``nerd_``).
@@ -2302,7 +2300,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             Xtream login, a Subsonic API key, a metrics token:
             services/server_api.new_credential; ``music``: whether songs are
             shared, so a key would open something): listed, one
-            made - its secret in this answer alone -, one revoked; a phone
+            made - its secret in this answer alone -, one revoked; the
+            paired devices beside them (``devices``: the apps and the web
+            browsers), any of them revoked as a login is; a phone
             away made with its WireGuard tunnel (``away``), and whether one
             can be now and which have come in (``away_state``)."""
             api = server.api
@@ -2326,10 +2326,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 page = sd.Device("page", "the server's page", "web", ("admin",), False, "", 0,
                                  local=True)
                 if isinstance(body.get("revoke"), str):
-                    gone = next((d for d in api.store.devices() if d.id == body["revoke"]
-                                 and d.kind in LISTED_KINDS), None)
+                    # Any device the server keeps: a login, a paired app or
+                    # browser (the page is the admin's).
+                    gone = next((d for d in api.store.devices() if d.id == body["revoke"]),
+                                None)
                     if gone is None:
-                        self._json(404, {"error": "no such login"})
+                        self._json(404, {"error": "no such device"})
                         return
                     api.revoke(gone.id, page)
                 elif body.get("away") is True:
@@ -2358,9 +2360,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     except sd.Full as e:
                         self._json(409, {"error": str(e)})
                         return
-            logins = [d.public() for d in api.store.devices() if d.kind in LISTED_KINDS]
+            devs = api.store.devices()
             from .server_subsonic import shared
-            state: dict[str, Any] = {"logins": logins, "music": shared(api),
+            state: dict[str, Any] = {"logins": [d.public() for d in devs if d.kind in LOGIN_KINDS],
+                                     "devices": [d.public() for d in devs
+                                                 if d.kind not in LOGIN_KINDS],
+                                     "music": shared(api),
                                      "profiles": [{"id": p.id, "name": p.name}
                                                   for p in api.kids_profiles()],
                                      "xtream": server.config.xtream,
