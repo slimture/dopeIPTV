@@ -129,3 +129,20 @@ if __name__ == "__main__":
         fn()
         print("ok", name)
     print(f"{len(tests)} passed")
+
+
+def test_a_test_builds_own_version_is_no_address():
+    """A crash report from 2.0.1.538 read "dopeIPTV <ip>" and "<ip> starting":
+    the site took the four numbers of a test build's version for an address.
+    Exactly the report's own is kept, nothing that only begins as it does,
+    and an address stays hidden whatever version a report claims."""
+    text = "dopeIPTV 2.0.1.538\n14:07:46 INFO 2.0.1.538 starting\nfrom 192.168.1.5"
+    assert feedback.scrub(text, "2.0.1.538") == (
+        "dopeIPTV 2.0.1.538\n14:07:46 INFO 2.0.1.538 starting\nfrom <ip>")
+    assert feedback.scrub(text).count("<ip>") == 3
+    assert feedback.scrub("at 2.0.1.53", "2.0.1.538") == "at <ip>"
+    assert feedback.scrub("dopeIPTV 2.0.1", "2.0.1") == "dopeIPTV 2.0.1"
+    # A run number that reads as an address too: only that exact one, as
+    # the app's own scrub keeps it - and a three-number version keeps none.
+    assert feedback.scrub("2.0.1.38 and 2.0.1.3", "2.0.1.38") == "2.0.1.38 and <ip>"
+    assert feedback.scrub("10.0.0.1", "10.0.0") == "<ip>"

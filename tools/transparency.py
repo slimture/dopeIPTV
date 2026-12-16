@@ -126,7 +126,7 @@ CODE: dict[str, list[dict]] = {
                    "names": ["_ReportMixin._answers_reply"]}]},
         {"id": "server", "repo": "site", "path": "donate/feedback.py",
          "names": ["_URL", "_IPV4", "_IPV6", "_EMAIL", "_MAC", "_KEYVAL", "_AUTH_LINE", "_BEARER",
-                   "_HOST_PATH", "_hide_value", "scrub", "accept"]},
+                   "_HOST_PATH", "_hide_value", "_BUILD_VERSION", "_kept", "scrub", "accept"]},
         {"id": "limits", "repo": "site", "path": "donate/donate.py",
          "names": ["_forget_quiet", "_forget_loop", "_allowed"],
          # Which window a report's and an answer's ask is held for: the

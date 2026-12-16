@@ -158,14 +158,27 @@ def _hide_value(m: re.Match) -> str:
     return f"{m.group(1)}{m.group(2)}{quote}<hidden>{quote}"
 
 
-def scrub(text: str) -> str:
+#: A test build's version, four numbers ("2.0.1.538"), as an address's.
+_BUILD_VERSION = re.compile(r"^\d{1,3}(?:\.\d{1,4}){3}$")
+
+
+def _kept(address: str, version: str) -> bool:
+    """Loopback, or exactly the version the report says it came from where
+    it has four numbers - the app keeps its own the same way
+    (core/report._not_an_address); nothing that only begins as it does."""
+    return address.startswith("127.") or (
+        address == version and bool(_BUILD_VERSION.match(version)))
+
+
+def scrub(text: str, version: str = "") -> str:
+    """*version*: the report's own, kept where it stands."""
     out = _URL.sub(lambda m: f"{m.group(1)}://<address>", text or "")
     out = _HOME.sub(lambda m: f"{m.group(1)}<user>", out)
     out = _EMAIL.sub("<email>", out)
     out = _HOST_PATH.sub("<address>", out)
     out = _MAC.sub("<mac>", out)
     out = _IPV6.sub("<ip>", out)
-    out = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith("127.") else "<ip>", out)
+    out = _IPV4.sub(lambda m: m.group(0) if _kept(m.group(0), version) else "<ip>", out)
     out = _AUTH_LINE.sub(lambda m: f"{m.group(1)}{m.group(2)}<hidden>", out)
     out = _BEARER.sub(lambda m: f"{m.group(1)} <hidden>", out)
     return _KEYVAL.sub(_hide_value, out)
@@ -296,7 +309,7 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -
     most = THREAD_TEXT if thread else MAX_TEXT
     # Cut before it is cleaned, with room for what the cleaning shortens
     # (an address to <address>), then again to what is kept.
-    text = _cut(scrub(_head(str(body.get("text") or "").lstrip(), 2 * most)).strip()[:most],
+    text = _cut(scrub(_head(str(body.get("text") or "").lstrip(), 2 * most), version).strip()[:most],
                 THREAD_BYTES if thread else SITE_BYTES if site else MAX_BYTES)
     if not text:
         return 400, {"error": "empty"}

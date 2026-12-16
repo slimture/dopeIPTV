@@ -64,7 +64,7 @@ def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     d = _fresh()
     read = []
     real = feedback.scrub
-    feedback.scrub = lambda text: read.append(len(text)) or real(text)
+    feedback.scrub = lambda text, version="": read.append(len(text)) or real(text, version)
     try:
         long = ("12:04:31 INFO player: opening http://line.example-tv.net:8080/live/kalle/pw/4711.ts\n"
                 * 2500)                          # 200 000 characters, every address a long one
