@@ -71,6 +71,9 @@ SLICE_S = 0.4
 #: How long Now playing's way into Music waits for the song's library while
 #: it is still being read (the index from before, a walk, the server's).
 JUMP_WAIT_S = 20.0
+#: How long Back waits for the page to be as tall as the place it was
+#: scrolled to (`_mu_scroll_when`).
+TOP_WAIT_MS = 1500
 
 
 def _today() -> int:
@@ -330,12 +333,17 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             self._mu_render()
 
     def _mu_focus(self, key: str, top: int | None = None) -> None:
-        """Restore a row after the list or grid has its new geometry."""
+        """Restore a row after the list or grid has its new geometry - and
+        the place it was scrolled to (*top*) once the page is that tall."""
         page, opened, section = self._mu_page, self._mu_open, self._mu_section()
 
+        def still() -> bool:
+            return not (page is None or sip.isdeleted(self) or sip.isdeleted(page)
+                        or not self._mu_showing() or self._mu_page is not page
+                        or opened != self._mu_open or section != self._mu_section())
+
         def reveal() -> None:
-            if (page is None or sip.isdeleted(self) or not self._mu_showing() or self._mu_page is not page
-                    or opened != self._mu_open or section != self._mu_section()):
+            if not still():
                 return
             view = page.queue if section == "queue" else page.view
             view.doItemsLayout()
@@ -343,8 +351,37 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             if key:
                 view.focus_key(key)
             if top is not None and page.area is not None:
-                page.area.verticalScrollBar().setValue(top)
+                bar = page.area.verticalScrollBar()
+                bar.setValue(top)
+                if bar.value() < top:
+                    self._mu_scroll_when(bar, top, still)
         QTimer.singleShot(0, reveal)
+
+    @staticmethod
+    def _mu_scroll_when(bar, top: int, still) -> None:
+        """The page scrolled to *top* once it is that tall: the scroll area
+        takes the list's new height a moment after its cards (a long list of
+        the server's came back to its top). Waited for `TOP_WAIT_MS` at most,
+        never over a scroll the person made meanwhile, nor once *still*() is
+        False (another list shows)."""
+        at = [bar.value()]
+
+        def done() -> None:
+            try:
+                bar.rangeChanged.disconnect(grew)
+            except (TypeError, RuntimeError):
+                pass
+
+        def grew(_low: int, high: int) -> None:
+            if not still() or bar.value() != at[0]:
+                done()
+                return
+            bar.setValue(min(top, high))
+            at[0] = bar.value()
+            if high >= top:
+                done()
+        bar.rangeChanged.connect(grew)
+        QTimer.singleShot(TOP_WAIT_MS, done)
 
     def _mu_enter(self, kind: str, key: str) -> None:
         page = self._mu_page
