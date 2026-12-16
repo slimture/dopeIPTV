@@ -381,8 +381,10 @@ class _MprisMixin:
                 # Assistant's, TV mode's keys while it is off come here too).
                 p.stop_btn.click()
         elif name in ("next", "previous") and not active \
-                and self._media_cast_channel():
-            # The channel on the cast, from the one it shows (mw_commands).
+                and (self._media_cast_channel() or self._hs_zap_anchor() is not None):
+            # The channel on the cast, from the one it shows (mw_commands) -
+            # or, while the window waits for the home server's channel that
+            # gave no picture, from that one.
             self._play_channel_step(1 if name == "next" else -1)
         elif name == "next":
             if kind == "episode":

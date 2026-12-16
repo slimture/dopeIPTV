@@ -4177,7 +4177,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # channel up and down go through the source's channels as a remote's
         # do (mw_commands), and the middle pane follows (mw_pane_follow).
         lp = getattr(self, "_last_playback", None) or {}
-        if (lp.get("kind") == "live" and self._playing_group == "live"
+        # The same while the window waits for the home server's channel that
+        # gave no picture: the zapping goes on from it (mw_home_activity).
+        anchor = self._hs_zap_anchor()
+        if (((lp.get("kind") == "live" and self._playing_group == "live") or anchor is not None)
                 and (self.mode not in ("live", "fav") or self.series_ctx)
                 and self._play_channel_step(direction)):
             return
@@ -4204,6 +4207,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         idx = self.list_model.index(new_row)
         self.listw.setCurrentIndex(idx)
         self.listw.scrollTo(idx)
+        if anchor is not None and self.mode in ("live", "fav"):
+            self._hs_down_moved(self.list_model.item_at(new_row))
         self.play()
 
     def _playing_row(self) -> int:

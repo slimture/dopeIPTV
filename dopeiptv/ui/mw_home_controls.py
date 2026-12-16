@@ -23,6 +23,7 @@ class _HomeControlsMixin:
     _hs_screen_busy = False
     _hs_media_context: tuple = ()
     _hs_wait_host: tuple = ()
+    _hs_down: tuple = ()        # the channel waited for (mw_home_activity._hs_wait_down)
     _hs_extras_added = False
 
     def _hs_media_started(self, paired: Any, url: str, title: str, row: Any = None) -> None:
@@ -77,8 +78,10 @@ class _HomeControlsMixin:
                 (lambda: self._hs_choice("stop")[0], lambda: self._hs_choice("stop")[1]())]
         if self._hs_wait_host:
             p, _ = self._hs_wait_host
-            self.player.set_origin_waiting(tr("hs_wait_for_host", name=p.name),
-                                           tr("hs_stop_waiting"), self._hs_media_leave,
+            down = self._hs_down_now()
+            words = (tr("hs_wait_channel_down", channel=down[4], name=p.name)
+                     if down and down[4] else tr("hs_wait_for_host", name=p.name))
+            self.player.set_origin_waiting(words, tr("hs_stop_waiting"), self._hs_media_leave,
                                            self._hs_pill_icon)
         else:
             p, _, _, title, _row = self._hs_media_context
@@ -161,6 +164,7 @@ class _HomeControlsMixin:
 
     def _hs_media_leave(self) -> None:
         if self._hs_wait_host:
+            self._hs_down = ()
             self._hs_follow_stop()
             self._hs_activity_sync()
         elif self._hs_media_current():

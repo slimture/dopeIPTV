@@ -4671,6 +4671,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_show": {"en": "Show on server too"},
     "hs_stream_from": {"en": "Streaming from {name}"},
     "hs_wait_for_host": {"en": "Waiting for playback on {name}"},
+    "hs_wait_channel_down": {"en": "{channel} has no picture on {name} right now. Waiting for it…"},
     "hs_stop_here": {"en": "Stop here"},
     "hs_stop_waiting": {"en": "Stop waiting"},
     "hs_stop_server": {"en": "Stop on server"},

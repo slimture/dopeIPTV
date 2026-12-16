@@ -1161,11 +1161,17 @@ class _TvMixin:
         """Channel up/down: the next in the list it was played from, else
         in the whole source."""
         cur = self._playing_item or (getattr(self, "_last_playback", None) or {}).get("item") or {}
-        sid = str(cur.get("stream_id"))
+        # The home server's channel that gave no picture, while the window
+        # waits for it: the zapping goes on from there (mw_home_activity).
+        anchor = self._hs_zap_anchor()
+        sid = anchor if anchor is not None else str(cur.get("stream_id"))
         lineup = self._tv_lineup or []
         at = next((i for i, c in enumerate(lineup) if str(c.get("stream_id")) == sid), None)
         if at is not None and len(lineup) > 1:
-            self.play_live_channel(lineup[(at + step) % len(lineup)])
+            row = lineup[(at + step) % len(lineup)]
+            if anchor is not None:
+                self._hs_down_moved(row)
+            self.play_live_channel(row)
             return
         self._play_channel_step(step)
 
