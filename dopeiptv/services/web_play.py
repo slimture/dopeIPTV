@@ -30,6 +30,7 @@ for the profile the device watches as; none chosen, nothing kept).
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -48,6 +49,10 @@ SNIFF_BYTES = 4 * 1024 * 1024
 SNIFF_S = 15.0
 HOLD_MAX = 24 * 1024 * 1024
 _PLAY = r"p_[0-9a-f]{20}"
+#: A play's subtitle track as the page asks for its cues, and how many an
+#: answer holds at most.
+SUBS = re.compile(r"s(\d{1,2})\.json")
+CUES_PAGE = 2000
 
 
 class _Tap:
@@ -219,10 +224,16 @@ def _end_device_plays(api: Any, dev: Any) -> None:
 
 
 def _session(h: Any, api: Any, dev: Any, who: str, body: dict) -> tuple[Any, Any]:
+    """A session as any device's. With ``follow`` "host" (a browser that
+    follows the server's window) it joins the window's own read of the
+    channel and never opens a connection of its own (server_sessions'
+    *join*): the window changed channel meanwhile is a 409, not a second
+    connection."""
     from . import server_sessions as ss
     sessions = ss.sessions_of(api)
     _status, out = sessions.open(dev, body, who, str(h.headers.get("Host") or ""),
-                                 alive=_paired(api, dev), away=home_gate.from_away(h))
+                                 alive=_paired(api, dev), join=body.get("follow") == "host",
+                                 away=home_gate.from_away(h))
     return sessions, sessions.find(dev, str(out.get("session") or ""))
 
 
@@ -243,8 +254,10 @@ def begin(h: Any, api: Any, dev: Any, who: str, body: Any) -> dict[str, Any]:
     plays = st.plays_of(api)
     start = number(body.get("start"), 0.0, lo=0.0, hi=st.START_MAX) or 0.0
     if what == "live":
-        play, key = _begin_live(h, api, dev, who, {"source": body.get("source"),
-                                                    "stream": body.get("stream")})
+        ask = {"source": body.get("source"), "stream": body.get("stream")}
+        if body.get("follow") is True and not dev.kids:
+            ask["follow"] = "host"      # a child's device cannot follow: watched as asked
+        play, key = _begin_live(h, api, dev, who, ask)
     elif what in ("film", "episode"):
         ask = {"source": body.get("source")}
         ask.update({"film": body.get("film")} if what == "film"
@@ -261,11 +274,23 @@ def begin(h: Any, api: Any, dev: Any, who: str, body: Any) -> dict[str, Any]:
         raise ApiError(422, "invalid", "what is live, film, episode, file or rec", field="what")
     here = f"/web/media/{play.id}/{key}/"
     out = st.view(play)
-    out.pop("subtitles", None)
+    out["subtitles"] = [_track_view(t, play, here) for t in out.get("subtitles") or []]
     out.update(url=here + ("file" if play.how == st.FILE else "index.m3u8"),
                master=None if play.how == st.FILE or not play.feed else here + "master.m3u8",
                live=play.live)
     return out
+
+
+def _track_view(t: dict[str, Any], play: Any, here: str) -> dict[str, Any]:
+    """A subtitle track as the page is told it: where its cues are, and
+    ``by_lang`` when its name is no more than its language's in English
+    (services/server_subtitles.name_of) - the page names it in its own
+    language then."""
+    from . import server_subtitles as ss
+    track = ss.track_by(play.subs, str(t.get("id") or "")[1:])
+    plain = (track is not None and bool(track.lang)
+             and re.sub(r" \((?:forced|SDH)\)$| \d{1,2}$", "", track.name) == ss.name_of(track.lang))
+    return dict(t, url=f"{here}{t['id']}.json", by_lang=plain)
 
 
 def _begin_live(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, str]:
@@ -345,8 +370,6 @@ def _recording(api: Any, dev: Any, rid: str) -> Any:
 # -- a play's life ----------------------------------------------------------------------------
 
 def _own_play(api: Any, dev: Any, body: Any) -> Any:
-    import re
-
     from . import server_transcode as st
     pid = body.get("play") if isinstance(body, dict) else None
     play = st.plays_of(api).get(pid) if isinstance(pid, str) and re.fullmatch(_PLAY, pid) else None
@@ -415,6 +438,9 @@ def answer(h: Any, server: Any, api: Any, dev: Any, method: str, route: str, raw
         if route == "viewers":
             from . import server_continue
             return server_continue.profiles_answer(api, dev)
+        if route == "live":
+            from . import web_live
+            return web_live.live(api, dev)
     elif method == "POST":
         if route == "viewer":
             from . import server_continue
@@ -473,6 +499,12 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
     plays.touch(play)
     head = method == "HEAD"
     alive = _alive(api, play)
+    sub = SUBS.fullmatch(name)
+    if sub is not None:
+        if head:
+            raise Refused(405, "use GET", {"Allow": "GET"})
+        _subtitles(h, api, play, sub.group(1))
+        return
     with server.media_traffic.reading(h, owner, "web"):
         if play.how == st.FILE:
             if name != "file":
@@ -498,6 +530,66 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
             raise Refused(404, "not made yet")
         server_rec.serve_file(h, _File(path), head, ctype=st.TYPES.get(name, st.SEGMENT_TYPE),
                               mark=str(server.mark), alive=alive)
+
+
+# -- subtitles --------------------------------------------------------------------------------
+
+def _subtitles(h: Any, api: Any, play: Any, number: str) -> None:
+    """``/web/media/<play>/<key>/sN.json?from=<n>``: track N's cues from
+    the n-th on (services/server_subtitles.cue_list: in the play's own time,
+    as the page's <video> counts it), at most ``CUES_PAGE`` an answer -
+    ``next`` the n to ask for after them, ``done`` once there are no more
+    to come: a file beside the video is read whole at once, a track inside
+    it as its own ffmpeg reads it (its last cue left for the next answer
+    while it reads: it may be cut short)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from . import server_subtitles as ss
+    from .web_player import Refused, _answer
+    t = ss.track_by(play.subs, number)
+    if t is None:
+        raise Refused(404, "no such subtitles")
+    raw = parse_qs(urlsplit(h.path).query).get("from", ["0"])[0]
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 6:
+        raise Refused(400, "from is a number")
+    first = int(raw)
+    if t.source == ss.BESIDE:
+        cues, done = _beside(api, play, t), True
+    else:
+        from . import server_library
+        cues = server_library._inside_cues(play, t, None)
+        _read, finished = ss.progress_of(play.folder)
+        proc = play.subs_proc
+        done = finished or play.ended or proc is None or proc.poll() is not None
+    items = ss.cue_list(cues, play.begins)
+    if not done and items:
+        items = items[:-1]
+    part = items[first:first + CUES_PAGE]
+    nxt = first + len(part)
+    _answer(h, 200, {"cues": part, "next": nxt, "done": bool(done and nxt >= len(items))})
+
+
+def _beside(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
+    """The cues of the file beside a play's file: a shared file's inside
+    its shared folder (server_library), a recording's in its own folder -
+    never through a link."""
+    import os
+
+    from . import server_subtitles as ss
+    from .web_player import Refused
+    if play.iid.startswith("l_"):
+        from . import server_library
+        return server_library._beside_cues(api, play, t)
+    if t.cues is not None:
+        return t.cues
+    from ..core.recording import _inside
+    if not play.iid.startswith("rec:") or not _inside(os.path.dirname(play.path), t.path):
+        raise Refused(404, "no such subtitles")
+    data = ss.read_file(t.path)
+    if data is None:
+        raise Refused(404, "no such subtitles")
+    t.cues = ss.parse(ss.decode(data), t.kind)
+    return t.cues
 
 
 def _alive(api: Any, play: Any) -> Callable[[], bool]:

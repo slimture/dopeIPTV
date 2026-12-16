@@ -3496,7 +3496,8 @@ door, pairing, the signed requests, the pictures), `services/web_asks.py`
 (a browser asking to watch), `services/web_play.py`
 (what a browser plays), `services/web_lists.py` (what it lists),
 `core/web_page.py` with `core/web_page_js.py` and `core/web_page_hls.py`
-(the page).
+(the page), `services/web_live.py` (what the server plays and what may be
+opened now, 22.8).
 
 ### 22.1 Who reaches it
 
@@ -3710,3 +3711,66 @@ browser's own `<video controls>`.
 - The server keeps the key itself (`token_sha256` holds it, not a hash):
   whoever reads the server's device store can sign as that browser - which
   opens the web player alone, `watch` alone.
+
+### 22.8 What the server plays, and following it (#118)
+
+Most accounts allow one connection to the provider, so the page never tries
+a channel to find out: it asks the server what it may open
+(`GET /web/api/live`, `services/web_live.py`) every 10 s while Live TV shows
+- every 5 s in the player or while it follows -, never while the page is
+hidden.
+
+- `playing`: the live channel the server's own window plays, as this
+  browser's device may see it (`server_host.view`: its lineup's name,
+  number and logo, now and next; nothing of a private playback, nothing of a
+  channel the device may not see). The page shows it in a strip over the
+  list, *The server is playing*, with **Watch along**. A film or an episode
+  the window plays is named there alone (`title`): a browser cannot follow
+  the window's own buffer.
+- `sources`: per source the server serves, how many connections a channel
+  nobody streams yet may still take (`free`: the account's limit and the
+  server's tuners, less what is in use; a channel nobody watches gives way,
+  as it does to a session, and so does this browser's own channel - its next
+  play ends it first, so zapping on one connection is no full account), and
+  whether the window holds the account (`window`: a device that may not
+  change the window's channel may only join the window's shared channel
+  then, `server_sessions._check_host`).
+- `streaming`: the channels the server streams now, of this device's own
+  lineup - joined with no connection of their own. Never a kids device's
+  (it hears nobody's viewing), never a private one.
+
+The list marks the channel the server plays *On the server*, and dims each
+channel it cannot open now, marked *Busy*; picked, a dimmed one says why
+(the account in use - only what the server plays can be joined - or every
+connection taken) and plays nothing. What the page is told is a guide, not
+the door: a session it asks for is judged again as any device's.
+
+**Watch along** and **Follow the server** in the player ask with
+`follow: true`; the session then joins the window's own read of the channel
+(`server_sessions.open`'s *join*, `follow: "host"`) and never opens a
+connection - the window on another channel meanwhile is a 409, not a second
+connection. While it follows, the page plays what the window plays next
+(up to three tries a change) and says so when the window stops; a channel
+picked by hand ends following. A kids device does not follow: it is watched
+as asked.
+
+### 22.9 Subtitles (#121)
+
+A shared file's and a recording's text subtitles (19.6: beside the file, or
+inside it in HLS) are offered in the player's **CC** menu, off by default;
+the language last chosen is chosen again (the page's `localStorage`,
+`web.subs`). The play's answer lists each track (`server_subtitles.view`)
+with its address, `/web/media/<play>/<key>/sN.json` - the play's own key,
+as its media - and `by_lang` when its name is only its language's, so the
+page names it in its own language (`Intl.DisplayNames`).
+
+`sN.json?from=<n>` answers `{"cues": [[start, end, text]], "next", "done"}`:
+at most `CUES_PAGE` (2000) cues from the n-th, in the play's own time as the
+page's `<video>` counts it (`server_subtitles.cue_list`: from where the play
+begins, a cue already over left out), the text escaped as WebVTT's
+(`<i>`, `<b>`, `<u>` alone). A file beside the video is read whole at once;
+a track inside it as its own ffmpeg reads it, its last cue held back while
+it reads. `from` is ASCII digits only, six at most (400 otherwise); a HEAD a
+405. A recording's file beside it is read only from the recording's own
+folder, never through a link. The page puts the cues in one text track of
+its own (`addTextTrack`, `VTTCue`) and asks again every 15 s until `done`.

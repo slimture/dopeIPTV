@@ -17,6 +17,17 @@ Qt.
   "keep" every quarter of a minute (where a title got to), "stop" as the
   player closes or the page goes, who is watching and Forget this browser in
   the menu.
+* **The server's own use** (``live``, services/web_live.py): what its
+  window plays over the lists with Watch along, which joins it and follows
+  it as it changes channel (``following``: a channel the person picks ends
+  it); a channel that cannot be opened now - the window holds its account,
+  or every connection is in use - dimmed, and why said when it is picked,
+  nothing asked of the server. Looked at every ten seconds, five while the
+  player shows; never while the page is hidden.
+* **Subtitles** of a shared file or a recording (``subs*``): off until one
+  is picked from the player's CC menu, the language picked last taken
+  again; their cues added to one text track of the page's own, those of a
+  track still being read asked for again until it is whole.
 """
 from __future__ import annotations
 
@@ -199,6 +210,8 @@ const q = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== nu
 function why(e) {
   const code = e && e.data && e.data.error ? String(e.data.error.code || e.data.error) : "";
   if (e && e.status === 0) return W.webp_offline;
+  if (code === "host_playing") return W.hs_join_only;
+  if (code === "connection_limit" || code === "too_many_sessions") return W.hsw_full_status;
   if (e && (e.status === 503 || e.status === 429 || code === "busy")) return W.webp_busy;
   if (e && e.status === 415) return W.webp_cant_play;
   return W.webp_failed;
@@ -227,6 +240,7 @@ function resumeOf(r) {
 function unpaired(words) {
   stopPlay();
   askStop();
+  liveStop();
   DEV = null; KEY = null;
   store.set("web.device", null);
   $("server").textContent = "";
@@ -387,6 +401,7 @@ async function begin() {
   if (!tabs.children.length) { say("listSay", W.webp_nothing); return; }
   const kept = store.get("web.tab");
   openTab((INFO.sections || []).includes(kept) && TABS[kept] ? kept : tabs.children[0].dataset.tab);
+  liveLook();
 }
 function grid() { return layout[tab] ? layout[tab] === "grid" : ["films", "series"].includes(tab) || (tab === "files" && fileKind !== "videos"); }
 function openTab(s) {
@@ -477,6 +492,7 @@ function matches(r, words) {
 }
 function draw() {
   const list = $("list"), words = server() ? "" : $("filter").value.trim();
+  const had = list.contains(document.activeElement) ? document.activeElement.dataset.key : "";
   const items = view ? view.items : rows.filter((r) => matches(r, words));
   list.classList.toggle("grid", !view && grid());
   $("layout").setAttribute("aria-pressed", String(!view && grid()));
@@ -484,6 +500,7 @@ function draw() {
   list.textContent = "";
   const part = server() || view ? items : items.slice(0, shown);
   for (const r of part) list.appendChild(row(r));
+  if (had) { const again = Array.from(list.querySelectorAll("button")).find((b) => b.dataset.key === had); if (again) again.focus(); }
   const more = view ? false : server() ? !!next : items.length > shown;
   $("more").hidden = !more;
   say("listSay", items.length ? "" : W.webp_nothing);
@@ -505,9 +522,14 @@ function row(r) {
   w.append(title, sub);
   const res = r.resume && resumeOf(r.resume);
   if (res) { const bar = el("span", "bar1"), fill = el("i"); fill.style.width = Math.round(100 * res / r.resume.length) + "%"; bar.appendChild(fill); w.appendChild(bar); }
-  if (tab === "live" && !view) b.append(num);
+  if (tab === "live" && !view) { b.append(num); b.dataset.key = liveKey(r.source, r.stream); }
   b.append(img, w);
-  b.setAttribute("aria-label", [title.textContent, sub.textContent].filter(Boolean).join(", "));
+  const mark = tab === "live" && !view ? liveMark(r) : null;
+  if (mark) {
+    b.append(el("span", mark.off ? "pill" : "pill on", mark.off ? W.webp_taken : W.hs_rec_where));
+    if (mark.off) { b.classList.add("off"); b.setAttribute("aria-disabled", "true"); }
+  }
+  b.setAttribute("aria-label", [title.textContent, sub.textContent, mark ? (mark.off ? W.webp_taken : W.hs_rec_where) : ""].filter(Boolean).join(", "));
   b.addEventListener("click", () => picked(r));
   li.appendChild(b);
   return li;
@@ -579,7 +601,11 @@ async function picked(r) {
     const ask2 = tab === "files" ? {what: "file", id: r.id} : {what: "episode", source: s.source, series: s.series, episode: r.episode};
     return choose(res, (from) => play(ask2, title, sub, from));
   }
-  if (tab === "live") return play({what: "live", source: r.source, stream: r.stream}, r.name, subOf(r), 0);
+  if (tab === "live") {
+    const mark = liveMark(r);
+    if (mark && mark.off) { say("listSay", mark.why, true); return; }
+    return play({what: "live", source: r.source, stream: r.stream}, r.name, subOf(r), 0);
+  }
   if (tab === "recordings") return play({what: "rec", id: r.id}, r.title || r.name, r.channel || "", 0);
   if (tab === "series" || (tab === "files" && r.kind === "series")) return openSeries(r);
   let res = 0;
@@ -602,18 +628,33 @@ function choose(res, go) {
 // then cannot.
 let CUR = null, hls = null, keeper = 0, seekTo = 0, native = null;
 const video = $("video");
+// A live channel the browser asked for itself ends following the server;
+// one the server's window changed to (*body.follow*) keeps it.
 async function play(body, title, sub, from) {
   stopPlay();
+  if (!body.follow) following = false;
   show("player");
   $("pTitle").textContent = title || ""; $("pSub").textContent = sub || "";
   say("pSay", W.webp_starting);
+  followSync();
   const sent = Object.assign({}, body);
   if (from && (body.what === "file" || body.what === "rec")) sent.start = Math.floor(from);
   const mine = ++ask;
   let p;
-  try { p = await call("play", sent); } catch (e) { if ((e.status !== 401 || KEY) && mine === ask) say("pSay", why(e), true); return; }
+  try { p = await call("play", sent); } catch (e) {
+    if ((e.status !== 401 || KEY) && mine === ask) say("pSay", why(e), true);
+    // The server's window changed meanwhile, or its channel was a moment
+    // from streaming: the next look tries it again, a few times at most.
+    const k = body.follow ? liveKey(body.source, body.stream) : "";
+    if (k && following && followed === k && (followTries.get(k) || 0) < 3) followed = "";
+    return;
+  }
   if (mine !== ask) { stopOne(p.play); return; }
-  CUR = {play: p.play, live: !!p.live, base: p.how === "file" ? 0 : Number(p.start) || 0, duration: Number(p.duration) || 0};
+  if (body.follow) followTries.clear();
+  CUR = {play: p.play, live: !!p.live, base: p.how === "file" ? 0 : Number(p.start) || 0, duration: Number(p.duration) || 0,
+    key: body.what === "live" ? liveKey(body.source, body.stream) : ""};
+  followSync();
+  subsOffer(p.subtitles);
   seekTo = from && sent.start === undefined ? from : 0;
   if (p.how === "file") video.src = p.url;
   else if (nativeHls(video)) { native = MSE ? p : null; video.src = p.url; }
@@ -670,6 +711,7 @@ function stopOne(id) {
 }
 function stopPlay() {
   clearInterval(keeper); keeper = 0; seekTo = 0; native = null;
+  subsClear();
   if (hls) { hls.destroy(); hls = null; }
   if (CUR) {
     const id = CUR.play, last = CUR.live ? null : kept();
@@ -682,6 +724,7 @@ function stopPlay() {
 }
 function back() {
   ask++;
+  following = false;
   stopPlay();
   show("browse");
   const first = $("list").querySelector("button");
@@ -689,8 +732,182 @@ function back() {
 }
 window.addEventListener("pagehide", () => { if (CUR) { stopOne(CUR.play); CUR = null; } });
 
+// -- what the server plays, and what can be opened now (services/web_live.py) -------------------
+// Asked every ten seconds while the lists show, five while the player does
+// or follows the server - never while the page is hidden.
+let LIVE = null, liveTimer = 0, liveAsk = 0, following = false, followed = "", liveMarks = "";
+const followTries = new Map();
+const liveKey = (source, stream) => String(source) + "\t" + String(stream);
+function liveStop() { clearTimeout(liveTimer); liveTimer = 0; liveAsk++; LIVE = null; following = false; liveShown(); }
+async function liveLook() {
+  clearTimeout(liveTimer); liveTimer = 0;
+  if (!KEY || !INFO || !(INFO.sections || []).includes("live") || document.hidden) return;
+  const mine = ++liveAsk;
+  let got = null;
+  try { got = await call("live"); } catch (e) { got = null; }
+  if (mine !== liveAsk) return;
+  if (got && typeof got === "object") {
+    got.on = new Set((got.streaming || []).map((x) => liveKey(x.source, x.stream)));
+    LIVE = got;
+    liveShown();
+  }
+  liveTimer = setTimeout(liveLook, following || !$("player").hidden ? 5000 : 10000);
+}
+// How a channel of the lineup stands: the server's own (Watch along), or
+// one that cannot be opened now and why; null for one that can.
+function liveMark(r) {
+  if (!LIVE || !LIVE.known) return null;
+  const p = LIVE.playing, key = liveKey(r.source, r.stream);
+  if (p && liveKey(p.source, p.stream) === key && p.shared !== false) return {off: false};
+  const s = (LIVE.sources || {})[r.source];
+  if (!s) return null;
+  if (s.window) return {off: true, why: W.hs_join_only};
+  if (LIVE.on.has(key)) return null;
+  if (!(Number(s.free) > 0)) return {off: true, why: W.hsw_full_status};
+  return null;
+}
+function nameOf(p) {
+  const c = p.channel || {};
+  return [c.number !== undefined && c.number !== null ? String(c.number) : "", c.name || ""].filter(Boolean).join(" ");
+}
+function nowLine(p) {
+  const n = p.now;
+  return n && n.title ? clockOf(n.start) + "–" + clockOf(n.stop) + " " + n.title : "";
+}
+function liveShown() {
+  const p = LIVE && LIVE.playing, box = $("onServer"), logo = $("osLogo");
+  box.hidden = !(p || (LIVE && LIVE.title));
+  if (p) {
+    $("osLabel").textContent = W.webp_server_plays;
+    $("osName").textContent = nameOf(p);
+    $("osNow").textContent = nowLine(p);
+    const src = picture(p.channel && p.channel.logo);
+    logo.hidden = !src;
+    if (src && logo.getAttribute("src") !== src) logo.src = src;
+    $("osJoin").hidden = p.shared === false;
+  } else if (LIVE && LIVE.title) {
+    $("osLabel").textContent = W.webp_server_plays;
+    $("osName").textContent = LIVE.title;
+    $("osNow").textContent = "";
+    logo.hidden = true; $("osJoin").hidden = true;
+  }
+  if (following && !$("player").hidden && LIVE && LIVE.known) {
+    if (!p || p.shared === false) {
+      following = false;
+      if (CUR) say("pSay", W.webp_server_stopped);
+    } else if (liveKey(p.source, p.stream) !== followed) {
+      joinServer();
+      return;
+    }
+  }
+  followSync();
+  // The list drawn again only when what it marks changed.
+  const marks = LIVE ? JSON.stringify([LIVE.known, p ? [p.source, p.stream, p.shared] : null, LIVE.sources, LIVE.streaming]) : "";
+  if (marks !== liveMarks) {
+    liveMarks = marks;
+    if (tab === "live" && !view && !$("browse").hidden) draw();
+  }
+}
+// Watch along: the server's own channel, joined - never a connection of
+// its own - and followed as the server changes channel.
+function joinServer() {
+  const p = LIVE && LIVE.playing;
+  if (!p) return;
+  following = true;
+  followed = liveKey(p.source, p.stream);
+  followTries.set(followed, (followTries.get(followed) || 0) + 1);
+  if (CUR && CUR.live && CUR.key === followed) { followSync(); return; }
+  play({what: "live", source: p.source, stream: p.stream, follow: true}, nameOf(p), nowLine(p), 0);
+}
+function followSync() {
+  const b = $("followBtn"), p = LIVE && LIVE.playing;
+  const liveNow = !!(CUR ? CUR.live : !$("player").hidden && following);
+  b.hidden = !liveNow || !(following || (p && p.shared !== false));
+  b.setAttribute("aria-pressed", String(following));
+}
+
+// -- subtitles: a shared file's and a recording's (services/web_play._subtitles) ------------------
+// Off until one is picked; the language picked last is taken again for the
+// next title that has it. One text track of the page's own, its cues
+// changed with each pick - a <video> keeps every track ever added to it.
+let SUBS = [], subOn = "", subAsk = 0, subTrack = null;
+function subsTrack() {
+  if (!subTrack) subTrack = video.addTextTrack("subtitles", W.cast_subtitles, "");
+  return subTrack;
+}
+function subsEmpty() {
+  if (!subTrack) return;
+  subTrack.mode = "hidden";
+  while (subTrack.cues && subTrack.cues.length) subTrack.removeCue(subTrack.cues[0]);
+  subTrack.mode = "disabled";
+}
+function subsClear() { subAsk++; SUBS = []; subOn = ""; subsEmpty(); $("ccBtn").hidden = true; }
+function subsOffer(list) {
+  SUBS = (Array.isArray(list) ? list : []).filter((t) => t && /^s\d{1,2}$/.test(t.id) && typeof t.url === "string"
+    && t.url.startsWith("/web/media/"));
+  $("ccBtn").hidden = !SUBS.length;
+  const want = store.get("web.subs") || "";
+  if (!want || want === "off") return;
+  const t = SUBS.find((x) => (x.lang || x.name) === want && !x.forced) || SUBS.find((x) => (x.lang || x.name) === want);
+  if (t) subsPick(t, false);
+}
+function subsPick(t, kept) {
+  subAsk++;
+  subsEmpty();
+  subOn = t ? t.id : "";
+  if (kept) store.set("web.subs", t ? (t.lang || t.name) : "off");
+  if (!t) return;
+  subsTrack().mode = "showing";
+  subsFetch(t, 0, subAsk);
+}
+async function subsFetch(t, from, mine) {
+  let got = null;
+  try {
+    const r = await fetch(t.url + "?from=" + from, {cache: "no-store"});
+    if (r.ok) got = await r.json();
+  } catch (e) { got = null; }
+  if (mine !== subAsk) return;
+  const Cue = window.VTTCue || window.TextTrackCue;
+  const track = subsTrack();
+  let n = from;
+  if (got && Array.isArray(got.cues)) {
+    for (const c of got.cues) {
+      if (!Array.isArray(c) || c.length !== 3) continue;
+      const a = Number(c[0]), b = Number(c[1]);
+      if (!(a >= 0 && b > a) || typeof c[2] !== "string") continue;
+      try { track.addCue(new Cue(a, b, c[2])); } catch (e) { /* one cue less */ }
+    }
+    n = Number(got.next) || from;
+    if (got.done) return;
+    if (n > from && got.cues.length >= 2000) { subsFetch(t, n, mine); return; }
+  }
+  setTimeout(() => { if (mine === subAsk) subsFetch(t, n, mine); }, 15000);
+}
+// A track named by its language alone named in the page's own language.
+function subsName(t) {
+  let name = t.name || t.lang || t.id;
+  if (t.by_lang && t.lang) {
+    try {
+      const said = new Intl.DisplayNames([LANG], {type: "language"}).of(t.lang);
+      if (said && said !== t.lang) {
+        name = said.charAt(0).toLocaleUpperCase(LANG) + said.slice(1);
+        if (t.forced) name += " (" + W.webp_sub_forced + ")";
+        else if (t.sdh) name += " (SDH)";
+      }
+    } catch (e) { /* the server's name */ }
+  }
+  return name;
+}
+function subsMenu() {
+  if (!SUBS.length) return;
+  menu([[W.cast_subs_off, () => subsPick(null, true), !subOn],
+    ...SUBS.map((t) => [subsName(t), () => subsPick(t, true), subOn === t.id])], W.cast_subtitles);
+  $("menuBtn").setAttribute("aria-expanded", "false");
+  $("ccBtn").setAttribute("aria-expanded", "true");
+}
+
 // -- the menu: who is watching, forget this browser ---------------------------------------------
-function closeMenu() { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); }
+function closeMenu() { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); $("ccBtn").setAttribute("aria-expanded", "false"); }
 function menu(entries, heading) {
   const m = $("menu");
   m.textContent = "";
@@ -754,6 +971,9 @@ $("source").setAttribute("aria-label", W.webp_source);
 $("layout").setAttribute("aria-label", W.webp_grid);
 $("up").setAttribute("aria-label", W.btn_back); $("back").setAttribute("aria-label", W.btn_back);
 $("menuBtn").setAttribute("aria-label", W.webp_menu);
+$("osJoin").textContent = W.webp_watch_along;
+$("followBtn").textContent = W.webp_follow;
+$("ccBtn").setAttribute("aria-label", W.cast_subtitles);
 $("more").textContent = W.card_scroll_on;
 $("pairForm").addEventListener("submit", pair);
 $("askGo").addEventListener("click", askToWatch);
@@ -762,6 +982,10 @@ $("haveCode").addEventListener("click", () => way("code"));
 $("askInstead").addEventListener("click", () => { way("ask"); $("askGo").focus(); });
 $("menuBtn").addEventListener("click", () => { if ($("menu").hidden) mainMenu(); else closeMenu(); });
 $("back").addEventListener("click", back);
+$("osJoin").addEventListener("click", joinServer);
+$("followBtn").addEventListener("click", () => { if (following) { following = false; followSync(); } else joinServer(); });
+$("ccBtn").addEventListener("click", () => { if ($("menu").hidden) subsMenu(); else closeMenu(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) liveLook(); });
 $("up").addEventListener("click", up);
 $("source").addEventListener("change", () => { source = $("source").value; store.set("web.source", source); load(); });
 $("layout").addEventListener("click", () => { layout[tab] = grid() ? "rows" : "grid"; store.set("web.layout", JSON.stringify(layout)); draw(); });
@@ -771,7 +995,11 @@ $("filter").addEventListener("input", () => {
   if (view) up();
   if (server()) timer = setTimeout(() => load(), 300); else { shown = STEP; draw(); }
 });
-document.addEventListener("click", (ev) => { if (!$("menu").hidden && !$("menu").contains(ev.target) && ev.target !== $("menuBtn") && !$("menuBtn").contains(ev.target)) closeMenu(); });
+document.addEventListener("click", (ev) => {
+  if ($("menu").hidden || $("menu").contains(ev.target)) return;
+  for (const b of [$("menuBtn"), $("ccBtn")]) if (ev.target === b || b.contains(ev.target)) return;
+  closeMenu();
+});
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
   if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }

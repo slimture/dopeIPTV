@@ -754,6 +754,21 @@ def whole(cues: tuple[Cue, ...]) -> str:
     return "WEBVTT\n\n" + "\n".join(_cue_text(c, 0.0) for c in cues)
 
 
+def cue_list(cues: tuple[Cue, ...], begins: float) -> list[list[Any]]:
+    """*cues* as the web player's page adds them to its <video>: [start,
+    end, text] in the play's own time - its 0 where the play begins of the
+    file, a cue over before it left out -, times in ms' precision, the
+    text as WebVTT's cue text (``<i>``, ``<b>``, ``<u>`` alone, the rest
+    escaped)."""
+    out: list[list[Any]] = []
+    for c in cues:
+        end = round(c.end - begins, 3)
+        if end <= 0:
+            continue
+        out.append([max(0.0, round(c.start - begins, 3)), end, _escaped(c.text)])
+    return out
+
+
 def showing(cues: tuple[Cue, ...], t0: float, t1: float) -> list[Cue]:
     """The *cues* (in order of their start) that show at some time from
     *t0* up to *t1*."""

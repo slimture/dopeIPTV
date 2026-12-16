@@ -2,7 +2,10 @@
 the home server watched in a browser - Live TV, Movies, Series, My files and
 Recordings, each only when the browser's device may see it and the server
 has it; a list or a grid of posters, a filter, and a player with the
-browser's own ``<video controls>``. No Qt.
+browser's own ``<video controls>``; what the server's own window plays over
+the lists, with Watch along (services/web_live.py), the channels that
+cannot be opened now dimmed, and the subtitles of a shared file or a
+recording in the player's own menu. No Qt.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet; no library from a CDN), styled as the app is
@@ -39,7 +42,10 @@ WORDS = ("btn_back", "card_scroll_on", "common_cancel", "common_loading", "commo
          "webp_pair_failed", "webp_pair_go", "webp_pair_gone", "webp_pair_hint",
          "webp_pair_title", "webp_pair_wrong", "webp_pairing", "webp_pin",
          "webp_pin_wrong", "webp_source", "webp_starting", "webp_unpaired",
-         "webp_videos", "webp_live", "webp_files", "nav_recordings")
+         "webp_videos", "webp_live", "webp_files", "nav_recordings",
+         "webp_server_plays", "webp_watch_along", "webp_taken", "webp_follow",
+         "webp_server_stopped", "hs_rec_where", "hs_join_only", "hsw_full_status",
+         "cast_subtitles", "cast_subs_off", "webp_sub_forced")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -180,6 +186,11 @@ _HTML = """<!doctype html>
 </section>
 <section id="browse" hidden>
   <nav class="tabs" id="tabs" role="tablist"></nav>
+  <div class="onserver" id="onServer" hidden>
+    <img id="osLogo" class="oslogo" alt="" hidden>
+    <div class="oswords"><small id="osLabel" class="muted"></small><b id="osName"></b><small id="osNow" class="muted"></small></div>
+    <button id="osJoin" class="primary small" type="button" hidden></button>
+  </div>
   <div class="bar">
     <select id="source" hidden></select>
     <div class="chips" id="chips" role="group" hidden></div>
@@ -201,6 +212,10 @@ _HTML = """<!doctype html>
   <div class="head">
     <button class="round" id="back" type="button"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="ptitle"><b id="pTitle"></b><small id="pSub" class="muted"></small></div>
+    <button class="chipbtn" id="followBtn" type="button" aria-pressed="false" hidden></button>
+    <button class="round" id="ccBtn" type="button" aria-haspopup="true" aria-expanded="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6"/></svg>
+    </button>
   </div>
   <video id="video" controls playsinline preload="auto"></video>
   <p id="pSay" class="say" role="status" aria-live="polite"></p>
@@ -289,7 +304,20 @@ input,select{min-height:44px;border:0;border-radius:10px;background:var(--input)
 .list.grid .words b,.list.grid .words small{white-space:normal}
 .more{display:block;margin:18px auto;min-height:44px;padding:0 22px;border-radius:999px;background:var(--btn)}
 .player video{display:block;width:100%;max-height:calc(100vh - 160px);background:black;border-radius:8px}
-.ptitle{min-width:0;display:flex;flex-direction:column}
+.ptitle{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.onserver{display:flex;align-items:center;gap:12px;margin:8px 0 2px;padding:10px 12px;border-radius:var(--radius);background:var(--pane)}
+.oslogo{flex:none;width:64px;height:42px;border-radius:6px;object-fit:contain;background:var(--bg)}
+.oswords{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.oswords b,.oswords small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.primary.small{flex:none;min-height:40px;padding:0 16px}
+.pill{flex:none;font-size:.75em;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;background:var(--sel);color:var(--text2);white-space:nowrap}
+.pill.on{background:var(--accent);color:var(--on-accent)}
+.list .item.off{opacity:.5}
+.list.grid .pill{align-self:flex-start}
+.chipbtn{flex:none;min-height:40px;padding:0 14px;border-radius:999px;background:var(--btn);color:var(--text2);white-space:nowrap}
+.chipbtn:hover{background:var(--btn-hover)}
+.chipbtn[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .ptitle b,.ptitle small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (max-width:480px){.item .pic{width:56px;height:38px}.top{padding:10px var(--gut)}}
+@media (max-width:480px){.item .pic{width:56px;height:38px}.top{padding:10px var(--gut)}.oslogo{display:none}
+  .chipbtn{padding:0 10px}}
 """
