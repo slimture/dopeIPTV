@@ -32,7 +32,8 @@ from ..core.workers import (
 from ..i18n import tr
 from . import message_box
 from .settings_ui import (
-    Chip, ChipGroups, ChoicePicker, ColorDot, FoldedPicker, IconTile, ThemeTile, after_shown,
+    Chip, ChipGroups, ChoicePicker, ColorDot, FoldedPicker, IconTile, OneRowWhileRoom,
+    ThemeTile, after_shown,
     hbox,
 )
 from .theme import (
@@ -328,9 +329,7 @@ def build_appearance(ctx: SettingsContext) -> None:
                   ACCENTS[key][1] if key in ACCENTS else
                   (win.settings.value("accent_custom", "") or ""))
          for key in accent_keys],
-        win.settings.value("accent", "blue"), spacing=6)
-    # One row of dots where the page is wide enough; they wrap if not.
-    accents.setMinimumWidth(min(len(accent_keys) * (ColorDot.D + 6), 440))
+        win.settings.value("accent", "blue"), spacing=6, one_row=True)
     light_box = win._combo(
         [(key, tr(f"theme_{key}")) for key in THEME_ORDER if is_light(key)],
         win.settings.value("theme_light", "light"))
@@ -426,9 +425,15 @@ def build_appearance(ctx: SettingsContext) -> None:
     # A search for a theme by its name folds them out to show it.
     shell.search.textChanged.connect(folded.searched)
     folded.searched(shell.search.text())
-    c.row(tr("setting_accent_color"), accents,
-          tr("misc_theme_applies_immediately"), stretch_control=True,
-          badge=own())
+    accent_own = own()
+    accent_row = c.row(tr("setting_accent_color"), accents,
+                       tr("misc_theme_applies_immediately"), stretch_control=True,
+                       badge=accent_own)
+    # One row of dots where the page has room for it beside its label; two
+    # rows where not - a narrower window, the sidebar dragged wide, "This
+    # profile's" beside them - never a page that scrolls sideways.
+    OneRowWhileRoom(accent_row, accents, (len(accent_keys) + 1) // 2 * (ColorDot.D + 6),
+                    (accent_own,))
     follow_box = c.toggle(
         tr("setting_follow_system"),
         win.settings.value("theme_follow_system", "false") == "true",

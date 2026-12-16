@@ -24,7 +24,7 @@ from collections.abc import Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import (
-    QLocale, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
+    QEvent, QLocale, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
     pyqtSignal,
 )
 from PyQt6.QtGui import (
@@ -608,12 +608,38 @@ class SettingsNav(QListWidget):
         self.currentRowChanged.connect(self.page_chosen.emit)
 
 
+class _SideSplit(QSplitter):
+    """The settings' splitter: a sidebar that gave way in a narrow window
+    is as wide as it was asked to be again as soon as there is room
+    (``wanted``; the pages keep their least, their minimum width)."""
+
+    def __init__(self) -> None:
+        super().__init__(Qt.Orientation.Horizontal)
+        self.wanted = 0
+
+    def resizeEvent(self, event: object) -> None:
+        super().resizeEvent(event)
+        sizes = self.sizes()
+        if self.wanted <= 0 or len(sizes) != 2 or sizes[0] >= self.wanted:
+            return
+        page = self.widget(1)
+        least = page.minimumWidth() if page is not None else 0
+        room = self.width() - self.handleWidth() - least
+        side = min(self.wanted, room)
+        if side > sizes[0]:
+            self.setSizes([side, max(1, sum(sizes) - side)])
+
+
 class SettingsShell(QWidget):
     """Search + sidebar on the left, the pages on the right. The sidebar is
     dragged wider or narrower by its edge (``side_moved`` says how wide)."""
 
     #: The sidebar's width as it opens, and how narrow and wide it is let be.
     SIDE_W, SIDE_MIN, SIDE_MAX = 232, 180, 420
+    #: The pages are never narrower: a sidebar dragged wide in a narrow
+    #: window gives way, never a page that scrolls sideways (the widest,
+    #: Advanced, needs a little under it).
+    PAGE_LEAST = 600
     side_moved = pyqtSignal(int)
 
     def __init__(self, search_placeholder: str, no_match: str) -> None:
@@ -621,7 +647,7 @@ class SettingsShell(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
-        self.split = QSplitter(Qt.Orientation.Horizontal)
+        self.split = _SideSplit()
         self.split.setObjectName("SettingsSplit")
         self.split.setChildrenCollapsible(False)
         self.split.setHandleWidth(5)
@@ -645,11 +671,12 @@ class SettingsShell(QWidget):
         self.split.addWidget(side)
         self.stack = QStackedWidget()
         self.stack.setObjectName("SettingsPages")
+        self.stack.setMinimumWidth(self.PAGE_LEAST)
         self.split.addWidget(self.stack)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
         self.set_side_width(self.SIDE_W)
-        self.split.splitterMoved.connect(lambda *_a: self.side_moved.emit(self.side_width()))
+        self.split.splitterMoved.connect(self._side_dragged)
         self._none = QLabel(no_match)
         self._none.setObjectName("SettingsHint")
         self._none.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1035,10 +1062,17 @@ class SettingsShell(QWidget):
 
     def set_side_width(self, width: int) -> None:
         """The sidebar *width* pixels wide, within SIDE_MIN..SIDE_MAX; the
-        pages take the rest."""
+        pages take the rest. In a window too narrow for it beside a page it
+        gives way, and is that wide again once the window is."""
         w = max(self.SIDE_MIN, min(self.SIDE_MAX, int(width)))
+        self.split.wanted = w
         total = max(self.split.width(), w + 1)
         self.split.setSizes([w, max(1, total - w)])
+
+    def _side_dragged(self, *_args: object) -> None:
+        width = self.side_width()
+        self.split.wanted = width
+        self.side_moved.emit(width)
 
     def show_page(self, key: str | None) -> None:
         item = self._items.get(key or "")
@@ -2260,9 +2294,14 @@ class ChoicePicker(QWidget):
 
     def __init__(self, tiles: list, current: str, spacing: int = 10,
                  groups: list[tuple[str, list[str]]] | None = None,
-                 fill: bool = False) -> None:
+                 fill: bool = False, one_row: bool = False) -> None:
         super().__init__()
         self.tiles = tiles
+        # *one_row*: asks for room for every tile on one line, so a row
+        # beside its label keeps them on one where there is room, and wraps
+        # them only where there is not (the accent's dots).
+        self._one_row = one_row and not groups
+        self._spacing = spacing
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         if groups:
@@ -2318,9 +2357,58 @@ class ChoicePicker(QWidget):
     def heightForWidth(self, width: int) -> int:
         return self.layout().heightForWidth(width)
 
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        if not self._one_row or not self.tiles:
+            return hint
+        sizes = [t.sizeHint() for t in self.tiles]
+        width = sum(z.width() for z in sizes) + self._spacing * (len(sizes) - 1)
+        return QSize(max(hint.width(), width), max(z.height() for z in sizes))
+
     def refresh(self) -> None:
         for tile in self.tiles:
             tile.update()
+
+
+class OneRowWhileRoom(QObject):
+    """A *picker* (a ChoicePicker with *one_row*) on one line while its
+    settings *row* leaves its label `LABEL_LEAST` pixels beside it and what
+    stands between them (*beside*: "This profile's"), else no narrower
+    than *least*, its tiles wrapping - so a narrow page (a smaller window,
+    the sidebar dragged wide) never scrolls sideways, and a wide one never
+    wraps them only to keep a label on one line."""
+
+    LABEL_LEAST = 140
+    GAP = 16                    # the row's spacing (SettingsCard.row)
+
+    def __init__(self, row: QWidget, picker: ChoicePicker, least: int,
+                 beside: tuple = ()) -> None:
+        super().__init__(row)
+        self._row, self._picker, self._least = row, picker, least
+        self._beside = tuple(w for w in beside if w is not None)
+        picker.setMinimumWidth(least)
+        picker.setMaximumWidth(least)
+        row.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
+        if event.type() == QEvent.Type.Resize:
+            self.settle()
+        return False
+
+    def settle(self) -> None:
+        picker = self._picker
+        if sip.isdeleted(picker) or sip.isdeleted(self._row):
+            return
+        one = picker.sizeHint().width()
+        beside = sum(w.sizeHint().width() + self.GAP for w in self._beside
+                     if not sip.isdeleted(w) and not w.isHidden())
+        room = self._row.width() - self.LABEL_LEAST - beside - self.GAP
+        # Wrapped, as wide as *least* alone: rows of even length (6 and 6,
+        # not 7 and 5).
+        want, most = (one, 16777215) if room >= one else (self._least, self._least)
+        if picker.minimumWidth() != want or picker.maximumWidth() != most:
+            picker.setMinimumWidth(want)
+            picker.setMaximumWidth(most)
 
 
 class FoldButton(QAbstractButton):

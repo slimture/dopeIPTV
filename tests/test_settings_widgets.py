@@ -179,7 +179,7 @@ def test_a_search_for_a_theme_by_name_folds_them_out_and_in_again():
 
 def test_the_settings_sidebar_is_dragged_within_its_bounds():
     shell = SettingsShell("Search", "Nothing")
-    shell.resize(1000, 600)
+    shell.resize(1200, 600)
     shell.show()
     app.processEvents()
     assert shell.side_width() == SettingsShell.SIDE_W
@@ -199,9 +199,19 @@ def test_the_settings_sidebar_is_dragged_within_its_bounds():
     assert shell.side_width() == SettingsShell.SIDE_MAX
     # The page beside it takes what is left, and a resize leaves the side be.
     shell.set_side_width(300)
-    shell.resize(1200, 600)
+    shell.resize(1300, 600)
     app.processEvents()
     assert shell.side_width() == 300
+    # In a narrow window the side gives way: the page keeps its least.
+    shell.resize(860, 600)
+    shell.set_side_width(SettingsShell.SIDE_MAX)
+    app.processEvents()
+    assert shell.stack.width() >= SettingsShell.PAGE_LEAST
+    assert shell.side_width() < SettingsShell.SIDE_MAX
+    # And as wide as it was asked to be again once the window is wider.
+    shell.resize(1300, 600)
+    app.processEvents()
+    assert shell.side_width() == SettingsShell.SIDE_MAX
     shell.hide()
 
 

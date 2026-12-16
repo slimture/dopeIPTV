@@ -382,7 +382,12 @@ def drag_side(self):
 QDialog.exec = drag_side
 w.open_settings()
 def reopened(self):
+    # As wide as it was dragged, once the window has room for it.
+    self.resize(1040, 680)
+    self.show()
+    app.processEvents()
     assert self.findChild(SettingsShell).side_width() == 310
+    self.hide()
     return 0
 QDialog.exec = reopened
 w.open_settings()
