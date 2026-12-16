@@ -496,16 +496,19 @@ class _UpdatesMixin:
         run_async(self.pool, work, done, fail)
 
     def _come_forward(self) -> None:
-        """Opened by the installer after an update: Windows puts a window a
-        process in the background opens behind the one in front, so the
-        new version asks for the front - and where Windows keeps it back,
-        its taskbar button flashes until it is clicked."""
+        """The window asks for the front: opened again by the installer
+        after an update (Windows puts a window a process in the background
+        opens behind the one in front), and for what is asked from outside
+        to be seen here - a command, the phone remote, TV mode turned on, a
+        cast's question. Where the system keeps it back, its taskbar button
+        flashes until it is clicked. Never for a device zapping through the
+        home server (mw_server's ``host_play``)."""
         if self.isMinimized():
             self.showNormal()
         self.raise_()
         self.activateWindow()
         QApplication.alert(self, 0)
-        log.info("update: opened again after the update")
+        log.info("window: asked to the front")
 
     def _finish_self_update(self) -> None:
         """At start: the version that replaced an old AppImage removes it,

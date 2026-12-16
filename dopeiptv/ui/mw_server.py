@@ -1069,9 +1069,12 @@ class _ServerMixin:
         if action == "host_play":
             # The phone remote's own way: the lists' filters, the kids
             # profile's door, the connections - its questions the app's.
+            # In place: a device zapping through the server leaves this
+            # window where it is, behind another or not.
             try:
                 return self._phone_do("_play", {"row": params.get("row") or {},
-                                                "answers": params.get("answers")})
+                                                "answers": params.get("answers"),
+                                                "in_place": True})
             except ValueError as e:
                 return {"ok": False, "note": str(e)}
         if action == "host_stop":

@@ -765,8 +765,10 @@ def test_the_window_plays_the_app_s_channel_the_phone_remote_s_way():
     row = {"stream_id": 7, "name": "Seven"}
     got = w._server_do("host_play", {"row": row, "answers": [{"q": "a", "i": 0}]})
     assert got == {"ok": True}
-    assert w.played == [("_play", {"row": row, "answers": [{"q": "a", "i": 0}]})], \
-        "the lists' filters, the kids door and the questions as the phone remote has them"
+    assert w.played == [("_play", {"row": row, "answers": [{"q": "a", "i": 0}],
+                                   "in_place": True})], \
+        "the lists' filters, the kids door and the questions as the phone remote has them - " \
+        "and the window left where it is, behind another or not"
     assert w._server_do("host_play", {"row": {"stream_id": 99}}) == {
         "ok": False, "note": "no such channel"}
     assert w._server_do("host_stop", {}) is True and w.stopped == 1

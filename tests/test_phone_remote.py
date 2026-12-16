@@ -562,10 +562,23 @@ code, st2 = ask(port, "GET", base + "/api/state")
 assert st2["stamp"] != st["stamp"]
 assert ask(port, "GET", base + "/api/channels")[1]["favorites"] == [405]
 
-# Play from the phone: the window plays it, on its own thread.
+# Play from the phone: the window plays it, on its own thread - and asks
+# for the front, so what was picked is seen here.
+forward = []
+w._come_forward = lambda: forward.append(1)
 code, out = ask(port, "POST", base + "/api/play", {"id": "401"})
 assert code == 200 and played[-1] == (xt.base + "/live/anna/pw-anna/401.ts", "TV4 HD", "live"), played
+assert forward == [1], forward
 assert ask(port, "POST", base + "/api/play", {"id": "999"})[0] == 400
+# A device zapping through the home server (mw_server's host_play) plays it
+# in place: the window stays where it is, behind another window or not.
+n = len(played)
+assert w._phone_do_now("_play", {"row": {"stream_id": 405, "name": "Kanal 5",
+                                         "category_id": "1"}, "in_place": True}) == {"ok": True}
+assert len(played) == n + 1 and played[-1][1] == "Kanal 5" and forward == [1], (played, forward)
+w._come_forward = lambda: None
+code, out = ask(port, "POST", base + "/api/play", {"id": "401"})
+assert code == 200 and played[-1][1] == "TV4 HD", played
 # What plays now, as the phone shows it.
 code, st = ask(port, "GET", base + "/api/state")
 assert st["kind"] == "live" and st["channel"]["id"] == 401 and st["channel"]["number"] == 1, st

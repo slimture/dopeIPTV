@@ -515,7 +515,8 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             if not self._chno_rows([row]):
                 raise ValueError("no such channel")
             self._phone_asked()
-            self._come_forward()
+            if not params.get("in_place"):
+                self._come_forward()
             self.play_live_channel(row)
             return {"ok": True}
         if action == "_now_icon":
