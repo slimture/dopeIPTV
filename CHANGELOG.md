@@ -18,6 +18,31 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   Approving a local browser session no longer activates Settings as its parent.
 - Music starts songs from the beginning and hands the actual playing file
   to the cast dialog. Returning to Now playing closes unrelated details.
+- Zapping from a paired device: a channel that is down on the server never
+  ends it (the next is tried, `DOWN_RETRY_S`), the server's window is left
+  where it is (`in_place`), and on GNOME's Wayland a window covered by
+  another program is not drawn into while the compositor holds its frames
+  (`media/video_thread.py`: `SLOW_SWAP_S`, `HOLD_S`) - its thread stalled
+  and the zap answered late.
+- A seek in a film or an episode through the home server no longer stalls
+  (the server's read plays on; the client's user agent sent), and a film
+  opened at its resume point says so, so a device joining starts there.
+- A film that played to its end is no longer what the server plays; Stop
+  from a paired computer takes the Stop button's path; a viewer the window
+  took the account from is stopped and told, never retried; rights changed
+  on the server reach a paired computer without pairing again
+  (`docs/design/server-api.md` 9.4).
+- Record on the server for a playlist added on each computer by itself:
+  the source matched by its account.
+- Now playing lands on what plays (an episode in Series, a song in its
+  album, never the Queue); Music's lists keep their place going back, the
+  server's too; Left and Right move between posters while a film plays.
+- Settings never scroll sideways; the downloaded speech model is said as
+  downloaded; the resume question has Cancel everywhere it is asked.
+- The independent review of 2.0.1 (`docs/SECURITY_REVIEWS.md`): a count of
+  the account's connections that cannot be read counts as full for a
+  download; Local files' album covers through the music player's own
+  search, never a lone folder name.
 
 ### Added
 
@@ -28,7 +53,6 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Music has per-profile playlists, sort options and a scrollable upcoming
   queue. Opt in to music on the paired server for direct files, AAC HLS,
   local covers and shared playlist edits (server API section 20).
-
 - Your files on the home server keep where each file got to for the
   profile a device watches as - the app's own Local files point, so a film
   paused on the TV goes on from there on the computer and the other way
@@ -44,9 +68,51 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   for each of the picture's. A play with the picture copied says where it
   really begins (the key frame before the moment asked) as its `start`.
   `library_subtitles` in `info`.
+- The web player (`docs/design/server-api.md` 22): `/web/` on server
+  mode's port for browsers at home and through WireGuard, paired with a
+  code or allowed when they ask (22.2, `dopeiptvctl web`); a browser on a
+  network the server does not let in told which to add. What the server
+  plays and what the account's one connection can open now
+  (`services/web_live.py`, `GET /web/api/live`, 22.8): Watch along and
+  Follow the server join the window's own read (`follow` "host"), never a
+  connection; the channels it cannot open dimmed. A shared file's and a
+  recording's subtitles in a CC menu, their cues at `sN.json` (22.9).
+- Record now on the paired server, this computer or both (the record
+  menu's *Record on*); a channel, film or episode watched through the
+  server cast on its one connection.
+- Paired devices seen and removed on the server computer itself; the
+  control right changed per device after pairing; other networks at home
+  (VLANs) under Settings > Home server with Nerd on or off; the server's
+  own name; Wake-on-LAN from a paired computer at home alone
+  (`a38e6477`: never on another network with the same addresses).
+- The server's music, recordings and files as libraries of their own in
+  Music, Recordings and Local files, apart from this computer's; who this
+  computer is on the server (its playlists and stars); a file of the
+  server's library downloaded here.
+- The server answers OpenSubsonic's API under `/rest/` with a key per app,
+  serves the shared folders as a UPnP MediaServer (off by default, with
+  posters and covers), and joins a source's multicast channels itself
+  (`core/multicast.py`) for the devices at home.
+- Music beside a video (#93): a song plays on in a strip while a video
+  plays, marked in Music, told to ListenBrainz, the player handed back as
+  the video goes.
+- ListenBrainz (Settings > Integrations, off until turned on, a profile's
+  own); subtitles made from a file's own sound with whisper.cpp
+  (whisper-cli built from a pinned release, the model hashed before every
+  use); cast to this computer as a UPnP renderer (Settings > Casting, off
+  by default, asked per device); a DVB tuner stick as a source (Linux,
+  dvbv5-scan and dvbv5-zap); a network share the system mounted added to
+  Local files with a click.
+- TV mode: a Library tab (this computer's and the server's), what the
+  server plays on Home, and a source chosen from Options (#76).
+- WireGuard in the server in the Flatpak, `dopeiptv-wg` built from source.
+- Crash reports name the graphics driver and what played, in technical
+  words.
 
 ### Changed
 
+- Settings name no other IPTV apps; Watch together's strip has the music
+  strip's calm look.
 - Newer parts in every package: Windows' mpv and FFmpeg from
   mpv-winbuild's 1 December build and the Vulkan loader 1.4.369; Qt
   6.12.1 and the Python packages' newest releases (the same in the
