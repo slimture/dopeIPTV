@@ -265,6 +265,10 @@ jobs:
           # time, so the runner needs those system libraries even for a
           # headless import check - this mirrors what a real pipx user has
           # to install alongside the wheel (see the .deb depends list).
+          # Not a source any step here needs: packages.microsoft.com answered
+          # 403 and stopped 2.0.1's sdist, so its lists are left out first.
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null \
+            | xargs -r sudo rm -f --
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libegl1 libgl1 libxcb-cursor0 libpulse0 libdbus-1-3 \
@@ -409,6 +413,10 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
+          # Not a source any step here needs: packages.microsoft.com answered
+          # 403 and stopped 2.0.1's sdist, so its lists are left out first.
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null \
+            | xargs -r sudo rm -f --
           sudo apt-get update
           # mpv and FFmpeg are not this system's: the next steps build current
           # releases of both (packaging/linux-media/build.sh). What they build

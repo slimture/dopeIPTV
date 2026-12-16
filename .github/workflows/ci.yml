@@ -104,6 +104,10 @@ jobs:
             libmpv2 ffmpeg desktop-file-utils"
           debs="$HOME/apt-debs"
           mkdir -p "$debs/partial"
+          # Not a source any step here needs: packages.microsoft.com answered
+          # 403 and stopped 2.0.1's sdist, so its lists are left out first.
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null \
+            | xargs -r sudo rm -f --
           sudo apt-get update
           # A kept package stays only if the signed lists name it, by its
           # name, version and SHA-256; any other goes, and apt fetches it.
@@ -185,6 +189,10 @@ jobs:
           allow-prereleases: true
       - name: The system libraries, from the mirror
         run: |
+          # Not a source any step here needs: packages.microsoft.com answered
+          # 403 and stopped 2.0.1's sdist, so its lists are left out first.
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null \
+            | xargs -r sudo rm -f --
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 \
             libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
