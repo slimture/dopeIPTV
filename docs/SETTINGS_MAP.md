@@ -335,9 +335,10 @@ docs/design/server-api.md, steps 2 and 3)
   May control what plays on the server computer grants remote control of the
   hosting window when creating a pairing code. Admin includes this permission.
 - Paired devices: the server's devices (only for a pairing that may run the
-  server), each with Revoke… (an action: asked first, No the default; never
+  server), each in words - what it is, what it may, a child's, when it was
+  last used - with Remove… (an action: asked first, No the default; never
   this computer's own device - Forget is the way to leave; ui/mw_home_admin.py,
-  step 5); under a device that watches and is no child's, May control what
+  step 5, drawn by ui/home_devices.py); under a device that watches and is no child's, May control what
   plays on the server computer - a switch, the server's own record of that
   device (`PATCH /api/v1/devices/<id>`), nothing kept on this computer
 - Browsers asking to watch (only for a pairing that may run the server,
@@ -400,6 +401,15 @@ docs/design/server-api.md, steps 2 and 3)
   Copy, and the playlist's link to copy - never kept), Plex · Jellyfin ·
   Emby (How…: what to type in each, the token never on screen - Copy copies
   the whole). Nothing of them stored here: the server keeps its devices
+- Paired devices (ui/set_home_devices.py, under Connect a device; shown while
+  server mode runs on this computer): every device the server keeps - the
+  dopeIPTV apps, the web browsers, then the logins for other apps and
+  Prometheus -, each in words: what it is, what it may, a child's, when it
+  was last used; Remove… (an action: asked first, No the default; what it
+  watches or follows on the server ends within seconds); under one that
+  watches and is no child's, May control what plays on the server computer
+  - a switch, the server's own record of that device. Nothing stored here
+  but the server's devices themselves
 - Away from home (shown while server mode is on): Watch on your phone away
   from home (Set up…, wherever `dopeiptv-wg` is part of the build - the
   guide of ui/away_guide.py: one question turns on `nerd_server`,

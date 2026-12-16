@@ -566,12 +566,23 @@ def test_the_server_s_page_lists_makes_and_revokes_logins(xt, monkeypatch):
         OPENER.open(req, timeout=10)
     assert e.value.code == 400 and "kids profiles" in json.loads(e.value.read())["error"], \
         "the page shows what the server refused, in its words"
-    paired, did = _pair(api, "watch")
+    # The paired devices apart from the logins - an app and a browser -,
+    # either removed from the page as a login is.
+    _token, did = _pair(api, "watch", name="Living room TV")
+    browser = api.store.add_browser("Laptop browser", False, "", "ab" * 32)
+    got = page()
+    assert [d["name"] for d in got["logins"]] == ["Grafana"]
+    assert [(d["id"], d["kind"]) for d in got["devices"]] == [(did, "apple-tv"),
+                                                              (browser.id, "browser")]
+    assert not any("token_sha256" in d for d in got["devices"])
+    got = page({"revoke": did})
+    assert [d["id"] for d in got["devices"]] == [browser.id] and api.store.get(did) is None
+    assert [d["name"] for d in got["logins"]] == ["Grafana"]
     req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins",
                                  data=json.dumps({"revoke": did}).encode(), headers=head)
     with pytest.raises(urllib.error.HTTPError) as e:
         OPENER.open(req, timeout=10)
-    assert e.value.code == 404, "the page revokes its logins alone, never a paired device"
+    assert e.value.code == 404, "one the server no longer keeps"
     with pytest.raises(urllib.error.HTTPError) as e:
         OPENER.open(urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins?token={TOKEN}"),
                     timeout=10)

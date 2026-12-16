@@ -4,14 +4,16 @@ paired with ``admin`` alone, on Settings > Home server: ui/mw_home_server.py
 builds the page and, only as it is built, these parts of it
 (``AdminCards``) - nothing of them is imported at the app's start.
 
-**The server's devices**, each with Revoke… - asked first, No the default
-(ui/message_box.confirm, *danger*) - never this computer's own: Forget is
-the way to leave. Revoked, what that device watches or follows on the
-server ends within seconds (services/server_api.ApiServer.revoke). One
-that watches and is no child's (server_admin.may_get_control) has a switch
-of its own under it, "May control what plays on the server computer" as
-pairing asked it: given or taken away at once (server_admin.set_control),
-put back where the server refused.
+**The server's devices**, drawn by ui/home_devices.DeviceRows as the server
+computer's own Settings draws them (ui/set_home_devices.py), each with
+Remove… - asked first, No the default (home_devices.ask_remove, *danger*) -
+never this computer's own: Forget is the way to leave. Removed, what that
+device watches or follows on the server ends within seconds
+(services/server_api.ApiServer.revoke). One that watches and is no child's
+(server_admin.may_get_control) has a switch of its own under it, "May
+control what plays on the server computer" as pairing asked it: given or
+taken away at once (server_admin.set_control), put back where the server
+refused.
 
 **Browsers asking to watch** in the server's web player (services/
 web_asks.py), over the devices: each by the code it shows, its address and
@@ -100,10 +102,6 @@ def save_words(code: str, field: str = "") -> str:
     return error_words(code)
 
 
-#: How far a device's control line is set in under its name.
-CONTROL_INDENT = 16
-
-
 class AdminCards:
     """The admin's parts of the Home server page: built once, filled as the
     server answers."""
@@ -121,19 +119,14 @@ class AdminCards:
         #: an answer that comes once the person changed it is not put in.
         self._asking = False
         self._filled: dict[str, Any] | None = None
-        self._devs: tuple = ()
-        self._switches: dict[str, Any] = {}
         self._chip_ids: list[str] = []
         self._ChipGroups, self._Chip = ChipGroups, Chip
 
-        # -- the devices, each with Revoke…
-        self.dev_box = QWidget()
-        self.dev_lay = QVBoxLayout(self.dev_box)
-        self.dev_lay.setContentsMargins(0, 0, 0, 0)
-        self.dev_lay.setSpacing(6)
-        self.dev_says = _plain()
-        self.dev_lay.addWidget(self.dev_says)
-        self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke")
+        # -- the devices, each with Remove… (ui/home_devices.py draws them)
+        from .home_devices import DeviceRows
+        self.dev_box = DeviceRows(self.do_revoke, self.do_control)
+        self.dev_says = self.dev_box.says
+        self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke remove")
         devices_card.shown_if(self.dev_row, self._is_admin)
 
         # -- browsers asking to watch in the web player, over the devices
@@ -239,55 +232,8 @@ class AdminCards:
     def devices_in(self, devs: list, p: sl_types.Paired) -> None:
         """The server's devices as last asked: drawn again only when they
         changed, so a button under the keyboard stays where it is."""
-        # Control left out of what redraws them: its switch is set where it
-        # stands, so the switch under the keyboard stays where it is.
-        key = tuple((x.id, x.name, x.kind, tuple(s for s in x.scopes if s != "control"))
-                    for x in devs) + (p.device,)
-        if sip.isdeleted(self.dev_box):
-            return
-        if key == self._devs:
-            for x in devs:
-                sw = self._switches.get(x.id)
-                if sw is not None and not sip.isdeleted(sw) and sw.isEnabled():
-                    sw.blockSignals(True)
-                    sw.setChecked("control" in x.scopes)
-                    sw.blockSignals(False)
-            return
-        self._devs = key
-        self._switches = {}
-        while self.dev_lay.count() > 1:
-            item = self.dev_lay.takeAt(1)
-            w = item.widget() if item is not None else None
-            if w is not None:
-                w.deleteLater()
-        self.dev_says.setText("" if devs else tr("hs_adm_no_devices"))
-        self.dev_says.setVisible(not devs)
-        sa = _admin()
-        for x in devs:
-            row = QWidget()
-            col = QVBoxLayout(row)
-            col.setContentsMargins(0, 0, 0, 0)
-            col.setSpacing(4)
-            h = QHBoxLayout()
-            h.setContentsMargins(0, 0, 0, 0)
-            # Control has a switch of its own where it can be changed.
-            switch = x.id != p.device and sa.may_get_control(x)
-            scopes = [s for s in x.scopes if not (switch and s == "control")]
-            words = f"{x.name} · {x.kind} · {', '.join(scopes)}"
-            if x.id == p.device:
-                words += " · " + tr("hs_this_computer")
-            lbl = _plain(words)
-            h.addWidget(lbl, 1)
-            if x.id != p.device:
-                btn = QPushButton(tr("hs_adm_revoke"))
-                btn.setAccessibleName(f"{tr('hs_adm_revoke')} {x.name}")
-                btn.clicked.connect(lambda _c=False, dev=x: self.do_revoke(dev))
-                h.addWidget(btn, 0)
-            col.addLayout(h)
-            if switch:
-                line, self._switches[x.id] = self._control_line(x)
-                col.addLayout(line)
-            self.dev_lay.addWidget(row)
+        from .home_devices import in_order
+        self.dev_box.show_devices(in_order(devs), own=p.device)
 
     # -- browsers asking to watch ---------------------------------------------------------------
     def web_asks_in(self, asks: sa_types.WebAsks | None) -> None:
@@ -366,26 +312,6 @@ class AdminCards:
         run_async(self.win.pool, self._try(lambda: sa.decide_web(p, a.code, allow, profile)),
                   done, lambda _m: done(("err", "bad_answer")))
 
-    def _control_line(self, dev: Any) -> tuple[QHBoxLayout, Any]:
-        """"May control what plays on the server computer", changed for
-        *dev* after pairing - the pairing form's words and hint."""
-        from .settings_ui import ToggleSwitch
-        from .theme import P
-        line = QHBoxLayout()
-        # Set in under its device, in the muted ink: it is the device's.
-        line.setContentsMargins(CONTROL_INDENT, 0, 0, 0)
-        words = _plain(tr("srv_pair_control"))
-        words.setToolTip(tr("srv_pair_control_hint"))
-        words.setStyleSheet(f"font-size:12px; color:{P['text2']};")
-        on = ToggleSwitch("control" in dev.scopes)
-        on.setAccessibleName(f"{tr('srv_pair_control')} {dev.name}")
-        on.setAccessibleDescription(tr("srv_pair_control_hint"))
-        on.setToolTip(tr("srv_pair_control_hint"))
-        on.toggled.connect(lambda want, d=dev, sw=on: self.do_control(d, want, sw))
-        line.addWidget(words, 1)
-        line.addWidget(on, 0)
-        return line, on
-
     def do_control(self, dev: Any, want: bool, switch: Any) -> None:
         """Control given or taken away on the server: the switch held while
         the server answers, put back where it was refused."""
@@ -395,27 +321,17 @@ class AdminCards:
         switch.setEnabled(False)
         sa = _admin()
 
-        def put_back() -> None:
-            if not sip.isdeleted(switch):
-                switch.blockSignals(True)
-                switch.setChecked(not want)
-                switch.blockSignals(False)
-                switch.setEnabled(True)
-
         def done(got: tuple) -> None:
             if not self.alive():
                 return
+            self.dev_box.settle(switch, want, got[0] == "ok")
             if got[0] != "ok":
                 from .mw_home_server import error_words
-                put_back()
-                self.dev_says.setText(error_words(got[1]))
-                self.dev_says.setVisible(True)
+                self.dev_box.say(error_words(got[1]))
                 return
             log.info("home server: a device's control %s from this computer",
                      "given" if want else "taken away")
-            if not sip.isdeleted(switch):
-                switch.setEnabled(True)
-            self.dev_says.setVisible(False)
+            self.dev_box.say("")
             self.ask_now()
         run_async(self.win.pool, self._try(lambda: sa.set_control(p, dev.id, want)), done,
                   lambda _m: done(("err", "bad_answer")))
@@ -424,9 +340,8 @@ class AdminCards:
         p = self.paired_now()
         if p is None or dev.id == p.device or self.busy:
             return
-        if not message_box.confirm(self.d, tr("hs_adm_revoke_q_title"),
-                                   tr("hs_adm_revoke_q", name=dev.name), danger=True,
-                                   default_yes=False, yes=tr("srv_login_revoke")):
+        from .home_devices import ask_remove
+        if not ask_remove(self.d, dev):
             return
         sa = _admin()
 
@@ -435,13 +350,11 @@ class AdminCards:
                 return
             if got[0] != "ok":
                 from .mw_home_server import error_words
-                self.dev_says.setText(error_words(got[1]))
-                self.dev_says.setVisible(True)
+                self.dev_box.say(error_words(got[1]))
                 return
             log.info("home server: a device revoked from this computer")
-            self._devs = ()
-            self.dev_says.setText(tr("hs_adm_revoked", name=dev.name))
-            self.dev_says.setVisible(True)
+            self.dev_box.forget()
+            self.dev_box.say(tr("hs_dev_removed", name=dev.name))
             self.ask_now()
         run_async(self.win.pool, self._try(lambda: sa.revoke(p, dev.id)), done,
                   lambda _m: done(("err", "bad_answer")))

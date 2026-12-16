@@ -117,6 +117,9 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         "Kodi Xtream login password playlist m3u Plex Jellyfin Emby HDHomeRun tuner XMLTV "
         "guide")))
     tiles_card.shown_if(tiles_row, on.isChecked)
+    # -- the devices paired with it, each with Remove… (ui/set_home_devices.py)
+    from . import set_home_devices
+    set_home_devices.card(ctx, page, on)
 
     def api_of() -> Any:
         srv = getattr(win, "_home", None)

@@ -336,9 +336,10 @@ def set_control(paired: sl.Paired, device: str, on: bool) -> sl.Device:
 
 def may_get_control(dev: sl.Device) -> bool:
     """Whether the admin may give device *dev* control or take it away: one
-    that watches and is no child's - an admin holds it anyway, an Xtream
-    login and a metrics token never."""
-    return not dev.kids and "admin" not in dev.scopes and \
+    that watches and is no child's - an admin holds it anyway; a web
+    browser, an Xtream login and a metrics token never (the server refuses
+    them: server_devices.DeviceStore.set_control)."""
+    return not dev.kids and dev.kind != "browser" and "admin" not in dev.scopes and \
         any(s in ("watch", "record") for s in dev.scopes)
 
 

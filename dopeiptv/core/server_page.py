@@ -24,7 +24,11 @@ and the logins for players, music apps and Prometheus
 services/server_metrics.py: ``api/logins``) - listed by name and kind, one
 made and its secret shown in that answer alone, one revoked after asking,
 what the server refused said in its own words (plain text) -
-with the two switches that turn the Xtream output and ``/metrics`` on.
+with the two switches that turn the Xtream output and ``/metrics`` on; and
+the paired devices apart from them (``api/logins``' ``devices``: the
+dopeIPTV apps and the web browsers), each by its name - set as text - what
+it is, what it may do and the day it was last used, with Remove after
+asking, looked at again now and then.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
@@ -87,7 +91,13 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_login_revoke_ask", "srv_login_subsonic", "srv_login_api_key",
          "srv_subsonic_once", "playlist_name", "login_server", "login_username",
          "login_password", "nerd_remote_token", "hs_adm_port_refused",
-         "hs_adm_port_taken", "srv_web", "srv_web_hint", "srv_login_browser", "srv_pair_web")
+         "hs_adm_port_taken", "srv_web", "srv_web_hint", "srv_login_browser", "srv_pair_web",
+         "hs_card_devices", "hs_adm_no_devices", "hs_dev_app_desktop", "hs_dev_app_phone",
+         "hs_dev_app_tablet", "hs_dev_app_apple_tv", "hs_dev_app_android_tv", "hs_dev_app_web",
+         "hs_dev_cli", "hs_dev_other", "hs_dev_may_watch", "hs_dev_may_record",
+         "hs_dev_may_admin", "hs_dev_may_control", "hs_dev_kids", "hs_dev_used_today",
+         "hs_dev_used_yesterday", "hs_dev_used_days", "hs_dev_used_on", "hs_dev_used_never",
+         "hs_dev_remove", "hs_dev_remove_name", "hs_dev_remove_q")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -238,6 +248,9 @@ _HTML = """<!doctype html>
         <div class="cp"><code id="aTuner" dir="ltr"></code><button class="btn" data-copy="aTuner"></button></div>
         <div class="cp"><code id="aGuide" dir="ltr"></code><button class="btn" data-copy="aGuide"></button></div></div>
     </div>
+  </section>
+  <section id="sDevices" hidden><h2 id="hDevices"></h2>
+    <div class="card" id="devices"></div>
   </section>
   <section id="sLogins" hidden><h2 id="hLogins"></h2>
     <div class="card">
@@ -1008,6 +1021,7 @@ function showPair(p) {
     // The code went before its time: a device paired with it.
     $("pairDone").textContent = W.srv_pair_done; $("pairDoneRow").hidden = false;
     setTimeout(() => { $("pairDoneRow").hidden = true; }, 8000);
+    lookAtDevices();
   }
   pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000,
                    scope: ["watch", "record", "admin"].indexOf(p.scope) >= 0 ? p.scope : "",
@@ -1090,8 +1104,8 @@ function showLogins(st) {
     const w = el("div", "what");
     w.appendChild(el("b", "", d.name));
     const kind = d.kind === "metrics" ? W.srv_login_metrics : d.kind === "subsonic" ? W.srv_login_subsonic
-      : d.kind === "browser" ? W.srv_login_browser : W.srv_login_xtream;
-    w.appendChild(el("small", "", [kind, d.seen || ""].filter(Boolean).join(" · ")));
+      : W.srv_login_xtream;
+    w.appendChild(el("small", "", [kind, usedWords(d.seen)].join(" · ")));
     const b = el("button", "btn", W.srv_login_revoke);
     b.addEventListener("click", async () => {
       if (!confirm(fill(W.srv_login_revoke_ask, {name: d.name}))) return;
@@ -1101,6 +1115,7 @@ function showLogins(st) {
     r.append(w, b);
     box.appendChild(r);
   }
+  showDevices(st.devices || []);
   const profiles = st.profiles || [], sel = $("loginProfile"), was = sel.value;
   sel.textContent = "";
   for (const k of profiles) { const o = el("option", "", k.name); o.value = k.id; sel.appendChild(o); }
@@ -1119,6 +1134,61 @@ function showLogins(st) {
     $("cLoginMade").textContent = lines.join("\n");
     $("loginMade").hidden = false;
   }
+}
+// The paired devices - the dopeIPTV apps and the web browsers -, each in
+// words with Remove after asking; drawn again only when they changed, so a
+// button under the pointer stays where it is. Every name set as text.
+const KIND_WORDS = {desktop: "hs_dev_app_desktop", phone: "hs_dev_app_phone",
+  tablet: "hs_dev_app_tablet", "apple-tv": "hs_dev_app_apple_tv",
+  "android-tv": "hs_dev_app_android_tv", web: "hs_dev_app_web", cli: "hs_dev_cli",
+  browser: "srv_login_browser"};
+function usedWords(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(day)) return W.hs_dev_used_never;
+  const n = Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(day)) / 864e5);
+  if (!Number.isFinite(n)) return W.hs_dev_used_never;
+  if (n <= 0) return W.hs_dev_used_today;
+  if (n === 1) return W.hs_dev_used_yesterday;
+  if (n < 7) return fill(W.hs_dev_used_days, {n: n});
+  let when = day;
+  try { when = new Date(day + "T00:00:00Z").toLocaleDateString(document.documentElement.lang || undefined,
+                                                              {timeZone: "UTC"}); } catch (e) {}
+  return fill(W.hs_dev_used_on, {date: when});
+}
+function mayWords(d) {
+  const s = Array.isArray(d.scopes) ? d.scopes : [];
+  if (s.includes("admin")) return [W.hs_dev_may_admin];
+  const may = s.includes("record") ? W.hs_dev_may_record : s.includes("watch") ? W.hs_dev_may_watch : "";
+  return [may, may && s.includes("control") ? W.hs_dev_may_control : ""];
+}
+let devicesKey = null;
+function showDevices(list) {
+  $("sDevices").hidden = false;
+  const key = new Date().toISOString().slice(0, 10) + JSON.stringify(list);
+  if (key === devicesKey) return;
+  devicesKey = key;
+  const box = $("devices");
+  box.textContent = "";
+  if (!list.length) box.appendChild(el("div", "empty", W.hs_adm_no_devices));
+  for (const d of list) {
+    const name = typeof d.name === "string" ? d.name : "";
+    const r = el("div", "row"), w = el("div", "what");
+    w.appendChild(el("b", "", name));
+    w.appendChild(el("small", "", [W[KIND_WORDS[d.kind]] || W.hs_dev_other, ...mayWords(d),
+                                   d.kids === true ? W.hs_dev_kids : "", usedWords(d.seen)]
+                                  .filter(Boolean).join(" · ")));
+    const b = el("button", "btn", W.hs_dev_remove);
+    b.setAttribute("aria-label", fill(W.hs_dev_remove_name, {name: name}));
+    b.addEventListener("click", async () => {
+      if (!confirm(fill(W.hs_dev_remove_q, {name: name}))) return;
+      try { showLogins(await api("api/logins", {revoke: d.id})); }
+      catch (e) { banner(e.words || W.srv_offline); }
+    });
+    r.append(w, b);
+    box.appendChild(r);
+  }
+}
+function lookAtDevices() {
+  api("api/logins").then((st) => showDevices(st.devices || [])).catch(() => {});
 }
 // The logins only where they are wanted: some made, Xtream or the
 // metrics turned on, or songs shared (a music app's key).
@@ -1140,7 +1210,7 @@ async function loginNew() {
   catch (e) { banner(e.words || W.srv_offline); }
 }
 
-let pollTimer = null;
+let pollTimer = null, polls = 0;
 
 async function forgetStrm() {
   if (!confirm(W.strm_forget_ask)) return;
@@ -1154,6 +1224,9 @@ async function poll() {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   try { showStatus(await api("api/status")); banner(""); }
   catch (e) { if (e.message !== "401") banner(W.srv_offline); }
+  // The paired devices looked at again now and then: one paired, or
+  // removed from the app or dopeiptvctl.
+  if (++polls % 4 === 0 && devicesKey !== null) lookAtDevices();
   if (!document.hidden && $("sAsk").hidden) pollTimer = setTimeout(poll, 3000);
 }
 
@@ -1173,6 +1246,7 @@ function init() {
   $("lXtream").textContent = W.srv_xtream; $("lXtreamHint").textContent = W.srv_xtream_hint;
   $("lWeb").textContent = W.srv_web; $("lWebHint").textContent = W.srv_web_hint;
   $("lMetrics").textContent = W.srv_metrics; $("lMetricsHint").textContent = W.srv_metrics_hint;
+  $("hDevices").textContent = W.hs_card_devices;
   $("hLogins").textContent = W.srv_logins_title; $("lLoginsHint").textContent = W.srv_logins_hint;
   $("lLoginName").textContent = W.playlist_name; $("lLoginKind").textContent = W.srv_login_kind;
   $("oXtream").textContent = W.srv_login_xtream; $("oMetrics").textContent = W.srv_login_metrics;
