@@ -259,7 +259,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         differs is another pairing to every check here, and would end the
         follow -, and what shows a right or the name is drawn again: the
         server's buttons, its card, its recordings, the pill."""
-        for name in ("_hs_media_context", "_hs_movie_follow", "_hs_wait_host"):
+        for name in ("_hs_media_context", "_hs_movie_follow", "_hs_wait_host", "_hs_down"):
             held = getattr(self, name, ())
             if held and held[0] == old:
                 setattr(self, name, (new, *held[1:]))

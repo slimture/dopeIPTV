@@ -993,6 +993,15 @@ class _HomeWatchMixin:
         sl = _sl()
         code = getattr(err, "code", sl.UNREACHABLE)
         log.info("home server: a channel not opened there (%s)", code)
+        paired = self._hs_paired()
+        if (code == sl.NO_DATA and plan.join and plan.follow == "host" and paired is not None
+                and self._hs_activity_allowed(paired) and self._hsw_zapped_to(paired, plan)):
+            # This computer's zap, or its try again: the server's window
+            # plays it and its provider sends no picture. Not the end of
+            # zapping - waited for, named, joined once the server has it,
+            # the channel up and down going on from it.
+            self._hs_wait_down(paired, plan.source, plan.stream, plan.title)
+            return
         cur = self._hsw_cur
         if (plan.join and cur and cur.follow and cur.source == plan.source
                 and (reconnect or (cur.follow == plan.follow and cur.stream != plan.stream))):
@@ -1050,6 +1059,20 @@ class _HomeWatchMixin:
                 # looked for once the server answers again (_hsw_sweep_soon).
                 self._hsw_sweep = True
             self._hsw_unanswered(plan, go, reconnect, code)
+
+    def _hsw_zapped_to(self, paired: Any, plan: _Plan) -> bool:
+        """*plan* joins the channel this computer itself just put on the
+        server's window (``_hs_switch_playback``'s join, after_join
+        "control"), or tries again the one it waits for (``_hs_wait_down``)
+        - never a change the window made by itself, whose failed join gives
+        the card back with Join."""
+        action, here = self._hs_next_action, (paired.sid, plan.source, plan.stream)
+        if (action and action[3] == "control" and action[1] == paired
+                and action[2] == self._hsw_stamp()[1:] and isinstance(action[0], dict)
+                and action[0].get("_hs_join") == here):
+            return True
+        down = self._hs_down_now()
+        return bool(down and down[2:4] == (plan.source, plan.stream))
 
     def _hsw_window_took(self, gone: _Live | None = None) -> None:
         """The server's window began to play on the account the channel
@@ -2582,6 +2605,7 @@ class _HomeWatchMixin:
         self._hs_menu_play = ()
         self._hs_here_item = None
         self._hs_next_action = None
+        self._hs_down = ()
         self._hs_follow_stop()
         ready, self._hsw_ready = self._hsw_ready, None
         if ready is not None:

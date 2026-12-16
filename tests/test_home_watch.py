@@ -2377,6 +2377,162 @@ os._exit(0)
     assert result
 
 
+def test_a_dead_channel_on_the_server_never_ends_the_zapping(tmp_path_factory):
+    """A zap through the server's window to a channel whose provider sends
+    the server no picture is no dead end (#123): nothing said in a toast,
+    the window waits for that channel with its name in the picture, and the
+    channel up and down - the phone's, TV mode's, the media keys' - go on
+    from it, never from the channel that played before it, each press from
+    where the last went. Tried again by itself no sooner than DOWN_RETRY_S
+    and joined once the server has its picture, the server told nothing
+    again; a window that took a channel and never shares it is waited for
+    the same, joined at once when it does. Stop waiting ends it all."""
+    result = _child(_PRE + r"""
+from dataclasses import replace
+from dopeiptv.ui import mw_commands as mc, mw_home_activity as ha
+ha.DOWN_RETRY_S = 3.0
+paired = replace(paired, scopes=("watch", "control"))
+s.setValue(sl.K_WATCH, "true")
+relay.url = lambda key, fmt: "http://127.0.0.1:9/" + key + "." + fmt
+w._hs_hold_relay = lambda: None
+w._hs_account_sources = lambda local: ({"p1"}, {"p1"})
+w._conn_cap = lambda account: 1
+w._hsw_shown = lambda source, cb: cb({str(n): row for n, row in ROW.items()})
+host = [sl.Watching("C1", 1, False, ("TV",), "p1", "1", shared=True, follow="host", version=1)]
+sl.host_channel = lambda p: host[0] if host[0] is not None and not host[0].media else None
+sl.host_playback = lambda p: host[0]
+sl.activity = lambda p: sl.Status(channels=(host[0],) if host[0] else (),
+                                  window_idle=host[0] is None)
+dead, unshared, changes = {"2"}, set(), []
+rows = [ROW[n] for n in range(1, 7)]
+
+
+def change(p, source, stream, answers, **kw):
+    changes.append(stream)
+    host[0] = replace(host[0], stream=stream, name="C" + stream, version=host[0].version + 1,
+                      joinable=stream not in unshared)
+    return host[0]
+
+
+def connect(p, source, stream, private=False, replaces="", follow=""):
+    calls.append(["session", stream, follow])
+    if not follow:
+        raise sl.LinkError(sl.FULL, 409, error={"holders": [{"device": "the server"}]})
+    if stream in dead:
+        raise sl.LinkError(sl.NO_DATA, 503)
+    return opened(int(stream), replaces)
+
+
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+
+
+sl.play_on_host = change
+sw.open_session = connect
+w.play_live_channel = take
+mc._rows_job = lambda self, client: (lambda: rows)
+
+
+def pump(secs, until=None):
+    end = time.monotonic() + secs
+    while time.monotonic() < end and not (until and until()):
+        run_jobs()
+        app.processEvents()
+        time.sleep(0.02)
+
+
+def words():
+    return w.player.origin_wait.words.text() if w.player.origin_waiting() else ""
+
+
+def down(n):
+    return tr("hs_wait_channel_down", channel="C%s" % n, name="Home")
+
+
+def sessions():
+    return [c[1] for c in calls if c[0] == "session"]
+
+
+w._place_entered("tv")
+w._hs_activity_sync()
+pump(0.3)
+start(1)
+pump(3, lambda: player.current_url)
+assert w._hsw_cur and w._hsw_cur.follow == "host" and player.current_url == URL[1], state()
+w.mode = "vod"      # the list shows no channels: a step goes through the whole source
+
+# The zap: the server's window takes C2, its provider sends no picture.
+reset()
+start(2)
+pump(4, lambda: words())
+assert changes == ["2"] and sessions() == ["2"], state()
+assert words() == down(2) and not player.current_url and w._hsw_cur is None, state()
+assert not said["toast"] and not said["error"], said
+assert w._hs_zap_anchor() == "2"
+
+# Channel up from it: C3 - not C2 again from C1, which played last.
+reset()
+assert w._play_channel_step(1)
+pump(4, lambda: player.current_url)
+assert changes[-1] == "3" and player.current_url == URL[3] and w._hsw_cur.stream == "3", state()
+assert w._hs_zap_anchor() is None, "something plays: the steps go from it"
+
+# Two dead ones: each press goes on from where the last one went - the
+# phone's, then the media keys', then TV mode's.
+reset()
+dead.update({"4", "5"})
+assert w._play_channel_step(1)
+pump(4, lambda: words() == down(4))
+assert words() == down(4) and w._hs_zap_anchor() == "4", state()
+w.mpris_command("next")
+pump(4, lambda: words() == down(5))
+assert changes[-2:] == ["4", "5"] and words() == down(5), (changes, state())
+w._tv_lineup = rows
+w._tv_zap(-1)
+pump(4, lambda: words() == down(4))
+assert changes[-1] == "4" and words() == down(4), (changes, state())
+assert not said["toast"] and not said["error"], said
+
+# C4's provider comes back: joined by itself, not at once after the try,
+# and the server is told nothing again.
+reset()
+dead.discard("4")
+told = len(changes)
+pump(1.5)
+assert not sessions(), "not tried again at once"
+pump(8, lambda: player.current_url)
+assert player.current_url == URL[4] and w._hsw_cur.follow == "host", state()
+assert len(changes) == told, changes
+
+# A window that takes the channel and never shares it: waited for the
+# same, and joined at once when it does.
+reset()
+unshared.add("6")
+start(6)
+pump(12, lambda: words())
+assert changes[-1] == "6" and words() == down(6) and not sessions(), state()
+assert not said["toast"], said
+unshared.discard("6")
+host[0] = replace(host[0], joinable=True, version=host[0].version + 1)
+pump(4, lambda: player.current_url)
+assert player.current_url == URL[6] and sessions() == ["6"], state()
+
+# Stop waiting ends it: the steps have nothing to go on from.
+reset()
+dead.add("1")
+start(1)
+pump(4, lambda: words())
+assert words() == down(1), state()
+w._hs_media_leave()
+assert not w._hs_wait_host and w._hs_zap_anchor() is None and not words()
+assert not w._play_channel_step(1)
+print("RESULT" + json.dumps(changes), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result == ["2", "3", "4", "5", "4", "6", "1"]
+
+
 def test_a_device_followed_that_is_not_the_server_changes_without_the_server_s_words(tmp_path_factory):
     """A paired leader's channel followed (not the server's window): its
     change is not the server's to be named for."""

@@ -257,13 +257,18 @@ class _CommandsMixin:
         a remote's channel up and down: in the list on screen when it
         holds it (the list follows), else in the whole source. False when
         no channel plays - here or on a cast (mw_cast), which then gets
-        the next."""
+        the next - unless the window waits for the home server's channel
+        that gave no picture (mw_home_activity._hs_zap_anchor): from that
+        one, so a dead channel never ends the zapping."""
         last = getattr(self, "_last_playback", None) or {}
         cur = (last.get("item") or {}).get("stream_id")
         casting = getattr(self, "_cast_live_item", None)
         on_cast = casting() if callable(casting) else None
+        anchor = self._hs_zap_anchor() if on_cast is None else None
         if on_cast is not None:
             cur = on_cast.get("stream_id")
+        elif anchor is not None:
+            cur = anchor
         elif last.get("kind") != "live" or cur is None or self.player is None \
                 or not self._media_active():
             return False
@@ -282,7 +287,10 @@ class _CommandsMixin:
             shown = self._chno_rows(list(rows or []))
             at = next((i for i, r in enumerate(shown) if str(r.get("stream_id")) == str(cur)), None)
             if at is not None and len(shown) > 1:
-                self.play_live_channel(shown[(at + direction) % len(shown)])
+                row = shown[(at + direction) % len(shown)]
+                if anchor is not None:
+                    self._hs_down_moved(row)
+                self.play_live_channel(row)
         run_async(self.pool, _rows_job(self, client), done, lambda _e=None: None)
         return True
 

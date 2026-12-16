@@ -33,6 +33,10 @@ ENDING_S = 30.0
 #: How far short of the place asked a joined film's own seek must land
 #: before the reason is said - a step within what it holds says nothing.
 SEEK_SHORT_S = 3.0
+#: A channel of the server's window that gave no picture here (its
+#: provider sent the server none) is joined again by itself no sooner than
+#: this after the try - the server's own Retry-After.
+DOWN_RETRY_S = 10.0
 
 
 def _same_title(a: Any, b: Any) -> bool:
@@ -810,6 +814,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_follow_start(self, live: Any) -> None:
         self._hs_follow_stop()
+        self._hs_down = ()      # joined: nothing is waited for any more
         if live.follow in ("", "live") or live.private:
             return
         self._hs_follow_context = self._hsw_stamp()[1:]  # source client and profile
@@ -835,21 +840,66 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
         QTimer.singleShot(delay, retry)
 
-    def _hs_wait_after_stop(self, p: Any) -> None:
+    def _hs_wait_after_stop(self, p: Any, down: tuple = (), retry_s: float = 0.0) -> None:
         """Only a host stop keeps the decision to follow. Leave the old
         buffer before waiting so the account is free for the next channel.
         Stop's own housekeeping with it - a recording riding the player
         ended, the screen let sleep - but the pop-out kept for what the
-        server plays next."""
+        server plays next. *down*: (source, stream, name) of the channel
+        the window waits for (``_hs_wait_down``), joined again by itself
+        no sooner than *retry_s* from now."""
         self.player.stop()
         self.rec.finish_all_inplayer("playback stopped")
         self._release_wake()
         if self._hs_paired() != p or not self._hs_activity_allowed(p) or self.player.current_url:
             return
-        self._hs_wait_host = (p, self._hsw_stamp())
+        stamp = self._hsw_stamp()
+        self._hs_wait_host = (p, stamp)
+        self._hs_down = (p, stamp[1:], *down, time.monotonic() + retry_s) if down else ()
         self._hs_media_sync()
         self._hs_activity_sync()
         self._hs_follow_poll()
+
+    def _hs_wait_down(self, p: Any, source: str, stream: str, name: str,
+                      retry_s: float | None = None) -> None:
+        """The channel the server's window went to - this computer's own
+        zap, or the window's change under a follow - gives no picture there:
+        its provider sends the server none. Never the end of zapping: waited
+        for as a host stop is, its name said in the picture, joined by
+        itself once the server has its picture (or plays something else),
+        and the channel up and down go on from it (``_hs_zap_anchor``).
+        *retry_s*: joined again no sooner than this - DOWN_RETRY_S after a
+        try that got no picture."""
+        log.info("home server: the server's channel gives no picture - waited for")
+        self._hs_wait_after_stop(p, (str(source), str(stream), str(name or "")),
+                                 DOWN_RETRY_S if retry_s is None else retry_s)
+
+    def _hs_down_now(self) -> tuple:
+        """The channel waited for (``_hs_wait_down``), as long as it is
+        this source's, profile's and pairing's: (paired, stamp, source,
+        stream, name, retry at) - () else."""
+        down = self._hs_down
+        if not down or down[1] != self._hsw_stamp()[1:] or self._hs_paired() != down[0]:
+            return ()
+        return down
+
+    def _hs_zap_anchor(self) -> str | None:
+        """The channel the channel up and down go on from while nothing
+        plays here: the one the server's window gave no picture for (its
+        stream id), its automatic try again included - None else."""
+        down = self._hs_down_now()
+        if not down or self._media_active():
+            return None
+        return down[3]
+
+    def _hs_down_moved(self, item: Any) -> None:
+        """A channel up or down from the channel waited for went to *item*:
+        the next press goes on from there, whatever its server answers."""
+        down = self._hs_down_now()
+        if (down and isinstance(item, dict) and item.get("stream_id") is not None
+                and not item.get("_header") and self._hs_zap_anchor() is not None):
+            self._hs_down = (*down[:3], str(item["stream_id"]), str(item.get("name") or ""),
+                             down[5])
 
     def _hs_wait_check(self) -> None:
         from ..core import server_link as sl
@@ -864,6 +914,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
         def done(row: Any) -> None:
             self._hs_follow_busy = False
             if current() and row and self._hs_can_join(p, row):
+                down = self._hs_down_now()
+                if (down and not row.media and (row.source, row.stream) == down[2:4]
+                        and time.monotonic() < down[5]):
+                    return      # tried a moment ago: asked again after DOWN_RETRY_S
                 if row.media:
                     self._hs_play_media(p, row)
                 else:
@@ -1022,6 +1076,15 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     self._hs_play_media(p, ch)
                     return
             if not remaining:
+                if plan.live and answered[0] and (ch is None or (
+                        not ch.media and ch.follow == "host" and not ch.joinable
+                        and (ch.source, ch.stream) == (plan.source, plan.stream))):
+                    # The window took the channel and has no picture of it
+                    # to share - its provider sends none, or it stopped
+                    # for want of one: waited for, the zapping going on.
+                    finish()
+                    self._hs_wait_down(p, plan.source, plan.stream, plan.title, 0.0)
+                    return
                 failed()
                 return
             # New playback can precede its shared DVR or movie buffer.
@@ -1032,15 +1095,21 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     return
                 def missed(err: Any) -> None:
                     if getattr(err, "code", "") == sl.UNREACHABLE:
+                        answered[0] = False
                         changed(None, remaining - 1)
                     else:
                         failed()
 
-                self._hsw_gate_job(lambda: sl.host_playback(p), lambda row: changed(row, remaining - 1), missed)
+                def read(row: Any) -> None:
+                    answered[0] = True
+                    changed(row, remaining - 1)
+
+                self._hsw_gate_job(lambda: sl.host_playback(p), read, missed)
             QTimer.singleShot(350, retry)
 
         target_kind = "" if plan.live else "episode" if plan.series_id else "film"
         target = plan.stream if plan.live else plan.file_id
+        answered = [False]      # the window's last read answered (a row or nothing)
 
         def send(host: Any) -> None:
             if not current():
