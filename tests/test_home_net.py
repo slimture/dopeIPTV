@@ -1,5 +1,5 @@
-"""A home network split in parts (VLANs, subnets): the other networks Nerd
-searches (core/home_net.py) - what a line may say, why one is refused, the
+"""A home network split in parts (VLANs, subnets): the other networks at
+home (core/home_net.py) - what a line may say, why one is refused, the
 caps that keep a search short - and who counts as being at home for the
 remote API and the phone remote: every private range, not only the part
 this computer is on, never an address on the internet."""
@@ -105,13 +105,28 @@ def test_the_line_under_the_box():
     assert ok.state == OK and ok.params == {"nets": 2, "n": 255}
 
 
-def test_only_while_nerd_is_on():
+@pytest.mark.parametrize("addr,net", [
+    ("192.168.20.31", "192.168.20.0/24"), ("10.1.2.3", "10.1.2.0/24"),
+    ("172.16.9.9", "172.16.9.0/24"), ("100.64.3.4", "100.64.3.0/24"),
+    ("::ffff:192.168.30.7", "192.168.30.0/24"), ("8.8.8.8", ""), ("fd00::1", ""),
+    ("127.0.0.1", ""), ("not an address", ""), ("", ""),
+])
+def test_the_network_a_device_is_let_in_by(addr, net):
+    assert home_net.network_to_list(addr) == net
+    if net:
+        assert home_net.check_list(net).state == OK
+
+
+def test_nerd_on_or_off():
+    """The list is Settings > Home server's: the person typed it, Nerd on or off."""
     on = FakeSettings(nerd_enabled="true", nerd_other_networks="192.168.77.0/30")
     assert home_net.configured(on) == ["192.168.77.1", "192.168.77.2"]
     assert home_net.configured(nerd.Nerd(on)) == ["192.168.77.1", "192.168.77.2"]
     off = FakeSettings(nerd_enabled="false", nerd_other_networks="192.168.77.0/30")
-    assert home_net.configured(off) == []
+    assert home_net.configured(off) == ["192.168.77.1", "192.168.77.2"]
     assert home_net.configured(FakeSettings(nerd_enabled="true")) == []
+    nets = home_net.LocalNetworks(networks=lambda: [], others=lambda: home_net.configured(off))
+    assert nets.allows("192.168.77.2") and not nets.allows("192.168.77.3")
 
 
 # -- who is at home -------------------------------------------------------------------------

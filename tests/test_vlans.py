@@ -1,5 +1,5 @@
 """A home network split in VLANs: what crosses to the other parts is a
-question to one address, so the other networks Nerd lists are swept by
+question to one address, so the other networks at home are swept by
 unicast (providers/lan_scan.py) - boxes and media servers for "Find on my
 network", Chromecasts, Kodis and DLNA TVs for the cast window - and a
 device can be added by its address (providers/cast_devices.py), found out

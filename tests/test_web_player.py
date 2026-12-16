@@ -131,6 +131,7 @@ class _Handler:
 
     def _send(self, status, body, ctype, extra=None):
         self.said.append(status)
+        self.sent = (body, ctype, extra or {})
 
     def _json(self, status, obj):
         self.said.append(status)
@@ -152,6 +153,43 @@ def test_the_internet_and_other_networks_are_refused_wireguard_let_in(web, monke
     # The home server's own gate is before it: the internet never reaches it.
     monkeypatch.setattr(hs.home_gate, "at_home", lambda _w, _o="": False)
     assert _call(home, "GET", "/web/")[0] == 403
+
+
+def test_a_browser_on_another_part_of_the_home_is_told_where_it_is_let_in(web, monkeypatch):
+    """A home network split in VLANs: the page says which network the browser
+    is on and where it is let in, as words - no script, nothing of the player."""
+    home, _api, _host, _s = web
+    monkeypatch.setattr(home.local, "allows", lambda _who, _own: False)
+    h = _Handler("/web/", headers={"Accept-Language": "en"})
+    web_player.serve(h, home, "GET", "192.168.20.31")
+    assert h.said == [403]
+    body, ctype, extra = h.sent
+    page = body.decode("utf-8")
+    assert ctype.startswith("text/html")
+    assert "192.168.20.0/24" in page
+    assert "Settings › Home server › Other networks (VLANs)" in page
+    assert "<script" not in page and "script-src" not in extra["Content-Security-Policy"]
+    assert "default-src 'none'" in extra["Content-Security-Policy"]
+    # An address the list would not take: the way in without a network named.
+    h = _Handler("/web/")
+    web_player.serve(h, home, "GET", "fd00::7")
+    assert h.said == [403] and "/24" not in h.sent[0].decode("utf-8")
+    # Anything but the page: the plain refusal.
+    h = _Handler("/web/api/hello")
+    web_player.serve(h, home, "GET", "192.168.20.31")
+    assert h.said == [403] and not hasattr(h, "sent")
+    # The internet is never told how to get in.
+    h = _Handler("/web/")
+    web_player.serve(h, home, "GET", "8.8.8.8")
+    assert h.said == [403] and not hasattr(h, "sent")
+
+
+def test_the_refusal_page_s_words_are_never_markup():
+    html, policy = web_page.away_page({"bg": "#000000"}, {"bg": "#ffffff"}, "<b>x</b>",
+                                      "a & <script>alert(1)</script>", "en")
+    page = html.decode("utf-8")
+    assert "<script>" not in page and "&lt;script&gt;" in page and "&lt;b&gt;" in page
+    assert policy.startswith("default-src 'none'; style-src 'sha256-")
 
 
 def test_a_foreign_host_and_a_page_of_another_site_are_refused(web):

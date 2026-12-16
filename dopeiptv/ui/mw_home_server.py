@@ -836,7 +836,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             page.destroyed.connect(lambda *_a: stop.set())
 
             def ask() -> list:
-                # Nerd's other networks by unicast too (a network split in
+                # the other networks at home by unicast too (a network split in
                 # VLANs, which a broadcast does not cross): only while Nerd
                 # is on, read here off the window's thread.
                 from ..core import home_net

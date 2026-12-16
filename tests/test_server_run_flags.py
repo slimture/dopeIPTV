@@ -46,7 +46,8 @@ def test_a_run_s_list_stands_for_nerd_s_whether_nerd_is_on_or_off(no_run_list):
         def value(self, key, default=""):
             return {"nerd_enabled": "false", home_net.KEY: "192.168.50.0/30"}.get(key, default)
     assert home_net.run_networks() is None
-    assert home_net.configured(Off()) == [], "Nerd off and no run list: none"
+    assert home_net.configured(Off()) == ["192.168.50.1", "192.168.50.2"], \
+        "no run list: the one Settings > Home server keeps, Nerd on or off"
     assert home_net.set_run_networks("10.9.8.0/30, 100.64.1.5") == []
     assert home_net.run_networks() == "10.9.8.0/30, 100.64.1.5"
     got = home_net.configured(Off())

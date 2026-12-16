@@ -8,8 +8,8 @@ everything the window asks about the running cast (where it has got to, its
 state, its volume) is answered by the one running it.
 
 Devices known by their address stand beside those the searches find: the
-ones added by hand (providers/cast_devices.py, kept in the settings) and,
-while Nerd is on, what answers on the other networks Nerd > Network lists
+ones added by hand (providers/cast_devices.py, kept in the settings) and
+what answers on the other networks at home (Settings > Home server)
 (core/home_net.py, asked by providers/lan_scan.py beside the searches) -
 each handed to its own manager, which lists it after every search of its
 own and casts to it as to one it found.
@@ -297,11 +297,11 @@ class CastHub:
     def scan(self) -> list[str]:
         """Chromecasts, DLNA renderers and Kodis, looked for side by side -
         each search takes seconds, and none waits for the others. Those
-        known by their address are listed with them, and (Nerd) the other
-        networks are asked at the same time."""
+        known by their address are listed with them, and the other
+        networks at home are asked at the same time."""
         hosts = home_net.configured()
         if not hosts:
-            self.swept = []             # Nerd off, or the list emptied
+            self.swept = []             # the list emptied
         self._hand_out(attach=False)
         found: dict[str, list[str]] = {"cc": [], "dlna": [], "kodi": []}
         far: dict[str, list[dict] | None] = {"got": None}

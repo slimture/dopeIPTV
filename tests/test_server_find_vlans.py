@@ -1,5 +1,5 @@
 """Find over a network split in VLANs (core/server_find.search's *unicast*):
-Nerd's other networks asked one address at a time, home addresses alone,
+the other networks at home asked one address at a time, home addresses alone,
 bounded, paced, cancelable - and answers still taken from home alone, one
 behind many unreachable ones too; the window's Find asking them only while
 Nerd is on, and stopping with its page."""
@@ -210,13 +210,15 @@ def _home_server_page(tmp_path, monkeypatch, nerd_on):
     return w, shell, page, find, asked
 
 
-def test_the_window_s_find_asks_no_other_network_while_nerd_is_off(tmp_path, monkeypatch):
+def test_the_window_s_find_asks_the_other_networks_with_nerd_off_too(tmp_path, monkeypatch):
+    """The other networks are Settings > Home server's, Nerd on or off."""
     from dopeiptv.core import nerd
+    want = ["192.168.30.1", "192.168.30.2", "10.20.0.5"]
     try:
         _w, _shell, _page, find, asked = _home_server_page(tmp_path, monkeypatch, False)
-        assert len(asked) == 1 and asked[0]["unicast"] == [], "the broadcast alone"
+        assert len(asked) == 1 and asked[0]["unicast"] == want
         find.click()
-        assert len(asked) == 2 and asked[1]["unicast"] == [], "Find again: the same"
+        assert len(asked) == 2 and asked[1]["unicast"] == want, "Find again: the same"
     finally:
         nerd.install(None)
 

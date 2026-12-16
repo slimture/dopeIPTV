@@ -31,9 +31,9 @@ range) and taken only from a home address (core/home_gate.at_home), at most
 broadcast does not go.
 
 **A network split in VLANs**: a broadcast stays on this computer's own
-network, so ``search`` also asks every address of Nerd's other networks
-(*unicast*: core/home_net.configured, only while Nerd is on - the caller
-reads it) with the same datagram, one to each: home addresses alone, each
+network, so ``search`` also asks every address of the other networks at
+home (*unicast*: core/home_net.configured - the caller reads it) with the
+same datagram, one to each: home addresses alone, each
 once, at most ``UNICAST_MAX`` (home_net's own ``MAX_TOTAL``), ``BATCH`` at a
 time with what came read for ``PACE_S`` between them, so a large list never
 floods the network or this socket's buffer, and a cancel is heard between
@@ -79,7 +79,7 @@ RATE, BURST = 2.0, 4.0
 TOTAL_RATE, TOTAL_BURST = 10.0, 20.0
 NAME_MAX = 64
 _SID = re.compile(r"[0-9a-f]{32}")
-#: Nerd's other networks asked by unicast: at most this many addresses
+#: the other networks at home asked by unicast: at most this many addresses
 #: (core/home_net.MAX_TOTAL), BATCH questions at once and PACE_S between.
 UNICAST_MAX = 2048
 BATCH = 64
@@ -328,7 +328,7 @@ def search(wait: float = WAIT_S, port: int = PORT,
     """The servers that answer the question within *wait* seconds, each once
     (by its id: an answer by another address than loopback kept first), at
     most FOUND_MAX. Asked of *targets* (the broadcast address by default),
-    then of each of *unicast* (Nerd's other networks: ``unicast_targets``),
+    then of each of *unicast* (the other networks at home: ``unicast_targets``),
     BATCH at a time; *wait* counts from the last question."""
     found: dict[str, Found] = {}
     one_by_one = unicast_targets(unicast)

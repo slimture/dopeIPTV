@@ -69,6 +69,56 @@ def render(dark: dict[str, Any], light: dict[str, Any], words: dict[str, str],
 F_LABEL = "dopeIPTV web player v1"
 
 
+def away_page(dark: dict[str, Any], light: dict[str, Any], title: str, text: str,
+              lang: str = "en", rtl: bool = False) -> tuple[bytes, str]:
+    """What a browser on a network the server does not let in is shown in
+    place of the page (services/web_player.py): *title* and *text* as
+    words - escaped, never markup -, the app's palettes, no script; its
+    Content-Security-Policy its style's hash alone."""
+    from html import escape
+    style = _AWAY_CSS.replace("@@DARK@@", css_vars(dark)).replace("@@LIGHT@@", css_vars(light))
+    lang = lang if re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?", lang or "") else "en"
+    html = (_AWAY_HTML.replace("@@LANG@@", lang).replace("@@DIR@@", "rtl" if rtl else "ltr")
+            .replace("@@STYLE@@", style).replace("@@TITLE@@", escape(title))
+            .replace("@@TEXT@@", escape(text)))
+    policy = (f"default-src 'none'; style-src {_sha(style)}; base-uri 'none'; "
+              "form-action 'none'; frame-ancestors 'none'")
+    return html.encode("utf-8"), policy
+
+
+_AWAY_HTML = """<!doctype html>
+<html lang="@@LANG@@" dir="@@DIR@@">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>dopeIPTV</title>
+<style>@@STYLE@@</style>
+</head>
+<body>
+<main>
+<p class="brand">dopeIPTV</p>
+<h1>@@TITLE@@</h1>
+<p>@@TEXT@@</p>
+</main>
+</body>
+</html>
+"""
+
+_AWAY_CSS = """
+:root{@@DARK@@;color-scheme:dark}
+@media (prefers-color-scheme: light){:root{@@LIGHT@@;color-scheme:light}}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:clamp(15px,0.45vw + 12px,20px)/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",Ubuntu,Cantarell,"Helvetica Neue",Arial,sans-serif}
+main{max-width:36em;margin:12vh auto 0;padding:0 clamp(16px,4vw,32px);overflow-wrap:anywhere}
+.brand{font-weight:700;color:var(--muted);margin:0 0 1.2em}
+h1{font-size:1.35em;line-height:1.3;margin:0 0 .6em}
+p{margin:0 0 1em}
+"""
+
+
 def csp(script: str, style: str) -> str:
     return ("default-src 'none'; "
             f"script-src {_sha(script)}; style-src {_sha(style)}; "

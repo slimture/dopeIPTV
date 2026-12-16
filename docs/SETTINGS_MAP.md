@@ -457,6 +457,17 @@ docs/design/server-api.md, steps 2 and 3)
   here; asked before it is turned on; its line says whom it answers now),
   and the device's UDN `nerd_server_dlna_uuid` (no row, made once it is
   on); both this computer's alone: never synced, never in a backup
+- Other networks (VLANs) (ui/set_home_nets.py; never for a kids profile):
+  `nerd_other_networks` (the key's name from when it was Nerd's; the parts
+  of a home split in VLANs - a guest or a gadget network - that count as
+  home whether Nerd is on or not: devices there may use the web player and
+  the tuner, and "Find on my network" and the cast window ask each address
+  there by unicast; a network, a range or an address per line, home
+  addresses only, a /22 at most each, 2048 in all, a bad line refused with
+  its reason); Search now. A browser on another part of the home that is
+  not listed is told by the web player which network to add here. The
+  household's; never synced (no `nerd_` key is), in a backup - named before
+  a restore puts it back
 
 ## SYSTEM
 
@@ -562,9 +573,8 @@ while Nerd is on, and so are the link rows that lead to them.
   internet stream's is checked already)
 - Own DNS: `nerd_dns`, `nerd_dns_url`, `nerd_dns_fallback`
 - VPN guard: `nerd_vpn_guard`, `nerd_vpn_iface`, `nerd_vpn_lan`
-- Other networks (VLANs): `nerd_other_networks` (the parts of a split home
-  network that "Find on my network" and the cast window ask by unicast);
-  Search now
+- Other networks (VLANs): a link to Settings > Home server, where the list
+  is kept since 2.0.1 - Nerd on or off
 
 **Boxes and lists** (`nerd_boxes`)
 - Boxes and servers: each box source's options (its dialog), add a box

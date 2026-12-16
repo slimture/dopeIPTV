@@ -5,7 +5,7 @@ server.
 
 Found by SSDP: an M-SEARCH for ``urn:ses-com:device:SatIPServer:1``,
 multicast on the local network and unicast (UPnP 1.1) to the addresses of
-the other networks Nerd lists (core/home_net.py) as lan_scan.py asks them,
+the other networks at home (core/home_net.py) as lan_scan.py asks them,
 and to the server's own address when it is typed. Its device description
 names it (``friendlyName``), says its tuners per system
 (``satip:X_SATIPCAP``: "DVBS2-4,DVBT-2" is four for DVB-S/S2 and two for

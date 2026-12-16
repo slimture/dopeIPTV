@@ -1,7 +1,8 @@
 """Boxes on the home network and media servers in the add-a-source forms:
 what each kind is called and asks for, and the "Find on my network" button
 that fills the form in from what answers (providers/lan_scan.py) - the
-other networks Nerd lists too (a home network split in VLANs). Pressed
+other networks at home too (a home network split in VLANs: Settings >
+Home server). Pressed
 again while it searches, it stops; with nothing found, it says why a split
 network may hide a box and what helps."""
 

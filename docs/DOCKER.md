@@ -153,7 +153,8 @@ never stored, and a backup put back does not change them:
 
 - `--other-networks LIST` - networks, ranges or addresses at home counted as
   home besides the machine's own (a VLAN's, a VPN's or Tailscale's -
-  `192.168.20.0/24, 100.64.1.0/24`), written as Nerd's other networks are:
+  `192.168.20.0/24, 100.64.1.0/24`), written as Settings → Home server's
+  other networks are:
   a /22 at most each, never a public address. It stands in place of the
   other networks the settings hold, Nerd on or off; one it cannot take
   stops the server with a line saying which and why.

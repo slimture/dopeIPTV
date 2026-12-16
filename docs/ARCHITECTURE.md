@@ -247,7 +247,7 @@ dopeiptv/
     url_rewrite.py     Nerd: rewrite rules for a source's stream addresses
     m3u_ids.py         Stable channel ids for M3U sources, and the one-time
                        move of values kept under ids by place
-    home_net.py        A home network in parts (VLANs): Nerd's other networks,
+    home_net.py        A home network in parts (VLANs): the other networks at home,
                        who counts as at home, who may use what needs no token
     doh.py             Nerd's own DNS over HTTPS (Cloudflare, Quad9, Google or
                        one's own)
@@ -467,8 +467,7 @@ dopeiptv/
                        shortcuts, Profiles, Parental lock, Advanced)
     about.py           About: the version, the update check, the release notes
                        cut to what is new to the reader
-    net_advanced.py    Nerd's Own DNS, Other networks (VLANs) and Low latency
-                       cards
+    net_advanced.py    Nerd's Own DNS and Low latency cards
     nerd_check_line.py The ✓ / ! / ✗ line under a Nerd setting, its Test and
                        Details
     box_finder.py      Box and media-server kinds in the add-a-source forms;

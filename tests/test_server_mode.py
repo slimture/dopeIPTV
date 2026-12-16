@@ -1268,7 +1268,7 @@ def test_this_computer_s_own_networks_are_read_without_qt():
 def test_only_own_networks_of_the_home_stand_for_it():
     """A VPN's subnet, a public network (a modem in bridge mode), carrier
     NAT's and a 10/8 netmask are not the home: their other users would get
-    the tuner, which needs no token. Nerd's other networks still let one in."""
+    the tuner, which needs no token. the other networks at home still let one in."""
     from ipaddress import ip_network
 
     from dopeiptv.core import home_net
@@ -1286,7 +1286,7 @@ def test_only_own_networks_of_the_home_stand_for_it():
     assert local.allows("192.168.1.20")
     for refused in ("203.0.113.9", "100.64.7.7", "10.200.1.1"):
         assert not local.allows(refused), refused
-    assert local.allows("100.101.102.103"), "listed by the person in Nerd's other networks"
+    assert local.allows("100.101.102.103"), "listed by the person in the other networks at home"
     assert local.allows("127.0.0.1") and local.allows("::1"), "loopback, always"
 
 

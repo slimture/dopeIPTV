@@ -13,7 +13,7 @@ broadcast). Only private networks are scanned, only when the user asks.
 
 A broadcast or a multicast search (mDNS, SSDP) does not cross to another
 part of a network split in VLANs unless the router passes it on; a question
-to one address does. The other networks Nerd > Network lists
+to one address does. The other networks at home (Settings > Home server)
 (core/home_net.py) are asked that way, together with the local /24 - and a
 SAT>IP server there by UPnP's unicast search (UDP 1900).
 
@@ -414,7 +414,7 @@ def scan(progress: Callable[[int], None] | None = None, hosts: list[str] | None 
          cancel: threading.Event | None = None, ssdp_port: int = satip.SSDP_PORT) -> list[dict]:
     """Every box and server found: the broadcasts first (HDHomeRun,
     Jellyfin and Emby, Plex's GDM, SAT>IP's SSDP search), then each address
-    of the local networks (or *hosts*) and of the other networks Nerd lists
+    of the local networks (or *hosts*) and of the other networks at home
     (*extra*: their addresses; None: as the settings say) asked directly -
     all of them swept at once first, and only an address that took a
     connection asked what it is; a SAT>IP server on the other networks by a

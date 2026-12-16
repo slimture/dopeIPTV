@@ -296,7 +296,8 @@ def test_an_upgrade_shows_the_switch_as_it_ran(app, tmp_path):
     commit(put, set(), False)
     assert hs.switch_on(settings) and hs.switched_on(settings)
     settings = _ini(tmp_path, "b.ini", **{hs.K_ON: "true", hs.K_NERD: "true"})
-    assert _card(settings)[1].switch.isChecked()
+    card = _card(settings)              # its shell kept: the switch lives in it
+    assert card[1].switch.isChecked()
 
 
 # -- never for a kids profile ----------------------------------------------------------------
@@ -594,3 +595,49 @@ def test_a_web_browser_s_tile_opens_its_window_and_turns_the_web_player_on(app, 
     assert applied == [1] and followed == [{hs.K_WEB}]
     assert held == [True, False], "no card while the window answers the browsers"
     shell.close()
+
+
+def test_the_other_networks_are_home_server_s_and_nerd_leads_there(app, tmp_path):
+    """A home split in VLANs: its other networks typed under Home server,
+    Nerd on or off; Nerd > Network leads there and writes none of it."""
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QDialog, QPlainTextEdit
+
+    from dopeiptv.core import home_net, nerd
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    settings = _ini(tmp_path, nerd_enabled="false", **{home_net.KEY: "192.168.20.0/24"})
+    page, commit, _links, _shell = _card(settings)
+    box = commit.nets.box
+    assert box.toPlainText() == "192.168.20.0/24"
+    assert box.accessibleName() == i18n.tr("srv_nets_label")
+    wrote: list = []
+
+    def put(k, v):
+        wrote.append((k, v))
+        settings.setValue(k, v)
+        return True
+    commit(put, set(), False)
+    assert (home_net.KEY, "192.168.20.0/24") not in wrote, "unchanged: nothing written"
+    box.setPlainText("192.168.20.0/24\n10.0.40.5")
+    commit(put, set(), False)
+    assert settings.value(home_net.KEY) == "192.168.20.0/24\n10.0.40.5"
+    assert home_net.configured(settings) == home_net.addresses("192.168.20.0/24\n10.0.40.5")
+
+    nerd_settings_ini = _ini(tmp_path, "n.ini", nerd_enabled="true",
+                             **{home_net.KEY: "10.9.9.0/30"})
+    shell = SettingsShell("Search", "none")
+    npage = shell.add_page(SettingsPage("nerd", "Nerd", ""),
+                           page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    shown: list = []
+    d = QDialog()
+    try:
+        ncommit = nerd_settings.build(npage, nerd_settings_ini, d, open_page=shown.append)
+        assert not any(b.accessibleName() == i18n.tr("srv_nets_label")
+                       for b in d.findChildren(QPlainTextEdit)), "no second box under Nerd"
+        stored: dict = {}
+        ncommit(lambda k, v: stored.__setitem__(k, v))
+        assert home_net.KEY not in stored, "Nerd's commit never writes the list"
+        assert home_net.KEY not in nerd_settings.PART_KEYS["net"]
+    finally:
+        nerd.install(None)

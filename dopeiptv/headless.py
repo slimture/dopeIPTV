@@ -23,7 +23,7 @@ leaves UDP 65001 alone (another tuner emulator on the computer has it) and
 UDP 3676 too - the API's answer to a search of the home network
 (core/server_find.py; services/server_api.start_api's *discovery*).
 ``--other-networks LIST`` takes LIST - networks, ranges or addresses at
-home, as Nerd's other networks are typed - as the networks counted as home
+home, as the other networks at home are typed - as the networks counted as home
 besides this computer's own, in place of Nerd's, this run alone and never
 stored (core/home_net.set_run_networks: a container has no window to type
 them in); ``--api-port N`` puts the API on N this run alone; ``--remote``

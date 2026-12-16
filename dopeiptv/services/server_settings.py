@@ -13,8 +13,8 @@ it is: the server's ``name`` (set on the server's page in a browser by
 its admin alone - home_server.K_NAME: no paired device renames it, an
 admin device included), the API's own port (changed only where the
 server runs - a device would cut its own way in) and the networks besides
-its own it takes as home (Nerd's other networks, set in the app on the
-server's computer). ``PATCH`` takes ``{key: value}`` and checks each as the
+its own it takes as home (the other networks at home, set in the app on
+the server's computer: Settings > Home server). ``PATCH`` takes ``{key: value}`` and checks each as the
 server's page's ``changes_from_page`` does - a port 1024-65535, tuners
 0-64, sources this server has, at most ``OPEN_HOSTS_MAX`` devices let in
 and each a home address (``read_changes``: an unknown key, a read-only one
@@ -367,9 +367,9 @@ def listening(api: Any, now: Now) -> int:
 
 
 def _networks(api: Any) -> list[str]:
-    """Nerd's other networks as the server reads them (while Nerd is on),
-    or the run's own (``--other-networks``): what it takes as home besides
-    its own."""
+    """The other networks at home as the server reads them (Settings >
+    Home server's, Nerd on or off), or the run's own (``--other-networks``):
+    what it takes as home besides its own."""
     from ..core import home_net, nerd
     run = home_net.run_networks()
     if run is not None:
@@ -377,8 +377,6 @@ def _networks(api: Any) -> list[str]:
     settings, lock = _settings_of(api)
     with lock:
         n = nerd.Nerd(settings)
-        if not n.on:
-            return []
         entries, _bad = home_net.read(n.get(home_net.KEY))
     return [e.text for e in entries][:64]
 

@@ -95,7 +95,7 @@ PART_KEYS = {
     "net": ("nerd_user_agent", "nerd_referer", "nerd_headers", "nerd_proxy", "nerd_proxy_player",
             "nerd_ip_family", "nerd_net_timeout", "nerd_reconnect_max", "nerd_vpn_guard",
             "nerd_vpn_iface", "nerd_vpn_lan", "nerd_dns", "nerd_dns_url", "nerd_dns_fallback",
-            "nerd_other_networks", "nerd_tls_strict"),
+            "nerd_tls_strict"),
     "boxes": ("nerd_picon_dir", "nerd_picon_override", "nerd_udpxy", "nerd_failover", "nerd_numbers_keep"),
     "player": ("nerd_spdif", "nerd_video_sync", "nerd_interpolation", "nerd_probe", "nerd_demux_max_mb",
                "nerd_mpv_config_dir", "nerd_shaders", "nerd_mpv_options", "nerd_adelay_per_channel",
@@ -488,7 +488,8 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
 
 def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     """Network: who the app says it is, the proxy, the connection, own DNS,
-    the VPN guard and the other networks (VLANs). Returns its values()."""
+    the VPN guard and a way to the other networks (VLANs), Settings > Home
+    server's. Returns its values()."""
     n, at, val, check, src, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.src, ctx.lines
     # -- network: who the app says it is -------------------------------------------
     c = at("net").card(tr("nerd_card_identity"))
@@ -607,8 +608,13 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     vpn_line.auto = True
     c.note(tr("nerd_applies_vpn"))
 
-    # -- network: the other networks to search (VLANs) ------------------------------------
-    lan_values = net_advanced.networks_card(at("net"), n, lines)
+    # -- network: the other networks (VLANs) are Settings > Home server's (one
+    # setting, one place, Nerd on or off): a way to them here.
+    lan = at("net").card(tr("nerd_card_lan"))
+    lan.link(tr("nerd_card_lan"), tr("nerd_lan_moved"), tr("hs_title"),
+             lambda: ctx.open_page("home_server") if ctx.open_page is not None else None,
+             search="VLAN subnet other network IoT guest router mDNS Bonjour SSDP Chromecast "
+                    "DLNA Kodi")
 
     def values() -> dict[str, str]:
         out: dict[str, str] = {}
@@ -629,7 +635,6 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put("nerd_vpn_iface", iface.text().strip())
         put("nerd_vpn_lan", "true" if vpn_lan.isChecked() else "false")
         out.update(dns_values())
-        out.update(lan_values())
         return out
     return values
 

@@ -36,8 +36,8 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   bridge or a tunnel, core/home_net.is_virtual, nor on macOS a loopback
   interface's - lo0 holds fe80::1 too; a network no wider than
   core/home_net.trusted allows), a link-local IPv6 one only on an own
-  interface (by its index), or one of Nerd's other networks
-  (core/home_net.configured, while Nerd is on) - never any other private
+  interface (by its index), or one of the other networks at home
+  (core/home_net.configured) - never any other private
   address, a VPN's peer or a network behind a router; on Linux the
   sockets hear only the groups they joined themselves (IP_MULTICAST_ALL
   and IPV6_MULTICAST_ALL off), not those avahi joined - as macOS's do
@@ -55,7 +55,7 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   ``addresses_for``): an IPv4 asker gets the IPv4 address on its network
   and the IPv6 ones of that interface, an IPv6 asker those of the
   interface it asked on (by its index); each interface's announcement its
-  own; one of Nerd's other networks, asking by unicast from beyond a
+  own; one of the other networks at home, asking by unicast from beyond a
   router, every home address there is.
 - **Outside data**: a packet is read no further than its header and its
   questions (``read_query``: at most PACKET_MAX bytes, QUESTIONS_MAX
@@ -548,7 +548,7 @@ class Responder:
     or None to stay quiet; *bind* is
     where the API listens (its addresses alone are told when it is one);
     *addresses* this computer's own (core/home_net.own_addresses), *others*
-    Nerd's other networks (core/home_net.configured); only a sender on one
+    the other networks at home (core/home_net.configured); only a sender on one
     of this computer's own home networks or among those is answered -
     *allowed*, a test's, says instead."""
 
@@ -690,7 +690,7 @@ class Responder:
             try:
                 self._others = frozenset(str(a) for a in self._others_of())
             except Exception as e:  # noqa: BLE001 - Nerd's settings: never the responder
-                log.debug("server: Nerd's other networks not read for mDNS (%s)", e)
+                log.debug("server: the other networks at home not read for mDNS (%s)", e)
                 self._others = frozenset()
             if self.running:
                 self._join()

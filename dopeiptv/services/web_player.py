@@ -65,7 +65,7 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from ..core import home_gate
+from ..core import home_gate, home_net
 from ..core.log import log
 
 #: The web player's own paths.
@@ -208,6 +208,10 @@ def serve(h: Any, server: Any, method: str, who: str) -> None:
                                admits=admits(server, h),
                                foreign=home_gate.cross_site(h.headers, host))
         if said == home_gate.AWAY:
+            if (path in (ROOT, ROOT + "/") and method in ("GET", "HEAD")
+                    and home_net.is_home_client(who)):
+                _away(h, server, who)
+                return
             raise Refused(403, "only this computer's own network")
         if said == home_gate.FOREIGN_HOST:
             server.refused_name(host)
@@ -375,6 +379,28 @@ def _page(h: Any, server: Any, web: Web) -> None:
         return web_page.render(dark, light, words, lang, i18n.is_rtl(lang))
     html, csp = web.page(key, make)
     h._send(200, html, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+
+
+def _away(h: Any, server: Any, who: str) -> None:
+    """A browser on a network the server does not let in (a home network
+    split in VLANs): a page in its own language saying so and where it is
+    let in - Settings > Home server > Other networks (VLANs) on the server's
+    computer - with the network it is on where that is a home one (its own
+    address's /24, told to it alone). A 403: nothing of the player."""
+    from .. import i18n
+    from ..core import web_page
+    lang = i18n.language_of(h.headers.get("Accept-Language"))
+    palettes = getattr(server.host, "palettes", None)
+    dark, light = palettes() if callable(palettes) else ({}, {})
+    rtl = i18n.is_rtl(lang)
+    sep = " ‹ " if rtl else " › "
+    where = sep.join(i18n.tr_in(lang, k) for k in ("settings_title", "hs_title", "nerd_card_lan"))
+    network = home_net.network_to_list(who)
+    text = i18n.tr_in(lang, "webp_away_text" if network else "webp_away_any")
+    text = text.replace("{network}", network).replace("{where}", where)
+    html, csp = web_page.away_page(dark, light, i18n.tr_in(lang, "webp_away_title"), text,
+                                   lang, rtl)
+    h._send(403, html, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
 
 
 # -- pictures ----------------------------------------------------------------------------------

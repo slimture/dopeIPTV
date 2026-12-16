@@ -112,7 +112,7 @@ def test_its_addresses_are_those_of_the_asker_s_interface():
     assert sm.addresses_for(own, "fe80::5", INDEX["lan0"]) == (("192.168.1.20",),
                                                                ("fd00::20", "fe80::20"))
     assert sm.addresses_for(own, "fd00::99") == (("192.168.1.20",), ("fd00::20", "fe80::20"))
-    # One of Nerd's other networks (by unicast, from beyond a router): every
+    # One of the other networks at home (by unicast, from beyond a router): every
     # home address but a link-local one.
     assert sm.addresses_for(own, "192.168.20.7") == (("192.168.1.20", "10.0.5.7"), ("fd00::20",))
     assert [str(a.address.ip) for a in sm.own_home(OWN, "10.0.5.7")] == ["10.0.5.7"], \
@@ -140,7 +140,7 @@ def test_only_this_computer_s_own_home_networks_are_answered():
 
 
 def test_a_multicast_answer_needs_its_interface():
-    """One of Nerd's other networks is answered by unicast; a multicast
+    """One of the other networks at home is answered by unicast; a multicast
     answer to it would go out on an interface not known - none goes."""
     r, _t = responder(others=["192.168.20.7"])
     s = FakeSock()

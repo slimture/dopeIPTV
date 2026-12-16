@@ -474,10 +474,14 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     # Your files, shared with the paired devices (ui/set_library.py).
     from . import set_library
     lib_commit = set_library.card(ctx, page, on)
+    # The other networks at home (VLANs), Nerd on or off (ui/set_home_nets.py).
+    from . import set_home_nets
+    nets_commit = set_home_nets.card(ctx, page)
 
     def commit(put: Callable[[str, str], Any], _changed: set, _final: bool) -> None:
         commit_away(put)
         lib_commit(put)
+        nets_commit(put)
         want = on.isChecked()
         if want == hs.switch_on(settings):
             return
@@ -553,6 +557,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     commit.port = forward  # type: ignore[attr-defined]
     commit.wg = wg_commit  # type: ignore[attr-defined]
     commit.library = lib_commit  # type: ignore[attr-defined]
+    commit.nets = nets_commit  # type: ignore[attr-defined]
     commit.guide = guide_btn  # type: ignore[attr-defined]
     commit.guide_row = guide_row  # type: ignore[attr-defined]
     return commit

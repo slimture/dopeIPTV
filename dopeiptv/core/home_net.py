@@ -4,26 +4,27 @@ networks to search, and who counts as being at home.
 A search that asks the whole network at once - mDNS (Bonjour), SSDP, an
 HDHomeRun's or Jellyfin's broadcast, Plex's GDM - stays on the part of the
 network it was sent on, unless the router passes it on. A question sent to
-one address crosses to the other parts like any other connection. So Nerd
-> Network keeps a list of the other networks (``nerd_other_networks``): a
+one address crosses to the other parts like any other connection. So
+Settings > Home server keeps a list of the other networks
+(``nerd_other_networks``, the name it had when Nerd > Network kept it): a
 network as 192.168.20.0/24, a stretch as 192.168.20.10-192.168.20.60 (or
 192.168.20.10-60), or one address, one or more per line. "Find on my
 network" and the cast window then ask each address there directly
 (providers/lan_scan.py). Only home addresses (10/8, 172.16/12, 192.168/16
 and the shared 100.64/10), a /22 at most per entry and 2048 addresses in
 all, so a search stays a matter of seconds; a line that cannot be used says
-why (``REASONS``). Only while Nerd is on.
+why (``REASONS``). Nerd on or off: the person typed them.
 
 ``is_home_client`` is what the remote API and the phone remote let in: this
 computer and every private range - not only the part this computer is on.
 What needs no token - server mode's HDHomeRun tuner - lets in less
 (``LocalNetworks``): this computer, the networks of its own addresses
-(``own_networks``) and, while Nerd is on, the other networks listed here;
+(``own_networks``) and the other networks listed here;
 not every private range (a VPN's other customers, carrier NAT). Of its own
 networks only those of the home count (``trusted``): never a tunnel's (a
 VPN's subnet holds its other customers, ``is_tunnel``), nor a public, carrier
 NAT or implausibly wide one. A network the person wants in all the same -
-their Tailscale's, a VPN's - they list in Nerd's other networks.
+their Tailscale's, a VPN's - they list in the other networks.
 
 The interfaces are read through Qt's QNetworkInterface where QtNetwork is
 loaded: the window's, and on macOS ``dopeiptv --server``'s, which loads it
@@ -254,9 +255,23 @@ def run_networks() -> str | None:
     return _RUN
 
 
+def network_to_list(address: str) -> str:
+    """The network a device at *address* would be let in by, as the list
+    takes it - its /24 where it is a home IPv4 address (an IPv4 inside IPv6
+    read as itself) -, else "": what the web player's refusal names."""
+    ip = _ip(address)
+    if not isinstance(ip, ipaddress.IPv4Address) or not any(ip in n for n in HOME_V4):
+        return ""
+    net = ipaddress.IPv4Network(f"{ip}/24", strict=False)
+    text = f"{net.network_address}/24"
+    entries, bad = read(text)
+    return text if entries and not bad else ""
+
+
 def configured(settings_or_nerd: Any = None) -> list[str]:
-    """The addresses to search besides this computer's own network: only
-    while Nerd is on - or the run's own list, ``--other-networks``.
+    """The addresses besides this computer's own network - searched, and
+    let in where the home's are: the list Settings > Home server keeps,
+    Nerd on or off - or the run's own list, ``--other-networks``.
     *settings_or_nerd*: a core.nerd.Nerd, or settings; the profile in use
     when None."""
     from . import nerd
@@ -267,8 +282,6 @@ def configured(settings_or_nerd: Any = None) -> list[str]:
         n = nerd.current()
     elif not isinstance(n, nerd.Nerd):
         n = nerd.Nerd(n)
-    if not n.on:
-        return []
     return addresses(n.get(KEY))
 
 
@@ -404,7 +417,7 @@ _IF_INET6 = "/proc/net/if_inet6"
 # network (a modem in bridge mode hands a computer one), carrier NAT's shared
 # 100.64/10 (another subscriber's) or a netmask wider than a home's. A network
 # the person does want in - their Tailscale's, a VPN's - they add themselves
-# in Nerd's other networks (KEY, ``configured``), which this never narrows.
+# in the other networks at home (KEY, ``configured``), which this never narrows.
 #: The ranges a trusted own network lies in: RFC 1918, link-local, IPv6's
 #: unique local and link-local.
 LAN_NETS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
@@ -675,8 +688,8 @@ def own_networks() -> list[Network]:
 class LocalNetworks:
     """Who may use what needs no token (server mode's HDHomeRun tuner and
     its discovery): this computer, the networks of its own addresses that
-    stand for the home (``trusted``) and, while Nerd is on, the other
-    networks Nerd lists (``configured``, as the person typed them) - never
+    stand for the home (``trusted``) and the other networks the person
+    listed (``configured``, as they typed them) - never
     every private range. Kept LOCAL_TTL seconds; an address outside them
     has them read again, at most every LOCAL_RETRY. Asked on the server's
     threads, never the window's."""
@@ -701,7 +714,7 @@ class LocalNetworks:
         try:
             extra = frozenset(str(a) for a in self._others())
         except Exception as e:
-            log.debug("Nerd's other networks not read: %s", e)
+            log.debug("the other networks at home not read: %s", e)
             extra = frozenset()
         with self._lock:
             self._nets, self._extra, self._at = nets, extra, now
