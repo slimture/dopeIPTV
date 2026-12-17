@@ -327,7 +327,10 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # stands out with its mark in the accent - where to go when stuck - as
     # Support has its heart; the menu's rows carry icons, a list read
     # downwards.
-    ([$links[] | select(.[2] | IN("features", "server", "apple", "help", "apple-support", "apple-privacy")) | . as [$href, $label, $key]
+    # The home server is not in the bar: dopeIPTV is a player first, and
+    # the server has its section on the front page, the menu's last row
+    # and the footer.
+    ([$links[] | select(.[2] | IN("features", "apple", "help", "apple-support", "apple-privacy")) | . as [$href, $label, $key]
       | ($key | IN("help", "apple-support")) as $help
       | "      <a class=\"navlink\(if $help then " navhelp" else "" end)\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>"
         + (if $help then "<svg class=\"help-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/></svg>" else "" end)
@@ -359,10 +362,10 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      + mrow(" menu-desk"; $base + "#download"; t("nav_download"); $ICON.download; "")
      + mrow(" menu-phone"; "/#download"; t("menu_send_link"); $ICON.send;
             " data-send-link data-copied=\"\(t("dl_phone_copied") | h)\"")
-     + mrow(mcur("server"); "/server/"; t("chip_server"); $ICON.server; macur("server"))
      + mrow(mcur("help"); "/help/"; t("nav_help"); $ICON.help; macur("help"))
      # The Apple app's page, as long as the app is apart from this one.
-     + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple")) end) as $menuitems
+     + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
+     + mrow(mcur("server"); "/server/"; t("chip_server"); $ICON.server; macur("server")) end) as $menuitems
     # Support: a quiet link beside the others, to the support page.
     | "      <a class=\"navlink navsupport\" href=\"/support/\"\(if $current == "support" then " aria-current=\"page\"" else "" end)><svg class=\"heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_nav") | h)</a>\n" as $navsupport
     | mrow(" navsupport" + mcur("support"); "/support/"; t("support_nav"); $ICON.heart; macur("support")) as $menusupport

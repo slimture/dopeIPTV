@@ -1,6 +1,6 @@
 """The home server on the front page (templates/index.html #server,
 style.css #server, the srv_* words): after TV mode and the player's own
-features, which are what most people come for; "Home server" in the header's bar right
+features, which are what most people come for; "Home server" not in the header's bar but the menu's last row, right
 after Features, on every page; its two pictures - the app on the
 computer and the Apple app beside it - each with words of its own, the
 icons decoration; its way on to the home server's own page (/server/)
@@ -99,11 +99,14 @@ def test_the_section_comes_after_the_player_itself(release):
     sections = re.findall(r'<section(?: id="([^"]+)")?(?: class="([^"]+)")?', page)
     order = [i or c for i, c in sections]
     assert order[:4] == ["hero", "tvmode", "features", "server"], order
-    # In the header's bar, right after Features - the bar every page has.
+    # Not in the header's bar - dopeIPTV is a player first - but the
+    # menu's last row, the menu every page has.
     bar = re.search(r'<nav class="links"[^>]*>(.*?)</nav>', page, re.S).group(1)
     links = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', bar, re.S)
-    hrefs = [h for h, _ in links]
-    assert hrefs.index("/server/") == hrefs.index("#features") + 1, hrefs
+    navlinks = re.findall(r'<a class="navlink[^"]*" href="([^"]+)"', bar)
+    assert "/server/" not in navlinks and "#features" in navlinks, navlinks
+    rows = re.findall(r'<a role="menuitem" class="navmenu-item[^"]*" href="([^"]+)"', page)
+    assert rows[-1] == "/server/" or rows[-2:] == ["/server/", "/support/"], rows
     en = _words("en")
     words = next(t for h, t in links if h == "/server/")
     assert re.sub(r"<[^>]+>", "", words).strip() == _plain(en["chip_server"])

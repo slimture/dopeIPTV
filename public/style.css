@@ -149,6 +149,8 @@ nav.links a[aria-current="page"] { color: var(--accent); font-weight: 600;
   stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (min-width: 1181px) { nav.links a.navhelp { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; } }
 nav.links a.navhelp:not([aria-current="page"]) { color: var(--text); }
+/* Support's words a step quieter than the links: its heart is what shows. */
+nav.links a.navsupport { font-size: 12.5px; }
 
 .hero { padding: 72px 0 56px; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
