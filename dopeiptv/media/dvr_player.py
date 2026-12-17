@@ -102,6 +102,7 @@ class TunerRefused(LiveHookRefused):
 class DvrPlayerMixin:
     _dvr: "DvrSession | None" = None
     _dvr_pool: "DvrPool | None" = None
+    _dvr_hls_hint = False
     _buffer_rec: "BufferRecorder | None" = None
     _dvr_origin = 0.0
     _dvr_open_wall: float | None = None
@@ -237,7 +238,9 @@ class DvrPlayerMixin:
             if isinstance(e, NotAStream):
                 # Its provider sent a page or a message, not a stream: mpv
                 # opens the address itself and says what it found.
-                log.info("DVR: %s, not a stream - playing as before", e)
+                self._dvr_hls_hint = e.hls
+                log.info("DVR: %s, not a stream - %s", e,
+                         "opening as HLS" if e.hls else "playing as before")
             elif isinstance(e, NoPrivateBuffer):
                 # Watched privately with no memory out of a disk's reach:
                 # no buffer of the app's - never one on the disk.

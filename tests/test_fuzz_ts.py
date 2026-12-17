@@ -267,3 +267,27 @@ def test_streams_take_linear_time():
         return r
     fz.linear(rejoin, lambda n: (b"\x47\x00\x00\x10" + key) * n, 300)
     fz.linear(rejoin, lambda n: b"\xff" * (188 * n), 300)
+
+
+def test_fuzz_hls_at_transport_stream_address():
+    from dopeiptv.core.dvr_ingest import Ingest, _needs_hls_hint
+
+    bodies = [b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\npart.ts\n",
+              b"#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=200000\r\nstream.m3u8\r\n",
+              b"#EXTM3U\n#EXTINF:-1,Station\nchannel.ts\n"]
+    types = ["application/octet-stream", "application/vnd.apple.mpegurl", ""]
+
+    def make(rng):
+        return fz.mutate_bytes(rng, rng.choice(bodies)), fz.mutate_text(rng, rng.choice(types))
+
+    def target(pair):
+        data, content_type = pair
+        head = data[:4 * Ingest.SNIFF]
+        hint = _needs_hls_hint(head, content_type)
+        assert isinstance(hint, bool)
+        if hint:
+            assert head.removeprefix(b"\xef\xbb\xbf").startswith(b"#EXTM3U")
+            assert b"#EXT-X-TARGETDURATION:" in head or b"#EXT-X-STREAM-INF:" in head
+            assert content_type.partition(";")[0].strip().lower() != "application/vnd.apple.mpegurl"
+
+    fz.fuzz("ts-hls-hint", target, make, seeds=list(zip(bodies, types, strict=True)))

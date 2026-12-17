@@ -49,6 +49,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 from .dvr_ingest import NotAStream
 from .dvr_session import DvrSession, IngestFactory
@@ -60,6 +61,15 @@ from .privacy import url_for_log
 class NoPrivateBuffer(RuntimeError):
     """A channel watched privately gets no rewind buffer: none in memory
     out of a disk's reach (core/memory_safe), and never one on a disk."""
+
+
+class Refusal(NamedTuple):
+    what: str
+    when: float
+    hls_for: int | None = None
+
+    def error(self, url: str, source: str) -> NotAStream:
+        return NotAStream(self.what, hls=self.hls_for == hash((source, url)))
 
 
 class DvrPool:
@@ -85,7 +95,7 @@ class DvrPool:
         self._sessions: dict[str, DvrSession] = {}
         # Channels whose provider sent no stream (NotAStream): what it was,
         # and when.
-        self._refused: dict[str, tuple[str, float]] = {}
+        self._refused: dict[str, Refusal] = {}
         self.active: DvrSession | None = None
         # The channel on screen whose connection gave up, set apart from its
         # key for a device's session of its own (acquire): closed once the
@@ -131,14 +141,14 @@ class DvrPool:
                 self._drop(s, "watched privately - not kept on the disk")
                 s = None
             said = self._refused.get(key)
-            if said is not None and time.monotonic() - said[1] > self.REFUSED_FOR:
+            if said is not None and time.monotonic() - said.when > self.REFUSED_FOR:
                 del self._refused[key]  # maybe an outage's page: tried again
             elif s is not None:
                 self._note_refused(s)
             if key in self._refused:
                 # Its history (if it streamed before) stays, as any
                 # channel left's, until time or space lets it go.
-                raise NotAStream(self._refused[key][0])
+                raise self._refused[key].error(url, source)
             if s is None:
                 s = self._new_session(url, key, private, ingest_factory)
                 s.on_recording_done = self._recording_done
@@ -234,8 +244,8 @@ class DvrPool:
             if s is not None and not s.closed:
                 self._note_refused(s)
             said = self._refused.get(key)
-            if said is not None and time.monotonic() - said[1] <= self.REFUSED_FOR:
-                return said[0]
+            if said is not None and time.monotonic() - said.when <= self.REFUSED_FOR:
+                return said.what
             return None
 
     def _note_refused(self, s: DvrSession) -> None:
@@ -244,7 +254,10 @@ class DvrPool:
         why = s.refused
         if not why or s.key in self._refused:
             return
-        self._refused[s.key] = (why, time.monotonic())
+        # A channel key may be just a stream id shared by two sources.
+        # Scope the format hint without keeping another copy of a login.
+        hls_for = hash((s.source, s.url)) if getattr(s.ingest, "hls_hint", False) else None
+        self._refused[s.key] = Refusal(why, time.monotonic(), hls_for)
         # A private session's address is named nowhere - whatever this
         # computer's own private viewing is (a device's, on the server).
         log.info("DVR pool: %s sent %s - played without the buffer for "
@@ -284,8 +297,8 @@ class DvrPool:
                 self._note_refused(s)
             said = self._refused.get(key)
             if said is not None:
-                if time.monotonic() - said[1] <= self.REFUSED_FOR:
-                    raise NotAStream(said[0])
+                if time.monotonic() - said.when <= self.REFUSED_FOR:
+                    raise said.error(url, source)
                 del self._refused[key]
             if private and s is not None and not s.memory_cap \
                     and not s.recording and not s.held and s is not self.active:

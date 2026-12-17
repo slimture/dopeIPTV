@@ -2300,6 +2300,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # the server lets go of what the player needs first).
         source = None
         self._hook_one_way = False
+        self._dvr_hls_hint = False
         hook = self.live_hook if not web else None
         if hook is not None:
             try:
@@ -2628,6 +2629,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 m.command("stop")
                 raise RuntimeError("this libmpv takes no options for a file: a web page's "
                                    "picture is not played without its sound")
+        elif self._dvr_hls_hint and not source:
+            self._own_file_options = load_with_options(m, opened, {"demuxer-lavf-format": "hls"})
         elif rtsp_opts:
             self._own_file_options = load_with_options(m, url, rtsp_opts)
         elif self._loop_this and not source:

@@ -2168,3 +2168,15 @@ before the release, both on the service alone (website 4a07d1b8):
 | App: one connection | The try as VLC can overlap the player's reconnect for a moment | low / info | Planned: the try only while no reconnect waits. It reads the answer's status alone and closes; the buffer itself never holds two |
 | CodeQL | Five queries are off for the whole repository | info | Answered: the maintainer's choice after three rounds that found only what the app does by design (the CodeQL round above); the rules they stand for are held by `tests/test_security_rules.py` |
 | Reviews | A review's name is something that says who asks | info | Answered: it is what the person types to be shown beside their words, optional, cleaned of addresses, and shown before Send; the privacy policy says it is kept |
+
+## HLS detection at a transport stream address (#78)
+
+Reviewed the path from the DVR's first response to the embedded player.
+The check uses up to 4096 bytes already read. The refusal cache holds the hint as a
+process-local hash of the source and address, so a channel id reused by
+another account cannot select HLS by itself. No playlist text, key or
+segment address is saved or logged by the check. The only new player option is the literal HLS
+format for that load. The player still uses its usual address, bridge,
+certificate checks and protocol restrictions. No new probe or external
+service is involved. Tests cover malformed responses, ordinary M3U lists,
+the number of requests before fallback and a channel change.

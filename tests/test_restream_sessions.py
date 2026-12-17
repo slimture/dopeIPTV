@@ -162,7 +162,7 @@ def test_a_refused_change_never_stops_the_old_channel_where_there_was_room(tmp_p
     r, pool, _told = _restream(tmp_path, None, limit=2)
     try:
         old = r.watch("p1", "1", URL.format(1), "c", "One", kept=True, device_id="d_1")
-        pool._refused["srv:" + rs.channel_key("p1", "2")] = ("a web page", time.monotonic())
+        pool._refused["srv:" + rs.channel_key("p1", "2")] = dp.Refusal("a web page", time.monotonic())
         with pytest.raises(rs.Busy) as e:
             r.watch("p1", "2", URL.format(2), "c", "Two", kept=True, replacing=old)
         assert e.value.reason == rs.NO_DATA
@@ -177,7 +177,7 @@ def test_a_refused_change_opens_the_old_channel_again_when_it_had_to_go_first(tm
     try:
         old = r.watch("p1", "1", URL.format(1), "c", "One", kept=True, device_id="d_1")
         first = old.channel
-        pool._refused["srv:" + rs.channel_key("p1", "2")] = ("a web page", time.monotonic())
+        pool._refused["srv:" + rs.channel_key("p1", "2")] = dp.Refusal("a web page", time.monotonic())
         with pytest.raises(rs.Busy) as e:
             r.watch("p1", "2", URL.format(2), "c", "Two", kept=True, replacing=old)
         assert e.value.reason == rs.NO_DATA

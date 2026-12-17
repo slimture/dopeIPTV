@@ -251,6 +251,36 @@ def test_a_live_request_is_answered_at_once_when_the_connection_gave_up(tmp_path
 # -- the pool --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("body", "ctype", "hint"), [
+    (b"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\npart.ts\n", "application/octet-stream", True),
+    (b"#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=500000\r\nvariant.m3u8\r\n", "", True),
+    (b"#EXTM3U\n#EXT-X-TARGETDURATION:5\n", "Application/Vnd.Apple.MpegURL; charset=utf-8", False),
+    (b"#EXTM3U\n#EXTINF:-1,Station\nhttp://p.invalid/1.ts\n", "application/octet-stream", False),
+    (b"#EXTM3U\n#EXTINF:-1,#EXT-X-STREAM-INF:fake\n", "application/octet-stream", False),
+])
+def test_playlist_at_ts_address_keeps_only_the_hls_hint(answer, tmp_path, body, ctype, hint):
+    srv = answer(body, ctype)
+    pool = DvrPool(tmp_path, 600, 10**9, min_free=0)
+    try:
+        session = pool.open(srv.url, "live:1", source="A")
+        assert wait_until(lambda: session.state == "failed", 5)
+        pool.release(session)
+        assert pool.refusing("live:1") == "a playlist"
+        for _ in range(2):
+            with pytest.raises(NotAStream) as exc:
+                pool.open(srv.url, "live:1", source="A")
+            assert exc.value.hls is hint
+        # The same stream id can exist on different accounts. A portal
+        # may also change what its address points to on the next play.
+        for url, source in ((srv.url, "B"), (srv.url + "?other", "A")):
+            with pytest.raises(NotAStream) as exc:
+                pool.open(url, "live:1", source=source)
+            assert not exc.value.hls
+        assert srv.connections == 1
+    finally:
+        pool.close_all()
+
+
 class FakeIngest:
     """A provider connection that found a web page - or, for any address
     but a page's, a stream."""
@@ -293,7 +323,7 @@ def test_the_pool_plays_such_a_channel_without_the_buffer_for_a_while(tmp_path):
         pool.release(other)
         # After a while the buffer is tried again: it may have been an outage.
         key_at = pool._refused["live:page"]
-        pool._refused["live:page"] = (key_at[0], key_at[1] - pool.REFUSED_FOR - 1)
+        pool._refused["live:page"] = key_at._replace(when=key_at.when - pool.REFUSED_FOR - 1)
         again = pool.open("http://p.invalid/page", "live:page")
         assert again is not None and made.count("http://p.invalid/page") == 2
     finally:

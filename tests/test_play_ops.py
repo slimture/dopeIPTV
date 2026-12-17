@@ -297,6 +297,29 @@ app.processEvents()
 out["fallback"] = {"ok": True, "ops": list(ops), "refusal": p.refusal,
                    "current": p.current_url, "buffer": bool(p._local_buffer_enabled),
                    "args": [p._play_args[0], p._play_args[2], p._play_args[3]]}
+# A known HLS reply at a .ts address (#78). Exercise the real fallback,
+# then a live channel skipping the DVR altogether on the same core.
+from dopeiptv.core.dvr_ingest import NotAStream
+from types import SimpleNamespace
+
+
+def refused(*args, **kwargs):
+    raise NotAStream("a playlist", hls=True)
+
+
+with_settings()
+p._settings.setValue("live_rewind_minutes", 2)
+del p._dvr_start
+p._dvr_pool = SimpleNamespace(configure=lambda *_: None, open=refused, shared=False)
+url = "http://192.0.2.1/live/u/p/78.ts"
+ops.clear()
+assert p.play(url, "HLS", 0.0, local_buffer=True, buffer_key="live:78")
+assert [op for op in ops if op[0] == "play" or op[:2] == ["command", "loadfile"]] == [
+    ["command", "loadfile", url, "replace", "-1", "demuxer-lavf-format=hls"]], ops
+ops.clear()
+other = "http://192.0.2.1/live/u/p/79.ts"
+assert p.play(other, "TS", 0.0, local_buffer=True, buffer_key="live:79", own_buffer=False)
+assert ["play", other] in ops and "demuxer-lavf-format" not in str(ops), ops
 print("RESULT" + json.dumps(out), flush=True)
 print("LOGGED" + json.dumps({
     "leaks": [w for w in ("videoplayback", "itag=", "sig=", "ip=", "203.0.113.9")

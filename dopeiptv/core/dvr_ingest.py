@@ -80,6 +80,10 @@ class NotAStream(Exception):
     """The provider answered with something that is plainly no stream: what
     it is ("a web page") is the message."""
 
+    def __init__(self, what: str, *, hls: bool = False) -> None:
+        super().__init__(what)
+        self.hls = hls
+
 
 TS_PACKET = 188
 
@@ -228,6 +232,20 @@ def not_a_stream(head: bytes, content_type: str = "") -> str | None:
     return "text"
 
 
+def _needs_hls_hint(head: bytes, content_type: str) -> bool:
+    # A relay may put an HLS playlist at a .ts address (#78). Without
+    # either hint FFmpeg can leave mpv to play its segments as separate
+    # files. An ordinary M3U channel list must still open as a list.
+    kind = content_type.partition(";")[0].strip().lower()
+    if kind in {"application/vnd.apple.mpegurl", "application/x-mpegurl",
+                "audio/mpegurl", "audio/x-mpegurl"}:
+        return False
+    lines = head.removeprefix(b"\xef\xbb\xbf").splitlines()
+    return bool(lines and lines[0] == b"#EXTM3U" and any(
+        line.startswith((b"#EXT-X-TARGETDURATION:", b"#EXT-X-STREAM-INF:"))
+        for line in lines[1:]))
+
+
 class Ingest:
     CHUNK = 64 * 1024
     MAX_FAILURES = 5            # in a row, without a run that streamed between
@@ -291,6 +309,7 @@ class Ingest:
         # What the provider sent instead of a stream, when that was why it
         # failed ("a web page"): nothing is tried after it.
         self.refused: str | None = None
+        self.hls_hint = False
         self.connections = 0
         #: Watched privately (DvrSession.mark_private): what ended a
         #: connection is logged without its words, which may name the address.
@@ -425,9 +444,11 @@ class Ingest:
             held += chunk
             if len(held) >= self.SNIFF:
                 break
-        what = not_a_stream(bytes(held[:4 * self.SNIFF]), self._content_type(resp))
+        head = bytes(held[:4 * self.SNIFF])
+        content_type = self._content_type(resp)
+        what = not_a_stream(head, content_type)
         if what:
-            raise NotAStream(what)
+            raise NotAStream(what, hls=what == "a playlist" and _needs_hls_hint(head, content_type))
         if held:
             yield bytes(held)
         yield from chunks
@@ -526,6 +547,7 @@ class Ingest:
                              "stream - a failed try", e,
                              self._content_type(resp) or "no type")
                 else:
+                    self.hls_hint = e.hls
                     self.refused = str(e)
                     log.info("DVR ingest: the provider sent %s (%s), not a "
                              "stream - given up, not asked again", e,
