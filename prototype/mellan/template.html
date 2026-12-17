@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>dopeIPTV — IPTV-spelaren för Linux, macOS och Windows</title>
+    <link rel="icon" href="{{logo}}" />
+    <style>
+      {{styles}}
+    </style>
+  </head>
+  <body id="top">
+    <a class="skip" href="#front">Hoppa till innehållet</a>
+    <header>
+      <nav class="wrap">
+        <a class="logo" href="#top">
+          <img src="{{logo}}" width="31" height="31" alt="" />
+          dopeIPTV
+        </a>
+        <div class="menu" id="meny">
+          <a href="#alla">Funktioner</a>
+          <a href="#hemserver">Hemserver</a>
+          <a href="#musik">Musik</a>
+          <a href="#help">Hjälp</a>
+          <a class="mobilelink" href="#download">Ladda ner</a>
+        </div>
+        <a class="tip" href="https://dopeiptv.org/support/">{{icon:heart:18}}Ge dricks</a>
+        <details class="langbox">
+          <summary aria-label="Språk">{{icon:globe:16}} SV {{icon:chev:13}}</summary>
+          <div>{{languages}}</div>
+        </details>
+        <a class="mini" href="#download">Ladda ner</a>
+        <button type="button" id="toggle" aria-expanded="false" aria-label="Meny" aria-controls="meny">
+          {{icon:menu:24}}
+        </button>
+      </nav>
+    </header>
+    <main id="desk" class="wrap" hidden>
+      <a href="#top" class="text">← Till startsidan</a>
+      <div class="center">
+        <h1>Vad behöver du hjälp med?</h1>
+        <div class="finder">
+          {{icon:search:21}}
+          <input
+            type="search"
+            aria-label="Sök i hjälpen"
+            id="search"
+            placeholder="Sök efter server, svart bild …"
+          />
+        </div>
+      </div>
+      <div class="deskgrid">
+        <aside>
+          <h3>Ämnen</h3>
+          <button class="text" id="showtopics" aria-expanded="false" aria-controls="subjects">
+            Välj ämne {{icon:chev:17}}
+          </button>
+          <div id="subjects"></div>
+        </aside>
+        <div class="answers">
+          <div class="bar">
+            <h3 id="title" aria-live="polite"></h3>
+            <button class="text" id="reset">Rensa</button>
+          </div>
+          <div class="faqs" id="answers"></div>
+          <button id="next" class="text">Visa fler frågor ↓</button>
+          <div class="assist">
+            <b>Gäller det Apple-appen?</b>
+            <p>Här finns hjälp för iPhone, iPad och Apple TV.</p>
+            <a class="text" href="https://dopeiptv.org/apple/support/">Öppna Apple-hjälpen{{icon:diag:17}}</a>
+          </div>
+        </div>
+      </div>
+    </main>
+    <main id="home">
+      <div hidden id="glyphs">{{icon:apple:20}}{{icon:server:20}}</div>
+      <div id="front">
+        <section class="hero wrap">
+          <div class="copy">
+            <h1>
+              <em>IPTV-spelaren</em>
+              för Linux, macOS och Windows.
+            </h1>
+            <p class="intro">
+              Pausa live-tv, spela in program och spola tillbaka. Titta med din egen tv-tjänst eller prova
+              demon i datorappen.
+            </p>
+            <div class="actions">
+              <a class="primary" id="primary" href="#download">
+                {{icon:down:20}}
+                <span>Ladda ner gratis</span>
+              </a>
+              <a class="plain" href="#help/start-demo">Så funkar demon{{icon:arr:17}}</a>
+            </div>
+            <p class="small" id="trial">Gratis med öppen källkod. Inga kanalpaket ingår.</p>
+          </div>
+          <div class="gallery">
+            <button
+              type="button"
+              class="shot mainshot"
+              aria-label="Förstora bild. Kanallistan med det som spelas nu och kvällens program"
+            >
+              <img data-photo="live" alt="Kanallistan med det som spelas nu och kvällens program" />
+              <span>{{icon:zoom:17}}</span>
+            </button>
+            <div class="tabs" aria-label="Välj appvy" role="group">
+              <button
+                data-view="live"
+                aria-pressed="true"
+                data-description="Kanallistan med det som spelas nu och kvällens program"
+              >
+                {{icon:tv:17}}Live-tv
+              </button>
+              <button
+                data-view="guide"
+                aria-pressed="false"
+                data-description="Programtablån med tider och program för flera kanaler"
+              >
+                {{icon:grid:17}}Tablå
+              </button>
+              <button data-view="multi" aria-pressed="false" data-description="Fyra kanaler i samma fönster">
+                {{icon:multi:17}}Multiview
+              </button>
+              <button
+                data-view="movie"
+                aria-pressed="false"
+                data-description="Filmbibliotek med affischer och information om filmen"
+              >
+                {{icon:film:17}}Filmer
+              </button>
+              <button
+                data-view="music"
+                aria-pressed="false"
+                data-description="Musikspelaren med album, låtar och kö"
+              >
+                {{icon:music:17}}Musik
+              </button>
+            </div>
+          </div>
+        </section>
+        <div class="trust wrap">
+          <span>{{icon:shield:18}}Utan reklam</span>
+          <span>{{icon:code:18}}Öppen källkod</span>
+          <span>{{icon:globe:18}}27 språk</span>
+          <span>{{icon:lock:18}}Inget kontokrav</span>
+        </div>
+        <section id="hemserver" class="server pad">
+          <div class="wrap center">
+            <h2>
+              Datorn blir hemmets
+              <em>tv‑server.</em>
+            </h2>
+            <p class="intro">
+              Parkoppla med en kod och titta på fler skärmar. När ni går med i samma livekanal delar ni på en
+              anslutning.
+            </p>
+            <div class="stage">
+              <button
+                type="button"
+                class="shot"
+                aria-label="Förstora bild. TV på datorn i dopeIPTV:s turkosa tema"
+              >
+                <img data-photo="server" alt="TV på datorn i dopeIPTV:s turkosa tema" />
+                <span>{{icon:zoom:17}}</span>
+              </button>
+              <button
+                type="button"
+                class="shot phone"
+                aria-label="Förstora bild. Startsidan i dopeIPTV på iPhone"
+              >
+                <img data-photo="phone" alt="Startsidan i dopeIPTV på iPhone" />
+                <span>{{icon:zoom:17}}</span>
+              </button>
+            </div>
+            <div class="actions">
+              <a class="text" href="https://dopeiptv.org/server/">Så fungerar hemservern{{icon:diag:17}}</a>
+              <a class="plain" href="#apple">iPhone, iPad och Apple TV · Beta{{icon:arr:17}}</a>
+            </div>
+          </div>
+        </section>
+        <section class="music pad" id="musik">
+          <div class="wrap split reverse">
+            <div class="view">
+              <button
+                type="button"
+                class="shot"
+                aria-label="Förstora bild. Musikspelaren med albumet Northern Lights, låtlista och kö"
+              >
+                <img data-photo="music" alt="Musikspelaren med albumet Northern Lights, låtlista och kö" />
+                <span>{{icon:zoom:17}}</span>
+              </button>
+            </div>
+            <div class="copy">
+              <!-- prettier-ignore -->
+              <h2>Din musik.<br /><em>Din spelkö.</em></h2>
+              <p class="intro">
+                Lägg till din musikmapp, bläddra bland album och samla favoritlåtar i spellistor. Dra låtarna
+                i den ordning du vill höra dem.
+              </p>
+              <div class="actions">
+                <a class="text" href="#help/local-music">Så lägger du till musik{{icon:arr:17}}</a>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="features" class="pad wrap">
+          <div class="tiles">
+            <a href="#tv">
+              <img data-photo="multi" alt="" />
+              <div>
+                <h3>Live-tv och multiview{{icon:arr:18}}</h3>
+                <p>Pausa, spela in eller följ flera kanaler samtidigt.</p>
+              </div>
+            </a>
+            <a href="#film">
+              <img data-photo="movie" alt="" />
+              <div>
+                <h3>Film, serier och egna filer{{icon:arr:18}}</h3>
+                <p>Hitta nästa avsnitt och fortsätt där du slutade.</p>
+              </div>
+            </a>
+            <a href="#soffan">
+              <img data-photo="sofa" alt="" />
+              <div>
+                <h3>TV-läge och fjärrkontroll{{icon:arr:18}}</h3>
+                <p>Styr från soffan med mobilen eller en handkontroll.</p>
+              </div>
+            </a>
+          </div>
+          <div class="center">
+            <a class="allbtn" href="#alla">Se alla {{count}} funktioner{{icon:arr:17}}</a>
+          </div>
+        </section>
+        <section class="get" id="download">
+          <div class="wrap">
+            <div>
+              <h2>Ladda ner dopeIPTV</h2>
+              <p>Välj ditt system för att se installationsalternativen.</p>
+            </div>
+            <div class="oslinks">
+              <a class="os" href="#installera-macOS">{{icon:apple:21}}macOS</a>
+              <a class="os" href="#installera-Windows">{{icon:windows:21}}Windows</a>
+              <a class="os" href="#installera-Linux">{{icon:linux:21}}Linux</a>
+              <a class="os" href="#installera-Docker">{{icon:box:21}}Docker</a>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="sub" hidden>
+        <div class="wrap back"><a class="text" href="#features">← Till översikten</a></div>
+        <div data-section="tv" hidden>
+          <section id="funktioner" class="live pad">
+            <div class="wrap split">
+              <div class="copy">
+                <h2>Pausa live-tv.</h2>
+                <div class="selectors">
+                  <button
+                    class="select"
+                    aria-pressed="true"
+                    data-description="Programguide i ljust tema"
+                    data-view="guide"
+                  >
+                    {{icon:grid:21}}
+                    <span>
+                      <b>Tablå</b>
+                      <span>
+                        Se vad som börjar snart, sök i guiden och lägg till en påminnelse. Har din tjänst ett
+                        arkiv kan du även se äldre program.
+                      </span>
+                    </span>
+                    {{icon:arr:17}}
+                  </button>
+                  <button
+                    class="select"
+                    aria-pressed="false"
+                    data-description="Spelaren med direktsändning"
+                    data-view="rec"
+                  >
+                    {{icon:rec:21}}
+                    <span>
+                      <b>Inspelning</b>
+                      <span>
+                        Spara det du tittar på eller schemalägg en hel serie. Uppspelning och inspelning av
+                        samma livekanal kan dela anslutning.
+                      </span>
+                    </span>
+                    {{icon:arr:17}}
+                  </button>
+                  <button
+                    class="select"
+                    aria-pressed="false"
+                    data-description="Fyra kanaler i multiview"
+                    data-view="multi"
+                  >
+                    {{icon:multi:21}}
+                    <span>
+                      <b>Multiview</b>
+                      <span>
+                        Följ upp till nio kanaler i samma fönster och klicka på den du vill höra. Antalet
+                        samtidiga strömmar beror på din källa.
+                      </span>
+                    </span>
+                    {{icon:arr:17}}
+                  </button>
+                  <button
+                    class="select"
+                    aria-pressed="false"
+                    data-description="Spolning i en direktsändning"
+                    data-view="pause"
+                  >
+                    {{icon:clock:21}}
+                    <span>
+                      <b>Timeshift</b>
+                      <span>
+                        Pausa och spola tillbaka i det som datorn hunnit buffra, upp till sex timmar. Det
+                        fungerar även på kanaler utan programarkiv.
+                      </span>
+                    </span>
+                    {{icon:arr:17}}
+                  </button>
+                </div>
+                <a href="#alla" class="text allfeatures">Alla {{count}} funktioner →</a>
+              </div>
+              <div class="view">
+                <button type="button" class="shot" aria-label="Förstora bild. Programguide i ljust tema">
+                  <img data-photo="guide" alt="Programguide i ljust tema" />
+                  <span>{{icon:zoom:17}}</span>
+                </button>
+                <p id="livecap" aria-live="polite">
+                  Se vad som börjar snart, sök i guiden och lägg till en påminnelse. Har din tjänst ett arkiv
+                  kan du även se äldre program.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div data-section="film" hidden>
+          <section class="film pad">
+            <div class="wrap split">
+              <div class="copy">
+                <h2>
+                  Filmer, serier och
+                  <em>egna filer.</em>
+                </h2>
+                <p class="intro">
+                  Sök i flera källor samtidigt och fortsätt där du slutade. Dela mappar från datorn eller
+                  nätverket via hemservern utan att ta en IPTV-anslutning.
+                </p>
+                <div class="actions">
+                  <a class="text" href="#help/local-add">Lägg till egna filer{{icon:arr:17}}</a>
+                </div>
+              </div>
+              <div class="view">
+                <button
+                  type="button"
+                  class="shot"
+                  aria-label="Förstora bild. Filmbibliotek med affischer och skådespelare"
+                >
+                  <img data-photo="movie" alt="Filmbibliotek med affischer och skådespelare" />
+                  <span>{{icon:zoom:17}}</span>
+                </button>
+                <div class="tabs">
+                  <button data-view="movie" data-description="Filmer från din tjänst" aria-pressed="true">
+                    Filmer och serier
+                  </button>
+                  <button data-view="library" data-description="Egna videor" aria-pressed="false">
+                    Egna filer
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div data-section="soffan" hidden>
+          <section class="sofa pad">
+            <div class="wrap split">
+              <div class="copy">
+                <h2>TV-läge &amp; mobilen som fjärr.</h2>
+                <p class="intro">
+                  Byt till TV-läge för större bilder och text. Navigera med fjärrkontroll eller handkontroll,
+                  eller öppna fjärrkontrollen i mobilens webbläsare.
+                </p>
+                <div class="actions">
+                  <a class="text" href="#help/more-cast">Casta till tv:n{{icon:arr:17}}</a>
+                </div>
+              </div>
+              <div class="view">
+                <button
+                  type="button"
+                  class="shot"
+                  aria-label="Förstora bild. TV-läget med mobilens fjärrkontroll"
+                >
+                  <img data-photo="sofa" alt="TV-läget med mobilens fjärrkontroll" />
+                  <span>{{icon:zoom:17}}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div data-section="apple" hidden>
+          <section class="apple pad" id="apple">
+            <div class="wrap split reverse">
+              <div class="view">
+                <button
+                  type="button"
+                  class="shot device"
+                  aria-label="Förstora bild. dopeIPTV på iPad i mörkt läge"
+                >
+                  <img data-photo="tablet" alt="dopeIPTV på iPad i mörkt läge" />
+                  <span>{{icon:zoom:17}}</span>
+                </button>
+                <div class="tabs" role="group" aria-label="Välj Apple-enhet">
+                  <button data-view="tablet" data-description="dopeIPTV på iPad" aria-pressed="true">
+                    iPad
+                  </button>
+                  <button data-view="phone" data-description="dopeIPTV på iPhone" aria-pressed="false">
+                    iPhone
+                  </button>
+                  <button data-view="appletv" data-description="dopeIPTV på Apple TV" aria-pressed="false">
+                    Apple TV
+                  </button>
+                </div>
+              </div>
+              <div class="copy">
+                <h2>dopeIPTV för iPhone, iPad och Apple TV.</h2>
+                <p class="intro">
+                  Lägg till din egen tv-tjänst direkt eller parkoppla med datorn hemma. I betan kan du också
+                  prova musik från hemservern på iPhone och iPad.
+                </p>
+                <a class="primary" href="https://dopeiptv.org/apple/">Läs om betan{{icon:diag:17}}</a>
+                <p class="small">Anmäl dig till väntelistan för TestFlight.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div data-section="alla" hidden>
+          <section class="more pad" id="alla">
+            <div class="wrap">
+              <div class="center">
+                <h2>Allt dopeIPTV kan</h2>
+                <p class="intro">Sök bland {{count}} funktioner eller öppna en kategori.</p>
+              </div>
+              <div class="finder">
+                {{icon:search:21}}
+                <input
+                  id="query"
+                  type="search"
+                  aria-label="Sök funktioner"
+                  placeholder="Sök efter M3U, radio, undertexter …"
+                />
+                <span id="results" role="status">{{count}}</span>
+              </div>
+              <div class="catalog">{{catalog}}</div>
+              <p class="empty" hidden>Inga träffar. Prova ett annat sökord.</p>
+              <div id="matches" hidden></div>
+              <button id="morehits" class="text" hidden>Visa fler funktioner ↓</button>
+              <div class="partners">
+                <strong>Fungerar med</strong>
+                <span>Xtream Codes</span>
+                <span>M3U</span>
+                <span>Stalker</span>
+                <span>Enigma2</span>
+                <span>Tvheadend</span>
+                <span>HDHomeRun</span>
+                <span>SAT&gt;IP</span>
+                <span>Plex</span>
+                <span>Jellyfin</span>
+                <span>Emby</span>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div data-section="installera" hidden>
+          <section class="dl pad" id="installera">
+            <div class="wrap center">
+              <h2>Ladda ner den senaste versionen.</h2>
+              <p class="intro">Hämta dopeIPTV gratis och prova demon i startguiden.</p>
+              <div class="platforms">
+                <a data-platform="macOS" href="https://dopeiptv.org/#download">
+                  {{icon:apple:30}}
+                  <h3>macOS</h3>
+                  <span>Apple Silicon och Intel</span>
+                  <p>macOS 14 eller senare. Öppna .dmg-filen och dra appen till Program.</p>
+                  <strong>Visa nedladdningar{{icon:diag:16}}</strong>
+                </a>
+                <a data-platform="Windows" href="https://dopeiptv.org/#download">
+                  {{icon:windows:30}}
+                  <h3>Windows</h3>
+                  <span>x64 och ARM64</span>
+                  <p>Välj installationsprogram eller portabel ZIP. Windows-versionen är inte kodsignerad.</p>
+                  <strong>Visa nedladdningar{{icon:diag:16}}</strong>
+                </a>
+                <a data-platform="Linux" href="https://dopeiptv.org/#download">
+                  {{icon:linux:30}}
+                  <h3>Linux</h3>
+                  <span>x86_64 och ARM64</span>
+                  <p>Välj AppImage, .deb för Debian och Ubuntu eller Flatpak.</p>
+                  <strong>Visa nedladdningar{{icon:diag:16}}</strong>
+                </a>
+                <a
+                  data-platform="Docker"
+                  href="https://github.com/slimture/dopeIPTV/blob/main/docs/DOCKER.md"
+                >
+                  {{icon:box:30}}
+                  <h3>Docker</h3>
+                  <span>Hemserver utan fönster</span>
+                  <p>För en server eller NAS utan skrivbord. Läs installationsguiden för Docker.</p>
+                  <strong>Öppna guiden{{icon:diag:16}}</strong>
+                </a>
+              </div>
+              <p class="alt">
+                Föredrar du GitHub?
+                <a class="text" href="https://github.com/slimture/dopeIPTV/releases/latest">
+                  Se senaste utgåvan{{icon:diag:17}}
+                </a>
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+      <section class="give" id="dricks">
+        <div class="wrap">
+          <div>
+            <h2>Gillar du dopeIPTV?</h2>
+            <p>Vill du stötta utvecklingen kan du ge en frivillig engångssumma.</p>
+          </div>
+          <a class="gift" href="https://dopeiptv.org/support/">{{icon:heart:18}}Ge dricks</a>
+        </div>
+      </section>
+      <footer>
+        <div class="wrap">
+          <div>
+            <a class="logo" href="#top">
+              <img src="{{logo}}" width="31" height="31" alt="" />
+              dopeIPTV
+            </a>
+            <p>
+              En gratis IPTV-spelare och hemserver med öppen källkod. Du väljer själv varifrån innehållet
+              kommer.
+            </p>
+          </div>
+          <div>
+            <b>Appen</b>
+            <a href="#download">Ladda ner</a>
+            <a href="#alla">Alla funktioner</a>
+            <a href="#hemserver">Hemserver</a>
+            <a href="#apple">Apple-beta</a>
+          </div>
+          <div>
+            <b>Hjälp</b>
+            <a href="#help/start-demo">Kom igång</a>
+            <a href="#help">Hjälpcenter</a>
+            <a href="https://dopeiptv.org/support/">Ge dricks</a>
+            <a href="https://dopeiptv.org/transparency/">Granska oss</a>
+            <a href="https://dopeiptv.org/payments/">Betalvillkor</a>
+          </div>
+          <div>
+            <b>Projektet</b>
+            <a href="https://github.com/slimture/dopeIPTV">GitHub</a>
+            <a href="https://github.com/slimture/dopeIPTV/blob/main/CONTRIBUTING.md">Bidra</a>
+            <a href="https://github.com/slimture/dopeIPTV/blob/main/LICENSE">Licens</a>
+            <a href="https://dopeiptv.org/about/">Om oss</a>
+            <a href="https://dopeiptv.org/privacy/">Integritet</a>
+            <a href="https://dopeiptv.org/terms/">Villkor</a>
+          </div>
+        </div>
+        <div class="wrap bottom">
+          dopeIPTV
+          <span>GPL-3.0-or-later</span>
+          <a class="plain" href="#top">Till toppen{{icon:up:17}}</a>
+        </div>
+      </footer>
+    </main>
+    <dialog aria-label="Förstorad skärmbild" id="zoom">
+      <button aria-label="Stäng bilden">{{icon:x:24}}</button>
+      <img alt="" />
+    </dialog>
+    <!-- prettier-ignore -->
+    <script>{{script}}</script>
+  </body>
+</html>

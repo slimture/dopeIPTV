@@ -1,0 +1,15 @@
+{
+  "live": "../../public/screenshots/sv/hero-1.webp",
+  "guide": "screenshots/epg-grid.png",
+  "multi": "../../public/screenshots/sv/feat-mv.webp",
+  "movie": "screenshots/movies.png",
+  "server": "../../public/screenshots/sv/hero-3.webp",
+  "music": "../../public/screenshots/sv/feat-music.webp",
+  "sofa": "screenshots/tv-mode.png",
+  "phone": "../../public/apple/shots/iphone-home-dark.webp",
+  "tablet": "../../public/apple/shots/ipad-home-dark.webp",
+  "appletv": "../../public/apple/shots/appletv-guide-dark.webp",
+  "rec": "screenshots/player.png",
+  "library": "../../public/screenshots/sv/feat-lf.webp",
+  "pause": "../../public/screenshots/sv/feat-c2.webp"
+}
