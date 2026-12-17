@@ -1402,7 +1402,7 @@ body.searching .help-sec { margin-bottom: 26px; }
    contents are (a row of pills on a phone, as the explorer's tabs), and the
    features as quiet tiles: a title and a line, a link to the help where it
    explains more. features.js filters by group and by the box. */
-.fl-top .fl-lead { margin: -10px 0 24px; max-width: 60ch; color: var(--muted); font-size: 1.1rem; }
+.fl-top .fl-lead { margin: -10px auto 24px; max-width: 60ch; color: var(--muted); font-size: 1.1rem; }
 section.fl-main { padding: 0 0 80px; }
 .fl-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px;
   align-items: start; padding-top: 34px; }
