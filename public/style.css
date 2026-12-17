@@ -1283,6 +1283,8 @@ body.searching .help-sec-more { display: none; }
 /* A picture of the settings page an answer is about (render.jq). */
 .help-shot { display: block; width: 100%; max-width: 640px; height: auto; margin: 14px 0 0;
   border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.help-shot-link { display: block; max-width: 640px; border-radius: 6px; }
+.help-shot-link:hover .help-shot { border-color: var(--faint); }
 /* An answer's neighbours, at its foot. */
 .help-a .help-rel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin: 16px 0 0;
   padding-top: 12px; border-top: 1px solid var(--line); }

@@ -49,13 +49,21 @@ def _key(i):
     return "help_" + i.replace("-", "_", 1)
 
 
-def _page(release, lang):
+def _shots():
+    """The app's pictures the site has, as sync-releases.sh lists them."""
+    pub = os.path.join(ROOT, "public", "screenshots")
+    return sorted(f"{lang}/{name[:-5]}" for lang in os.listdir(pub)
+                  if os.path.isdir(os.path.join(pub, lang))
+                  for name in os.listdir(os.path.join(pub, lang)) if name.endswith(".webp"))
+
+
+def _page(release, lang, shots=()):
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", "help", "--arg", "lang", lang, "--arg", "year", "2026",
             "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
             "--arg", "tip_url", "", "--arg", "tip_hint", "",
             "--argjson", "avail", json.dumps(front_server._codes()), "--argjson", "asset_urls", "{}",
-            "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
+            "--argjson", "screenshots", json.dumps(list(shots)), "--argjson", "help_mtime", "0",
             "--slurpfile", "site", _f("i18n.json"), "--slurpfile", "helpfile", _f("help.json"),
             "--slurpfile", "featfile", _f("features.json"), "--slurpfile", "fmt", _f("formats.json"),
             "--slurpfile", "legal", _f("legal.json"), "--slurpfile", "en", _f("lang", "en.json"),
@@ -164,3 +172,43 @@ def test_one_hit_is_said_in_the_singular():
     assert "dataset.hit" in js
     with open(_f("templates", "help.html"), encoding="utf-8") as fh:
         assert 'data-hit="{{h:help_hit}}"' in fh.read()
+
+
+def test_the_pictures_belong_to_answers_and_exist():
+    pictures = _help()["pictures"]
+    ids = set(_ids())
+    with open(_f("i18n.json"), encoding="utf-8") as fh:
+        settings_shots = set(json.load(fh)["help_shots"])
+    shots = set(_shots())
+    for i, key in pictures.items():
+        assert i in ids, i
+        # One picture an answer: a settings page's or the app's own.
+        assert i not in settings_shots, i
+        for code in front_server._codes():
+            assert f"{code}/feat-{key}" in shots and f"{code}/feat-{key}-960" in shots, (code, key)
+
+
+@pytest.mark.parametrize("lang", ["en", "sv", "ar"])
+def test_an_answer_shows_its_picture_a_tap_from_full_size(release, lang):
+    page = _page(release, lang, _shots())
+    for i, key in _help()["pictures"].items():
+        item = re.search(r'<details class="help-item" id="%s">(.*?)</details>' % re.escape(i), page, re.S)
+        assert item, i
+        body = item.group(1)
+        full = f"/screenshots/{lang}/feat-{key}.webp?v=x"
+        assert f'<a class="help-shot-link" href="{full}"><img src="{full}"' in body, i
+        assert f'srcset="/screenshots/{lang}/feat-{key}-960.webp?v=x 960w' in body, i
+        assert 'loading="lazy"' in body and 'class="help-shot"' in body, i
+        # Under the answer, before its neighbours.
+        assert body.find("help-short") < body.index("help-shot-link"), i
+        rel = body.find('class="help-rel"')
+        assert rel == -1 or rel > body.index("help-shot-link"), i
+
+
+@pytest.mark.parametrize("lang", ["de", "ar"])
+def test_a_quick_answer_is_never_another_languages(release, lang):
+    """A language whose answers are not written anew yet shows none: never
+    the English quick answer over an answer in its own language."""
+    page = _page(release, lang)
+    own = [i for i in _ids() if _words(lang).get(_key(i) + "_s")]
+    assert page.count('class="help-short"') == len(own)

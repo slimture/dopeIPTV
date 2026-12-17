@@ -128,5 +128,12 @@
     "fix-stream": ["nerd-conntest", "fix-limit", "fix-expired"],
     "fix-limit": ["more-mvcost", "fix-stream"],
     "set-hide": ["places-favs", "nerd-chno"]
+  },
+  "pictures": {
+    "watch-rewind": "c2", "watch-info": "c6", "watch-tvmode": "tv", "watch-phone": "tv",
+    "watch-mine": "mine", "watch-search": "c5", "watch-palette": "keys",
+    "more-mv": "mv", "more-subs": "subs", "more-cast": "cast",
+    "tv-guide": "c3", "tv-ts": "c1", "tv-rec": "c4",
+    "local-views": "lf", "local-music": "music"
   }
 }

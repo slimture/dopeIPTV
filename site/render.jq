@@ -899,7 +899,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                    # The quick answer first (help_<id>_s): a sentence or two
                    # that answers at once, the steps and the details under it.
                    + "              <div class=\"help-a\">"
-                   + (t(hkey($id) + "_s") as $s | if $s != hkey($id) + "_s" then
+                   # The reader's own language's alone - never English's over
+                   # an answer in another language.
+                   + ($T[hkey($id) + "_s"] as $s | if ($s // "") != "" then
                         "<div class=\"help-short\"><span class=\"help-short-l\">\(t("help_short_label") | h)</span><p>\($s)</p></div>"
                       else "" end)
                    + "\(t(hkey($id) + "_a") | gsub("%LANGS%"; langlist) | gsub("%SUPPORT%"; "/support/"))"
@@ -912,6 +914,19 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                         + " width=\"\($S.help_shot_size[0])\" height=\"\($S.help_shot_size[1])\""
                         + " loading=\"lazy\" decoding=\"async\" alt=\"\($q | h)\">"
                       else "" end)
+                   # What the answer shows on screen, as the front page's
+                   # pictures of the app show it (help.json "pictures").
+                   # The whole window is small on a phone: a tap opens it
+                   # at its full size.
+                   + (($HELP.pictures // {})[$id] as $pic
+                      | if $pic == null then "" else
+                          pic_lang("feat-\($pic)") as $pl
+                          | pic_img("feat-\($pic)"; 960; 1600; 1000; $q; "(max-width: 700px) 94vw, 640px";
+                                    " class=\"help-shot\" loading=\"lazy\" decoding=\"async\"") as $img
+                          | if $img == "" then "" else
+                              "<a class=\"help-shot-link\" href=\"\(pic_src($pl; "feat-\($pic)"; ($R.version // "0.7.0" | tostring)) | h)\">\($img)</a>"
+                            end
+                        end)
                    + ([($REL[$id] // [])[] | select(hq(.) != null)
                        | "<a href=\"#\(. | h)\">\(hq(.) | h)</a>"] as $rel
                       | if ($rel | length) > 0 then
