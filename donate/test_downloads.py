@@ -140,6 +140,16 @@ def test_the_systems_band_leads_to_each_card_and_no_count_shows(release):
     assert js.index("if (phone) { phonePage(); return; }") < js.index('sec.classList.add("dl-tabbed")')
 
 
+def test_both_macs_need_the_macos_the_app_is_built_for(release):
+    # release.yml builds both Mac files for macOS 14 (tests/test_macos_floor.py
+    # in the app); the site once said 15 for Apple Silicon and put people off
+    mac = _cards(_index(release, "en"))["macos"]
+    assert mac.count("macOS 14+") == 2 and "macOS 15" not in mac
+    for f in glob.glob(os.path.join(SITE, "lang", "*.json")):
+        text = open(f, encoding="utf-8").read()
+        assert not re.search(r"macOS\s*(15|۱۵|١٥)", text), f
+
+
 def test_sizes_are_written_as_the_reader_writes_numbers(release):
     en = _cards(_index(release, "en"))["linux"]
     sv = _cards(_index(release, "sv"))["linux"]

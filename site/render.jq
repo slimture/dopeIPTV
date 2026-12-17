@@ -419,7 +419,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if $arm then "ARM64" else "x64" end) as $code
     | if $n | endswith(".dmg") then
         {os: "macOS", icon: "🍎", title: t("dl_t_dmg"), fmt: t("dl_f_dmg"), arch: $mac, rank: (if $arm then 10 else 12 end), rec: $arm,
-         short: ".dmg", cpu: (if $arm then "Apple Silicon" else "Intel" end), req: (if $arm then "macOS 15+" else "macOS 14+" end)}
+         short: ".dmg", cpu: (if $arm then "Apple Silicon" else "Intel" end), req: "macOS 14+"}
       elif $n | endswith(".pkg") then
         {os: "macOS", icon: "🍎", title: t("dl_t_pkg"), fmt: t("dl_f_pkg"), arch: $mac, rank: (if $arm then 20 else 22 end), rec: false,
          short: ".pkg", cpu: (if $arm then "Apple Silicon" else "Intel" end)}
