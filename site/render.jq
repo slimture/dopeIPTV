@@ -302,13 +302,21 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif ($L.paths[$current] // null) != null then $L.paths[$current]
        elif ($L.pages | index($current)) != null then "/\($current)/"
        else "/" end) as $self
-    # The Apple app's pages mark its row in the menu, whichever of them.
-    | (if ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) then "apple" else $current end) as $current
-    | [[$base + "#features", t("nav_features"), "features"],
-       [$base + "#download", t("nav_download"), ""],
-       ["/server/", t("chip_server"), "server"],
-       ["/apple/", "iPhone & Apple TV", "apple"],
-       ["/help/", t("nav_help"), "help"]] as $links
+    # The Apple app's pages have a menu of their own: the app, its help and
+    # its privacy policy - nothing of the computer app's (its features, the
+    # home server, its download); the logo leads back to the front page.
+    | ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) as $apple
+    | (if $current == "apple-source" then "apple" else $current end) as $current
+    | (if $apple then
+         [["/apple/", "iPhone & Apple TV", "apple"],
+          ["/apple/support/", t("nav_help"), "apple-support"],
+          ["/apple/privacy/", t("foot_privacy"), "apple-privacy"]]
+       else
+         [[$base + "#features", t("nav_features"), "features"],
+          [$base + "#download", t("nav_download"), ""],
+          ["/server/", t("chip_server"), "server"],
+          ["/apple/", "iPhone & Apple TV", "apple"],
+          ["/help/", t("nav_help"), "help"]] end) as $links
     # No GitHub here: a word most visitors do not know, in the one row every
     # one of them reads. The footer has it for whoever looks for the source.
     | def cur($key): $key != "" and $key == $current;
@@ -317,7 +325,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # with the language and the blue Download button - one group, the logo
     # alone on the other side. Text only in the bar; the menu's rows carry
     # icons, a list read downwards.
-    ([$links[] | select(.[2] | IN("features", "server", "apple", "help")) | . as [$href, $label, $key]
+    ([$links[] | select(.[2] | IN("features", "server", "apple", "help", "apple-support", "apple-privacy")) | . as [$href, $label, $key]
       | "      <a class=\"navlink\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>\($label | h)</a>\n"]
      | add) as $navlinks
     # The menu's rows: an icon in a tinted square and the words (no chevron:
@@ -333,17 +341,23 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      help: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/>",
      heart: "<path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/>",
      server: "<path d=\"M3.5 10.5 12 4l8.5 6.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z\"/><rect x=\"8\" y=\"11\" width=\"8\" height=\"5.5\" rx=\"1.2\"/><path d=\"M10.5 19h3\"/>",
+     privacy: "<path d=\"M12 3.2 19.5 6v5.6c0 4.4-3.1 8.1-7.5 9.2-4.4-1.1-7.5-4.8-7.5-9.2V6z\"/>",
      apple: apple_icon("devices")} as $ICON
     | def mcur($key): if cur($key) then " is-current" else "" end;
     def macur($key): if cur($key) then " aria-current=\"page\"" else "" end;
-    (mrow(mcur("features"); $base + "#features"; t("nav_features"); $ICON.features; macur("features"))
+    (if $apple then
+       mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
+       + mrow(mcur("apple-support"); "/apple/support/"; t("nav_help"); $ICON.help; macur("apple-support"))
+       + mrow(mcur("apple-privacy"); "/apple/privacy/"; t("foot_privacy"); $ICON.privacy; macur("apple-privacy"))
+     else
+     mrow(mcur("features"); $base + "#features"; t("nav_features"); $ICON.features; macur("features"))
      + mrow(" menu-desk"; $base + "#download"; t("nav_download"); $ICON.download; "")
      + mrow(" menu-phone"; "/#download"; t("menu_send_link"); $ICON.send;
             " data-send-link data-copied=\"\(t("dl_phone_copied") | h)\"")
      + mrow(mcur("server"); "/server/"; t("chip_server"); $ICON.server; macur("server"))
      + mrow(mcur("help"); "/help/"; t("nav_help"); $ICON.help; macur("help"))
      # The Apple app's page, as long as the app is apart from this one.
-     + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))) as $menuitems
+     + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple")) end) as $menuitems
     # Support: a quiet link beside the others, to the support page.
     | "      <a class=\"navlink navsupport\" href=\"/support/\"\(if $current == "support" then " aria-current=\"page\"" else "" end)><svg class=\"heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_nav") | h)</a>\n" as $navsupport
     | mrow(" navsupport" + mcur("support"); "/support/"; t("support_nav"); $ICON.heart; macur("support")) as $menusupport
@@ -370,6 +384,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        | expand({brand_href: (if $home then "#top" else "/" end), nav_base: $base};
                 {navlinks: ($navlinks + (if $ASKS then $navsupport + $navheart else "" end)),
                  langpick: $langpick,
+                 # The computer app's download, on every page but the Apple app's.
+                 navbtn: (if $apple then "" else
+                   "      <a class=\"btn primary\" href=\"\($base | h)#download\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14\"/></svg>\(t("nav_download_btn") | h)</a>\n" end),
                  menuitems: ($menuitems + (if $ASKS then $menusupport else "" end) + $menufoot)}))
       + tip_i18n + feedback_i18n;
   # Every page's footer, one for all: dopeIPTV and what it is, the links in

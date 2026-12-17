@@ -292,8 +292,12 @@ def test_its_support_page(release, tmp_path):
     page = _render(release, "apple-support", tmp=str(tmp_path))
     assert f"<h1>{en['aps_h']}</h1>" in page
     assert '<link rel="canonical" href="https://dopeiptv.org/apple/support/">' in page
-    # The menu marks the Apple app's row; the language picker stays on this page.
-    assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+    # The Apple pages' own menu: the app, its help - this page, marked - and
+    # its privacy policy, nothing of the computer app's; the language picker
+    # stays on this page.
+    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/support/"[^>]*>', page).group(0)
+    bar = page[page.index('<nav class="links">'):page.index('</nav>')]
+    assert 'href="/server/"' not in bar and '#features"' not in bar and '#download"' not in bar
     assert 'href="/apple/support/?lang=sv"' in page
     # Three steps, the app's own words in bold, the questions folded.
     assert page.count('<span class="aps-n" aria-hidden="true">') == 3
@@ -310,7 +314,8 @@ def test_its_support_page(release, tmp_path):
 def test_its_privacy_policy_keeps_its_own_address_in_the_language_picker(release, tmp_path):
     page = _render_legal(release, tmp_path)
     assert 'href="/apple/privacy/?lang=sv"' in page
-    assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+    # The Apple pages' own menu, this page marked in it.
+    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/privacy/"[^>]*>', page).group(0)
 
 
 def _render_legal(release, tmp_path, tips=""):
