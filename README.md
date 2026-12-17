@@ -172,6 +172,16 @@ git), and `sync-releases.sh` renders it into "What people say"
 (`IPTV_REVIEWS` if it is elsewhere). nginx passes `/reviews/send` to the
 service as it passes `/feedback/report`.
 
+A review carries a little work, so a robot pays for each one it would
+send: `work`, a number whose SHA-256 with the review's stars, words and
+name (`reviews.work_digest`) begins with `WORK_BITS` (18) zero bits -
+about a quarter of a million tries, under a second for the app
+(`core/review.py`) and the page (`reviewWork` in `public/nav.js`). The
+service checks it before anything is counted and refuses a missing,
+wrong or already used one (400 `work`); the used ones are kept in
+memory alone, at most `SPENT_MOST`. Deploy the service and `nav.js`
+together: an older page sends no work.
+
 On the server the service runs as a user of its own that may not write
 the site's folder, so the file is in a folder of the service's own that
 everyone may read - `REVIEWS_JSON=/var/db/iptv-reviews/reviews.json` in

@@ -18,6 +18,16 @@ word on each in reviews-state.json - "waiting" (every review's at first),
 "shown" or "hidden". Deleted: the line goes, the file rewritten whole and
 swapped in, as feedback's are. A review is kept until it is deleted.
 
+A review carries a little work, so a robot pays for every one it would
+send (work_digest): "work", a number that, with what the review says,
+makes SHA-256("r1:" + the first 40 hex digits of SHA-256(stars "\\n" words
+"\\n" name) + ":" + the number) begin with WORK_BITS zero bits - about a
+quarter of a million tries, a moment for the app (core/review.py work) and
+the front page (public/nav.js reviewWork). One without it, or one taken
+before (the digests of those taken since the service started, in memory,
+at most SPENT_MOST), is refused (400 "work") before anything is counted.
+The app and the page change with this rule, together.
+
 Not a way to fill the disk: a network's reviews past NET_DAY_MOST a day,
 everyone's past DAY_MOST, are refused (429 "busy"), and so is everything
 once the file reaches MAX_FILE; the same words twice within a day are kept
@@ -58,6 +68,13 @@ MAX_FILE = 8 << 20
 #: How many shown reviews the site's file holds.
 SHOWN_MOST = 60
 STATES = ("waiting", "shown", "hidden")
+#: The work a review carries: its hash begins with this many zero bits
+#: (the app's core/review.py WORK_BITS and public/nav.js say the same).
+WORK_BITS = 18
+#: The digests of the reviews taken, remembered so one is never taken twice.
+SPENT_MOST = 20000
+_SPENT: dict[str, None] = {}
+_SURROGATE = re.compile("[\ud800-\udfff]")
 SYSTEMS = ("Linux", "Windows", "macOS", "Web")
 SOURCES = ("app", "site")
 BUILDS = feedback.BUILDS
@@ -73,13 +90,47 @@ _CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u20
 _LOCK = threading.Lock()
 
 
+def work_digest(body: dict) -> str | None:
+    """The review's work checked: the hex digest it makes, or None when it
+    carries none or not enough. What it says as it came, before anything is
+    cleaned - a lone surrogate as U+FFFD, as a browser's encoder makes it."""
+    n, stars = body.get("work"), body.get("stars")
+    if type(n) is not int or not 0 <= n < 1 << 32 or type(stars) is not int:
+        return None
+    text, name = body.get("text") or "", body.get("name") or ""
+    if not isinstance(text, str) or not isinstance(name, str):
+        return None
+    said = _SURROGATE.sub("\ufffd", f"{stars}\n{text}\n{name}").encode("utf-8")
+    digest = hashlib.sha256(b"r1:" + hashlib.sha256(said).hexdigest()[:40].encode("ascii") + b":"
+                            + str(n).encode("ascii")).digest()
+    if int.from_bytes(digest[:4], "big") >> (32 - WORK_BITS):
+        return None
+    return digest.hex()
+
+
+def work_fresh(digest: str) -> bool:
+    """Whether a review with this work was never taken (since the start)."""
+    with _LOCK:
+        return digest not in _SPENT
+
+
+def work_spent(digest: str) -> None:
+    """A review with this work taken: never again."""
+    with _LOCK:
+        _SPENT[digest] = None
+        while len(_SPENT) > SPENT_MOST:
+            del _SPENT[next(iter(_SPENT))]
+
+
 def _paths(stats_dir: str) -> tuple[str, str]:
     return os.path.join(stats_dir, "reviews.jsonl"), os.path.join(stats_dir, "reviews-state.json")
 
 
 def _clean_text(text: str) -> str:
     """The words as they are kept: no control characters, no run of blank
-    lines, scrubbed as a report is, at most TEXT_MAX."""
+    lines, scrubbed as a report is, at most TEXT_MAX; a lone surrogate (no
+    character UTF-8 can keep) as U+FFFD."""
+    text = _SURROGATE.sub("\ufffd", text)
     out = _CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " "))
     out = re.sub(r"[ \u00a0]+\n", "\n", out)
     out = re.sub(r"\n{3,}", "\n\n", out).strip()
@@ -90,7 +141,7 @@ def _clean_text(text: str) -> str:
 def _clean_name(name: str) -> str:
     """A name as it is kept: one line, at most NAME_MAX, plain words - one
     the scrub would change (an address, an e-mail) is no name."""
-    out = " ".join(_CONTROL.sub("", name).split())[:NAME_MAX].strip()
+    out = " ".join(_CONTROL.sub("", _SURROGATE.sub("\ufffd", name)).split())[:NAME_MAX].strip()
     return out if out and feedback.scrub(out) == out else ""
 
 

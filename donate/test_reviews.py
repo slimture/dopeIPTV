@@ -11,11 +11,13 @@ part."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.client
 import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -263,11 +265,25 @@ def _service():
     return srv, stats, pub, donate
 
 
+def _with_work(body: dict) -> dict:
+    """*body* with the work the app and the page find for it (core/review.py
+    work, public/nav.js reviewWork), found here as they find it."""
+    said = f"{body['stars']}\n{body.get('text') or ''}\n{body.get('name') or ''}".encode("utf-8")
+    prefix = b"r1:" + hashlib.sha256(said).hexdigest()[:40].encode() + b":"
+    n = secrets.randbelow(1 << 31)
+    while int.from_bytes(hashlib.sha256(prefix + str(n).encode()).digest()[:4], "big") >> (32 - reviews.WORK_BITS):
+        n += 1
+    return dict(body, work=n)
+
+
 def _call(srv, method, path, build=None, body=None, headers=None, ip=IP):
     conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
     h = {"X-Real-IP": ip}
     if build is not None:
         h[official.HEADER] = build
+    if path == "/reviews/send" and isinstance(body, dict) and "work" not in body \
+            and type(body.get("stars")) is int:
+        body = _with_work(body)
     if isinstance(body, dict):
         body = json.dumps(body).encode()
         h["Content-Type"] = "application/json"
@@ -300,6 +316,61 @@ def service():
         srv.shutdown()
         srv.server_close()
 
+
+
+def test_a_review_without_its_work_or_with_it_spent_is_refused(service):
+    # A robot pays for every review it would send: no work, too little, or
+    # work for other words is refused before anything is counted, and work
+    # once taken is never taken again.
+    srv, stats, _pub, _donate = service
+    body = _with_work(_review(text="Work done here"))
+    # (each from an address of its own: an address's requests are counted
+    # before anything is read, robots' too)
+    for i, bad in enumerate((None, True, 1.5, -1, 1 << 32, "7")):
+        assert _call(srv, "POST", "/reviews/send", "official", dict(body, work=bad), ip=f"192.0.2.{60 + i}") \
+            == (400, {"error": "work"})
+    for extra in range(20):
+        other = dict(body, text=f"Other words {extra}")
+        if reviews.work_digest(other) is None:
+            break
+    assert _call(srv, "POST", "/reviews/send", "official", other, ip="192.0.2.70") == (400, {"error": "work"})
+    assert not os.path.exists(os.path.join(stats, "reviews.jsonl"))
+    assert _call(srv, "POST", "/reviews/send", "official", body) == (200, {"ok": True})
+    assert _call(srv, "POST", "/reviews/send", "official", body, ip=FAR) == (400, {"error": "work"})
+    assert len(_kept(stats)) == 1
+    # A lone surrogate is worked out as a browser's encoder makes it.
+    odd = dict(_with_work(_review(text="ok \ufffd")), text="ok \ud800")
+    assert _call(srv, "POST", "/reviews/send", "official", odd, ip="192.0.2.44") == (200, {"ok": True})
+
+
+def test_the_page_finds_the_work_the_service_takes():
+    # public/nav.js reviewWork, run as it is, against reviews.work_digest:
+    # one rule on both sides (the app's core/review.py work is held to it
+    # in the app's tests/test_review_send.py).
+    nav = _read(os.path.join(HERE, "..", "public", "nav.js"))
+    assert re.search(r"var WORK_BITS = (\d+),", nav).group(1) == str(reviews.WORK_BITS) == "18"
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here to run the page's script")
+    harness = (
+        "const fs = require('fs');"
+        "const src = fs.readFileSync(process.argv[1], 'utf8');"
+        "const m = src.match(/var reviewWork = \\(function \\(\\) \\{[\\s\\S]*?\\n\\}\\)\\(\\);\\n/);"
+        "const reviewWork = new Function(m[0] + 'return reviewWork;')();"
+        "(async () => { const out = []; for (const c of JSON.parse(process.argv[2])) {"
+        " out.push(Object.assign({}, c, { work: await reviewWork(c.stars, c.text, c.name) })); }"
+        " console.log(JSON.stringify(out)); })();")
+    cases = [{"stars": 5, "text": "Great app", "name": "Anna"},
+             {"stars": 4, "text": "Funkar bra på TV:n \u00e5\u00e4\u00f6 \U0001f600 \u65e5\u672c", "name": ""},
+             {"stars": 1, "text": "x" * reviews.TEXT_MAX, "name": "N" * reviews.NAME_MAX},
+             {"stars": 3, "text": "", "name": ""}]
+    run = subprocess.run([node, "-e", harness, os.path.join(HERE, "..", "public", "nav.js"), json.dumps(cases)],
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    got = json.loads(run.stdout)
+    assert len(got) == len(cases)
+    for row in got:
+        assert reviews.work_digest(row), row["text"][:20]
 
 def test_a_review_from_the_app_and_one_from_the_site(service):
     srv, stats, pub, donate = service

@@ -937,7 +937,7 @@
     "rv_avg_sr": "评分 %AVG%（满分 5），共 %N% 条评价",
     "rv_of5": "%N% 星（满分 5 星）",
     "rv_anon": "dopeIPTV 用户",
-    "rv_none": "这里还没有评价。用过 dopeIPTV 吗？告诉大家你的看法。",
+    "rv_none": "用过 dopeIPTV 吗？告诉大家你的看法。",
     "rv_write": "写评价",
     "rv_note": "每条评价都会先经过阅读，再显示在这里。",
     "rv_intro": "你觉得 dopeIPTV 怎么样？几句话就能帮助别人做决定。",
