@@ -20,6 +20,13 @@ The pictures, in OUT/<lang>/:
   same layout in five themes (two light, three dark), a different channel
   in each - for a crossfade on the front page.
 * ``movies.webp`` - the whole window: the Movies place, a film picked.
+* ``srv.webp`` - the whole window, as the hero pictures: a computer paired
+  with a dopeIPTV server at home, nothing playing on it - the TV place, and
+  in the picture's place the server's card: what it plays, who watches,
+  Join. ``srv-join.webp``: the same after Join - the server's channel
+  playing here, its pill in the picture's corner. The server is made up
+  (``_MadeUpServer``): its answers stand in for core/server_link's
+  requests, and its pairing in the settings names nothing real.
 * ``feat-<key>.webp`` - 1600 x 1000, the whole window or dialog. The site
   zooms in on the highlighted control and back out: ``c1`` catch-up (a channel rewound, the timeshift
   timeline), ``mv`` multiview, ``c2`` live TV paused in the rewind buffer,
@@ -32,7 +39,8 @@ The pictures, in OUT/<lang>/:
   Playwright when node has it), ``room`` the places folded and Just the list.
 * ``spots.json`` - for each feature picture, where the feature is in it
   (centre x, y and size w, h, as fractions of the picture), measured from
-  the widgets in that language: the site zooms toward it and rings it.
+  the widgets in that language: the site zooms toward it and rings it -
+  and for ``srv`` the server's card, for ``srv-join`` its pill.
 
 Every picture keeps its theme in every language (SCENES). Needs a display
 with OpenGL (the video surfaces are OpenGL widgets), Xvfb for ``--jobs``,
@@ -246,31 +254,49 @@ def stream_rows() -> list[dict]:
     return rows
 
 
-def guide_xml(streams: list[dict]) -> bytes:
-    """A guide from four hours ago to ten ahead."""
-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+def _airings(s: dict, now: datetime):
+    """A channel's programmes in the made-up guide: (start, stop, title)
+    from four hours before *now* to ten after."""
     base = now - timedelta(hours=4, minutes=now.minute % 30)
+    genre = GENRE_OF.get(s["name"]) or GENRE_OF.get(s["_cat"]) or s["_cat"]
+    titles = TITLES[genre]
+    i = s["stream_id"] * 5 + s["stream_id"] // 6
+    t = base + timedelta(minutes=15 * (i % 2))
+    while t < now + timedelta(hours=10):
+        dur = timedelta(minutes=(30, 60, 45, 90, 60, 30)[i % 6])
+        yield t, t + dur, titles[i % len(titles)]
+        t += dur
+        i += 1
+
+
+def _guide_now() -> datetime:
+    return datetime.now(timezone.utc).replace(second=0, microsecond=0)
+
+
+def guide_xml(streams: list[dict], now: datetime | None = None) -> bytes:
+    """A guide from four hours before *now* (this minute) to ten ahead."""
+    now = now or _guide_now()
     fmt = "%Y%m%d%H%M%S +0000"
     out = ['<?xml version="1.0" encoding="UTF-8"?><tv>']
     for s in streams:
         out.append(f'<channel id="{s["epg_channel_id"]}">'
                    f'<display-name>{s["name"]}</display-name></channel>')
     for s in streams:
-        genre = GENRE_OF.get(s["name"]) or GENRE_OF.get(s["_cat"]) or s["_cat"]
-        titles = TITLES[genre]
-        i = s["stream_id"] * 5 + s["stream_id"] // 6
-        t = base + timedelta(minutes=15 * (i % 2))
-        while t < now + timedelta(hours=10):
-            title = titles[i % len(titles)].replace("&", "&amp;")
-            dur = timedelta(minutes=(30, 60, 45, 90, 60, 30)[i % 6])
+        for start, stop, title in _airings(s, now):
+            title = title.replace("&", "&amp;")
             out.append(
                 f'<programme channel="{s["epg_channel_id"]}" '
-                f'start="{t.strftime(fmt)}" stop="{(t + dur).strftime(fmt)}">'
+                f'start="{start.strftime(fmt)}" stop="{stop.strftime(fmt)}">'
                 f"<title>{title}</title><desc>{title}.</desc></programme>")
-            t += dur
-            i += 1
     out.append("</tv>")
     return "".join(out).encode()
+
+
+def on_air(name: str, now: datetime | None = None) -> str:
+    """What the made-up guide made at *now* says *name* shows then."""
+    now = now or _guide_now()
+    s = next(s for s in stream_rows() if s["name"] == name)
+    return next((title for start, stop, title in _airings(s, now) if start <= now < stop), "")
 
 
 # -- the art, drawn once per run ------------------------------------------------------------
@@ -382,6 +408,19 @@ def make_videos(work: str) -> None:
                         "-shortest", "-movflags", "+faststart", hd], check=True)
 
 
+def make_server_stream(work: str) -> None:
+    """What the made-up home server sends a device that joins its channel:
+    MPEG-TS, as a session's stream is (the player draws the channel's
+    picture over it)."""
+    dst = os.path.join(work, "video", SERVER_STREAM)
+    if not os.path.exists(dst):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=black:s=640x360:r=25", "-f", "lavfi", "-i",
+                        "anullsrc=r=48000:cl=stereo", "-t", str(int(SERVER_STREAM_S)),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-g", "50",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "mpegts", dst], check=True)
+
+
 # -- one process: a fresh window, one picture -------------------------------------------------
 
 class Stage:
@@ -404,6 +443,10 @@ class Stage:
         self.rec_dir = self.own_dir = ""
         self.own_files: dict[int, str] = {}
         self.spot: tuple[float, float, float, float] | None = None
+        #: The made-up home server (``srv``), once paired.
+        self.server: Any = None
+        #: The moment the made-up guide is made at.
+        self.guide_at: datetime | None = None
 
 
 def _isolate(tmp: str) -> None:
@@ -693,6 +736,11 @@ def _build_window(st: Stage) -> None:
             s = streams[int(stream_id) - 1]
             if st.scene == "feat-c6" and s["_picture"] == "pitch":
                 return video_of("hd-pitch")
+            if st.scene == "srv-join":
+                # A provider's address on the internet, as a real one is -
+                # never read: the channel plays from the home server
+                # (_MadeUpServer), and nothing here reaches that host.
+                return f"{self.server}/video/{s['_picture']}.mp4"
             return video_of(s["_picture"])
 
         def vod_url(self, stream_id, ext=None) -> str:
@@ -705,7 +753,8 @@ def _build_window(st: Stage) -> None:
             return [self.live_url(stream_id)]
 
     st.Showcase = Showcase
-    xml = guide_xml(streams)
+    st.guide_at = _guide_now()
+    xml = guide_xml(streams, st.guide_at)
     epgmod.XmltvGuide.PARSE_ELSEWHERE = False
     epgmod.XmltvGuide._download = lambda self: xml  # type: ignore[method-assign]
     # Another source's client (the Search page asks each one) is this one.
@@ -998,15 +1047,16 @@ def _save(st: Stage, picture, kind: str) -> None:
         img = picture.scaled(*FEATURE_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
         img.setDevicePixelRatio(1.0)
-        spot_dir = os.path.join(folder, ".spots")
-        os.makedirs(spot_dir, exist_ok=True)
         if st.spot is None:
             raise RuntimeError(f"{st.scene}: no spot")
-        x0, y0, w0, h0 = st.spot
-        with open(os.path.join(spot_dir, st.scene[len("feat-"):] + ".json"), "w") as fh:
-            json.dump({"x": x0, "y": y0, "w": w0, "h": h0}, fh)
     else:
         img = picture
+    if st.spot is not None:
+        spot_dir = os.path.join(folder, ".spots")
+        os.makedirs(spot_dir, exist_ok=True)
+        x0, y0, w0, h0 = st.spot
+        with open(os.path.join(spot_dir, spot_key(st.scene) + ".json"), "w") as fh:
+            json.dump({"x": x0, "y": y0, "w": w0, "h": h0}, fh)
     if not img.save(path, "webp", QUALITY[kind]):
         raise RuntimeError(f"could not write {path}")
 
@@ -1451,6 +1501,222 @@ def feat_cast(st: Stage):
     return feature(st, img, spot)
 
 
+#: The made-up dopeIPTV server at home this computer is paired with: its
+#: name, and what it plays - (channel, the devices watching it, whether it
+#: is the server's own window's, on the screen it stands by). The card
+#: shows the first; the dots say there is more.
+SERVER_NAME = "Living room PC"
+SERVER_PLAYS = [("Orbit", ["Kitchen tablet"], True),
+                ("Arena Sport", ["Bedroom TV"], False)]
+
+
+class _MadeUpServer:
+    """What a paired dopeIPTV server at home answers this computer: its
+    API's answers (docs/design/server-api.md) made up in core/server_link.
+    call's place - the one request every ask of the window's goes through,
+    so the window reads them with its own readers, checks and timers.
+    Nothing listens and nothing is sent; the pairing the settings hold
+    (``pair``) is as made up: its id, address, key, device and token name
+    nothing anywhere. Anything the scene does not need is "not found"."""
+
+    SID = "5ca1ab1e0ddba11c0ffee0d15ea5e5a1"
+    DEVICE = "d_00c0ffee5ca1ab1e"
+    TOKEN = "dpt1_" + ("showcase-" * 5)[:43]
+    HOST = "192.168.1.20"
+    SCOPES = ("watch", "record", "control")
+
+    def __init__(self, st: Stage) -> None:
+        import hashlib
+        self.st = st
+        self.pin = hashlib.sha256(b"dopeIPTV showcase server").digest()
+        self.stream = {s["name"]: str(s["stream_id"]) for s in stream_rows()}
+        # What is on, as the made-up guide has it (the window's guide is
+        # that guide).
+        self.now = {name: on_air(name, st.guide_at) for name, _who, _own in SERVER_PLAYS}
+
+    def pair(self) -> None:
+        """The pairing in the settings, as core/server_link.save keeps one,
+        and this server answering in place of the network."""
+        from dopeiptv.core import server_link as sl
+        sl.save(self.st.settings, sl.Paired(self.SID, SERVER_NAME, self.HOST, sl.DEFAULT_PORT,
+                                            self.pin, self.DEVICE, self.SCOPES, False,
+                                            self.TOKEN))
+        sl.call = self.call                             # type: ignore[assignment]
+        sl._open = self.open                            # type: ignore[assignment]
+
+    def _channels(self) -> list[dict]:
+        out = []
+        for n, (name, who, own) in enumerate(SERVER_PLAYS):
+            out.append({"source": "playlist", "stream": self.stream[name], "name": name,
+                        "viewers": len(who), "devices": who, "private": False,
+                        "since": int(time.time()) - 1500 - n * 600, "shared": own,
+                        "follow": f"{n + 1:024x}"})
+        return out
+
+    def _host(self, activity: bool) -> dict:
+        name = next(name for name, _who, own in SERVER_PLAYS if own)
+        out: dict[str, Any] = {
+            "version": 41, "window": True,
+            "playing": {"source": "playlist", "stream": self.stream[name],
+                        "channel": {"name": name}, "now": {"title": self.now[name]},
+                        "paused": False, "shared": True}}
+        if activity:
+            out["channels"] = self._channels()
+        return out
+
+    def answer(self, method: str, path: str) -> tuple[int, Any]:
+        route = (method, path)
+        if path.startswith("/api/v1/sessions"):
+            return self._sessions(method, path)
+        if route == ("GET", "/api/v1/info"):
+            return 200, {"server": {"id": self.SID, "name": SERVER_NAME},
+                         "device": {"id": self.DEVICE, "scopes": list(self.SCOPES),
+                                    "kids": False}}
+        if route == ("GET", "/api/v1/sources"):
+            return 200, {"items": [{"id": "playlist", "name": SOURCES[0][1], "kind": "xtream"}]}
+        if route == ("POST", "/api/v1/sources/match"):
+            return 200, {"known": ["playlist"], "matches": ["playlist"]}
+        if route in (("GET", "/api/v1/host"), ("GET", "/api/v1/host?activity=1")):
+            return 200, self._host("activity=1" in path)
+        if route == ("GET", "/api/v1/status"):
+            return 200, {"server": {"id": self.SID, "name": SERVER_NAME, "uptime": 86400},
+                         "tuners": {"total": 2, "in_use": len(SERVER_PLAYS),
+                                    "sources": [{"source": "playlist", "limit": 2,
+                                                 "in_use": len(SERVER_PLAYS), "idle": 0}]},
+                         "channels": self._channels()}
+        return 404, {"error": {"code": "not_found", "message": "no such thing"}}
+
+    #: The session this computer is given when it joins (``srv-join``).
+    SESSION = "s_5ca1ab1e0ddba11c0ffe"
+
+    def _sessions(self, method: str, path: str) -> tuple[int, Any]:
+        """A session on a channel the server plays already - joined, looked
+        at, listed, ended."""
+        mine = f"/api/v1/sessions/{self.SESSION}"
+        if method == "POST" and path in ("/api/v1/sessions", "/api/v1/sessions/join"):
+            return 201, {"session": self.SESSION, "shared": True, "viewers": 2}
+        if (method, path) == ("GET", mine):
+            return 200, {"session": self.SESSION, "shared": True}
+        if (method, path) == ("GET", "/api/v1/sessions"):
+            return 200, {"items": [{"session": self.SESSION, "source": "playlist",
+                                    "direct": False}]}
+        if method == "DELETE":
+            return 204, None
+        return 404, {"error": {"code": "not_found", "message": "no such session"}}
+
+    def open(self, paired: Any, path: str, range_header: str = "", method: str = "GET",
+             connect_timeout: float | None = None) -> tuple[int, dict, Any, Any]:
+        """A stream of the server's (core/server_link._open's place): the
+        joined session's, the made-up channel's video as MPEG-TS at the pace
+        it plays; nothing else."""
+        if path != f"/api/v1/sessions/{self.SESSION}/stream.ts":
+            empty = _PacedStream("", 1.0)
+            return 404, {}, empty, empty
+        stream = _PacedStream(os.path.join(self.st.video, SERVER_STREAM), SERVER_STREAM_S)
+        return 200, {"content-type": "video/mp2t"}, stream, stream
+
+    def call(self, host: str, port: int, pin: bytes | None, method: str, path: str,
+             token: str = "", body: Any = None, *_a, **_k) -> tuple[int, Any, bytes]:
+        from dopeiptv.core import server_link as sl
+        if (host, pin) != (self.HOST, self.pin) or not path.startswith("/api/v1/"):
+            raise sl.LinkError(sl.UNREACHABLE, detail=sl.UNMADE)
+        if token and token != self.TOKEN:
+            return 401, None, self.pin
+        status, got = self.answer(method, path)
+        return status, got, self.pin
+
+
+#: What the server's session sends (made by make_videos for ``srv-join``)
+#: and how long it plays.
+SERVER_STREAM = "server-stream.ts"
+SERVER_STREAM_S = 600.0
+
+
+class _PacedStream:
+    """A file read no faster than it plays, a couple of seconds ahead - a
+    live channel's pace (an empty one for no path)."""
+
+    AHEAD_S = 2.0
+
+    def __init__(self, path: str, seconds: float) -> None:
+        self.fh = open(path, "rb") if path else None
+        self.rate = (os.path.getsize(path) / seconds) if path else 0.0
+        self.started = time.monotonic()
+        self.sent = 0
+
+    def read1(self, n: int = 65536) -> bytes:
+        if self.fh is None:
+            return b""
+        while True:
+            room = self.rate * (time.monotonic() - self.started + self.AHEAD_S) - self.sent
+            if room >= 1:
+                break
+            time.sleep(0.05)
+        chunk = self.fh.read(max(1, min(n, int(room))))
+        self.sent += len(chunk)
+        return chunk
+
+    read = read1
+
+    def close(self) -> None:
+        if self.fh is not None:
+            self.fh.close()
+            self.fh = None
+
+
+def pair_server(st: Stage) -> None:
+    """(before the window) This computer paired with the made-up server."""
+    st.server = _MadeUpServer(st)
+    st.server.pair()
+
+
+def server_card(st: Stage):
+    """The TV place, nothing playing here, the channel the server plays
+    picked in the list: the paired server's card in the picture's place -
+    what it plays, who watches, Join - once it can be joined."""
+    w = st.w
+    w._show_place("tv")
+    spin(st, 0.5)
+    w.cat_list.setCurrentRow(0)                 # All
+    spin(st, 1.5)
+    select(st, SERVER_PLAYS[0][0])
+    spin(st, 0.5)
+    w._hs_activity_sync()
+    if not wait(st, lambda: w._hs_card is not None and w._hs_card.isVisible()
+                and not w._hs_card.join.isHidden() and not w._hs_card.dots.isHidden(), 20):
+        raise RuntimeError("the server's card did not show")
+    return w._hs_card
+
+
+def srv(st: Stage):
+    """Watching through the home server: what the server plays, in the
+    picture's place on another computer."""
+    card = server_card(st)
+    no_focus(st)
+    settle(st, 1.5)
+    img = grab(st)
+    return feature(st, img, rect_in_window(st, card))
+
+
+def srv_join(st: Stage):
+    """The same window after Join: the server's channel playing here, its
+    pill in the picture's corner."""
+    w = st.w
+    card = server_card(st)
+    card.join.click()
+    pl = w.player
+    if not wait(st, lambda: pl.current_url and pl.origin_name() == SERVER_NAME, 30):
+        raise RuntimeError("the server's channel did not play")
+    spin(st, 3)
+    fit_player(st)
+    no_focus(st)
+    settle(st, 1.5)
+    pl._origin_reveal()
+    spin(st, 0.3)
+    img = grab(st)
+    return feature(st, img, rect_in_window(st, pl.origin_btn).adjusted(-8, -8, 8, 8))
+
+
 #: A dialog's size in its picture: 16:10, as its picture is.
 DIALOG_SIZE = (736, 460)
 
@@ -1668,6 +1934,10 @@ SCENES: dict[str, dict] = {
     "hero-4": {"kind": "hero", "theme": "sand", "run": hero("Pixel Kids")},
     "hero-5": {"kind": "hero", "theme": "synthwave", "run": hero("Lumen Music")},
     "movies": {"kind": "full", "theme": "graphite", "accent": "blue", "run": movies},
+    "srv": {"kind": "hero", "theme": "midnight", "accent": "blue", "run": srv,
+            "before": pair_server},
+    "srv-join": {"kind": "hero", "theme": "midnight", "accent": "blue", "run": srv_join,
+                 "before": pair_server, "settings": {"live_rewind_minutes": 30}},
     "feat-c1": {"kind": "feat", "theme": "midnight", "accent": "blue", "run": feat_c1},
     "feat-mv": {"kind": "feat", "theme": "graphite", "accent": "teal", "run": feat_mv},
     "feat-c2": {"kind": "feat", "theme": "tokyonight", "run": feat_c2,
@@ -1693,6 +1963,13 @@ SCENES: dict[str, dict] = {
 #: The feature keys of the front page, in its order.
 FEATURES = ("c1", "mv", "c2", "c3", "c4", "c5", "c6", "lf", "cast", "subs", "keys",
             "mine", "tv", "room", "music")
+#: The other pictures with a spot (spots.json, after the features).
+SPOTS_ALSO = ("srv", "srv-join")
+
+
+def spot_key(scene: str) -> str:
+    """A picture's key in spots.json: a feature's without its ``feat-``."""
+    return scene[len("feat-"):] if scene.startswith("feat-") else scene
 
 
 # -- the parent: every language, a process per picture ----------------------------------------
@@ -1725,7 +2002,7 @@ def _contact_sheet(out: str) -> None:
         y = pad + (i // cols) * (ch + 40 + pad)
         img = QImage(os.path.join(folder, name + ".webp"))
         p.drawImage(QRectF(x, y, cw, ch), img)
-        sp = spots.get(name[len("feat-"):]) if name.startswith("feat-") else None
+        sp = spots.get(spot_key(name))
         if sp:
             p.setPen(QColor("#FFC94A"))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1752,7 +2029,7 @@ def _merge_spots(out: str, lang: str) -> None:
             with open(os.path.join(spot_dir, name)) as fh:
                 spots[name[:-len(".json")]] = json.load(fh)
         shutil.rmtree(spot_dir, ignore_errors=True)
-    ordered = {k: spots[k] for k in FEATURES if k in spots}
+    ordered = {k: spots[k] for k in FEATURES + SPOTS_ALSO if k in spots}
     with open(path, "w") as fh:
         json.dump(ordered, fh, indent=1)
 
@@ -1846,6 +2123,8 @@ def main(argv: list[str]) -> int:
         make_videos(work)
         if "feat-music" in scenes:
             make_album(work)
+        if "srv-join" in scenes:
+            make_server_stream(work)
         from dopeiptv import i18n
         langs = wanted or ["en", *sorted(c for c in i18n.LANGUAGES if c != "en")]
         failed: dict[str, list[str]] = {}
