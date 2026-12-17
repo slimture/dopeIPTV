@@ -7,8 +7,9 @@ stop here, stop on the server). It is up with the player's controls: in
 the docked player while the pointer moves over the picture and
 ``HOVER_MS`` after, as the docked scrubber comes and goes, in full screen
 and a pop-out that hides its bar with their controls, going with them - and
-for ``FIRST_MS`` from the moment a stream's origin is told, so one joined
-anywhere says where it is from. The TIMESHIFT and speed pills sit
+for ``FIRST_MS`` from the moment a stream's origin is told and again from
+its first picture (a stream slow to start used them up while it loaded), so
+one joined anywhere says where it is from. The TIMESHIFT and speed pills sit
 beside it; stats for nerds, which lie in the same corner, have it to
 themselves while they show.
 
@@ -32,7 +33,7 @@ from ..core.log import log
 from ..ui.theme import P, corner_radius, tinted
 
 #: How long the pill stays up from the moment a stream's origin is told,
-#: whatever the controls do (ms).
+#: and from that stream's first picture, whatever the controls do (ms).
 FIRST_MS = 8000
 #: How long the pill stays up in the docked player after the pointer last
 #: moved over the picture (ms) - the player's controls' own fade.
@@ -269,6 +270,7 @@ class OriginPillMixin:
         self._origin_hover.setInterval(HOVER_MS)
         self._origin_hover.timeout.connect(self._origin_sync)
         self.stats_shown.connect(lambda _on: self._origin_sync())
+        self.first_frame.connect(lambda _ahead: self._origin_picture())
 
     # -- what the window says ---------------------------------------------------
 
@@ -347,6 +349,15 @@ class OriginPillMixin:
         if self._origin is None:
             return
         self._origin_hover.start()
+        self._origin_sync()
+
+    def _origin_picture(self) -> None:
+        """The stream's first picture: its first moments again from now -
+        a stream that took longer than FIRST_MS to start (the server
+        opening a channel nobody watched there) had used them up while it
+        loaded, and the pill was gone as the picture came."""
+        if self._origin is not None and self.current_url == self._origin_url:
+            self._origin_first.start()
         self._origin_sync()
 
     def _origin_menu_open(self) -> bool:

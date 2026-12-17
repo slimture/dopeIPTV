@@ -2037,6 +2037,56 @@ os._exit(0)
     assert result
 
 
+def test_the_pill_names_the_server_while_the_parental_lock_is_shut(tmp_path_factory):
+    """A channel the person picked from their own lists plays through the
+    server: the pill says so whether or not a parental PIN is set and the
+    lock open this session (it was there only after the lock had been
+    opened once - "sometimes not there"). With the lock shut it names the
+    server alone - no title, nothing to act on - and a kids profile none."""
+    result = _child(_PRE + r"""
+def take(item):
+    n = item["stream_id"]
+    w._start_playback(URL[n], item["name"], None, n, "live", item=item)
+w.play_live_channel = take
+w._hsw_shown = lambda source, cb: cb({str(k): v for k, v in ROW.items()})
+sw.open_session = lambda p, source, stream, private=False, replaces="", follow="": \
+    opened(int(stream), replaces)
+pill = player.origin_btn
+plain = tr("hs_stream_from", name="Home")
+
+w.parental.set_pin("1234")
+assert w.parental.has_pin() and not w.parental.session_unlocked
+reset()
+start(1)
+run_jobs()
+app.processEvents()
+assert w._hsw_cur is not None and player.current_url == URL[1], state()
+assert player.origin_name() == "Home" and not pill.isHidden(), "no pill with the lock shut"
+assert pill.toolTip() == plain and not pill.has_menu() and w._hs_choices() == []
+
+# The lock opened: the title and the choices too; shut again: the name alone.
+w.parental.session_unlocked = True
+w._hs_activity_sync()
+assert player.origin_name() == "Home" and pill.toolTip() == plain + " · C1" and pill.has_menu()
+w.parental.session_unlocked = False
+w._hs_activity_sync()
+assert player.origin_name() == "Home" and pill.toolTip() == plain and not pill.has_menu()
+# A zap with the lock shut: the next channel said too.
+start(2)
+run_jobs()
+app.processEvents()
+assert player.current_url == URL[2] and player.origin_name() == "Home" and not pill.isHidden()
+
+# A kids profile: no pill.
+w._profile_kids = lambda: True
+w._hs_activity_sync()
+assert player.origin_name() == "" and pill.isHidden()
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_stop_here_is_the_stop_button_and_a_server_stop_lets_the_screen_sleep(tmp_path_factory):
     """Stop here is the player's own Stop - the button, which also ends a
     recording riding the player and the wake lock. The server stopping while

@@ -168,6 +168,20 @@ assert b.isHidden()
 p.set_origin("Home", tip="Streaming from Home · C2", icon=icon, menu=fill)
 assert not p._origin_first.isActive() and b.isHidden()
 p.set_fullscreen_ui(False)
+# A stream slow to start (the server opening a channel nobody watched
+# there): its first moments are its picture's - up again as the first
+# picture comes, for the stream the pill names alone.
+p._origin_hover.stop()
+p._origin_sync()
+assert b.isHidden()
+p.first_frame.emit(0.0)
+assert b.isVisible() and p._origin_first.isActive()
+p._origin_first.stop()
+p.current_url = "http://192.0.2.1/live/u/p/7.ts"
+p.first_frame.emit(0.0)
+assert b.isHidden() and not p._origin_first.isActive()
+p.current_url = URL
+p._origin_sync()
 # Docked: up while the pointer moves over the picture and a moment after,
 # as the scrubber - never there all the time.
 p._origin_hover.stop()

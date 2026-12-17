@@ -39,12 +39,22 @@ class _HomeControlsMixin:
                 else:
                     self._hs_activity_clear()
 
-    def _hs_media_current(self) -> bool:
+    def _hs_media_current(self, said: bool = False) -> bool:
+        """Whether what the window was told plays from the server plays now,
+        for this profile to act on. *said*: only to say whose stream it is -
+        the server's name in the pill, also while a parental PIN is set and
+        the lock is shut (it hides what the lists hide, never the server's
+        name; the title and the choices still go - ``_hs_media_sync``)."""
         if not self._hs_media_context or not self.player:
             return False
         p, stamp, url, _, _ = self._hs_media_context
-        return bool(self.player.current_url == url and stamp == self._hsw_stamp()[1:]
-                    and self._hs_paired() == p and self._hs_activity_allowed(p))
+        if not (self.player.current_url == url and stamp == self._hsw_stamp()[1:]
+                and self._hs_paired() == p):
+            return False
+        if said:
+            return bool(p and p.may("watch") and not p.kids and not self._profile_locked()
+                        and not self._hsw_kids())
+        return bool(self._hs_activity_allowed(p))
 
     def _hs_media_clear(self) -> None:
         self._hs_media_context = ()
@@ -67,7 +77,7 @@ class _HomeControlsMixin:
         """What plays from the server said in the picture: its pill in the
         corner while a stream of its plays here, one line in the middle
         while the window waits for it to play again."""
-        if not self._hs_wait_host and not self._hs_media_current():
+        if not self._hs_wait_host and not self._hs_media_current(said=True):
             self._hs_media_clear()
             return
         if not self._hs_extras_added:
@@ -85,9 +95,10 @@ class _HomeControlsMixin:
                                            self._hs_pill_icon)
         else:
             p, _, _, title, _row = self._hs_media_context
-            said = tr("hs_stream_from", name=p.name) + (" · " + title if title else "")
+            named = self._hs_media_current()
+            said = tr("hs_stream_from", name=p.name) + (" · " + title if title and named else "")
             self.player.set_origin(p.name, tip=said, icon=self._hs_pill_icon,
-                                   menu=self._hs_pill_menu)
+                                   menu=self._hs_pill_menu if named else None)
         self._hs_tv_tiles_changed()
 
     def _hs_choices(self) -> list[tuple[str, str, bool, Callable[[], None]]]:
