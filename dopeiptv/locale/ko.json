@@ -4347,6 +4347,8 @@
   "srv_also_serve": "이 컴퓨터도 서버로 만들기",
   "srv_also_serve_hint": "거의 필요 없습니다 – 이미 서버가 있습니다.",
   "hs_head_paired": "{name}에 연결됨",
+  "hs_head_asking": "{name} 찾는 중…",
+  "hs_head_away": "{name} 응답 없음",
   "hs_code_where": "서버에 표시됩니다: dopeIPTV의 {path}, 또는 브라우저에서 연 서버 페이지.",
   "srv_copy": "복사",
   "srv_copied": "복사됨",

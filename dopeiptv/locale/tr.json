@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Bu bilgisayarı da sunucu yap",
   "srv_also_serve_hint": "Nadiren gerekir – zaten bir sunucunuz var.",
   "hs_head_paired": "{name} sunucusuna bağlı",
+  "hs_head_asking": "{name} aranıyor…",
+  "hs_head_away": "{name} yanıt vermiyor",
   "hs_code_where": "Sunucuda gösterilir: dopeIPTV'de {path} altında veya sunucunun sayfasında bir tarayıcıda.",
   "srv_copy": "Kopyala",
   "srv_copied": "Kopyalandı",

@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Maak van deze computer ook een server",
   "srv_also_serve_hint": "Zelden nodig – je hebt al een server.",
   "hs_head_paired": "Verbonden met {name}",
+  "hs_head_asking": "{name} zoeken…",
+  "hs_head_away": "{name} antwoordt niet",
   "hs_code_where": "Te zien op de server: in dopeIPTV onder {path}, of op de pagina van de server in een browser.",
   "srv_copy": "Kopiëren",
   "srv_copied": "Gekopieerd",

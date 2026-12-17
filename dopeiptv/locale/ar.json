@@ -4347,6 +4347,8 @@
   "srv_also_serve": "اجعل هذا الحاسوب خادمًا أيضًا",
   "srv_also_serve_hint": "نادرًا ما يلزم – لديك خادم بالفعل.",
   "hs_head_paired": "متصل بـ {name}",
+  "hs_head_asking": "جارٍ البحث عن {name}…",
+  "hs_head_away": "{name} لا يستجيب",
   "hs_code_where": "يظهر على الخادم: في dopeIPTV ضمن {path}، أو في صفحة الخادم في المتصفح.",
   "srv_copy": "نسخ",
   "srv_copied": "تم النسخ",

@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Zrób z tego komputera także serwer",
   "srv_also_serve_hint": "Rzadko potrzebne – masz już serwer.",
   "hs_head_paired": "Połączono z: {name}",
+  "hs_head_asking": "Szukanie: {name}…",
+  "hs_head_away": "{name} nie odpowiada",
   "hs_code_where": "Pokazywany na serwerze: w dopeIPTV w {path} albo na stronie serwera w przeglądarce.",
   "srv_copy": "Kopiuj",
   "srv_copied": "Skopiowano",

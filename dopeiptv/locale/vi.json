@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Cũng dùng máy tính này làm máy chủ",
   "srv_also_serve_hint": "Hiếm khi cần – bạn đã có máy chủ.",
   "hs_head_paired": "Đã kết nối với {name}",
+  "hs_head_asking": "Đang tìm {name}…",
+  "hs_head_away": "{name} không phản hồi",
   "hs_code_where": "Hiển thị trên máy chủ: trong dopeIPTV ở {path}, hoặc trên trang của máy chủ trong trình duyệt.",
   "srv_copy": "Sao chép",
   "srv_copied": "Đã sao chép",

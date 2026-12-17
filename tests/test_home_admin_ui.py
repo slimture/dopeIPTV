@@ -196,9 +196,13 @@ def _cards(monkeypatch):
                           page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
     dialog = QDialog()
     win = type("Win", (), {"pool": None})()
-    cards = ha.AdminCards(win, page, dialog, lambda: paired, page.card("Devices"), lambda: None)
+    cards = ha.AdminCards(win, page, dialog, lambda: paired, page.card("Devices"), lambda: None,
+                          reached=lambda: _cards.reached)
     cards._keep = (shell, dialog)
     return cards, pending, asked, asked_answer
+
+
+_cards.reached = True
 
 
 def _answer(**values):
@@ -348,3 +352,141 @@ def test_set_control_asks_the_server_and_never_for_this_computer(monkeypatch):
         sa.set_control(paired, other, False)
     assert e.value.code == sl.BAD_ANSWER, "an answer about another device"
     assert len(sent) == 1
+
+
+def test_a_server_that_never_answered_shows_no_empty_card(monkeypatch):
+    """The devices card waits for the server's list - an empty box said
+    nothing - and the settings card, never read, does not say again what
+    the page's status says: the server does not answer."""
+    from dopeiptv.i18n import tr
+    monkeypatch.setattr(_cards, "reached", None)
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    page = cards.page
+    page.show()
+    _cards.app.processEvents()
+
+    def shown(w):
+        return w.isVisibleTo(page)
+    assert not shown(cards.dev_row) and not shown(cards.dev_card), "no empty box"
+    cards.ask()
+    assert shown(cards.says_row) and cards.says.text() == tr("hs_adm_asking")
+    pending.pop()(("err", "unreachable"))
+    _cards.reached = False
+    cards.refresh()
+    assert not shown(cards.card), "said once, by the status"
+    # It answers again: the card asks anew, not showing the last error meanwhile.
+    _cards.reached = True
+    cards.ask()
+    cards.refresh()
+    assert shown(cards.says_row) and cards.says.text() == tr("hs_adm_asking")
+    pending.pop()(("ok", _answer(tuners=2)))
+    assert shown(cards.card) and cards.tuners.value() == 2
+    # Read once, it stays as it was while the server is away.
+    _cards.reached = False
+    cards.refresh()
+    assert shown(cards.card) and shown(cards.save_row)
+    cards.devices_in([_dev("0", ("admin",), name="This Mac")], cards.paired_now())
+    assert shown(cards.dev_row) and shown(cards.dev_card)
+    # Forgotten, or another server paired: nothing of this one's kept.
+    cards.reset()
+    cards.refresh()
+    assert not shown(cards.dev_row) and cards.now is None
+    page.hide()
+
+
+_AWAY_CHILD = r"""
+import os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings, QTimer
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPushButton
+
+port, code = int(sys.argv[1]), sys.argv[2]
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+from dopeiptv.core._lazy_requests import requests as rq
+def offline(*_a, **_k):
+    raise OSError("offline in the test")
+rq.get = offline
+from dopeiptv.core import server_admin
+from dopeiptv.core import server_link as sl
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_ui import SettingsShell
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+settings.setValue("home_enabled", "false")
+mw_mod.launch_player = lambda *a, **k: None
+p = sl.pair(f"127.0.0.1:{port}", code, "Desk", "desktop", rounds=1000)
+sl.save(settings, p)
+# The server away, then back: every ask the page makes answers as it would.
+down = [True]
+def gate(fn):
+    def call(*a, **k):
+        if down[0]:
+            raise sl.LinkError(sl.UNREACHABLE)
+        return fn(*a, **k)
+    return call
+sl.watching = gate(sl.watching)
+sl.devices = gate(sl.devices)
+server_admin.get = gate(server_admin.get)
+w = MainWindow(DemoClient(), settings)
+w.cover.resolver = None
+w.resize(1300, 860)
+w.show()
+
+def settle(cond, secs=20, what=""):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    if not cond():
+        raise AssertionError("timed out: " + what + " | " + " / ".join(
+            l.text() for l in page.findChildren(QLabel) if l.isVisible() and l.text()))
+
+def run(dlg):
+    global page
+    dlg.show()
+    shell = dlg.findChild(SettingsShell)
+    page = next(x for x in shell.pages if x.key == "home_server")
+    shell.show_page("home_server")
+    settle(lambda: page.isVisible(), what="the page")
+    title = next(l for l in page.findChildren(QLabel) if l.objectName() == "HomeHeadTitle")
+
+    def card_title(words):
+        return any(l.objectName() == "SettingsCardTitle" and l.text() == words and l.isVisible()
+                   for l in page.findChildren(QLabel))
+    away = tr("hs_head_away", name=p.name)
+    settle(lambda: title.text() == away, what="said away")
+    assert tr("hs_head_paired", name=p.name) not in title.text()
+    assert any(l.isVisible() and l.text().startswith(tr("hs_err_unreachable"))
+               for l in page.findChildren(QLabel)), "the status says why"
+    assert not card_title(tr("hs_card_devices")), "no empty devices card"
+    assert not card_title(tr("hs_adm_card")), "not said a second time"
+    down[0] = False
+    page.findChild(QTimer, "hs_status_timer").setInterval(100)
+    settle(lambda: title.text() == tr("hs_head_paired", name=p.name), what="back")
+    settle(lambda: card_title(tr("hs_card_devices")), what="the devices")
+    settle(lambda: any(b.text() == tr("common_save") and b.isVisible()
+                       for b in page.findChildren(QPushButton)), what="the settings, asked anew")
+    dlg.hide()
+    return 0
+
+QDialog.exec = run
+w.open_settings(at_page="home_server")
+print("HOME_AWAY_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_heading_says_the_server_does_not_answer_and_the_cards_come_back_with_it(
+        admin):  # noqa: F811
+    _home, api, _settings, _saving, _c, _did = admin
+    offer = api.new_pairing(("admin",), False, by="a test")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _AWAY_CHILD, str(api.port), offer.code],
+                         cwd=_REPO_ROOT, env=env, capture_output=True, text=True, timeout=240)
+    assert "HOME_AWAY_OK" in out.stdout, out.stdout[-2000:] + out.stderr[-4000:]

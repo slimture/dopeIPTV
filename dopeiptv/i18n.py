@@ -2582,6 +2582,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_also_serve": {"en": "Make this computer a server too"},
     "srv_also_serve_hint": {"en": "Rarely needed - you have a server already."},
     "hs_head_paired": {"en": "Connected to {name}"},
+    "hs_head_asking": {"en": "Looking for {name}…"},
+    "hs_head_away": {"en": "{name} does not answer"},
     "hs_code_where": {"en": "Shown on the server: in dopeIPTV under {path}, or on the server's page in a browser."},
     "srv_copy": {"en": "Copy"},
     "srv_copied": {"en": "Copied"},

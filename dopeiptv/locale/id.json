@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Jadikan komputer ini server juga",
   "srv_also_serve_hint": "Jarang diperlukan – Anda sudah punya server.",
   "hs_head_paired": "Terhubung ke {name}",
+  "hs_head_asking": "Mencari {name}…",
+  "hs_head_away": "{name} tidak menjawab",
   "hs_code_where": "Ditampilkan di server: di dopeIPTV pada {path}, atau di halaman server di peramban.",
   "srv_copy": "Salin",
   "srv_copied": "Disalin",

@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Neka i ovo računalo bude poslužitelj",
   "srv_also_serve_hint": "Rijetko potrebno – već imaš poslužitelj.",
   "hs_head_paired": "Povezano s: {name}",
+  "hs_head_asking": "Traženje: {name}…",
+  "hs_head_away": "{name} ne odgovara",
   "hs_code_where": "Prikazuje se na poslužitelju: u dopeIPTV-u pod {path} ili na stranici poslužitelja u pregledniku.",
   "srv_copy": "Kopiraj",
   "srv_copied": "Kopirano",

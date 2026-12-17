@@ -4347,6 +4347,8 @@
   "srv_also_serve": "このコンピューターもサーバーにする",
   "srv_also_serve_hint": "ほとんど必要ありません – すでにサーバーがあります。",
   "hs_head_paired": "{name} に接続済み",
+  "hs_head_asking": "{name} を探しています…",
+  "hs_head_away": "{name} が応答しません",
   "hs_code_where": "サーバーに表示されます：dopeIPTV の {path}、またはブラウザーで開いたサーバーのページ。",
   "srv_copy": "コピー",
   "srv_copied": "コピーしました",

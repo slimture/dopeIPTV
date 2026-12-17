@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Gör även den här datorn till server",
   "srv_also_serve_hint": "Behövs sällan – du har redan en server.",
   "hs_head_paired": "Ansluten till {name}",
+  "hs_head_asking": "Letar efter {name}…",
+  "hs_head_away": "{name} svarar inte",
   "hs_code_where": "Visas på servern: i dopeIPTV under {path}, eller på serverns sida i en webbläsare.",
   "srv_copy": "Kopiera",
   "srv_copied": "Kopierat",

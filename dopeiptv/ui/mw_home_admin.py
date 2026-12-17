@@ -108,11 +108,18 @@ class AdminCards:
 
     def __init__(self, win: Any, page: Any, dialog: Any,
                  paired_now: Callable[[], sl_types.Paired | None], devices_card: Any,
-                 ask_now: Callable[[], None]) -> None:
+                 ask_now: Callable[[], None],
+                 reached: Callable[[], bool | None] = lambda: True) -> None:
         from .settings_ui import Chip, ChipGroups, Stepper, ToggleSwitch, hbox
         self.win, self.page, self.d = win, page, dialog
         self.paired_now = paired_now
         self.ask_now = ask_now
+        #: Whether the server answered its last ask (None: not asked yet) -
+        #: the page's status says so; these cards say nothing of it.
+        self.reached = reached
+        #: The server listed its devices at least once since it was paired:
+        #: before that, an empty box is all the card would show.
+        self.devices_seen = False
         self.now: sa_types.ServerSettings | None = None
         self.busy = False
         #: An ask on its way (one at a time), and the card as last filled -
@@ -127,7 +134,7 @@ class AdminCards:
         self.dev_box = DeviceRows(self.do_revoke, self.do_control)
         self.dev_says = self.dev_box.says
         self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke remove")
-        devices_card.shown_if(self.dev_row, self._is_admin)
+        devices_card.shown_if(self.dev_row, lambda: self._is_admin() and self.devices_seen)
 
         # -- browsers asking to watch in the web player, over the devices
         self.dev_card = devices_card
@@ -199,7 +206,10 @@ class AdminCards:
                      self.hosts_row, self.xtream_row, self.web_row, self.metrics_row,
                      self.before_row, self.after_row, self.sources_row, self.facts_row,
                      self.save_row)
-        c.shown_if(self.says_row, self._is_admin)
+        # Never read, and the server does not answer: the page's status says
+        # it once, not this card again.
+        c.shown_if(self.says_row, lambda: self._is_admin() and (
+            self.now is not None or self.reached() is not False))
         for row in self.rows:
             c.shown_if(row, lambda: self._is_admin() and self.now is not None)
         c.shown_if(self.hosts_row, lambda: self._is_admin() and self.now is not None
@@ -227,6 +237,12 @@ class AdminCards:
 
     def refresh(self) -> None:
         self.card.refresh()
+        self.dev_card.refresh()
+
+    def reset(self) -> None:
+        """Another server, or none: nothing of the last one's kept."""
+        self.now = None
+        self.devices_seen = False
 
     # -- the devices ---------------------------------------------------------------------------
     def devices_in(self, devs: list, p: sl_types.Paired) -> None:
@@ -234,6 +250,9 @@ class AdminCards:
         changed, so a button under the keyboard stays where it is."""
         from .home_devices import in_order
         self.dev_box.show_devices(in_order(devs), own=p.device)
+        if not self.devices_seen:
+            self.devices_seen = True
+            self.dev_card.refresh()
 
     # -- browsers asking to watch ---------------------------------------------------------------
     def web_asks_in(self, asks: sa_types.WebAsks | None) -> None:
@@ -385,6 +404,8 @@ class AdminCards:
             return
         sa = _admin()
         self._asking = True
+        if self.now is None:
+            self.says.setText(tr("hs_adm_asking"))     # not the last ask's error
 
         def done(got: tuple) -> None:
             self._asking = False

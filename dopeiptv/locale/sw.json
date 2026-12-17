@@ -4347,6 +4347,8 @@
   "srv_also_serve": "Fanya kompyuta hii pia iwe seva",
   "srv_also_serve_hint": "Huhitajika mara chache – tayari una seva.",
   "hs_head_paired": "Imeunganishwa na {name}",
+  "hs_head_asking": "Inatafuta {name}…",
+  "hs_head_away": "{name} haijibu",
   "hs_code_where": "Huonyeshwa kwenye seva: ndani ya dopeIPTV chini ya {path}, au kwenye ukurasa wa seva kwenye kivinjari.",
   "srv_copy": "Nakili",
   "srv_copied": "Imenakiliwa",

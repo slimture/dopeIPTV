@@ -758,7 +758,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         # The admin's parts - the devices with Revoke…, the server's
         # settings, Send the sync code… (ui/mw_home_admin.py, step 5).
         from .mw_home_admin import AdminCards
-        admin = AdminCards(self, page, d, paired_now, dc, lambda: ask_now())
+        admin = AdminCards(self, page, d, paired_now, dc, lambda: ask_now(),
+                           reached=lambda: state["reached"])
 
         c.shown_if(server_row, lambda: paired_now() is not None)
         c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record"))
@@ -784,8 +785,10 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             p = paired_now()
             if p is not None:
                 reached = state["reached"]
+                # Paired is not reached: the words say which, not the dot alone.
                 head.set_state(OK if reached else WAIT if reached is None else BAD,
-                               tr("hs_head_paired", name=p.name),
+                               tr("hs_head_paired" if reached else "hs_head_asking"
+                                  if reached is None else "hs_head_away", name=p.name),
                                tr("hs_server_hint", address=p.address, pin=p.pin_text,
                                   scopes=scopes_words(p)) +
                                (" " + tr("srv_pair_control_gives") if p.may("control") else ""))
@@ -892,7 +895,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 if window is not None and not sip.isdeleted(window) and window.isVisible():
                     window.accept()
                 self._hs_sources_soon(force=True)
-                admin.now = None
+                admin.reset()
                 show_watching()
                 redraw()
                 ask_now()
@@ -921,7 +924,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             self._hs_set(None)
             timer.stop()                # nothing more to ask
             state["reached"] = None
-            admin.now = None
+            admin.reset()
             show_watching()
             redraw()
 
@@ -1042,6 +1045,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 if state["reached"] is not True:
                     state["reached"] = True
                     redraw()
+                    if admin.now is None:
+                        admin.ask()     # it did not answer as the page was shown
                 st, devs, srcs, learnt, wake, asks = got[1]
                 self._hs_keep_learnt(learnt)
                 self._hs_wake_keep(p, wake)

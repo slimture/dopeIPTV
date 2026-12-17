@@ -4347,6 +4347,8 @@
   "srv_also_serve": "להפוך גם את המחשב הזה לשרת",
   "srv_also_serve_hint": "נחוץ לעיתים רחוקות – כבר יש לך שרת.",
   "hs_head_paired": "מחובר אל {name}",
+  "hs_head_asking": "חיפוש {name}…",
+  "hs_head_away": "{name} לא עונה",
   "hs_code_where": "מוצג בשרת: ב-dopeIPTV תחת {path}, או בדף השרת בדפדפן.",
   "srv_copy": "העתקה",
   "srv_copied": "הועתק",

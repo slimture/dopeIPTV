@@ -4347,6 +4347,8 @@
   "srv_also_serve": "把这台电脑也设为服务器",
   "srv_also_serve_hint": "很少需要——你已经有服务器了。",
   "hs_head_paired": "已连接到 {name}",
+  "hs_head_asking": "正在查找 {name}…",
+  "hs_head_away": "{name} 没有响应",
   "hs_code_where": "显示在服务器上：dopeIPTV 的 {path}，或在浏览器中打开的服务器页面。",
   "srv_copy": "复制",
   "srv_copied": "已复制",
