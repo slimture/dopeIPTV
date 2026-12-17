@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Canales cifrados",
     "fl_encrypted_p": "Los canales con claves ClearKey se reproducen, se rebobinan, se graban y se envían a la tele – sus claves solo en memoria.",
     "fl_standby_h": "Cerrar y seguir grabando",
-    "fl_standby_p": "Cierra la ventana y lo programado se graba igualmente en segundo plano – y el ordenador puede apagarse al terminar."
+    "fl_standby_p": "Cierra la ventana y lo programado se graba igualmente en segundo plano – y el ordenador puede apagarse al terminar.",
+    "tvm_h": "Modo TV para el sofá",
+    "tvm_p": "El modo TV llena la pantalla de mosaicos grandes que se leen desde el otro lado de la habitación.",
+    "tvm_remote": "Un mando a distancia o un mando de juegos",
+    "tvm_phone": "Tu móvil como mando, sin instalar nada",
+    "tvm_sofa": "Retrocede, graba y elige subtítulos desde el sofá",
+    "tvm_link": "Cómo funciona el modo TV"
 }

@@ -107,7 +107,7 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         # for - never a line in the hero, which is the computer app's.
         assert "hero-news" not in front and "hn-tag" not in front
         assert front.index('id="download"') > front.index('id="music"') > front.index('id="apple"') > front.index('id="server"')
-        hero = front[front.index('<section class="hero">'):front.index('id="server"')]
+        hero = front[front.index('<section class="hero">'):front.index('<section id="tvmode"')]
         # and its one button is there: none in the hero, on an iPhone either
         assert "/apple/" not in hero and "hero-apple" not in front
         assert f'<h2 id="apsec-h">{en["apple_h"]}</h2>' in sec
@@ -295,7 +295,7 @@ def test_its_support_page(release, tmp_path):
     # The Apple pages' own menu: the app, its help - this page, marked - and
     # its privacy policy, nothing of the computer app's; the language picker
     # stays on this page.
-    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/support/"[^>]*>', page).group(0)
+    assert 'aria-current="page"' in re.search(r'class="navlink navhelp" href="/apple/support/"[^>]*>', page).group(0)
     bar = page[page.index('<nav class="links">'):page.index('</nav>')]
     assert 'href="/server/"' not in bar and '#features"' not in bar and '#download"' not in bar
     assert 'href="/apple/support/?lang=sv"' in page

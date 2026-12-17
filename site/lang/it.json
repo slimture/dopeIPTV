@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Canali criptati",
     "fl_encrypted_p": "I canali con chiavi ClearKey si guardano, si riavvolgono, si registrano e si trasmettono – le chiavi solo in memoria.",
     "fl_standby_h": "Chiudi e continua a registrare",
-    "fl_standby_p": "Chiudi la finestra e ciò che è programmato viene registrato comunque in background – poi il computer può spegnersi."
+    "fl_standby_p": "Chiudi la finestra e ciò che è programmato viene registrato comunque in background – poi il computer può spegnersi.",
+    "tvm_h": "Modalità TV per il divano",
+    "tvm_p": "La modalità TV riempie lo schermo di grandi riquadri che si leggono dall'altra parte della stanza.",
+    "tvm_remote": "Un telecomando o un controller",
+    "tvm_phone": "Il telefono come telecomando, senza installare nulla",
+    "tvm_sofa": "Torna indietro, registra e scegli i sottotitoli dal divano",
+    "tvm_link": "Come funziona la modalità TV"
 }

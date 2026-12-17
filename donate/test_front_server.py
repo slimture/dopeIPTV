@@ -1,6 +1,6 @@
-"""The home server high on the front page (templates/index.html #server,
-style.css #server, the srv_* words): right under the first picture's
-band, before the features; "Home server" in the header's bar right
+"""The home server on the front page (templates/index.html #server,
+style.css #server, the srv_* words): after TV mode and the player's own
+features, which are what most people come for; "Home server" in the header's bar right
 after Features, on every page; its two pictures - the app on the
 computer and the Apple app beside it - each with words of its own, the
 icons decoration; its way on to the home server's own page (/server/)
@@ -28,7 +28,7 @@ KEYS = ["chip_server", "srv_h2", "srv_p", "srv_a_h", "srv_a_p", "srv_b_h", "srv_
 # The pictures the page is made with, in English alone: every language
 # shows the English one where it has none of its own.
 SHOTS = [f"en/hero-{n}" for n in range(1, 6)] + [
-    f"en/feat-{k}" for k in ("c1", "c3", "mv", "lf", "music", "tv")]
+    f"en/feat-{k}" for k in ("c1", "c3", "c4", "mv", "lf", "music", "tv")]
 
 
 def _f(*p):
@@ -94,12 +94,11 @@ def test_every_language_has_the_words():
         assert not re.search(r"(?<!\w)(TV|tv|ТВ|QR)-\w", w["hero_lede"]), code
 
 
-def test_the_section_is_right_under_the_first_picture(release):
+def test_the_section_comes_after_the_player_itself(release):
     page = _front(release, "en")
     sections = re.findall(r'<section(?: id="([^"]+)")?(?: class="([^"]+)")?', page)
     order = [i or c for i, c in sections]
-    assert order[:2] == ["hero", "server"], order
-    assert order.index("features") > order.index("server"), order
+    assert order[:4] == ["hero", "tvmode", "features", "server"], order
     # In the header's bar, right after Features - the bar every page has.
     bar = re.search(r'<nav class="links"[^>]*>(.*?)</nav>', page, re.S).group(1)
     links = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', bar, re.S)

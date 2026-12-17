@@ -323,10 +323,15 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # The bar's links are the menu's, in its order and words (README, "One
     # look everywhere"): Features, Help, then Support, gathered at the end
     # with the language and the blue Download button - one group, the logo
-    # alone on the other side. Text only in the bar; the menu's rows carry
-    # icons, a list read downwards.
+    # alone on the other side. Text only in the bar, but for Help, which
+    # stands out with its mark in the accent - where to go when stuck - as
+    # Support has its heart; the menu's rows carry icons, a list read
+    # downwards.
     ([$links[] | select(.[2] | IN("features", "server", "apple", "help", "apple-support", "apple-privacy")) | . as [$href, $label, $key]
-      | "      <a class=\"navlink\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>\($label | h)</a>\n"]
+      | ($key | IN("help", "apple-support")) as $help
+      | "      <a class=\"navlink\(if $help then " navhelp" else "" end)\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>"
+        + (if $help then "<svg class=\"help-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/></svg>" else "" end)
+        + "\($label | h)</a>\n"]
      | add) as $navlinks
     # The menu's rows: an icon in a tinted square and the words (no chevron:
     # it reads as a submenu, and each row goes straight to its page).
@@ -748,14 +753,21 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         + "        <picture class=\"srv-phone\"><source srcset=\"\($dark | h)\" media=\"(prefers-color-scheme: dark)\">"
         + "<img src=\"\($light | h)\" width=\"390\" height=\"844\" alt=\"\(t("srv_phone_alt") | h)\" loading=\"lazy\" decoding=\"async\"></picture>\n"
         + "      </div>\n" end;
+  # TV mode with the phone remote beside it: the app's own picture, in the
+  # reader's language.
+  def tvm_pic:
+    pic_img("feat-tv"; 960; 1600; 1000; t("feat_tv_h") | gsub("&amp;"; "&"); "(max-width: 860px) 94vw, 700px";
+            " loading=\"lazy\" decoding=\"async\"") as $img
+    | if $img == "" then "" else "      <div class=\"split-pic\">\($img)</div>\n" end;
   def music_pic:
     pic_img("feat-music"; 960; 1600; 1000; t("hv_music_alt"); "(max-width: 860px) 94vw, 700px";
             " loading=\"lazy\" decoding=\"async\"") as $img
     | if $img == "" then "" else "      <div class=\"split-pic\">\($img)</div>\n" end;
-  # Three things it does, each to its row in the full list (/features/).
+  # Three things it does, each to its row in the full list (/features/);
+  # TV mode has its own section higher up.
   def tiles:
     "      <div class=\"tiles\">\n"
-    + ([[["c1", "rewind"], ["mv", "mv"], ["tv", "tvmode"]][] | . as [$k, $f]
+    + ([[["c1", "rewind"], ["mv", "mv"], ["c4", "rec"]][] | . as [$k, $f]
         | "        <a class=\"tile\" href=\"/features/#f-\($f)\">"
           + pic_img("feat-\($k)"; 960; 1600; 1000; t("feat_\($k)_h") | gsub("&amp;"; "&");
                     "(max-width: 860px) 94vw, 420px"; " loading=\"lazy\" decoding=\"async\"")
@@ -816,7 +828,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | $tpl
     | expand(common + {version: ($version | h), canonical: (url("/"; $lang) | h)};
         ({hreflang: hreflang("/"), jsonld: jsonld($version), nav: nav("home"),
-         views: views, srv_stage: srv_stage, music_pic: music_pic, tiles: tiles,
+         views: views, srv_stage: srv_stage, music_pic: music_pic, tvm_pic: tvm_pic, tiles: tiles,
          release_tag: ((if ($reldate | truthy) then " · " + ($reldate | h) else " · " + (t("dl_latest") | h) end)
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),

@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Kênh mã hóa",
     "fl_encrypted_p": "Kênh có khóa ClearKey phát, tua lại, ghi và truyền được – khóa chỉ ở trong bộ nhớ.",
     "fl_standby_h": "Đóng và tiếp tục ghi hình",
-    "fl_standby_p": "Đóng cửa sổ mà những gì đã hẹn giờ vẫn được ghi ở chế độ nền – rồi máy tính có thể tự tắt."
+    "fl_standby_p": "Đóng cửa sổ mà những gì đã hẹn giờ vẫn được ghi ở chế độ nền – rồi máy tính có thể tự tắt.",
+    "tvm_h": "Chế độ TV cho chiếc sofa",
+    "tvm_p": "Chế độ TV lấp đầy màn hình bằng các ô lớn, đọc được từ đầu kia căn phòng.",
+    "tvm_remote": "Điều khiển từ xa hoặc tay cầm chơi game",
+    "tvm_phone": "Điện thoại làm điều khiển – không cần cài gì",
+    "tvm_sofa": "Tua lại, ghi hình và chọn phụ đề ngay trên sofa",
+    "tvm_link": "Chế độ TV hoạt động thế nào"
 }

@@ -925,5 +925,11 @@
     "fl_encrypted_h": "Krypterade kanaler",
     "fl_encrypted_p": "Kanaler med ClearKey-nycklar spelas, spolas tillbaka, spelas in och castas – nycklarna sparas bara i minnet.",
     "fl_standby_h": "Stäng och fortsätt spela in",
-    "fl_standby_p": "Stäng fönstret, så spelas det schemalagda ändå in i bakgrunden – och datorn kan stänga av sig när det är klart."
+    "fl_standby_p": "Stäng fönstret, så spelas det schemalagda ändå in i bakgrunden – och datorn kan stänga av sig när det är klart.",
+    "tvm_h": "TV‑läge för soffan",
+    "tvm_p": "TV‑läget fyller skärmen med stora rutor som syns på avstånd.",
+    "tvm_remote": "Fjärrkontroll eller handkontroll",
+    "tvm_phone": "Mobilen som fjärrkontroll – inget att installera",
+    "tvm_sofa": "Spola tillbaka, spela in och välj undertexter från soffan",
+    "tvm_link": "Så funkar TV‑läget"
 }

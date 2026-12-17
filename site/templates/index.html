@@ -57,6 +57,41 @@
     </ul>
   </section>
 
+  <!-- TV mode and the phone as its remote, right under the top: the app on
+       the TV from the sofa - before the home server, which is for those who
+       want more. -->
+  <section id="tvmode" class="tvm">
+    <div class="wrap split split-flip">
+      <div class="split-text">
+        <h2>{{h:tvm_h}}</h2>
+        <p class="split-lede">{{h:tvm_p}}</p>
+        <ul class="tvm-list">
+          <li><svg class="tvm-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7.5" y="2.5" width="9" height="19" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10.2 13h.01M13.8 13h.01M10.2 16.5h.01M13.8 16.5h.01"/></svg>{{h:tvm_remote}}</li>
+          <li><svg class="tvm-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg>{{h:tvm_phone}}</li>
+          <li><svg class="tvm-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11.5 7 5 12l6.5 5zM19.5 7 13 12l6.5 5z"/></svg>{{h:tvm_sofa}}</li>
+        </ul>
+        <p class="split-more"><a class="textlink" href="/help/#watch-tvmode">{{h:tvm_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+      </div>
+{{b:tvm_pic}}    </div>
+  </section>
+
+  <!-- Three things it does, each a picture to its place in the full list;
+       everything else on /features/. -->
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>{{h:feat_h2}}</h2>
+      </div>
+{{b:tiles}}      <div class="works">
+        <b>{{h:works_with}}</b>
+        <ul>
+          <li>Xtream Codes</li><li>M3U / M3U8</li><li>Stalker</li><li>XMLTV</li><li>Enigma2</li><li>Tvheadend</li><li>HDHomeRun</li><li>SAT&gt;IP</li><li>Plex</li><li>Jellyfin</li><li>Emby</li><li>Chromecast</li><li>DLNA</li>
+        </ul>
+      </div>
+      <p class="fl-more"><a class="btn ghost" href="/features/">{{h:fl_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+    </div>
+  </section>
+
   <!-- Home server: the computer as the home's TV server, high on the page -
        the app on the computer and on an iPhone, then what it does. -->
   <section id="server" class="srv">
@@ -89,23 +124,6 @@
         <p class="split-lede">{{h:fl_music_p}}</p>
         <p class="split-more"><a class="textlink" href="/help/#local-music">{{h:music_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
       </div>
-    </div>
-  </section>
-
-  <!-- Three things it does, each a picture to its place in the full list;
-       everything else on /features/. -->
-  <section id="features">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2>{{h:feat_h2}}</h2>
-      </div>
-{{b:tiles}}      <div class="works">
-        <b>{{h:works_with}}</b>
-        <ul>
-          <li>Xtream Codes</li><li>M3U / M3U8</li><li>Stalker</li><li>XMLTV</li><li>Enigma2</li><li>Tvheadend</li><li>HDHomeRun</li><li>SAT&gt;IP</li><li>Plex</li><li>Jellyfin</li><li>Emby</li><li>Chromecast</li><li>DLNA</li>
-        </ul>
-      </div>
-      <p class="fl-more"><a class="btn ghost" href="/features/">{{h:fl_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
     </div>
   </section>
 

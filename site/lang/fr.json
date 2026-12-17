@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Chaînes chiffrées",
     "fl_encrypted_p": "Les chaînes avec des clés ClearKey se lisent, se rembobinent, s'enregistrent et se diffusent – leurs clés gardées en mémoire seulement.",
     "fl_standby_h": "Fermer et continuer d'enregistrer",
-    "fl_standby_p": "Fermez la fenêtre et ce qui est programmé est quand même enregistré en arrière-plan – puis l'ordinateur peut s'éteindre."
+    "fl_standby_p": "Fermez la fenêtre et ce qui est programmé est quand même enregistré en arrière-plan – puis l'ordinateur peut s'éteindre.",
+    "tvm_h": "Mode TV pour le canapé",
+    "tvm_p": "Le mode TV remplit l'écran de grandes vignettes lisibles depuis l'autre bout de la pièce.",
+    "tvm_remote": "Une télécommande ou une manette",
+    "tvm_phone": "Votre téléphone comme télécommande, rien à installer",
+    "tvm_sofa": "Revenir en arrière, enregistrer et choisir les sous-titres depuis le canapé",
+    "tvm_link": "Comment marche le mode TV"
 }

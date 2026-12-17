@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Canais criptografados",
     "fl_encrypted_p": "Canais com chaves ClearKey tocam, voltam, gravam e transmitem – as chaves ficam só na memória.",
     "fl_standby_h": "Fechar e continuar gravando",
-    "fl_standby_p": "Feche a janela e o que está agendado é gravado mesmo assim em segundo plano – e o computador pode desligar no fim."
+    "fl_standby_p": "Feche a janela e o que está agendado é gravado mesmo assim em segundo plano – e o computador pode desligar no fim.",
+    "tvm_h": "Modo TV para o sofá",
+    "tvm_p": "O modo TV enche a tela de blocos grandes que dá para ler do outro lado da sala.",
+    "tvm_remote": "Um controle remoto ou um controle de videogame",
+    "tvm_phone": "O celular como controle remoto, sem instalar nada",
+    "tvm_sofa": "Volte, grave e escolha legendas do sofá",
+    "tvm_link": "Como funciona o modo TV"
 }

@@ -925,5 +925,11 @@
     "fl_encrypted_h": "Encrypted channels",
     "fl_encrypted_p": "Channels with ClearKey keys play, rewind, record and cast – their keys kept in memory only.",
     "fl_standby_h": "Close and keep recording",
-    "fl_standby_p": "Close the window and what is scheduled is still recorded in the background – and the computer can power off once it is done."
+    "fl_standby_p": "Close the window and what is scheduled is still recorded in the background – and the computer can power off once it is done.",
+    "tvm_h": "TV mode for the sofa",
+    "tvm_p": "TV mode fills the screen with big tiles you can read from across the room.",
+    "tvm_remote": "A remote or a game controller",
+    "tvm_phone": "Your phone as the remote – nothing to install",
+    "tvm_sofa": "Rewind, record and subtitles from the sofa",
+    "tvm_link": "How TV mode works"
 }

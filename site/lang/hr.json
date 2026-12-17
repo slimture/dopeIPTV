@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Šifrirani kanali",
     "fl_encrypted_p": "Kanali s ClearKey ključevima se reproduciraju, premotavaju, snimaju i šalju – ključevi samo u memoriji.",
     "fl_standby_h": "Zatvori i nastavi snimati",
-    "fl_standby_p": "Zatvori prozor i zakazano se svejedno snima u pozadini – a zatim se računalo može ugasiti."
+    "fl_standby_p": "Zatvori prozor i zakazano se svejedno snima u pozadini – a zatim se računalo može ugasiti.",
+    "tvm_h": "TV način za kauč",
+    "tvm_p": "TV način ispunjava zaslon velikim pločicama koje se čitaju s drugog kraja sobe.",
+    "tvm_remote": "Daljinski upravljač ili kontroler za igre",
+    "tvm_phone": "Mobitel kao daljinski – ništa za instalirati",
+    "tvm_sofa": "Vraćanje, snimanje i titlovi s kauča",
+    "tvm_link": "Kako radi TV način"
 }

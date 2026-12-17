@@ -143,6 +143,12 @@ nav.links a[aria-current="page"] { color: var(--accent); font-weight: 600;
    (.navmenu). They used to just vanish, which left the help page with a
    header of nothing but the logo. The gaps close up a little before that. */
 @media (max-width: 1180px) { nav.links a.navlink { display: none; } }
+/* Help stands out in the bar: its mark in the accent and its words in the
+   text's own colour - where to go when stuck. */
+.navhelp .help-ico { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--accent);
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 1181px) { nav.links a.navhelp { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; } }
+nav.links a.navhelp:not([aria-current="page"]) { color: var(--text); }
 
 .hero { padding: 72px 0 56px; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
@@ -259,6 +265,14 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .split-text h2 { font-size: clamp(2rem, 4.2vw, 3.3rem); }
 .split-lede { margin: 18px 0 0; color: var(--muted); font-size: 1.15rem; max-width: 30em; }
 .split-more { margin: 26px 0 0; }
+/* TV mode: its words first, the picture on the other side. */
+.split-flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.tvm-list { list-style: none; display: grid; gap: 14px; margin: 26px 0 0; padding: 0; }
+.tvm-list li { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; }
+.tvm-ico { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+#tvmode { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, var(--accent) 13%, var(--bg)) 0%, var(--bg) 64%); }
+#tvmode .wrap { max-width: 1240px; }
 
 /* Three things it does, each a picture to its row in the full list; what
    it works with under them, in words a search finds. */
@@ -353,6 +367,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .split { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .split-text { order: -1; text-align: center; }
   .split-lede { margin-inline: auto; }
+  .tvm-list { width: fit-content; max-width: 100%; margin-inline: auto; text-align: start; }
   .tiles { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .tile { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: center; }
   .tile-text { margin: 0; }

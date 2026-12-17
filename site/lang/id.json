@@ -914,5 +914,11 @@
     "fl_encrypted_h": "Saluran terenkripsi",
     "fl_encrypted_p": "Saluran dengan kunci ClearKey diputar, dimundurkan, direkam, dan di-cast – kuncinya hanya di memori.",
     "fl_standby_h": "Tutup dan lanjutkan merekam",
-    "fl_standby_p": "Tutup jendela dan yang terjadwal tetap direkam di latar belakang – lalu komputer bisa mati sendiri."
+    "fl_standby_p": "Tutup jendela dan yang terjadwal tetap direkam di latar belakang – lalu komputer bisa mati sendiri.",
+    "tvm_h": "Mode TV untuk sofa",
+    "tvm_p": "Mode TV memenuhi layar dengan ubin besar yang terbaca dari seberang ruangan.",
+    "tvm_remote": "Remote atau kontroler game",
+    "tvm_phone": "Ponsel sebagai remote – tanpa memasang apa pun",
+    "tvm_sofa": "Mundur, rekam, dan pilih subtitle dari sofa",
+    "tvm_link": "Cara kerja Mode TV"
 }

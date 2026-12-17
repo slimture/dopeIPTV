@@ -113,8 +113,10 @@ def test_every_picture_on_the_front_page_has_words(release, lang):
     assert any("iphone-home" in i and alt(i) == _plain(w["srv_phone_alt"]) for i in imgs)
     assert any("feat-music.webp" in i and alt(i) == _plain(w["hv_music_alt"])
                and 'class="hv ' not in i for i in imgs)
+    # TV mode's own section, by its title.
+    assert any("feat-tv.webp" in i and alt(i) == w["feat_tv_h"] for i in imgs)
     # Three of the features, each by its title, on to its row in the list.
-    for k in ("c1", "mv", "tv"):
+    for k in ("c1", "mv", "c4"):
         title = w[f"feat_{k}_h"]
         assert any(f"feat-{k}.webp" in img and f'alt="{title}"' in img for img in imgs), k
     # The Apple app's three, each a device's own words.
@@ -122,7 +124,7 @@ def test_every_picture_on_the_front_page_has_words(release, lang):
                       ("iphone-channels", "apple_alt_channels")):
         assert any(f"/apple/shots/{shot}-" in i and "%DEVICE%" not in alt(i)
                    and alt(i).startswith(_plain(w[key]).split("%DEVICE%")[0]) for i in imgs), shot
-    assert len(imgs) == 5 + 2 + 1 + 3 + 3, len(imgs)
+    assert len(imgs) == 5 + 1 + 3 + 2 + 3 + 1, len(imgs)
 
 
 def test_the_support_page_icon_has_words():
