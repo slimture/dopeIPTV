@@ -33,6 +33,7 @@
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
   --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
+  --sup-top: 8px; --sup-top-phone: 4px;
   --band-rev: var(--bg); --band-rev-card: var(--surface);
   color-scheme: dark;
 }
@@ -48,6 +49,7 @@
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
   --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
+  --sup-top: 56px; --sup-top-phone: 40px;
   --band-rev: #fbf6ec; --band-rev-card: var(--surface-2);
   }
 }
@@ -62,6 +64,7 @@
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
   --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
+  --sup-top: 8px; --sup-top-phone: 4px;
   --band-rev: var(--bg); --band-rev-card: var(--surface);
 }
 :root[data-theme="light"] {
@@ -75,6 +78,7 @@
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
   --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
+  --sup-top: 56px; --sup-top-phone: 40px;
   --band-rev: #fbf6ec; --band-rev-card: var(--surface-2);
 }
 * { box-sizing: border-box; }
@@ -337,10 +341,11 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 
 /* A tip: a card across the middle of the page, as the band was - why on
    one side, the button on the other - but no wider than the download card
-   above it reads (a band across the whole page was too long); on the
-   downloads' surface, so the two read as one block. On a phone one under
-   the other. */
-.front #support { padding: 8px 0 56px; border: 0; background: var(--surface); }
+   above it reads (a band across the whole page was too long). In dark mode
+   on the downloads' surface, so the two read as one block; in light mode
+   the downloads end in white and the tip is a grey band of its own, the
+   card in its middle (--sup-top). On a phone one under the other. */
+.front #support { padding: var(--sup-top) 0 56px; border: 0; background: var(--surface); }
 .front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "icon title act" "icon text note"; column-gap: 24px; row-gap: 4px;
@@ -354,7 +359,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .front .supband-calm small { grid-area: note; align-self: start; margin: 4px 0 0; text-align: center; }
 .front #support + #built { padding-top: 48px; margin-top: 0; }
 @media (max-width: 760px) {
-  .front #support { padding: 4px 0 40px; }
+  .front #support { padding: var(--sup-top-phone) 0 40px; }
   .front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
     grid-template-columns: minmax(0, 1fr); grid-template-areas: "icon" "title" "text" "act" "note";
     justify-items: center; text-align: center; row-gap: 8px; padding: 28px 20px 24px; }
