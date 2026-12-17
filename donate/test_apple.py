@@ -110,7 +110,9 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         hero = front[front.index('<section class="hero">'):front.index('<section id="tvmode"')]
         # and its one button is there: none in the hero, on an iPhone either
         assert "/apple/" not in hero and "hero-apple" not in front
-        assert f'<h2 id="apsec-h">{en["apple_h"]}</h2>' in sec
+        # the app's name as a sentence of its own, as the page's other headings
+        assert f'<h2 id="apsec-h">{en["apple_sec_h"]}</h2>' in sec
+        assert en["apple_sec_h"] == en["apple_h"] + "."
         assert f'<a class="btn primary" href="/apple/">{en["apple_news_go"]}</a>' in sec
         assert "Coming soon" not in sec and "In beta" not in sec
         for k in ("apple_does_home", "apple_iphone_p", "apple_ipad_p", "apple_tv_p"):

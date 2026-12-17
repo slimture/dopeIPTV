@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Los canales con claves ClearKey se reproducen, se rebobinan, se graban y se envían a la tele – sus claves solo en memoria.",
     "fl_standby_h": "Cerrar y seguir grabando",
     "fl_standby_p": "Cierra la ventana y lo programado se graba igualmente en segundo plano – y el ordenador puede apagarse al terminar.",
-    "tvm_h": "Modo TV para el sofá",
+    "tvm_h": "Modo TV para el sofá.",
     "tvm_p": "El modo TV llena la pantalla de mosaicos grandes que se leen desde el otro lado de la habitación.",
     "tvm_remote": "Un mando a distancia o un mando de juegos",
     "tvm_phone": "Tu móvil como mando, sin instalar nada",
@@ -930,5 +930,6 @@
     "help_apple_p": "Esa app tiene su propia página de ayuda.",
     "help_apple_link": "Ayuda para iPhone, iPad y Apple TV",
     "help_short_label": "Respuesta rápida",
-    "help_hit": "Resultados: 1"
+    "help_hit": "Resultados: 1",
+    "apple_sec_h": "dopeIPTV para iPhone, iPad y Apple TV."
 }

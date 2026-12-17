@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Zenders met ClearKey-sleutels spelen, spoelen terug, worden opgenomen en gestreamd – de sleutels alleen in het geheugen.",
     "fl_standby_h": "Sluiten en doorgaan met opnemen",
     "fl_standby_p": "Sluit het venster en wat gepland is, wordt toch op de achtergrond opgenomen – en daarna kan de computer uitgaan.",
-    "tvm_h": "Tv‑modus voor op de bank",
+    "tvm_h": "Tv‑modus voor op de bank.",
     "tvm_p": "De tv‑modus vult het scherm met grote tegels die je vanaf de andere kant van de kamer leest.",
     "tvm_remote": "Een afstandsbediening of een gamecontroller",
     "tvm_phone": "Je telefoon als afstandsbediening – niets te installeren",
@@ -930,5 +930,6 @@
     "help_apple_p": "Die app heeft een eigen hulppagina.",
     "help_apple_link": "Hulp voor iPhone, iPad en Apple TV",
     "help_short_label": "Kort antwoord",
-    "help_hit": "Treffers: 1"
+    "help_hit": "Treffers: 1",
+    "apple_sec_h": "dopeIPTV voor iPhone, iPad en Apple TV."
 }

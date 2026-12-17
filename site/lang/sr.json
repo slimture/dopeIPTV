@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Kanali sa ClearKey ključevima se puštaju, premotavaju, snimaju i šalju – ključevi samo u memoriji.",
     "fl_standby_h": "Zatvori i nastavi snimanje",
     "fl_standby_p": "Zatvori prozor i zakazano se svejedno snima u pozadini – a posle se računar može ugasiti.",
-    "tvm_h": "TV režim za kauč",
+    "tvm_h": "TV režim za kauč.",
     "tvm_p": "TV režim ispunjava ekran velikim pločicama koje se čitaju sa drugog kraja sobe.",
     "tvm_remote": "Daljinski upravljač ili kontroler za igre",
     "tvm_phone": "Telefon kao daljinski – ništa ne treba instalirati",
@@ -930,5 +930,6 @@
     "help_apple_p": "Ta aplikacija ima svoju stranicu pomoći.",
     "help_apple_link": "Pomoć za iPhone, iPad i Apple TV",
     "help_short_label": "Kratak odgovor",
-    "help_hit": "Rezultati: 1"
+    "help_hit": "Rezultati: 1",
+    "apple_sec_h": "dopeIPTV za iPhone, iPad i Apple TV."
 }

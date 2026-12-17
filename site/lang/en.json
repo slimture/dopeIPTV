@@ -926,7 +926,7 @@
     "fl_encrypted_p": "Channels with ClearKey keys play, rewind, record and cast – their keys kept in memory only.",
     "fl_standby_h": "Close and keep recording",
     "fl_standby_p": "Close the window and what is scheduled is still recorded in the background – and the computer can power off once it is done.",
-    "tvm_h": "TV mode for the sofa",
+    "tvm_h": "TV mode for the sofa.",
     "tvm_p": "TV mode fills the screen with big tiles you can read from across the room.",
     "tvm_remote": "A remote or a game controller",
     "tvm_phone": "Your phone as the remote – nothing to install",
@@ -1092,5 +1092,6 @@
     "help_about_systems_s": "Linux, macOS and Windows. It is built for Linux, and there are packages for all three.",
     "help_about_languages_s": "dopeIPTV is translated into 27 languages. They are all listed below.",
     "help_about_heart_s": "It is the app asking for a tip — one week a month, once you have watched a few hours. To turn it off, switch off <b>Ask for a tip now and then</b> under <b>Settings → General</b>.",
-    "help_tech_built_s": "mpv and FFmpeg for playback, Qt and PyQt6 for the interface, plus PyChromecast, TMDB and Trakt. It is free and open source under the GPL-3.0 licence."
+    "help_tech_built_s": "mpv and FFmpeg for playback, Qt and PyQt6 for the interface, plus PyChromecast, TMDB and Trakt. It is free and open source under the GPL-3.0 licence.",
+    "apple_sec_h": "dopeIPTV for iPhone, iPad and Apple TV."
 }

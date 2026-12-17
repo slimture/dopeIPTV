@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Kanały z kluczami ClearKey grają, przewijają się, nagrywają i przesyłają – klucze tylko w pamięci.",
     "fl_standby_h": "Zamknij i nagrywaj dalej",
     "fl_standby_p": "Zamknij okno, a zaplanowane i tak nagra się w tle – a potem komputer może się wyłączyć.",
-    "tvm_h": "Tryb TV na kanapę",
+    "tvm_h": "Tryb TV na kanapę.",
     "tvm_p": "Tryb TV wypełnia ekran dużymi kafelkami, które przeczytasz z drugiego końca pokoju.",
     "tvm_remote": "Pilot lub kontroler do gier",
     "tvm_phone": "Telefon jako pilot – nic do instalowania",
@@ -930,5 +930,6 @@
     "help_apple_p": "Ta aplikacja ma własną stronę pomocy.",
     "help_apple_link": "Pomoc dla iPhone’a, iPada i Apple TV",
     "help_short_label": "Krótka odpowiedź",
-    "help_hit": "Wyniki: 1"
+    "help_hit": "Wyniki: 1",
+    "apple_sec_h": "dopeIPTV na iPhone’a, iPada i Apple TV."
 }

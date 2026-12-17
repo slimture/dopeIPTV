@@ -926,7 +926,7 @@
     "fl_encrypted_p": "Kanaler med ClearKey-nycklar spelas, spolas tillbaka, spelas in och castas – nycklarna sparas bara i minnet.",
     "fl_standby_h": "Stäng och fortsätt spela in",
     "fl_standby_p": "Stäng fönstret, så spelas det schemalagda ändå in i bakgrunden – och datorn kan stänga av sig när det är klart.",
-    "tvm_h": "TV‑läge för soffan",
+    "tvm_h": "TV‑läge för soffan.",
     "tvm_p": "TV‑läget fyller skärmen med stora rutor som syns på avstånd.",
     "tvm_remote": "Fjärrkontroll eller handkontroll",
     "tvm_phone": "Mobilen som fjärrkontroll – inget att installera",
@@ -1092,5 +1092,6 @@
     "help_about_systems_s": "Linux, macOS och Windows. Den är byggd för Linux, och det finns paket för alla tre.",
     "help_about_languages_s": "dopeIPTV finns på 27 språk. Alla står i listan nedan.",
     "help_about_heart_s": "Det är appen som ber om dricks – en vecka i månaden, när du har tittat några timmar. Vill du stänga av det, slå av <b>Be om dricks då och då</b> under <b>Inställningar → Allmänt</b>.",
-    "help_tech_built_s": "mpv och FFmpeg för uppspelning, Qt och PyQt6 för gränssnittet, plus PyChromecast, TMDB och Trakt. Appen är gratis och har öppen källkod under GPL-3.0."
+    "help_tech_built_s": "mpv och FFmpeg för uppspelning, Qt och PyQt6 för gränssnittet, plus PyChromecast, TMDB och Trakt. Appen är gratis och har öppen källkod under GPL-3.0.",
+    "apple_sec_h": "dopeIPTV för iPhone, iPad och Apple TV."
 }

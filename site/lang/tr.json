@@ -915,7 +915,7 @@
     "fl_encrypted_p": "ClearKey anahtarlı kanallar oynatılır, geri sarılır, kaydedilir ve yansıtılır – anahtarlar yalnızca bellekte.",
     "fl_standby_h": "Kapat ve kayda devam et",
     "fl_standby_p": "Pencereyi kapatın, zamanlanmış olan yine de arka planda kaydedilsin – sonra bilgisayar kapanabilir.",
-    "tvm_h": "Kanepe için TV modu",
+    "tvm_h": "Kanepe için TV modu.",
     "tvm_p": "TV modu ekranı, odanın öbür ucundan okunabilen büyük kutucuklarla doldurur.",
     "tvm_remote": "Uzaktan kumanda ya da oyun kumandası",
     "tvm_phone": "Telefonun kumanda olur – kurulacak bir şey yok",
@@ -930,5 +930,6 @@
     "help_apple_p": "O uygulamanın kendi yardım sayfası var.",
     "help_apple_link": "iPhone, iPad ve Apple TV için yardım",
     "help_short_label": "Kısa yanıt",
-    "help_hit": "Sonuç: 1"
+    "help_hit": "Sonuç: 1",
+    "apple_sec_h": "iPhone, iPad ve Apple TV için dopeIPTV."
 }

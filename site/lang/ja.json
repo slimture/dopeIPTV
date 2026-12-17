@@ -915,7 +915,7 @@
     "fl_encrypted_p": "ClearKey の鍵があるチャンネルは再生、巻き戻し、録画、キャストができます。鍵はメモリーにだけ。",
     "fl_standby_h": "閉じて録画を続ける",
     "fl_standby_p": "ウィンドウを閉じても予約はバックグラウンドで録画され、終わればコンピューターの電源も切れます。",
-    "tvm_h": "ソファで使うテレビモード",
+    "tvm_h": "ソファで使うテレビモード。",
     "tvm_p": "テレビモードは、部屋の向こうからでも読める大きなタイルで画面を埋めます。",
     "tvm_remote": "リモコンやゲームコントローラー",
     "tvm_phone": "スマホがリモコンに。インストール不要",
@@ -930,5 +930,6 @@
     "help_apple_p": "そのアプリには専用のヘルプページがあります。",
     "help_apple_link": "iPhone、iPad、Apple TV のヘルプ",
     "help_short_label": "簡単な答え",
-    "help_hit": "該当: 1"
+    "help_hit": "該当: 1",
+    "apple_sec_h": "iPhone、iPad、Apple TV 向け dopeIPTV。"
 }

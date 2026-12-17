@@ -270,7 +270,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       "  <section id=\"apple\" class=\"apsec\" aria-labelledby=\"apsec-h\">\n"
       + "    <div class=\"wrap apsec-grid\">\n"
       + "      <div class=\"apsec-text\">\n"
-      + "        <h2 id=\"apsec-h\">\(t("apple_h") | h)</h2>\n"
+      + "        <h2 id=\"apsec-h\">\(t("apple_sec_h") | h)</h2>\n"
       + "        <p class=\"apsec-lede\">\(t("apple_does_home") | h)</p>\n"
       + "        <ul class=\"apsec-dev\">\n"
       + ([[["phone", "apple_iphone_p"], ["tablet", "apple_ipad_p"], ["tv", "apple_tv_p"]][] | . as [$k, $w]

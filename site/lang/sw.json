@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Chaneli zenye funguo za ClearKey hucheza, hurudishwa nyuma, hurekodiwa na kutumwa – funguo kwenye kumbukumbu tu.",
     "fl_standby_h": "Funga na uendelee kurekodi",
     "fl_standby_p": "Funga dirisha na kilichopangwa bado hurekodiwa chinichini – kisha kompyuta inaweza kujizima.",
-    "tvm_h": "Hali ya TV kwa ajili ya kochi",
+    "tvm_h": "Hali ya TV kwa ajili ya kochi.",
     "tvm_p": "Hali ya TV hujaza skrini kwa vigae vikubwa vinavyosomeka kutoka upande wa pili wa chumba.",
     "tvm_remote": "Rimoti au kidhibiti cha michezo",
     "tvm_phone": "Simu yako kama rimoti – hakuna cha kusakinisha",
@@ -930,5 +930,6 @@
     "help_apple_p": "Programu hiyo ina ukurasa wake wa msaada.",
     "help_apple_link": "Msaada kwa iPhone, iPad na Apple TV",
     "help_short_label": "Jibu fupi",
-    "help_hit": "Matokeo: 1"
+    "help_hit": "Matokeo: 1",
+    "apple_sec_h": "dopeIPTV kwa iPhone, iPad na Apple TV."
 }

@@ -915,7 +915,7 @@
     "fl_encrypted_p": "带 ClearKey 密钥的频道可以播放、回看、录制和投放——密钥只保存在内存中。",
     "fl_standby_h": "关闭并继续录制",
     "fl_standby_p": "关闭窗口，预约的节目仍会在后台录制——录完后电脑还可以自动关机。",
-    "tvm_h": "为沙发打造的电视模式",
+    "tvm_h": "为沙发打造的电视模式。",
     "tvm_p": "电视模式用大卡片铺满屏幕，在房间另一头也看得清。",
     "tvm_remote": "遥控器或游戏手柄",
     "tvm_phone": "手机就是遥控器，无需安装",
@@ -930,5 +930,6 @@
     "help_apple_p": "该应用有自己的帮助页面。",
     "help_apple_link": "iPhone、iPad 和 Apple TV 帮助",
     "help_short_label": "简短回答",
-    "help_hit": "结果：1"
+    "help_hit": "结果：1",
+    "apple_sec_h": "适用于 iPhone、iPad 和 Apple TV 的 dopeIPTV。"
 }

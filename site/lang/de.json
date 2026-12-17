@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Sender mit ClearKey-Schlüsseln laufen, lassen sich zurückspulen, aufnehmen und streamen – die Schlüssel nur im Arbeitsspeicher.",
     "fl_standby_h": "Schließen und weiter aufnehmen",
     "fl_standby_p": "Schließ das Fenster, und das Geplante wird trotzdem im Hintergrund aufgenommen – danach kann sich der Computer ausschalten.",
-    "tvm_h": "TV‑Modus fürs Sofa",
+    "tvm_h": "TV‑Modus fürs Sofa.",
     "tvm_p": "Der TV‑Modus füllt den Bildschirm mit großen Kacheln, die man auch quer durchs Zimmer lesen kann.",
     "tvm_remote": "Fernbedienung oder Gamecontroller",
     "tvm_phone": "Das Handy als Fernbedienung – nichts zu installieren",
@@ -930,5 +930,6 @@
     "help_apple_p": "Diese App hat eine eigene Hilfeseite.",
     "help_apple_link": "Hilfe für iPhone, iPad und Apple TV",
     "help_short_label": "Kurze Antwort",
-    "help_hit": "Treffer: 1"
+    "help_hit": "Treffer: 1",
+    "apple_sec_h": "dopeIPTV für iPhone, iPad und Apple TV."
 }

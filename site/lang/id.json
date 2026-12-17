@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Saluran dengan kunci ClearKey diputar, dimundurkan, direkam, dan di-cast – kuncinya hanya di memori.",
     "fl_standby_h": "Tutup dan lanjutkan merekam",
     "fl_standby_p": "Tutup jendela dan yang terjadwal tetap direkam di latar belakang – lalu komputer bisa mati sendiri.",
-    "tvm_h": "Mode TV untuk sofa",
+    "tvm_h": "Mode TV untuk sofa.",
     "tvm_p": "Mode TV memenuhi layar dengan ubin besar yang terbaca dari seberang ruangan.",
     "tvm_remote": "Remote atau kontroler game",
     "tvm_phone": "Ponsel sebagai remote – tanpa memasang apa pun",
@@ -930,5 +930,6 @@
     "help_apple_p": "Aplikasi itu punya halaman bantuan sendiri.",
     "help_apple_link": "Bantuan untuk iPhone, iPad, dan Apple TV",
     "help_short_label": "Jawaban singkat",
-    "help_hit": "Hasil: 1"
+    "help_hit": "Hasil: 1",
+    "apple_sec_h": "dopeIPTV untuk iPhone, iPad, dan Apple TV."
 }

@@ -915,7 +915,7 @@
     "fl_encrypted_p": "ClearKey 키가 있는 채널은 재생, 되감기, 녹화, 캐스트가 됩니다. 키는 메모리에만.",
     "fl_standby_h": "닫고 계속 녹화",
     "fl_standby_p": "창을 닫아도 예약된 것은 백그라운드에서 녹화되고, 끝나면 컴퓨터가 꺼질 수도 있습니다.",
-    "tvm_h": "소파를 위한 TV 모드",
+    "tvm_h": "소파를 위한 TV 모드.",
     "tvm_p": "TV 모드는 방 반대편에서도 읽히는 큰 타일로 화면을 채웁니다.",
     "tvm_remote": "리모컨이나 게임 컨트롤러",
     "tvm_phone": "휴대폰이 리모컨 – 설치할 것 없음",
@@ -930,5 +930,6 @@
     "help_apple_p": "그 앱에는 전용 도움말 페이지가 있습니다.",
     "help_apple_link": "iPhone, iPad 및 Apple TV 도움말",
     "help_short_label": "짧은 답변",
-    "help_hit": "결과: 1"
+    "help_hit": "결과: 1",
+    "apple_sec_h": "iPhone, iPad 및 Apple TV용 dopeIPTV."
 }

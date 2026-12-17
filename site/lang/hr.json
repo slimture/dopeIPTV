@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Kanali s ClearKey ključevima se reproduciraju, premotavaju, snimaju i šalju – ključevi samo u memoriji.",
     "fl_standby_h": "Zatvori i nastavi snimati",
     "fl_standby_p": "Zatvori prozor i zakazano se svejedno snima u pozadini – a zatim se računalo može ugasiti.",
-    "tvm_h": "TV način za kauč",
+    "tvm_h": "TV način za kauč.",
     "tvm_p": "TV način ispunjava zaslon velikim pločicama koje se čitaju s drugog kraja sobe.",
     "tvm_remote": "Daljinski upravljač ili kontroler za igre",
     "tvm_phone": "Mobitel kao daljinski – ništa za instalirati",
@@ -930,5 +930,6 @@
     "help_apple_p": "Ta aplikacija ima vlastitu stranicu pomoći.",
     "help_apple_link": "Pomoć za iPhone, iPad i Apple TV",
     "help_short_label": "Kratki odgovor",
-    "help_hit": "Rezultati: 1"
+    "help_hit": "Rezultati: 1",
+    "apple_sec_h": "dopeIPTV za iPhone, iPad i Apple TV."
 }

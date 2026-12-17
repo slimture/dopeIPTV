@@ -915,7 +915,7 @@
     "fl_encrypted_p": "Les chaînes avec des clés ClearKey se lisent, se rembobinent, s'enregistrent et se diffusent – leurs clés gardées en mémoire seulement.",
     "fl_standby_h": "Fermer et continuer d'enregistrer",
     "fl_standby_p": "Fermez la fenêtre et ce qui est programmé est quand même enregistré en arrière-plan – puis l'ordinateur peut s'éteindre.",
-    "tvm_h": "Mode TV pour le canapé",
+    "tvm_h": "Mode TV pour le canapé.",
     "tvm_p": "Le mode TV remplit l'écran de grandes vignettes lisibles depuis l'autre bout de la pièce.",
     "tvm_remote": "Une télécommande ou une manette",
     "tvm_phone": "Votre téléphone comme télécommande, rien à installer",
@@ -930,5 +930,6 @@
     "help_apple_p": "Cette app a sa propre page d’aide.",
     "help_apple_link": "Aide pour iPhone, iPad et Apple TV",
     "help_short_label": "Réponse courte",
-    "help_hit": "Résultats : 1"
+    "help_hit": "Résultats : 1",
+    "apple_sec_h": "dopeIPTV pour iPhone, iPad et Apple TV."
 }
