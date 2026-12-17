@@ -38,6 +38,7 @@ from .dvr_player import DvrPlayerMixin, LiveHookRefused, TunerRefused
 from .gapless import GaplessMixin
 from .now_playing import NowPlayingMixin
 from .key_watch import KeyWatchMixin
+from .start_said import StartSaidMixin, core_level
 from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
@@ -585,7 +586,8 @@ JOINED_ASK_S = 8.0
 
 
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
-                     AudioOnlyMixin, GaplessMixin, NowPlayingMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
+                     AudioOnlyMixin, GaplessMixin, NowPlayingMixin, KeyWatchMixin, StartSaidMixin,
+                     RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, OriginPillMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
                      AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
@@ -607,6 +609,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     _kw_wrong = pyqtSignal(int)
     # The stream's ClearKey key does not fit: its decoders said so.
     keys_wrong = pyqtSignal()
+    # (mpv's event thread) a file of a start failed, or (negative) the start
+    # came to its picture: media/start_said.py.
+    _said_event = pyqtSignal(int)
     # The stream play() opened turned out to be sound with no picture
     # (True), or to have one after all (False): once per change.
     audio_only_changed = pyqtSignal(bool)
@@ -1239,6 +1244,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_event.connect(self._movie_seek_event)
         # A ClearKey key that does not fit, told by the decoders.
         self._kw_init()
+        # What mpv said while a stream that never played started.
+        self._said_init()
 
         # Top-left "am I live?" badge: red LIVE at the live edge, a neutral
         # TIMESHIFT pill when watching the catch-up archive. A sibling of the
@@ -1960,8 +1967,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         and the filter's - bwdif, VA-API's vavpp with zero-copy decoding -
         said in the log, so a failure has its reason there; the filter's
         trouble never stops what plays (mpv plays on without it). Off: the
-        core is quiet again, unless a ClearKey stream is being listened to
-        (media/key_watch.py)."""
+        core is quiet again, unless a ClearKey stream (media/key_watch.py)
+        or a start (media/start_said.py) is being listened to."""
         self._deint_loud = on
         if on and not self._deint_hears(m):
             me = weakref.ref(self)
@@ -1991,10 +1998,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             except Exception as e:
                 log.debug("deinterlace: the core's errors not listened to: %s", e)
         try:
-            if on:
-                m.set_loglevel("error")
-            elif not getattr(self, "_kw_loud", False) and self._deint_hears(m):
-                m.set_loglevel("no")
+            # One level for every ear of the core (media/start_said.py):
+            # "error" while on, unless a start listened to asks for more.
+            if on or self._deint_hears(m):
+                m.set_loglevel(core_level(self))
         except Exception as e:
             log.debug("deinterlace: the core's log level not set: %s", e)
 
@@ -2599,6 +2606,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # playback-restart (media/loading_overlay.py). Never raises.
         self._ld_hook(m)
         self._ld_begin(title, loading_art)
+        # Its warnings and errors heard until the first picture, said in
+        # the log if it never comes (media/start_said.py). Before the load:
+        # its start-file is the first thing heard.
+        self._said_arm(m)
         rtsp_opts = {} if web or source else rtsp_file_options(url)
         local_movie = not web and bool(re.fullmatch(
             r"http://127\.0\.0\.1:\d+/[A-Za-z0-9_-]{32}/m_[0-9a-f]{24}\.(mp4|mkv)(?:\?indexed=1)?",
@@ -3642,6 +3653,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._reset_stream_info()
         self._ao_reset()
         self._kw_stop()
+        self._said_stop()
         self._ld_clear()
         self._ld_armed = (None, False)
         self._ttx_reset()

@@ -5,8 +5,10 @@ Only while a stream with ClearKey keys starts - straight from its server
 with its keys, or the rewind buffer the app's own ffmpeg decrypted it into
 - does the core send its error messages (python-mpv's ``set_loglevel``
 "error", back to "no" after ``key_check.WINDOW_S``, at the next stream and
-at Stop): nothing else is ever listened to, and nothing of a message is
-kept but its level and who said it. One callback per core, for its
+at Stop): nothing else is listened to for it, and nothing of a message is
+kept but its level and who said it (every start's own warnings until its
+first picture are media/start_said.py's, which asks the core for "warn"
+meanwhile - ``core_level`` says the one level for every ear). One callback per core, for its
 playback-restart and its messages, hands them on from mpv's event thread;
 the verdict comes to the window's thread as ``keys_wrong`` - the window
 stops the stream and says its keys do not fit (ui/mw_stream_extras.py).
@@ -21,6 +23,7 @@ from PyQt6.QtCore import QTimer
 from ..core import key_check, stream_extras
 from ..core.log import log
 from ..core.privacy import url_for_log
+from .start_said import core_level
 
 #: How long after the load the core is listened to at most, the first
 #: picture not come (a stream that never starts says why by itself).
@@ -49,10 +52,11 @@ class KeyWatchMixin:
         if not self._kw_hook(core):
             return
         gen = getattr(self, "_play_gen", 0)
+        self._kw_loud = True
         try:
-            core.set_loglevel("error")
-            self._kw_loud = True
+            core.set_loglevel(core_level(self))
         except Exception as e:
+            self._kw_loud = False
             log.debug("clearkey: the core's errors not asked for: %s", e)
             return
         self._kw_watch = key_check.Watch(gen)
@@ -109,8 +113,9 @@ class KeyWatchMixin:
             return
         try:
             # Deinterlacing hears the core's errors too (EmbeddedPlayer's
-            # _deint_ear): it stays at "error" then.
-            core.set_loglevel("error" if getattr(self, "_deint_loud", False) else "no")
+            # _deint_ear), and a start its warnings (media/start_said.py):
+            # it stays at their level then.
+            core.set_loglevel(core_level(self))
         except Exception as e:
             log.debug("clearkey: the core not made quiet: %s", e)
 

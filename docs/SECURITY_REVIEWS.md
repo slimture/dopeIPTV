@@ -2180,3 +2180,24 @@ format for that load. The player still uses its usual address, bridge,
 certificate checks and protocol restrictions. No new probe or external
 service is involved. Tests cover malformed responses, ordinary M3U lists,
 the number of requests before fallback and a channel change.
+
+## What the player said while a stream started, in the log (#78)
+
+Reviewed media/start_said.py and core/player_said.py. From a stream's load
+to its first picture the player's core sends its warnings and errors, at
+most 30 seconds; they reach the log only for a start that never got a
+picture, and a start left within 8 seconds says nothing. mpv's words quote
+the provider's addresses, so every word with an address in it is cut to
+its scheme, host and file ending - never a login, path, file name or query
+- and the words after it that look like a path, a login or a query become
+"…", so an address cut short by a space, a quote or a control character
+leaves nothing of itself behind (found by fuzzing, before it shipped). A
+private start keeps no text, only how many messages there were. Messages
+are read no further than 2000 characters, said on one line of at most 300,
+at most 18 lines a start; who said it only as mpv's own module names look.
+Nothing is sent anywhere and no connection is opened; the log stays this
+user's own (core/log.py), and an error report scrubs it as before. The
+core's one log level is now worked out in one place for its three ears.
+Tests: tests/test_start_said.py (two fuzz targets, a linear-time check, a
+real libmpv).
+

@@ -219,12 +219,18 @@ def picture_held(url: Any) -> bool:
     return bool(_held_pictures) and url in _held_pictures
 
 
+def withheld() -> bool:
+    """Whether a log line says nothing of what plays (for_log, url_for_log):
+    a private playback's or the demo's (keep_nothing)."""
+    return playing_private() or _passing_playback is not None
+
+
 def for_log(text: Any) -> Any:
     """What a log line may say of what is played: its title or name, or
     "<private>" while private viewing is on or a playback that began
     private still goes on after it - the log is kept on disk and goes with
     a report. The demo's playbacks are named so too (keep_nothing)."""
-    return "<private>" if playing_private() or _passing_playback is not None else text
+    return "<private>" if withheld() else text
 
 
 def url_for_log(url: Any) -> str:
@@ -234,7 +240,7 @@ def url_for_log(url: Any) -> str:
     googlevideo address carries tokens and the person's own IP address
     (core/log.web_site); and, for what plays privately, nothing at all: not
     the server's name either, which says whose service it is."""
-    if not playing_private() and _passing_playback is None:
+    if not withheld():
         site = web_site(url)
         return site if site is not None else redact_url(url)
     return "<private>"
