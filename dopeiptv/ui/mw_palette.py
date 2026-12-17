@@ -250,6 +250,10 @@ class _PaletteMixin:
             out.append(Entry("actions", kind, tr(label), keys=keys.get(sid, ""),
                              payload=("call", cbs[sid])))
         acts = getattr(self, "_menu_actions", {})
+        # Rate dopeIPTV: not a kids profile's (mw_review), as Help shows it.
+        review_state = getattr(self, "_review_menu_state", None)
+        if review_state is not None:
+            review_state()
         for _group, where, names in MENU_GROUPS:
             menu = tr(_MENU_KIND[where]) if where in _MENU_KIND else APP_NAME
             for name in names:

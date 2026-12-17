@@ -504,8 +504,9 @@ SETTINGS_DENY = frozenset({
 # Simkl's sign-in like Trakt's, ListenBrainz's token too; a Kodi's login,
 # and Discord's status, are this computer's.
 # Downloads (core/downloads.py): this computer's files, queue and folder.
+# Whether this computer asked for a review and one went (core/review_ask.py).
 SETTINGS_DENY_PREFIX = ("sync_", "trakt_", "simkl_", "listenbrainz_", "kodi_", "discord_",
-                        "downloads_", "sd_",
+                        "downloads_", "sd_", "review_",
                         "nerd_", "selfupdate_", "update_",
                         "donate_", "feedback_", "parental_", "resume_positions",
                         "favorites", "movie_favorites", "series_favorites",

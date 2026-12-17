@@ -138,8 +138,12 @@ def _holds_login(logins: list[str]) -> Callable[[str], bool]:
     return lambda text: any(p.search(text) for p in pats)
 
 
-def scrub(text: str, personal: Iterable[str] = ()) -> str:
-    """*text* without anything that identifies a stream or a person."""
+def scrub(text: str, personal: Iterable[str] = (), *, account: bool = True) -> str:
+    """*text* without anything that identifies a stream or a person.
+    *account*: this computer's account name hidden too where it stands as a
+    word of its own (a log's lines name it); False for words a person writes
+    to be shown - a review's name is theirs to give, and often that very
+    name (core/review.py). Paths under a home folder are hidden either way."""
     # Whole addresses first (a login or a name inside one goes with it),
     # then the person's own values, longest first (a name inside another).
     out = _URL.sub(lambda m: f"{m.group(1)}://<address>", text or "")
@@ -177,6 +181,8 @@ def scrub(text: str, personal: Iterable[str] = ()) -> str:
     if len(home) > 1:
         out = out.replace(home, "~")
     out = _HOME_DIR.sub(lambda m: f"{m.group(1)}<user>", out)
+    if not account:
+        return out
     try:
         user = getpass.getuser()
     except Exception:

@@ -31,7 +31,7 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("layout", "view", ("hide_list",)),
     ("activity", "view", ("activity",)),
     ("history", "history", ("stats", "private", "clear")),
-    ("help", "help", ("feedback", "answers", "report_wait", "website")),
+    ("help", "help", ("feedback", "review", "answers", "report_wait", "website")),
     ("support", "help", ("donate",)),
     ("about", "help", ("about",)),
 )

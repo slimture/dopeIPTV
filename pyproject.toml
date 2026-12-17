@@ -237,6 +237,8 @@ files = [
     "dopeiptv/core/web_page_hls.py",
     "dopeiptv/core/phone_browse.py",
     "dopeiptv/core/report.py",
+    "dopeiptv/core/review.py",
+    "dopeiptv/core/review_ask.py",
     "dopeiptv/core/backup.py",
     "dopeiptv/core/reset.py",
     "dopeiptv/core/sync.py",

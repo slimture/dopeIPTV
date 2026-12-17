@@ -60,7 +60,7 @@ CODE = (".py", ".pyc", ".pyo", ".pyw", ".pyd", ".so", ".dylib", ".dll")
 KEEP = 50
 #: The services that are off in a modified build (their i18n names).
 SERVICES = {"together": "build_svc_together", "sync": "build_svc_sync",
-            "updates": "build_svc_updates"}
+            "updates": "build_svc_updates", "reviews": "build_svc_reviews"}
 _OWN = (MANIFEST, SIGNATURE)
 _SKIP_DIRS = ("__pycache__",)
 #: PyInstaller's archive entry kinds (pyimod01_archive).

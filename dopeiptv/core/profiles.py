@@ -160,7 +160,9 @@ SHARED = ("sources", "recordings and recording rules", "the guide",
           "devices: cast, boxes", "Nerd", "playback and network settings",
           "the window layout", "the parental lock's PIN and locked categories",
           "asking for support: support is for the app, not one person "
-          "(core/donate_rhythm.py)")
+          "(core/donate_rhythm.py)",
+          "asking for a review, and whether one went: a review is of the app "
+          "(core/review_ask.py)")
 SHARED_EXAMPLES = ("playlists", "active_playlist", "recording_jobs", "recordings_dir",
                    "series_rules_abc", "category_overrides_abc", "channel_overrides_abc",
                    "cast_devices", "kodi_devices", "nerd_enabled", "nerd_proxy",
@@ -170,6 +172,7 @@ SHARED_EXAMPLES = ("playlists", "active_playlist", "recording_jobs", "recordings
                    "trakt_client_id", "trakt_client_secret", "start_place",
                    "donate_ask", "donate_until", "donate_period",
                    "donate_period_end", "donate_first_seen",
+                   "review_asks", "review_asked_at", "review_sent",
                    K_LIST, K_ACTIVE, K_ASK, K_MIGRATED, K_REMOVED)
 
 

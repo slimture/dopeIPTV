@@ -19,7 +19,7 @@ from dopeiptv.ui import app_menu
 #: Every entry the window makes (main_window's _menu_actions).
 NAMES = ("about", "settings", "open_video", "open_address", "refresh", "reminders", "calendar",
          "offline", "multiview", "cast", "together", "phone", "tv_mode", "teletext", "private", "clear",
-         "stats", "feedback", "answers", "report_wait", "website", "donate", "quit")
+         "stats", "feedback", "review", "answers", "report_wait", "website", "donate", "quit")
 TITLES = [tr("menu_file"), tr("menu_view"), tr("nav_history"), tr("menu_help")]
 ROLE = QAction.MenuRole
 MOVED = (ROLE.AboutRole, ROLE.PreferencesRole, ROLE.ApplicationSpecificRole, ROLE.QuitRole)
@@ -49,13 +49,13 @@ def test_four_menus_with_settings_and_quit_in_file_and_about_last_in_help(monkey
                                    "|", "offline", "|", "settings", "|", "quit"]
     assert _seq(menus["view"]) == ["tv_mode", "teletext", "multiview", "cast", "together", "phone"]
     assert _seq(menus["history"]) == ["stats", "private", "clear"]
-    assert _seq(menus["help"]) == ["feedback", "answers", "report_wait", "website",
+    assert _seq(menus["help"]) == ["feedback", "review", "answers", "report_wait", "website",
                                    "|", "donate", "|", "about"]
     # No macOS role: nothing is moved anywhere.
     assert all(a.menuRole() == ROLE.TextHeuristicRole for a in acts.values())
     # An error's report waits hidden; its group keeps the others.
     acts["report_wait"].setVisible(False)
-    assert _seq(menus["help"], visible_only=True) == ["feedback", "answers", "website",
+    assert _seq(menus["help"], visible_only=True) == ["feedback", "review", "answers", "website",
                                                       "|", "donate", "|", "about"]
     assert all(m.separatorsCollapsible() for m in menus.values())
 
@@ -68,7 +68,7 @@ def test_a_missing_entry_leaves_no_stray_separator_or_empty_menu(monkeypatch):
     assert "history" not in menus
     assert _seq(menus["file"]) == ["open_video", "open_address", "refresh", "reminders", "calendar",
                                    "|", "offline", "|", "quit"]
-    assert _seq(menus["help"]) == ["feedback", "answers", "report_wait", "website", "|", "about"]
+    assert _seq(menus["help"]) == ["feedback", "review", "answers", "report_wait", "website", "|", "about"]
 
 
 def _app_menu(menus):
@@ -100,5 +100,5 @@ def test_on_a_mac_the_roles_keep_it_as_it_was(monkeypatch):
                                     "", "offline"]
     assert stays(menus["view"]) == ["tv_mode", "teletext", "multiview", "cast", "together", "phone"]
     assert stays(menus["history"]) == ["stats", "private", "clear"]
-    assert stays(menus["help"]) == ["feedback", "answers", "report_wait", "website"]
+    assert stays(menus["help"]) == ["feedback", "review", "answers", "report_wait", "website"]
     assert acts["settings"].shortcut() == QKeySequence(QKeySequence.StandardKey.Preferences)

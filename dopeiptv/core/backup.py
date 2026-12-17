@@ -243,9 +243,11 @@ _LEFT_OUT = frozenset({
 # source's timeshift probe learned; "_": the files' own markers;
 # nerd_mirror_*: the backup address that answered last on this computer;
 # downloads_*: the downloads' queue, folder and limit - this computer's files
-# (core/downloads.py), never in a backup.
+# (core/downloads.py), never in a backup; review_*: whether this computer
+# asked for a review and one was sent (core/review_ask.py) - an older file
+# put back would ask again.
 _LEFT_OUT_PREFIXES = ("update_", "home_pcache_", "ts_broken/", "ts_depth/", "_",
-                      "nerd_mirror_", "downloads_")
+                      "nerd_mirror_", "downloads_", "review_")
 _TMDB_CACHE = re.compile(r"tmdb_.*(cache|matcher)")
 
 #: Settings naming a folder ("dir"), a JSON list of folders ("dirs") or files

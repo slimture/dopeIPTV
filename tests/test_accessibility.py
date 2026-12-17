@@ -423,6 +423,7 @@ from dopeiptv.ui.dialogs import FeedbackDialog, PlaylistDialog, ReportDialog, Re
 from dopeiptv.ui.feedback_dialogs import AnswersDialog
 from dopeiptv.ui.profiles_ui import ProfileDialog
 from dopeiptv.ui.reminders import RemindersDialog
+from dopeiptv.ui.review_dialog import ReviewDialog
 from dopeiptv.ui.source_page import SourcePage
 
 
@@ -450,6 +451,8 @@ for name, make in (
         ("feedback", lambda: FeedbackDialog(w, lambda opts: "")),
         ("report", lambda: ReportDialog(w, "error", "x")),
         ("answers", lambda: AnswersDialog(w, [])),
+        ("review", lambda: ReviewDialog(w)),
+        ("review, modified build", lambda: ReviewDialog(w, can_send=False)),
         ("restore", lambda: RestoreBackupDialog(w, b, backup.summary(b), 0, backup.risky(b))),
         ("reminders", lambda: RemindersDialog(w))):
     d = make()

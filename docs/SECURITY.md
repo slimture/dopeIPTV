@@ -359,8 +359,8 @@ provider.
 ### dopeiptv.org itself
 
 The site serves the app the update feed and downloads, feedback and its
-answers, settings sync, the Watch together relay and the Trakt sign-in's
-redirect. Its code is on the `website` branch
+answers, reviews, settings sync, the Watch together relay and the Trakt
+sign-in's redirect. Its code is on the `website` branch
 (`donate/sync.py`, `donate/together.py`, `donate/feedback.py`,
 `donate/release_sums.py`). A modified build uses none of these services
 (`build_check.allowed`, `refuse`), and the site refuses one that says it
@@ -388,6 +388,11 @@ is.
   exactly as the person saw them before Send: the window scrubs its boxes
   with the person's own values on Send and shows anything more it hid
   before it sends (`ui/feedback_dialogs._ShownIsSent`, `core/report.py`).
+- Read a review the person sends - stars, their words and the name they
+  give, scrubbed the same way on Send (`ui/review_dialog.py`,
+  `core/review.py`), with the app's language, version and system - and
+  show it on the site. It carries no id, account or code, so the site
+  cannot tell two reviews from one computer apart but by their address.
 - See the Trakt sign-in's one-time code pass through `/trakt/callback`.
 
 **What it could not do.**

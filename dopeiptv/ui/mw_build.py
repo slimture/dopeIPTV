@@ -89,6 +89,7 @@ class _BuildMixin(_BuildDetailMixin):
         self._donate_action = action(tr("donate_support") + "…", lambda: self.open_donate("app-menu"))
         report_actions = self._build_report_actions()
         self._feedback_action = report_actions["feedback"]
+        review_action = self._build_review_action()
         website_action = action(tr("menu_website"), open_website)
         about_action = action(tr("menu_about"), self.show_about)
         quit_action = action(tr("menu_quit"), self.close)
@@ -108,7 +109,7 @@ class _BuildMixin(_BuildDetailMixin):
             "tv_mode": tv_action, "teletext": teletext_action,
             "private": private_action, "clear": clear_action,
             "stats": stats_action,
-            **report_actions, "website": website_action,
+            **report_actions, "review": review_action, "website": website_action,
             "donate": self._donate_action,
             "quit": quit_action}
         menus = lay_out(self.menuBar(), self._menu_actions)
@@ -126,6 +127,8 @@ class _BuildMixin(_BuildDetailMixin):
         menus["view"].triggered.connect(self._mv_view_triggered)
         # Power off when done: not a kids profile's (mw_standby).
         menus["file"].aboutToShow.connect(self._standby_menu_state)
+        # Rate dopeIPTV: not a kids profile's (mw_review).
+        menus["help"].aboutToShow.connect(self._review_menu_state)
         # Kept for live language switching (see retranslate_ui).
         self._i18n_actions = {
             settings_action: lambda: tr("btn_settings") + "…",
@@ -146,6 +149,7 @@ class _BuildMixin(_BuildDetailMixin):
             quit_action: lambda: tr("menu_quit"),
             self._donate_action: lambda: tr("donate_support") + "…",
             self._feedback_action: lambda: tr("feedback_menu") + "…",
+            review_action: lambda: tr("review_menu") + "…",
             self._report_wait_action: lambda: tr("report_title") + "…",
             report_actions["answers"]: self._answers_menu_text,
             website_action: lambda: tr("menu_website"),
