@@ -88,13 +88,11 @@ files, private viewing and a lot more. **[See everything dopeIPTV does →](http
 
 ## Download
 
-| | |
-|---|---|
-| **Linux** | AppImage or .deb (x86_64 and ARM64), or Flatpak. No install – updates itself. |
-| **macOS** | .dmg for Apple Silicon and Intel, signed and notarized by Apple. Drag to Applications – updates itself. |
-| **Windows** | Installer for x64 and ARM64, or a portable .zip. Installs for you – updates itself. |
-| **Docker** | The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md) |
-| **iPhone, iPad, Apple TV** | dopeIPTV for Apple devices – in beta, [join the test](https://dopeiptv.org/apple/?ref=github) |
+- **Linux** – AppImage or .deb (x86_64 and ARM64), or Flatpak. No install – updates itself.
+- **macOS** – .dmg for Apple Silicon and Intel, signed and notarized by Apple. Drag to Applications – updates itself.
+- **Windows** – Installer for x64 and ARM64, or a portable .zip. Installs for you – updates itself.
+- **Docker** – The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md)
+- **iPhone, iPad, Apple TV** – dopeIPTV for Apple devices – in beta, [join the test](https://dopeiptv.org/apple/?ref=github)
 
 <a href="https://dopeiptv.org/?ref=github#download"><img src="docs/screenshots/download.png" width="260" alt="Download at dopeiptv.org"></a>
 
