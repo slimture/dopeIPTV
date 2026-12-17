@@ -172,6 +172,14 @@ git), and `sync-releases.sh` renders it into "What people say"
 (`IPTV_REVIEWS` if it is elsewhere). nginx passes `/reviews/send` to the
 service as it passes `/feedback/report`.
 
+On the server the service runs as a user of its own that may not write
+the site's folder, so the file is in a folder of the service's own that
+everyone may read - `REVIEWS_JSON=/var/db/iptv-reviews/reviews.json` in
+its settings file, the folder `iptv-service`'s, 0755 - and
+`<site>/reviews.json` is a link to it. Without that the log says
+`[reviews] the site's file not written: PermissionError` and the front
+page shows no reviews; the reviews themselves are kept all the same.
+
 Questions from the site are answered on the site, with nothing new kept:
 the footer's feedback dialog has "I'd like an answer" (ticked for a
 question, and by the help page's "Ask a question"), and then the browser
