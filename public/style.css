@@ -3,7 +3,9 @@
    app's icon. The system's own typeface (San Francisco on Apple devices),
    Inter everywhere else (SIL Open Font License, fonts/OFL-Inter.txt),
    served from this site so no visitor's address goes to a font service.
-   No glows, no gradients: the content is the design. CSP-safe. */
+   The content is the design; on the front page a soft light of its own
+   marks each part (the --glow, --srv, --mus, --warm, --dl and --tip tokens),
+   as the Mellan design chose in December 2026. CSP-safe. */
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
   src: url(/fonts/inter-latin-wght-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
@@ -26,6 +28,10 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --glow-1: #386cf5; --glow-2: #ab4e97; --glow-op: .28;
+  --srv-1: #143b47; --srv-2: #121d25; --srv-accent: #73d8da;
+  --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
+  --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -35,6 +41,10 @@
   --faint: #737379; --accent: #0066cc; --btn: #0071e3; --accent-ink: #fff;
   --live: #ff3b30; --wallet: #000; --wallet-ink: #fff; --heart: #ff2d55; color-scheme: light;
   --bar: #f2f2f5; --bar-chip: #fff;
+  --glow-1: #386cf5; --glow-2: #ab4e97; --glow-op: .14;
+  --srv-1: #d3ecee; --srv-2: #eaf4f6; --srv-accent: #0a7476;
+  --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
+  --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
   }
 }
 :root[data-theme="dark"] {
@@ -43,6 +53,10 @@
   --faint: #919197; --accent: #2997ff; --btn: #0071e3; --accent-ink: #fff;
   --live: #ff453a; --wallet: #fff; --wallet-ink: #000; --heart: #ff375f; color-scheme: dark;
   --bar: #1e1e21; --bar-chip: #2c2c30;
+  --glow-1: #386cf5; --glow-2: #ab4e97; --glow-op: .28;
+  --srv-1: #143b47; --srv-2: #121d25; --srv-accent: #73d8da;
+  --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
+  --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
 }
 :root[data-theme="light"] {
   --ink: #f5f5f7; --bg: #fbfbfd; --surface: #f2f2f5; --surface-2: #fff;
@@ -50,6 +64,10 @@
   --faint: #737379; --accent: #0066cc; --btn: #0071e3; --accent-ink: #fff;
   --live: #ff3b30; --wallet: #000; --wallet-ink: #fff; --heart: #ff2d55; color-scheme: light;
   --bar: #f2f2f5; --bar-chip: #fff;
+  --glow-1: #386cf5; --glow-2: #ab4e97; --glow-op: .14;
+  --srv-1: #d3ecee; --srv-2: #eaf4f6; --srv-accent: #0a7476;
+  --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
+  --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -157,7 +175,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
    server with the app on a computer and an iPhone; music; three things it
    does in pictures. Wider than the other pages' measure: two columns side
    by side. Colours from the tokens alone, both themes, right to left. */
-.hero .wrap, #server .wrap, #music .wrap, #features .wrap { max-width: 1240px; }
+.hero .wrap, #server .wrap, #music .wrap, #features .wrap, .front #support .wrap { max-width: 1240px; }
 .hero-text { min-width: 0; }
 .hero .hero-news { margin: 22px 0 0; }
 .hero h1 { margin: 0; max-width: 14ch; font-size: clamp(2.5rem, 4.5vw, 4.1rem);
@@ -234,8 +252,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 #server .srv-list li { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 #server .srv-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; margin: 48px 0 0; }
 
-/* Music: the player beside its words, on a faint wash of the accent. */
-#music { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 6%, transparent) 50%, transparent); }
+/* Music: the player beside its words. */
 .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: center; }
 .split-pic img { width: 100%; height: auto; border-radius: 14px;
   box-shadow: 0 0 0 1px var(--line), 0 44px 90px -48px rgba(0, 0, 0, .6); }
@@ -269,6 +286,54 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .works li { color: var(--faint); font-size: 14px; white-space: nowrap; }
 #features .fl-more { margin-top: 36px; }
 #features .fl-more .btn { gap: 6px; }
+
+/* Each part its own light: a soft glow behind the pictures of the app, a
+   teal light over the home server, a warm one over music, a calm blue one
+   over the downloads and a warm band for a tip - the tokens above, each
+   theme its own. */
+.views, .srv-stage, .split-pic { position: relative; isolation: isolate; }
+.views::before, .srv-stage::before, .split-pic::before { content: ""; position: absolute; z-index: -1;
+  inset: 4% 1% 13%; background: linear-gradient(124deg, var(--glow-1), var(--glow-2));
+  filter: blur(70px); opacity: var(--glow-op); pointer-events: none; }
+.views::before { inset: 4% 1% 24%; }
+#server { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--srv-2) 52%, var(--bg) 88%); }
+#server .srv-tag, #server .srv-list .ic, #server .textlink:not(.quiet) { color: var(--srv-accent); }
+#server .textlink .beta { color: var(--srv-accent); background: color-mix(in srgb, var(--srv-accent) 16%, transparent); }
+#server .srv-stage::before { background: linear-gradient(124deg, var(--srv-accent), var(--glow-1)); }
+#music { background: radial-gradient(ellipse at 12% 62%, var(--mus-1) 0%, var(--mus-2) 50%, var(--bg) 90%); }
+#music .split-pic::before { background: linear-gradient(120deg, var(--warm-1), var(--warm-2), var(--warm-3)); }
+#music .eyebrow, #music .textlink { color: var(--warm-ink); }
+#music h2 .hl { color: var(--warm-1);
+  background: linear-gradient(120deg, var(--warm-1), var(--warm-2) 55%, var(--warm-3));
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.front #features { background: var(--bg); }
+#features .fl-more .btn.ghost { border-color: transparent; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#features .fl-more .btn.ghost:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.front #download { background: radial-gradient(ellipse at 50% 0%, var(--dl-1), var(--surface) 68%); }
+
+/* A tip: a calm band across the page - why on one side, the button on the
+   other; on a phone one under the other. */
+.front #support { padding: 0; border-block: 1px solid var(--line);
+  background: linear-gradient(108deg, var(--tip-1), var(--tip-2)); }
+.front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon title act" "icon text note"; column-gap: 24px; row-gap: 4px;
+  align-items: center; text-align: start; padding: 40px 0; border: 0; border-radius: 0;
+  background: none; box-shadow: none; overflow: visible; }
+.front .supband-calm .supband-icon { grid-area: icon; width: 56px; height: 56px; }
+.front .supband-calm h2 { grid-area: title; align-self: end; margin: 0; max-width: none; text-align: start; }
+.front #support .supband-calm p { grid-area: text; align-self: start; margin: 0; max-width: 52ch; }
+.front .supband-calm .supband-btn { grid-area: act; align-self: end; min-width: 0; }
+.front .supband-calm small { grid-area: note; align-self: start; margin: 4px 0 0; text-align: center; }
+.front #support + #built { padding-top: 48px; margin-top: 0; }
+@media (max-width: 760px) {
+  .front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "icon" "title" "text" "act" "note";
+    justify-items: center; text-align: center; row-gap: 8px; padding: 32px 0; }
+  .front .supband-calm h2, .front #support .supband-calm p { text-align: center; }
+  .front .supband-calm .supband-btn { margin-top: 10px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .textlink .arr, .tile img, .tile h3 .arr, .hv-tab { transition: none; }
