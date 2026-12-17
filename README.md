@@ -40,6 +40,16 @@
   <b>No ads</b> &nbsp;·&nbsp; <b>Open source</b> &nbsp;·&nbsp; <b>27 languages</b> &nbsp;·&nbsp; <b>No account needed</b>
 </p>
 
+## Made for the sofa
+
+<img src="docs/screenshots/tv-mode.png" alt="TV mode: Continue watching and favourite channels in big tiles, the phone remote beside it" width="100%">
+
+**TV mode** fills the screen with big tiles you can read from across the room.
+
+- **A remote or a game controller** – the arrows, OK and Back, and the four colour keys.
+- **Your phone as the remote** – scan a code on the TV, with nothing to install.
+- **Rewind, record and subtitles** – everything from the sofa.
+
 ## Your computer becomes the home's TV server
 
 Turn on **Home server** and the whole household watches through
@@ -60,14 +70,6 @@ your computer, with the same sources, guide and recordings.
 It runs in the app's window, without a window (`dopeiptv --server`) or
 [in Docker](docs/DOCKER.md) on a NAS. **[How to get started →](https://dopeiptv.org/server/?ref=github)**
 
-## Your music. Your queue.
-
-<img src="docs/screenshots/music.png" alt="Music: an album's songs, and the song playing with its cover" width="100%">
-
-Albums, artists, songs and a queue – without pauses, at an even loudness,
-with lyrics. Your own folders and network shares, beside your TV service.
-**[How to add your music →](https://dopeiptv.org/help/?ref=github#local-music)**
-
 ## Built for how people actually watch TV
 
 <table>
@@ -76,7 +78,7 @@ with lyrics. Your own folders and network shares, beside your TV service.
 <td width="50%" valign="top"><img src="docs/screenshots/multiview.png" alt="Multiview: four live channels at once over the channel list"><br><b>Multiview</b> – up to nine live channels at once in a grid: mix different playlists, click any one for its sound.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-mode.png" alt="TV mode: Continue watching and favourite channels in big tiles, the phone remote beside it"><br><b>TV mode &amp; phone remote</b> – a full-screen layout made for the sofa, run with a remote, a game controller or your phone, with nothing to install.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/epg-grid.png" alt="The guide: every channel's programmes hour by hour, a channel playing beside it"><br><b>A full guide</b> – every channel hour by hour, following the category you pick. Record or get a reminder from any programme.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/movies.png" alt="The Movies place: posters, Continue, and a film's story, rating and cast beside the list"><br><b>Films and series</b> – posters, Continue watching and Watch later, a page for every series, and one search across all your sources.</td>
 </tr>
 </table>
@@ -85,6 +87,14 @@ Record, a full guide, casting to Chromecast, smart TVs and Kodi, local
 files, private viewing and a lot more. **[See everything dopeIPTV does →](https://dopeiptv.org/features/?ref=github)**
 
 **Works with** Xtream Codes · M3U / M3U8 · Stalker · XMLTV · Enigma2 · Tvheadend · HDHomeRun · SAT>IP · VDR · DVBViewer · NextPVR · MythTV · Plex · Jellyfin · Emby · Chromecast · DLNA – and the built-in demo channels, to look around with nothing set up.
+
+## Your music. Your queue.
+
+<img src="docs/screenshots/music.png" alt="Music: an album's songs, and the song playing with its cover" width="100%">
+
+Albums, artists, songs and a queue – without pauses, at an even loudness,
+with lyrics. Your own folders and network shares, beside your TV service.
+**[How to add your music →](https://dopeiptv.org/help/?ref=github#local-music)**
 
 ## Download
 
