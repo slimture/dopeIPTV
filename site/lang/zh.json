@@ -30,7 +30,7 @@
     "hv_mv_alt": "多画面同时播放四个频道",
     "hv_films_alt": "带海报的电影库",
     "hv_music_alt": "音乐播放器，显示一张专辑、其中的歌曲和播放队列",
-    "srv_pc_alt": "电脑上的 dopeIPTV，使用其中一种主题",
+    "srv_pc_alt": "另一台电脑上的 dopeIPTV：家庭服务器正在播放的内容，以及一起观看的按钮",
     "srv_phone_alt": "连接到家庭服务器的 iPhone 版 dopeIPTV",
     "music_h2": "你的音乐。<span class='hl'>你的队列。</span>",
     "music_link": "如何添加你的音乐",

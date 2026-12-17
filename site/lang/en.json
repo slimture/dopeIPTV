@@ -30,7 +30,7 @@
     "hv_mv_alt": "Four channels at once in multiview",
     "hv_films_alt": "A film library with posters",
     "hv_music_alt": "The music player with an album, its songs and the queue",
-    "srv_pc_alt": "dopeIPTV on the computer, in one of its themes",
+    "srv_pc_alt": "dopeIPTV on another computer, showing what the home server plays and a button to watch along",
     "srv_phone_alt": "dopeIPTV for iPhone, connected to the home server",
     "music_h2": "Your music. <span class='hl'>Your queue.</span>",
     "music_link": "How to add your music",

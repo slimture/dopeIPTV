@@ -28,7 +28,7 @@ KEYS = ["chip_server", "srv_h2", "srv_p", "srv_a_h", "srv_a_p", "srv_b_h", "srv_
 # The pictures the page is made with, in English alone: every language
 # shows the English one where it has none of its own.
 SHOTS = [f"en/hero-{n}" for n in range(1, 6)] + [
-    f"en/feat-{k}" for k in ("c1", "c3", "c4", "mv", "lf", "music", "tv")]
+    f"en/feat-{k}" for k in ("c1", "c3", "c4", "mv", "lf", "music", "tv")] + ["en/srv"]
 
 
 def _f(*p):
@@ -134,6 +134,8 @@ def test_the_pictures_have_words_and_the_icons_none(release):
     imgs = re.findall(r"<img\b[^>]*>", stage)
     assert len(imgs) == 2, imgs
     assert 'class="srv-pc"' in imgs[0] and f'alt="{_plain(en["srv_pc_alt"])}"' in imgs[0]
+    # The home server's own picture: another computer watching along with it.
+    assert '/screenshots/en/srv.webp' in imgs[0]
     # The Apple app's own picture, from its page, in the reader's theme.
     assert 'src="/apple/shots/iphone-home-light.webp' in imgs[1]
     assert f'alt="{_plain(en["srv_phone_alt"])}"' in imgs[1]

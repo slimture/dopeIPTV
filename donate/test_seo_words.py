@@ -70,7 +70,7 @@ def release(tmp_path_factory):
 
 
 def _front(release, lang):
-    shots = [f"en/hero-{n}" for n in range(1, 6)] + [f"en/feat-{k}" for k in FEATS]
+    shots = [f"en/hero-{n}" for n in range(1, 6)] + [f"en/feat-{k}" for k in FEATS] + ["en/srv"]
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", "index", "--arg", "lang", lang, "--arg", "year", "2026",
             "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",

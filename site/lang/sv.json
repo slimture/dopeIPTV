@@ -30,7 +30,7 @@
     "hv_mv_alt": "Fyra kanaler samtidigt i multiview",
     "hv_films_alt": "Ett filmbibliotek med affischer",
     "hv_music_alt": "Musikspelaren med ett album, dess låtar och kön",
-    "srv_pc_alt": "dopeIPTV på datorn, i ett av sina teman",
+    "srv_pc_alt": "dopeIPTV på en annan dator, med det hemservern spelar och en knapp för att titta med",
     "srv_phone_alt": "dopeIPTV för iPhone, ansluten till hemservern",
     "music_h2": "Din musik. <span class='hl'>Din spelkö.</span>",
     "music_link": "Så lägger du till din musik",

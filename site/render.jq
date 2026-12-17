@@ -745,7 +745,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # The home server's pictures: the app on the computer, and the iPhone app
   # beside it - in the reader's theme, as the Apple page shows it.
   def srv_stage:
-    pic_img("hero-3"; 1280; 2560; 1600; t("srv_pc_alt"); "(max-width: 1100px) 94vw, 980px";
+    pic_img("srv"; 1280; 2560; 1600; t("srv_pc_alt"); "(max-width: 1100px) 94vw, 980px";
             " class=\"srv-pc\" loading=\"lazy\" decoding=\"async\"") as $pc
     | (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
     | "/apple/shots/iphone-home-dark.webp\($q)" as $dark

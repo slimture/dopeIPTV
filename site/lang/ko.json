@@ -30,7 +30,7 @@
     "hv_mv_alt": "멀티뷰로 네 채널을 동시에",
     "hv_films_alt": "포스터가 있는 영화 라이브러리",
     "hv_music_alt": "앨범과 수록곡, 재생 대기열이 보이는 음악 플레이어",
-    "srv_pc_alt": "컴퓨터의 dopeIPTV, 테마 중 하나로",
+    "srv_pc_alt": "다른 컴퓨터의 dopeIPTV. 홈 서버가 재생 중인 내용과 함께 보기 버튼",
     "srv_phone_alt": "홈 서버에 연결된 iPhone용 dopeIPTV",
     "music_h2": "나의 음악. <span class='hl'>나의 대기열.</span>",
     "music_link": "음악을 추가하는 방법",

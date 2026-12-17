@@ -30,7 +30,7 @@
     "hv_mv_alt": "マルチビューで4チャンネルを同時に",
     "hv_films_alt": "ポスター付きの映画ライブラリ",
     "hv_music_alt": "アルバムと曲、再生キューを表示した音楽プレーヤー",
-    "srv_pc_alt": "パソコンの dopeIPTV、テーマのひとつで",
+    "srv_pc_alt": "別のパソコンの dopeIPTV。ホームサーバーで再生中の番組と、一緒に見るためのボタン",
     "srv_phone_alt": "ホームサーバーにつないだ iPhone 版 dopeIPTV",
     "music_h2": "あなたの音楽。<span class='hl'>あなたのキュー。</span>",
     "music_link": "音楽を追加する方法",
