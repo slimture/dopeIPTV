@@ -387,6 +387,30 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .hv-tab { padding: 7px 10px; font-size: 14px; gap: 6px; }
   .tile { grid-template-columns: minmax(0, 1fr); }
 }
+/* On a phone every part of the front page reads the same way: its heading
+   and its words in the middle, the same room above and below each, and the
+   home server's points as four short titles - its page has the rest. */
+@media (max-width: 640px) {
+  .front section, .front .apsec { padding: 64px 0; }
+  .front .hero { padding: 56px 0 48px; }
+  .front .hero + #tvmode { padding-top: 48px; }
+  .front .split { gap: 32px; }
+  .front .split-more { margin-top: 22px; }
+  .front .tiles { gap: 40px; }
+  .front .tile-text { text-align: center; }
+  .front .tile h3 { justify-content: center; }
+  .front .works { margin-top: 44px; }
+  .front .fl-more { margin-top: 28px; }
+  .front .apsec-text { text-align: center; }
+  .front .apsec-lede { margin-inline: auto; }
+  .front .apsec-dev { justify-content: center; }
+  .front .apsec-act { margin-top: 28px; }
+  .front .apsec .apsec-grid { gap: 36px; }
+  .front #server .srv-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; margin-top: 36px; }
+  .front #server .srv-list li { justify-items: center; text-align: center; gap: 10px; }
+  .front #server .srv-list p { display: none; }
+  .front #server .srv-more { margin-top: 32px; }
+}
 .tl-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
 .chan { display: flex; align-items: center; gap: 9px; padding: 8px 9px; border-radius: 8px; font-size: 13px; color: var(--muted);
   white-space: nowrap; min-width: 0; }
