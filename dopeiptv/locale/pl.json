@@ -3384,6 +3384,7 @@
   "dl_pause": "Wstrzymaj pobieranie",
   "dl_resume": "Wznów pobieranie",
   "dl_retry": "Spróbuj ponownie",
+  "dl_next": "Pobierz jako następne",
   "dl_downloaded_size": "Pobrano · {size}",
   "dl_state_running": "Pobieranie · {pct}%",
   "dl_state_running_size": "Pobieranie · {size}",

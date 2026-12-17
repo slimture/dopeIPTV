@@ -3384,6 +3384,7 @@
   "dl_pause": "หยุดการดาวน์โหลดชั่วคราว",
   "dl_resume": "ดาวน์โหลดต่อ",
   "dl_retry": "ลองอีกครั้ง",
+  "dl_next": "ดาวน์โหลดถัดไป",
   "dl_downloaded_size": "ดาวน์โหลดแล้ว · {size}",
   "dl_state_running": "กำลังดาวน์โหลด · {pct}%",
   "dl_state_running_size": "กำลังดาวน์โหลด · {size}",

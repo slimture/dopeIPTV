@@ -3384,6 +3384,7 @@
   "dl_pause": "השהיית ההורדה",
   "dl_resume": "המשך ההורדה",
   "dl_retry": "לנסות שוב",
+  "dl_next": "להוריד הבא בתור",
   "dl_downloaded_size": "הורד · {size}",
   "dl_state_running": "מוריד · {pct}%",
   "dl_state_running_size": "מוריד · {size}",

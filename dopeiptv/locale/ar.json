@@ -3384,6 +3384,7 @@
   "dl_pause": "إيقاف التنزيل مؤقتًا",
   "dl_resume": "استئناف التنزيل",
   "dl_retry": "حاول مجددًا",
+  "dl_next": "تنزيل تاليًا",
   "dl_downloaded_size": "مُنزَّل · {size}",
   "dl_state_running": "جارٍ التنزيل · {pct}%",
   "dl_state_running_size": "جارٍ التنزيل · {size}",

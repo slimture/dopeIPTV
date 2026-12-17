@@ -3384,6 +3384,7 @@
   "dl_pause": "Mettre le téléchargement en pause",
   "dl_resume": "Reprendre le téléchargement",
   "dl_retry": "Réessayer",
+  "dl_next": "Télécharger ensuite",
   "dl_downloaded_size": "Téléchargé · {size}",
   "dl_state_running": "Téléchargement · {pct} %",
   "dl_state_running_size": "Téléchargement · {size}",

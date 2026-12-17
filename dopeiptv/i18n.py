@@ -3708,6 +3708,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "dl_pause": {"en": "Pause download"},
     "dl_resume": {"en": "Resume download"},
     "dl_retry": {"en": "Try again"},
+    "dl_next": {"en": "Download next"},
     "dl_downloaded_size": {"en": "Downloaded · {size}"},
     "dl_state_running": {"en": "Downloading · {pct}%"},
     "dl_state_running_size": {"en": "Downloading · {size}"},

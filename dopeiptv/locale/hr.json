@@ -3384,6 +3384,7 @@
   "dl_pause": "Pauziraj preuzimanje",
   "dl_resume": "Nastavi preuzimanje",
   "dl_retry": "Pokušaj ponovno",
+  "dl_next": "Preuzmi sljedeće",
   "dl_downloaded_size": "Preuzeto · {size}",
   "dl_state_running": "Preuzima se · {pct} %",
   "dl_state_running_size": "Preuzima se · {size}",

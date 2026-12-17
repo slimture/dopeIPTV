@@ -34,6 +34,12 @@ ui/downloads_place.py draws their place).
   place (``_place_dl_show``): what downloads and waits on top, then the
   films and the series with their downloaded episodes, sort, All / Movies
   / Series, Grid / List.
+* **The order**: a download that waits, is paused or failed moves in the
+  queue from its menu - Download next (right after the one running), Move
+  up, Move down, each only where it would move it (``_dl_order_actions``;
+  a title's own menu Download next alone) - or with Alt+Up / Alt+Down on
+  its card in Downloading (``_OrderKeys``); kept and shown at once
+  (``_dl_move``). The one running is never stopped for it.
 * **Playing one**: ``_dl_start`` stands where a film or an episode of the
   source in use starts (the list, the Movies place, a series page, Mine's
   Continue, the next episode): a downloaded one plays its file through
@@ -66,7 +72,7 @@ from functools import partial
 from typing import Any
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PyQt6.QtWidgets import QMenu
 
 from ..core import connections, offline, picture_files, places, privacy
@@ -109,6 +115,28 @@ WHY_KEYS = {dl.WHY_SOURCE: "dl_why_source", dl.WHY_ADDRESS: "dl_why_address",
 #: How a waiting job's hold is said.
 HOLD_KEYS = {"connection": "dl_state_wait_conn", "private": "dl_state_wait_private",
              "starting": "dl_state_waiting", "offline": "dl_state_wait_offline"}
+
+
+class _OrderKeys(QObject):
+    """Alt+Up / Alt+Down on a card of Downloading: its download one place
+    up or down (Home's queue's keys; Move up and Move down on its menu)."""
+
+    def __init__(self, strip: Any, move: Any) -> None:
+        super().__init__(strip)
+        self._move = move
+        strip.installEventFilter(self)
+
+    def eventFilter(self, obj: Any, e: Any) -> bool:  # noqa: N802 - Qt's name
+        if e.type() != QEvent.Type.KeyPress \
+                or e.key() not in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            return False
+        mods = e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if mods != Qt.KeyboardModifier.AltModifier:
+            return False
+        job = getattr(obj.current_item(), "data", None)
+        if isinstance(job, dl.Job):
+            self._move(job.id, dl.UP if e.key() == Qt.Key.Key_Up else dl.DOWN, True)
+        return True
 
 
 def _srv(row: Any) -> bool:
@@ -1032,7 +1060,37 @@ class _DownloadsMixin:
             m.addAction(tr("dl_retry"), partial(self._dl_resume, job.id))
         else:
             m.addAction(tr("dl_pause"), partial(self.downloads.pause, job.id))
+        self._dl_order_actions(m, job, next_only=True)
         m.addAction(tr("dl_cancel"), partial(self._dl_cancel, job.id))
+
+    def _dl_order_actions(self, m: QMenu, job: dl.Job, next_only: bool = False) -> int:
+        """Download next, Move up, Move down on *job*'s menu - each only where
+        it would move it (core/downloads ``moves``: never the one running);
+        Download next only for one that waits (a paused or failed one would
+        not start by it). *next_only*: a title's own menu, where the queue
+        is not in sight. How many were added."""
+        moves = self.downloads.moves(job.id)
+        acts = []
+        if dl.NEXT in moves and job.state == dl.WAITING:
+            acts.append(("dl_next", dl.NEXT))
+        if not next_only:
+            acts += [(key, how) for key, how in (("mitt_move_up_menu", dl.UP),
+                                                 ("mitt_move_down_menu", dl.DOWN))
+                     if how in moves]
+        for key, how in acts:
+            m.addAction(tr(key), partial(self._dl_move, job.id, how))
+        return len(acts)
+
+    def _dl_move(self, job_id: str, how: str, keys: bool = False) -> None:
+        """*job_id* moved in the queue: kept and shown at once - the
+        Downloading row, the notices' line, the next to start. With *keys*
+        its card stays the current one."""
+        if not self.downloads.move(job_id, how):
+            return
+        self._dl_tick()
+        page = self._dl_page
+        if keys and page is not None and not sip.isdeleted(page):
+            page.running.strip.focus_key("job:" + job_id)
 
     def _dl_episode_menu(self, m: QMenu, ep: dict) -> None:
         """A series page's episode menu (mw_series_page)."""
@@ -1276,6 +1334,7 @@ class _DownloadsMixin:
         page.running.strip.click_plays = None
         page.running.activated.connect(self._dl_job_menu_here)
         page.running.menu.connect(self._dl_job_menu)
+        page.order_keys = _OrderKeys(page.running.strip, self._dl_move)
         page.back_requested.connect(self._dl_back)
         page.filter.textChanged.connect(lambda _t: self._dl_render())
         page.header.sort_changed.connect(self._dl_sort_picked)
@@ -1664,13 +1723,17 @@ class _DownloadsMixin:
         self._dl_job_menu(card, QCursor.pos())
 
     def _dl_job_menu(self, card, pos: QPoint) -> None:
-        """A download's own: Pause, Resume, Try again, Download now anyway,
-        Cancel download."""
+        """A download's own: Pause, Resume, Try again, Download now anyway;
+        Download next, Move up, Move down; Cancel download."""
         job = getattr(card, "data", None)
         if not isinstance(job, dl.Job):
             return
         job = self.downloads.job(job.id) or job
         m = QMenu(self)
+        self._dl_job_actions(m, job)
+        m.exec(pos)
+
+    def _dl_job_actions(self, m: QMenu, job: dl.Job) -> None:
         if job.state == dl.PAUSED:
             m.addAction(tr("dl_resume"), partial(self._dl_resume, job.id))
         elif job.state == dl.FAILED:
@@ -1680,8 +1743,9 @@ class _DownloadsMixin:
             if job.state == dl.WAITING and self.downloads.holds.get(job.id) == "connection":
                 m.addAction(tr("dl_ask_now"), partial(self._dl_anyway, job.id))
         m.addSeparator()
+        if self._dl_order_actions(m, job):
+            m.addSeparator()
         m.addAction(tr("dl_cancel"), partial(self._dl_cancel, job.id))
-        m.exec(pos)
 
     def _dl_anyway(self, job_id: str) -> None:
         """Download now beside what else uses the account: the person's one

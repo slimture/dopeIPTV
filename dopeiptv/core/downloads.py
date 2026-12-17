@@ -2,7 +2,10 @@
 network. No Qt.
 
 **The queue.** One job at a time - one connection to the provider, as the
-account allows. A job is a film or an episode of a source, kept by the
+account allows, in the order they were added - or the person's own: a job
+that waits, is paused or failed moves one place up or down, or next, right
+after the one running (``move``, ``moves``); the one running never moves.
+A job is a film or an episode of a source, kept by the
 source's id, the title's stream id and its kind - never by its address: an
 Xtream address holds the login, and nothing with a login is written to disk
 outside the settings files. The address is asked of the source's client as
@@ -133,6 +136,11 @@ PICTURE_EXTS = ("jpg", "png", "webp", "gif")
 #: why says why, its .part kept for Try again).
 WAITING, RUNNING, PAUSED, FAILED = "waiting", "running", "paused", "failed"
 STATES = (WAITING, RUNNING, PAUSED, FAILED)
+
+#: How the person moves a job in the queue (``Downloads.move``): one place
+#: up or down, or next - first of those that do not run.
+UP, DOWN, NEXT = "up", "down", "next"
+MOVES = (UP, DOWN, NEXT)
 
 #: Why a job failed - the window says each in the person's words.
 WHY_SOURCE = "source"           # its source is not there any more
@@ -530,6 +538,20 @@ def _whole(value: Any) -> int | None:
 
 def _ident(source: Any, kind: Any, stream_id: Any) -> tuple[str, str, str]:
     return (str(source or ""), str(kind or ""), str(stream_id if stream_id is not None else ""))
+
+
+def _moved_to(at: int, count: int, how: str) -> int | None:
+    """Where the job at *at* of *count* goes for *how* (``MOVES``); None
+    when it would stay where it is."""
+    if not 0 <= at < count:
+        return None
+    if how == UP:
+        return at - 1 if at > 0 else None
+    if how == NEXT:
+        return 0 if at > 0 else None
+    if how == DOWN:
+        return at + 1 if at < count - 1 else None
+    return None
 
 
 @dataclass
@@ -1237,6 +1259,57 @@ class Downloads:
             self._bump()
         self._drop_part(part)
         log.info("downloads: %s cancelled", for_log(j.title))
+
+    def _order(self) -> tuple[list[Job], list[Job]]:
+        # (under the lock) The queue as it goes: the one running - never
+        # moved - and those that wait, are paused or failed, in their order.
+        run: list[Job] = []
+        rest: list[Job] = []
+        for j in self._jobs:
+            (run if j is self._current or j.state == RUNNING else rest).append(j)
+        return run, rest
+
+    def moves(self, job_id: str) -> frozenset[str]:
+        """The moves (``MOVES``) that would change where *job_id* stands
+        among the jobs that do not run: none for the one running, one that is
+        done (no longer queued) or one not known."""
+        with self._lock:
+            _run, rest = self._order()
+            at = next((n for n, j in enumerate(rest) if j.id == job_id), -1)
+            if at < 0:
+                return frozenset()
+            return frozenset(how for how in MOVES if _moved_to(at, len(rest), how) is not None)
+
+    def move(self, job_id: str, how: str) -> bool:
+        """*job_id* one place up or down, or next (``UP``, ``DOWN``,
+        ``NEXT``) among the jobs that do not run, which keep their order
+        otherwise; the one running is never stopped nor moved behind them.
+        The next to start once it is done - after its rest, as ever - is the
+        first of them that may. True when the order changed: kept as every
+        change to the queue is (``dirty``, the window's ``save``)."""
+        with self._lock:
+            run, rest = self._order()
+            at = next((n for n, j in enumerate(rest) if j.id == job_id), -1)
+            to = _moved_to(at, len(rest), how) if at >= 0 else None
+            if to is None:
+                return False
+            job = rest.pop(at)
+            rest.insert(to, job)
+            self._jobs[:] = run + rest
+            self.dirty = True
+            self._bump()
+        log.info("downloads: %s moved %s", for_log(job.title), how)
+        return True
+
+    def move_up(self, job_id: str) -> bool:
+        return self.move(job_id, UP)
+
+    def move_down(self, job_id: str) -> bool:
+        return self.move(job_id, DOWN)
+
+    def move_next(self, job_id: str) -> bool:
+        """Download next: first after the one running."""
+        return self.move(job_id, NEXT)
 
     def hold_now(self, job_id: str, why: str = "connection") -> None:
         """The window needs the connection the running job holds: it stops

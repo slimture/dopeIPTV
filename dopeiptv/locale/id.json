@@ -3384,6 +3384,7 @@
   "dl_pause": "Jeda unduhan",
   "dl_resume": "Lanjutkan unduhan",
   "dl_retry": "Coba lagi",
+  "dl_next": "Unduh berikutnya",
   "dl_downloaded_size": "Diunduh · {size}",
   "dl_state_running": "Mengunduh · {pct}%",
   "dl_state_running_size": "Mengunduh · {size}",

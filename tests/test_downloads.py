@@ -667,6 +667,45 @@ def test_the_next_download_rests_first_unless_started_or_at_full_speed(tmp_path,
         m.close()
 
 
+def test_downloaded_in_the_order_the_person_gave(tmp_path, provider):
+    """Download next while one runs: the running one goes on and is not
+    moved; the one moved starts after it - after its rest, which a move
+    leaves as it is and Start now still skips. A finished one moves no more."""
+    provider.held = True                                # the first runs until let go
+    s = Settings({dl.DIR_KEY: str(tmp_path / "Downloads")})
+    m = dl.Downloads(s, resolve=lambda j: (provider.url(
+        f"/movie/{USER}/{PASSWORD}/{j.stream_id}.mp4"), None), gated=False,
+        free=lambda _p: 10 ** 13, rest_s=60.0)
+    m.start()
+    try:
+        a = _film(m)
+        assert _until(lambda: (m.job(a.id).done or 0) > 0)
+        b = m.add("movie", "a1b2c3d4", 9002, key=9002, title="Borta", ext="mp4")
+        c = m.add("movie", "a1b2c3d4", 9003, key=9003, title="Tredje", ext="mp4")
+        assert b is not None and c is not None
+        assert m.moves(a.id) == frozenset() and not m.move_down(a.id)
+        assert m.move_next(c.id)
+        assert [j.id for j in m.jobs()] == [a.id, c.id, b.id]
+        assert m.current().id == a.id and m.job(a.id).state == dl.RUNNING
+        provider.hold.set()
+        assert _until(lambda: _done(m))
+        assert not m.move(a.id, dl.UP) and m.moves(a.id) == frozenset()     # done
+        time.sleep(1.2)
+        assert m.current() is None and m.rest_left() > 50
+        assert m.move_next(b.id) and m.move_next(c.id)  # back and forth while it rests
+        assert m.rest_left() > 50 and [j.id for j in m.jobs()] == [c.id, b.id]
+        m.save()
+        assert [k["id"] for k in json.loads(s[dl.QUEUE_KEY])] == [c.id, b.id]
+        m.skip_rest()
+        assert _until(lambda: m.find("a1b2c3d4", "movie", "9003") is not None)
+        time.sleep(0.5)
+        assert m.find("a1b2c3d4", "movie", "9002") is None and m.rest_left() > 50
+        got = [p.rsplit("/", 1)[-1] for p in provider.paths]
+        assert got.index("9001.mp4") < got.index("9003.mp4") and "9002.mp4" not in got
+    finally:
+        m.close()
+
+
 def test_the_speed_over_the_last_seconds(monkeypatch):
     m = dl.Downloads(Settings({}), gated=False)
     clock = [1000.0]

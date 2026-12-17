@@ -3384,6 +3384,7 @@
   "dl_pause": "ڈاؤن لوڈ روکیں",
   "dl_resume": "ڈاؤن لوڈ دوبارہ شروع کریں",
   "dl_retry": "دوبارہ کوشش کریں",
+  "dl_next": "اسے اگلا ڈاؤن لوڈ کریں",
   "dl_downloaded_size": "ڈاؤن لوڈ شدہ · {size}",
   "dl_state_running": "ڈاؤن لوڈ ہو رہا ہے · {pct}%",
   "dl_state_running_size": "ڈاؤن لوڈ ہو رہا ہے · {size}",

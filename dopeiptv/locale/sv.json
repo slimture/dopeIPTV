@@ -3384,6 +3384,7 @@
   "dl_pause": "Pausa nedladdningen",
   "dl_resume": "Fortsätt nedladdningen",
   "dl_retry": "Försök igen",
+  "dl_next": "Ladda ner härnäst",
   "dl_downloaded_size": "Nedladdad · {size}",
   "dl_state_running": "Laddar ner · {pct} %",
   "dl_state_running_size": "Laddar ner · {size}",

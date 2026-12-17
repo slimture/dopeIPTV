@@ -3384,6 +3384,7 @@
   "dl_pause": "Sitisha upakuaji",
   "dl_resume": "Endelea kupakua",
   "dl_retry": "Jaribu tena",
+  "dl_next": "Pakua kama inayofuata",
   "dl_downloaded_size": "Imepakuliwa · {size}",
   "dl_state_running": "Inapakua · {pct}%",
   "dl_state_running_size": "Inapakua · {size}",

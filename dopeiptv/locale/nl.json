@@ -3384,6 +3384,7 @@
   "dl_pause": "Download pauzeren",
   "dl_resume": "Download hervatten",
   "dl_retry": "Opnieuw proberen",
+  "dl_next": "Hierna downloaden",
   "dl_downloaded_size": "Gedownload · {size}",
   "dl_state_running": "Downloaden · {pct}%",
   "dl_state_running_size": "Downloaden · {size}",

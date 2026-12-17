@@ -3384,6 +3384,7 @@
   "dl_pause": "ダウンロードを一時停止",
   "dl_resume": "ダウンロードを再開",
   "dl_retry": "もう一度試す",
+  "dl_next": "次にダウンロード",
   "dl_downloaded_size": "ダウンロード済み · {size}",
   "dl_state_running": "ダウンロード中 · {pct}%",
   "dl_state_running_size": "ダウンロード中 · {size}",

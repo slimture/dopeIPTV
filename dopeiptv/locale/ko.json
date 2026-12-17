@@ -3384,6 +3384,7 @@
   "dl_pause": "다운로드 일시 중지",
   "dl_resume": "다운로드 재개",
   "dl_retry": "다시 시도",
+  "dl_next": "다음에 다운로드",
   "dl_downloaded_size": "다운로드됨 · {size}",
   "dl_state_running": "다운로드 중 · {pct}%",
   "dl_state_running_size": "다운로드 중 · {size}",

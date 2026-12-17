@@ -3384,6 +3384,7 @@
   "dl_pause": "Призупинити завантаження",
   "dl_resume": "Продовжити завантаження",
   "dl_retry": "Спробувати ще раз",
+  "dl_next": "Завантажити наступним",
   "dl_downloaded_size": "Завантажено · {size}",
   "dl_state_running": "Завантаження · {pct}%",
   "dl_state_running_size": "Завантаження · {size}",

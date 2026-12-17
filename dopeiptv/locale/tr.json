@@ -3384,6 +3384,7 @@
   "dl_pause": "İndirmeyi duraklat",
   "dl_resume": "İndirmeyi sürdür",
   "dl_retry": "Yeniden dene",
+  "dl_next": "Sıradaki olarak indir",
   "dl_downloaded_size": "İndirildi · {size}",
   "dl_state_running": "İndiriliyor · %{pct}",
   "dl_state_running_size": "İndiriliyor · {size}",
