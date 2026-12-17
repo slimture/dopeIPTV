@@ -32,6 +32,7 @@
   --srv-1: #143b47; --srv-2: #121d25; --srv-accent: #73d8da;
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
+  --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -45,6 +46,7 @@
   --srv-1: #d3ecee; --srv-2: #eaf4f6; --srv-accent: #0a7476;
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
+  --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
   }
 }
 :root[data-theme="dark"] {
@@ -57,6 +59,7 @@
   --srv-1: #143b47; --srv-2: #121d25; --srv-accent: #73d8da;
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
+  --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
 }
 :root[data-theme="light"] {
   --ink: #f5f5f7; --bg: #fbfbfd; --surface: #f2f2f5; --surface-2: #fff;
@@ -68,6 +71,7 @@
   --srv-1: #d3ecee; --srv-2: #eaf4f6; --srv-accent: #0a7476;
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
+  --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -273,7 +277,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .tvm-list li { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; }
 .tvm-ico { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-#tvmode { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, var(--accent) 13%, var(--bg)) 0%, var(--bg) 64%); }
+#tvmode { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, var(--accent) 13%, var(--band-tvm)) 0%, var(--band-tvm) 64%); }
 #tvmode .wrap { max-width: 1240px; }
 
 /* Three things it does, each a picture to its row in the full list; what
@@ -311,11 +315,11 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   inset: 4% 1% 13%; background: linear-gradient(124deg, var(--glow-1), var(--glow-2));
   filter: blur(70px); opacity: var(--glow-op); pointer-events: none; }
 .views::before { inset: 4% 1% 24%; }
-#server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--srv-2) 52%, var(--bg) 88%); }
+#server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--srv-2) 52%, var(--band-srv) 88%); }
 #server.srv .srv-tag, #server.srv .srv-list .ic, #server.srv .textlink:not(.quiet) { color: var(--srv-accent); }
 #server.srv .textlink .beta { color: var(--srv-accent); background: color-mix(in srgb, var(--srv-accent) 16%, transparent); }
 #server.srv .srv-stage::before { background: linear-gradient(124deg, var(--srv-accent), var(--glow-1)); }
-#music { background: radial-gradient(ellipse at 12% 62%, var(--mus-1) 0%, var(--mus-2) 50%, var(--bg) 90%); }
+#music { background: radial-gradient(ellipse at 12% 62%, var(--mus-1) 0%, var(--mus-2) 50%, var(--band-mus) 90%); }
 #music .split-pic::before { background: linear-gradient(120deg, var(--warm-1), var(--warm-2), var(--warm-3)); }
 #music .eyebrow, #music .textlink { color: var(--warm-ink); }
 #music h2 .hl { color: var(--warm-1);
@@ -325,7 +329,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 #features .fl-more .btn.ghost { border-color: transparent; color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #features .fl-more .btn.ghost:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
-.front #download { background: radial-gradient(ellipse at 50% 0%, var(--dl-1), var(--surface) 68%); }
+.front #download { background: radial-gradient(ellipse at 50% 0%, var(--dl-1), var(--band-dl) 68%); }
 
 /* A tip: a card across the middle of the page, as the band was - why on
    one side, the button on the other - but no wider than the download card
@@ -2947,7 +2951,7 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
    other - the Apple TV at the back, the iPad and the iPhone in front of its
    corners, each in its own frame. One column on a narrow screen, the
    pictures under the words. */
-.apsec { padding: 104px 0 96px; background: linear-gradient(180deg, var(--bg), var(--surface)); }
+.apsec { padding: 104px 0 96px; background: linear-gradient(180deg, var(--bg), var(--band-ap)); }
 .apsec .apsec-grid { max-width: 1240px; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
   gap: 56px; align-items: center; }
 .apsec h2 { margin: 0; font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.08; letter-spacing: -.035em; }
