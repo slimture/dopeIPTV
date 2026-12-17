@@ -156,8 +156,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   plain MPEG-TS over the pinned TLS with the device's token or the
   session's own key; direct holds for what is no session; a session goes
   on where it left off after a drop; private sessions kept in memory.
-- An Xtream-compatible output on 3675 for TiviMate, IPTV Smarters and
-  other players: a login per player (its name and a short password,
+- An Xtream-compatible output on 3675 for other IPTV
+  players: a login per player (its name and a short password,
   `dopeiptvctl xtream new`, or made on the page), live channels, and now
   films and series - their lists, details, posters and playing - and the
   folders Your files shares, each folder its categories under My files
@@ -311,7 +311,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   folders can be a grid or a list, the posters at the size Movies and
   Series use. TV mode and the phone remote list the channel folders with
   their icons and colors.
-- Playlists made for Kodi, VLC, TiviMate or OTT Navigator are read more
+- Playlists made for Kodi, VLC and other players are read more
   fully. A channel's own headers (#EXTVLCOPT, #KODIPROP, #EXTHTTP, Kodi's
   address|headers) are sent with that channel wherever it is opened; your
   own Nerd headers still win. tvg-chno numbers the channels, #EXTGRP and

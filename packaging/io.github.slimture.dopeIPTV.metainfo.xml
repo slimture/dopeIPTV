@@ -16,17 +16,17 @@
     <ul>
       <li>A programme guide: now and next in the channel list, a timeline grid and a search of the whole guide</li>
       <li>Pause and rewind live TV, and the provider's catch-up archive where it keeps one</li>
-      <li>Films and series with posters and details from TMDB, resume where you stopped, and Mine: what you were watching, your favourite channels live now, Watch later and new episodes</li>
+      <li>Films and series with posters and details from TMDB, resume where you stopped, and Home: what you were watching, your favourite channels live now, Watch later and new episodes</li>
       <li>Recording now, on a timer or every airing of a series, optionally saved as MP4</li>
       <li>Multiview: up to nine live channels at once</li>
       <li>Home network sources: Enigma2 receivers, Tvheadend, HDHomeRun, SAT&gt;IP servers, VDR, DVBViewer, NextPVR and MythTV, and Jellyfin, Emby and Plex servers</li>
       <li>Your own video and music files, internet radio, and YouTube or Twitch through yt-dlp</li>
       <li>Casting to Chromecast, DLNA smart TVs and Kodi</li>
-      <li>Optionally a server for the home: an HDHomeRun tuner for Plex, Jellyfin and Emby, and a playlist for VLC and Kodi</li>
+      <li>A server for the whole home: other computers, TVs, phones and web browsers watch through it, away from home too; an HDHomeRun tuner for Plex, Jellyfin and Emby, and a playlist for VLC and Kodi</li>
       <li>TV mode, a full-screen layout for the sofa run with a remote or a game controller, and your phone as a remote that also browses, rewinds live TV and records</li>
       <li>A profile for each person in the household, kids profiles and a parental lock</li>
       <li>Optional Trakt and Simkl sync, subtitles from OpenSubtitles, and encrypted settings sync between your computers</li>
-      <li>The desktop's media controls, 25 themes and 27 languages, right-to-left ones included</li>
+      <li>The desktop's media controls, 27 themes and 27 languages, right-to-left ones included</li>
     </ul>
     <p>
       dopeIPTV is a player only: it does not provide any channels or content -
@@ -37,23 +37,35 @@
   <launchable type="desktop-id">io.github.slimture.dopeIPTV.desktop</launchable>
   <screenshots>
     <screenshot type="default">
-      <caption>Live TV with the electronic programme guide</caption>
+      <caption>Live TV with what is on now and later today</caption>
       <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/live.png</image>
     </screenshot>
     <screenshot>
-      <caption>The EPG timeline grid: what's on now and next</caption>
-      <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/epg-grid.png</image>
+      <caption>Movies with posters, Continue and a film's details</caption>
+      <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/movies.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>TV mode for the sofa, with your phone as the remote</caption>
+      <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/tv-mode.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Music: your own albums and the song playing</caption>
+      <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/music.png</image>
     </screenshot>
     <screenshot>
       <caption>Multiview: several live channels at once</caption>
       <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/multiview.png</image>
     </screenshot>
     <screenshot>
-      <caption>Timeshift: rewinding a live channel</caption>
+      <caption>The guide: what is on now and next</caption>
+      <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/epg-grid.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Rewinding a live channel</caption>
       <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/player.png</image>
     </screenshot>
     <screenshot>
-      <caption>Settings: themes and accent colours</caption>
+      <caption>Settings: themes, accent colours and the app's icon</caption>
       <image>https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/themes.png</image>
     </screenshot>
   </screenshots>
@@ -104,7 +116,7 @@
           <li>A scheduled recording that wins on a full account after 30 seconds</li>
           <li>Sort the categories A to Z, and turn their flags off</li>
           <li>Encrypted (ClearKey) channels that play, rewind, record and cast</li>
-          <li>Playlists for Kodi, VLC and TiviMate read more fully</li>
+          <li>Playlists made for other players read more fully</li>
           <li>Local files: a big folder's covers at once, and the posters beside your videos first</li>
         </ul>
       </description>

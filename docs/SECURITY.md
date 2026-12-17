@@ -1011,7 +1011,7 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   and the server never answers for any name but its own.
 - **The Xtream login and the metrics token cross the home network in the
   clear.** The Xtream output and `/metrics` on port 3675 are plain http,
-  as the tuner: players such as TiviMate take no self-made certificate, and
+  as the tuner: IPTV players take no self-made certificate, and
   Prometheus would need one set up. Whoever reads the home network's
   traffic reads an Xtream login in every request a player makes - and a
   player keeps it in its own settings, sometimes in its own cloud backup -

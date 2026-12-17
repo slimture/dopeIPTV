@@ -9,7 +9,7 @@ fully offline** manifest: the Python deps are vendored as pinned wheels
 
 - [ ] **Screenshots are live.** The AppStream metainfo points at
   `https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/*.png`.
-  Flathub validates these are reachable, so push the four PNGs to `main`
+  Flathub validates these are reachable, so push the PNGs to `main`
   first (see `docs/screenshots/README.md`).
 - [ ] The app is **tagged and released** (e.g. `v0.6.2`) — the Flathub
   manifest builds from that tag.

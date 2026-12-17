@@ -296,13 +296,13 @@ server's page (its settings) and each with a login of its own, made inside
 the container and shown once:
 
 ```sh
-docker exec dopeiptv dopeiptvctl xtream new "Living room TiviMate"   # --kids --profile NAME
+docker exec dopeiptv dopeiptvctl xtream new "Living room TV"        # --kids --profile NAME
 docker exec dopeiptv dopeiptvctl xtream                              # xtream revoke <ID>
 docker exec dopeiptv dopeiptvctl metrics new Prometheus              # metrics revoke <ID>
 docker exec dopeiptv dopeiptvctl events                              # follow the event stream
 ```
 
-- **The Xtream output**: a player such as TiviMate or IPTV Smarters logs in
+- **The Xtream output**: another IPTV player logs in
   at `http://<the machine's address>:3675` with the user name and password
   printed - the channels through the server's restream, and the sources'
   films and series; `player_api.php`, `get.php`, `xmltv.php`, `/live/...`,

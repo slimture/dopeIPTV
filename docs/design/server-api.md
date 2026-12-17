@@ -60,8 +60,8 @@ household's hub:
      only from TVs.
 2. **Later clients on the same API:** the phone remote as a native app, the
    Apple apps, a web player in the server, an Android TV app.
-3. **An Xtream-compatible output**, so a third-party player (TiviMate,
-   IPTV Smarters, ...) can log in to the server as to a provider.
+3. **An Xtream-compatible output**, so a third-party IPTV player
+   can log in to the server as to a provider.
 4. **An open, documented API** (`/api/v1`) from day one, so enthusiasts can
    build on it; `/metrics` for Prometheus and an event stream (SSE) for
    automation; a command-line client, `dopeiptvctl`.
@@ -222,7 +222,7 @@ No request log (`log_message` is silent). Log lines name titles through
 ```
                   home network / the person's VPN
    Plex, Jellyfin, VLC, Kodi          dopeIPTV apps, dopeiptvctl, scripts
-   TiviMate (Xtream), Prometheus      (paired devices)
+   IPTV apps (Xtream), Prometheus     (paired devices)
             │                                   │
      http :3675 (as today)              https :3676 (new)
             │  + /metrics (opt-in)              │  /api/v1/...
