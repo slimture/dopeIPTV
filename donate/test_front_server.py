@@ -21,7 +21,7 @@ SITE = os.path.join(ROOT, "site")
 
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
-KEYS = ["chip_server", "srv_tag", "srv_h2", "srv_p", "srv_a_h", "srv_a_p", "srv_b_h", "srv_b_p",
+KEYS = ["chip_server", "srv_h2", "srv_p", "srv_a_h", "srv_a_p", "srv_b_h", "srv_b_p",
         "srv_c_h", "srv_c_p", "srv_d_h", "srv_d_p", "srv_more"]
 
 
@@ -114,7 +114,8 @@ def test_its_link_goes_to_the_home_server_page(release):
     page = _front(release, "en")
     sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
     links = re.findall(r'<a [^>]*href="([^"]+)"', sec)
-    assert links == ["/server/", "/apple/"]
+    # The Apple app has its own section right after, with its own button.
+    assert links == ["/server/"]
     # Its page leads on to the help's own group on the home server.
     with open(_f("templates", "server.html"), encoding="utf-8") as fh:
         assert 'href="/help/#server"' in fh.read()
@@ -147,6 +148,8 @@ def test_every_word_is_on_the_page_as_plain_text(release, lang):
     w = _words(lang)
     for k in KEYS[1:]:
         assert _plain(w[k]) in sec, (lang, k)
+    # no "New in 2.0" over the heading: the section says what it is itself
+    assert "srv-tag" not in sec and "srv_tag" not in w
     assert w["hero_lede"] in page
 
 

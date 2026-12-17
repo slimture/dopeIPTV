@@ -117,7 +117,12 @@ def test_every_picture_on_the_front_page_has_words(release, lang):
     for k in ("c1", "mv", "tv"):
         title = w[f"feat_{k}_h"]
         assert any(f"feat-{k}.webp" in img and f'alt="{title}"' in img for img in imgs), k
-    assert len(imgs) == 5 + 2 + 1 + 3, len(imgs)
+    # The Apple app's three, each a device's own words.
+    for shot, key in (("appletv-guide", "apple_alt_guide"), ("ipad-home", "apple_alt_home"),
+                      ("iphone-channels", "apple_alt_channels")):
+        assert any(f"/apple/shots/{shot}-" in i and "%DEVICE%" not in alt(i)
+                   and alt(i).startswith(_plain(w[key]).split("%DEVICE%")[0]) for i in imgs), shot
+    assert len(imgs) == 5 + 2 + 1 + 3 + 3, len(imgs)
 
 
 def test_the_support_page_icon_has_words():

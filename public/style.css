@@ -144,7 +144,7 @@ nav.links a[aria-current="page"] { color: var(--accent); font-weight: 600;
    header of nothing but the logo. The gaps close up a little before that. */
 @media (max-width: 1180px) { nav.links a.navlink { display: none; } }
 
-.hero { padding: 72px 0 0; }
+.hero { padding: 72px 0 56px; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
 /* Grid items default to their min-content width; the mock-up's rows do not
    wrap, so without this a long LIVE tag widened the whole column. */
@@ -177,7 +177,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
    by side. Colours from the tokens alone, both themes, right to left. */
 .hero .wrap, #server .wrap, #music .wrap, #features .wrap, .front #support .wrap { max-width: 1240px; }
 .hero-text { min-width: 0; }
-.hero .hero-news { margin: 22px 0 0; }
 .hero h1 { margin: 0; max-width: 14ch; font-size: clamp(2.5rem, 4.5vw, 4.1rem);
   line-height: 1.03; letter-spacing: -.04em; }
 :is(.hero h1, #music h2) .hl { color: var(--accent);
@@ -312,25 +311,29 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 #features .fl-more .btn.ghost:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .front #download { background: radial-gradient(ellipse at 50% 0%, var(--dl-1), var(--surface) 68%); }
 
-/* A tip: a calm band across the page - why on one side, the button on the
-   other; on a phone one under the other. */
-.front #support { padding: 0; border-block: 1px solid var(--line);
-  background: linear-gradient(108deg, var(--tip-1), var(--tip-2)); }
+/* A tip: a card across the middle of the page, as the band was - why on
+   one side, the button on the other - but no wider than the download card
+   above it reads (a band across the whole page was too long); on the
+   downloads' surface, so the two read as one block. On a phone one under
+   the other. */
+.front #support { padding: 8px 0 56px; border: 0; background: var(--surface); }
 .front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "icon title act" "icon text note"; column-gap: 24px; row-gap: 4px;
-  align-items: center; text-align: start; padding: 40px 0; border: 0; border-radius: 0;
-  background: none; box-shadow: none; overflow: visible; }
+  align-items: center; text-align: start; max-width: 920px; margin: 0 auto; padding: 32px 40px;
+  border: 1px solid var(--line); border-radius: 22px; overflow: visible; box-shadow: none;
+  background: linear-gradient(108deg, var(--tip-1), var(--tip-2)); }
 .front .supband-calm .supband-icon { grid-area: icon; width: 56px; height: 56px; }
 .front .supband-calm h2 { grid-area: title; align-self: end; margin: 0; max-width: none; text-align: start; }
-.front #support .supband-calm p { grid-area: text; align-self: start; margin: 0; max-width: 52ch; }
+.front #support .supband-calm p { grid-area: text; align-self: start; margin: 0; max-width: 44ch; }
 .front .supband-calm .supband-btn { grid-area: act; align-self: end; min-width: 0; }
 .front .supband-calm small { grid-area: note; align-self: start; margin: 4px 0 0; text-align: center; }
 .front #support + #built { padding-top: 48px; margin-top: 0; }
 @media (max-width: 760px) {
+  .front #support { padding: 4px 0 40px; }
   .front #support .supband.supband-calm, .is-phone .front #support .supband.supband-calm {
     grid-template-columns: minmax(0, 1fr); grid-template-areas: "icon" "title" "text" "act" "note";
-    justify-items: center; text-align: center; row-gap: 8px; padding: 32px 0; }
+    justify-items: center; text-align: center; row-gap: 8px; padding: 28px 20px 24px; }
   .front .supband-calm h2, .front #support .supband-calm p { text-align: center; }
   .front .supband-calm .supband-btn { margin-top: 10px; }
 }
@@ -2044,11 +2047,11 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 /* ---- living details ---------------------------------------------------- */
 @media (prefers-reduced-motion: no-preference) and (min-width: 721px) {
   /* the hero arrives in steps (computers only: on a phone it is simply there) */
-  .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .hero-news, .hero .views {
+  .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .views {
     animation: hero-in .6s ease-out both; }
   .hero h1 { animation-delay: .08s; } .hero .lede { animation-delay: .16s; }
   .hero .cta-row { animation-delay: .24s; } .hero .platnote { animation-delay: .3s; }
-  .hero .hero-news { animation-delay: .36s; } .hero .views { animation-delay: .2s; }
+  .hero .views { animation-delay: .2s; }
   @keyframes hero-in { from { opacity: 0; transform: translateY(8px); } }
   /* the download cards lift a little under the pointer */
   .dlx-card { transition: transform .35s cubic-bezier(.2, .7, .2, 1), box-shadow .35s ease; }
@@ -2085,11 +2088,10 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    button glow and a few hearts light up in place - nothing moves. */
 @media (prefers-reduced-motion: reduce) {
   @media (min-width: 721px) {
-    .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .hero-news, .hero .views {
+    .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .views {
       animation: calm-fade .7s ease-out both; }
     .hero h1 { animation-delay: .08s; } .hero .lede { animation-delay: .16s; }
     .hero .cta-row { animation-delay: .24s; } .hero .platnote, .hero .views { animation-delay: .3s; }
-    .hero .hero-news { animation-delay: .36s; }
   }
   .supband .supband-btn::after { transform: scale(1.08, 1.45); }
   .supband.is-live .supband-big { animation: calm-heart 3s ease-in-out 3; }
@@ -2907,40 +2909,36 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
   animation: ap-beat 2.4s ease-in-out infinite; }
 @keyframes ap-beat { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
-/* The front page's line under the computer app's download (render.jq
-   apple_news): a quiet line of text, as the Mellan design has it - no pill,
-   no frame, nothing that reads as a second download button. The tag and a
-   small dot, the devices' names, then what to do in the accent with its
-   arrow: plainly a link, and plainly about the other app. */
-.hero-news { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; max-width: 100%;
-  margin: 26px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.45; text-decoration: none; }
-.hero-news:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
-.hn-tag { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--text);
-  font-weight: 600; white-space: nowrap; }
-.hn-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-  animation: ap-beat 2.4s ease-in-out infinite; }
-.hn-t { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted);
-  font-weight: 500; white-space: nowrap; }
-.hn-ico { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
-.hn-go { flex: none; color: var(--accent); font-weight: 600; white-space: nowrap; }
-.hn-go::before { content: "·"; margin-inline-end: 9px; color: var(--faint); font-weight: 400; }
-.hn-arr { display: inline-flex; align-items: center; flex: none; color: var(--accent);
-  margin-inline-start: -4px; }
-.hn-arr svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.1;
-  stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
-.hero-news:hover .hn-go { text-decoration: underline; text-underline-offset: 4px; }
-.hero-news:hover .hn-arr svg { transform: translateX(3px); }
-[dir="rtl"] .hn-arr svg { transform: scaleX(-1); }
-[dir="rtl"] .hero-news:hover .hn-arr svg { transform: scaleX(-1) translateX(3px); }
-/* A phone: a little smaller and centred as the hero is, one line - the
-   devices' icon and the action's words left out, the arrow saying it is a
-   link. */
+/* The Apple app's own section on the front page (render.jq apple_section),
+   right after the home server: the words on one side, its pictures on the
+   other - the Apple TV at the back, the iPad and the iPhone in front of its
+   corners, each in its own frame. One column on a narrow screen, the
+   pictures under the words. */
+.apsec { padding: 104px 0 96px; background: linear-gradient(180deg, var(--bg), var(--surface)); }
+.apsec .apsec-grid { max-width: 1240px; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 56px; align-items: center; }
+.apsec h2 { margin: 0; font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.08; letter-spacing: -.035em; }
+.apsec-lede { margin: 18px 0 0; max-width: 34em; color: var(--muted); font-size: 1.15rem; line-height: 1.6; }
+.apsec-dev { list-style: none; display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 26px 0 0; padding: 0;
+  font-weight: 550; }
+.apsec-dev li { display: flex; align-items: center; gap: 9px; }
+.apsec-ico { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.apsec-act { margin: 34px 0 0; }
+.apsec-stage { position: relative; aspect-ratio: 16 / 11; }
+.apsec-stage img { display: block; width: 100%; height: auto; }
+.apsec-tv, .apsec-ipad, .apsec-phone { position: absolute; overflow: hidden; background: #000;
+  border: 6px solid #111; box-shadow: 0 28px 56px -28px rgba(0, 0, 0, .5); }
+.apsec-tv { inset-block-start: 0; inset-inline-end: 0; width: 94%; border-radius: 14px; }
+.apsec-ipad { inset-block-end: 2%; inset-inline-start: 0; width: 46%; border-width: 7px; border-radius: 18px; }
+.apsec-phone { inset-block-end: 0; inset-inline-end: 4%; width: 20%; border-radius: 26px; }
+@media (max-width: 900px) {
+  .apsec { padding: 72px 0 64px; }
+  .apsec .apsec-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+}
 @media (max-width: 600px) {
-  .hero-news { margin-top: 20px; font-size: 13.5px; gap: 8px; justify-content: center; flex-wrap: nowrap; }
-  .hn-ico, .hn-go { display: none; }
-  .hn-arr { margin-inline-start: 0; }
+  .apsec-tv, .apsec-ipad, .apsec-phone { border-width: 4px; }
+  .apsec-ipad { border-radius: 12px; } .apsec-phone { border-radius: 16px; }
 }
 
 .ap-hero { padding: 84px 0 8px; text-align: center; }
@@ -3263,8 +3261,7 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
   .aps-card { padding: 18px 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ap-soon::before, .hn-tag::before { animation: none; }
-  .hero-news, .hn-arr, .hn-arr svg { transition: none; }
+  .ap-soon::before { animation: none; }
   .ap-shot .ap-frame, .ap-link, .ap-link-arr, a.ap-soon, .ap-view button, .ap-step { transition: none; }
   .ap-shot:hover .ap-frame { transform: none; }
 }

@@ -1,6 +1,6 @@
 """dopeIPTV for iPhone, iPad and Apple TV on the site (render.jq apple_*,
 site/apple.json, templates/apple.html and apple-support.html, style.css
-.hero-news / .ap-* / .aps-*): an app of its own beside the computer app.
+.apsec / .ap-* / .aps-*): an app of its own beside the computer app.
 Until its App Store address is set a line over the front page's headline,
 its page /apple/ and the menu's row say it is in beta and invite to its
 test; with the address the same places point to the App Store - and only an
@@ -102,18 +102,23 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     for apple in (None, {"app_store": ""}):
         front = _render(release, "index", apple=apple, tmp=str(tmp_path))
-        news = re.search(r'<a class="hero-news" href="/apple/">.*?</a>', front, re.S).group(0)
-        # "New app" and what to do, never "Coming soon": over the computer
-        # app's headline that read as if the computer app were not out yet.
-        assert f'<span class="hn-tag">{en["apple_news_tag"]}</span>' in news
-        assert f'<span class="hn-go">{en["apple_news_go"]}</span>' in news
-        assert "Coming soon" not in news and "In beta" not in news
-        assert en["apple_short"].replace("&", "&amp;") in news
-        # Under the computer app's download, so it is never read as its own;
-        # still in the hero, well before the downloads.
-        hero = front.index('class="hero-news"')
-        assert front.index("<h1>") < front.index('id="heroDownload"') < front.index('class="platnote"') < hero
-        assert hero < front.index('<ul class="trust') < front.index('id="download"')
+        sec = re.search(r'<section id="apple" class="apsec".*?</section>', front, re.S).group(0)
+        # A section of its own right after the home server, which it is made
+        # for - never a line in the hero, which is the computer app's.
+        assert "hero-news" not in front and "hn-tag" not in front
+        assert front.index('id="download"') > front.index('id="music"') > front.index('id="apple"') > front.index('id="server"')
+        hero = front[front.index('<section class="hero">'):front.index('id="server"')]
+        assert "/apple/" not in hero.replace('class="btn primary hero-apple" href="/apple/"', "")
+        assert f'<h2 id="apsec-h">{en["apple_h"]}</h2>' in sec
+        assert f'<a class="btn primary" href="/apple/">{en["apple_news_go"]}</a>' in sec
+        assert "Coming soon" not in sec and "In beta" not in sec
+        for k in ("apple_does_home", "apple_iphone_p", "apple_ipad_p", "apple_tv_p"):
+            words = en[k].replace("&", "&amp;").replace("'", "&#039;")
+            assert words in sec, k
+        # its own pictures, each with words for a screen reader
+        for dev in ("appletv-guide-dark", "ipad-home-light", "iphone-channels-light"):
+            assert f'/apple/shots/{dev}.webp' in sec
+        assert sec.count('alt="dopeIPTV on ') == 3 and "%DEVICE%" not in sec
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
@@ -142,8 +147,10 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
 def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     store = "https://apps.apple.com/app/dopeiptv/id1234567890"
     front = _render(release, "index", apple={"app_store": store}, tmp=str(tmp_path))
-    news = re.search(r'<a class="hero-news".*?</a>', front, re.S).group(0)
-    assert '<span class="hn-tag">App Store</span>' in news and 'class="hn-go"' not in news
+    sec = re.search(r'<section id="apple" class="apsec".*?</section>', front, re.S).group(0)
+    en0 = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
+    assert f'<a class="btn primary" href="{store}" rel="noopener">{en0["apple_store_btn"]}</a>' in sec
+    assert en0["apple_news_go"] not in sec
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
     assert f'href="{store}" rel="noopener">{en["apple_store_btn"]}</a>' in page

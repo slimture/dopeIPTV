@@ -259,17 +259,40 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # the App Store (apple.json app_id); nothing before.
   def apple_banner:
     if $APPLE_ID == "" then "" else "<meta name=\"apple-itunes-app\" content=\"app-id=\($APPLE_ID | h)\">\n" end;
-  # The front page's line under the computer app's download: "New app" -
-  # or, once it is there, "App Store" - the devices' names and, while the
-  # test is open, "Join the test", to the Apple app's page. Never "Coming
-  # soon": over the headline that read as the computer app's own. Small,
-  # one line: a phone shows it too, without the action's words.
-  def apple_news:
-    "        <a class=\"hero-news\" href=\"/apple/\">"
-    + "<span class=\"hn-tag\">\(if $APPLE_STORE == "" then t("apple_news_tag") else "App Store" end | h)</span>"
-    + "<span class=\"hn-t\">\(apple_svg("devices"; "hn-ico")) \(t("apple_short") | h)</span>"
-    + (if $APPLE_STORE == "" then "<span class=\"hn-go\">\(t("apple_news_go") | h)</span>" else "" end)
-    + "<span class=\"hn-arr\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></span></a>\n";
+  # The Apple app on the front page: a section of its own right after the
+  # home server, which it is made for - its own pictures on an Apple TV, an
+  # iPad and an iPhone, where each is used, and one button: the test while
+  # it is in beta, the App Store once it is there. Nothing about it in the
+  # hero: that is the computer app's, and the menu names the Apple app.
+  def apple_section:
+    (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
+    | def shot($name; $dev; $alt; $cls; $w; $hh; $both):
+        (if $both then "<picture class=\"\($cls)\"><source srcset=\"/apple/shots/\($name)-dark.webp\($q)\" media=\"(prefers-color-scheme: dark)\">"
+           + "<img src=\"/apple/shots/\($name)-light.webp\($q)\"" else "<img class=\"\($cls)\" src=\"/apple/shots/\($name)-dark.webp\($q)\"" end)
+        + " width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($alt) | gsub("%DEVICE%"; $dev) | h)\" loading=\"lazy\" decoding=\"async\">"
+        + (if $both then "</picture>" else "" end);
+      "  <section id=\"apple\" class=\"apsec\" aria-labelledby=\"apsec-h\">\n"
+      + "    <div class=\"wrap apsec-grid\">\n"
+      + "      <div class=\"apsec-text\">\n"
+      + "        <h2 id=\"apsec-h\">\(t("apple_h") | h)</h2>\n"
+      + "        <p class=\"apsec-lede\">\(t("apple_does_home") | h)</p>\n"
+      + "        <ul class=\"apsec-dev\">\n"
+      + ([[["phone", "apple_iphone_p"], ["tablet", "apple_ipad_p"], ["tv", "apple_tv_p"]][] | . as [$k, $w]
+          | "          <li>\(apple_svg($k; "apsec-ico"))\(t($w) | h)</li>\n"] | add)
+      + "        </ul>\n"
+      + (if $APPLE_STORE == "" then
+           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"/apple/\">\(t("apple_news_go") | h)</a></p>\n"
+         else
+           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a></p>\n"
+         end)
+      + "      </div>\n"
+      + "      <div class=\"apsec-stage\">\n"
+      + "        " + shot("appletv-guide"; "Apple TV"; "apple_alt_guide"; "apsec-tv"; 1920; 1080; false) + "\n"
+      + "        " + shot("ipad-home"; "iPad"; "apple_alt_home"; "apsec-ipad"; 1376; 1032; true) + "\n"
+      + "        " + shot("iphone-channels"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1434; true) + "\n"
+      + "      </div>\n"
+      + "    </div>\n"
+      + "  </section>\n\n";
   def nav($current):
     ($current == "home") as $home
     | (if $home then "" else "/" end) as $base
@@ -789,7 +812,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
          downloads: downloads($version; $reldate), dl_oses: dl_oses,
-         apple: apple_news,
+         apple_sec: apple_section,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),
          # What's new: the notes in a <template>, opened in a dialog from the

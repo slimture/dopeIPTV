@@ -46,10 +46,7 @@
 {{b:hero_apple}}          <a class="textlink" href="/help/#start-demo">{{h:hero_demo}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a>
         </div>
         <p class="platnote"><span class="oses" id="osLabel"><b data-os="linux">Linux</b> · <b data-os="macos">macOS</b> · <b data-os="windows">Windows</b><span class="oses-sep"> — </span></span>{{t:hero_free}} · {{h:hero_nochannels}}</p>
-        <!-- dopeIPTV for iPhone, iPad and Apple TV, an app of its own: a
-             small line to its page under the computer app's download, so it
-             is never read as the computer app's own (render.jq apple_news). -->
-{{b:apple}}      </div>
+      </div>
 {{b:views}}    </div>
     <!-- What dopeIPTV is not: no ads, no account, in the open. -->
     <ul class="trust wrap">
@@ -65,7 +62,6 @@
   <section id="server" class="srv">
     <div class="wrap">
       <div class="srv-head">
-        <p class="eyebrow srv-tag">{{h:srv_tag}}</p>
         <h2>{{h:srv_h2}}</h2>
         <p class="srv-lede">{{h:srv_p}}</p>
       </div>
@@ -77,16 +73,18 @@
       </ul>
       <p class="srv-more">
         <a class="textlink" href="/server/">{{h:srv_more}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a>
-        <a class="textlink quiet" href="/apple/">{{h:apple_short}}<span class="beta">Beta</span><svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a>
       </p>
     </div>
   </section>
 
-  <!-- Music: the app's own player for the person's own music. -->
+  <!-- dopeIPTV for iPhone, iPad and Apple TV, the app the home server is
+       best with: a section of its own with its pictures (render.jq
+       apple_section), right after it - never a line in the hero, which is
+       the computer app's, nor a second link at the server's foot. -->
+{{b:apple_sec}}  <!-- Music: the app's own player for the person's own music. -->
   <section id="music" class="music">
     <div class="wrap split">
 {{b:music_pic}}      <div class="split-text">
-        <p class="eyebrow">{{h:fl_music_h}}</p>
         <h2>{{t:music_h2}}</h2>
         <p class="split-lede">{{h:fl_music_p}}</p>
         <p class="split-more"><a class="textlink" href="/help/#local-music">{{h:music_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
