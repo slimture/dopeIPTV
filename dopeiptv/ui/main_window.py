@@ -552,7 +552,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # keep up (mw_hwdec_hint).
         self._hwdec_hint_arm()
         # Rate dopeIPTV asked now and then, at most twice (mw_review).
-        self._review_arm()
+        self._review_arm_later()
         # What plays, in the file a crash outside Python is told from
         # (mw_crash_note).
         self._crash_note_arm()

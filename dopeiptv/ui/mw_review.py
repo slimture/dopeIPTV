@@ -24,7 +24,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QAction
 
-from ..core import build_check, offline, privacy, report, review, review_ask
+from ..core import build_check, offline, privacy, report
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import current_language, tr
@@ -36,11 +36,16 @@ class _ReviewMixin:
 
     #: How often the card's moment is looked for, once it may come.
     LOOK_MS = 60_000
+    #: The first look, a while after the window is up: core/review.py and
+    #: core/review_ask.py are read then, never on the start's own import
+    #: chain (tests/test_perf_start.py).
+    ARM_MS = 20_000
     #: The card's key (the notices' hub).
     ASK_KEY = "review_ask"
 
     _review_dlg = None
     _review_timer = None
+    _review_arm_timer = None
     _review_up_at = 0.0
 
     # -- the menu entry ----------------------------------------------------------------
@@ -74,6 +79,7 @@ class _ReviewMixin:
         verdict = build_check.settled()
         can_send = verdict is None or verdict.kind != build_check.MODIFIED
         personal = self._review_personal()
+        from ..core import review
         dlg = ReviewDialog(self, send=self._review_send,
                            scrub=partial(review.scrub, personal=personal), can_send=can_send)
         self._review_dlg = dlg
@@ -96,6 +102,7 @@ class _ReviewMixin:
 
     def _review_send(self, stars: int, text: str, name: str) -> None:
         """The window's Send: on a worker, the answer back to the window."""
+        from ..core import review, review_ask
         dlg = self._review_dlg
         personal = self._review_personal()
         lang = current_language()
@@ -120,10 +127,22 @@ class _ReviewMixin:
 
     # -- the card that asks ------------------------------------------------------------
 
-    def _review_arm(self) -> None:
-        """From the end of the window's ``__init__``: a look for the card's
-        moment, only while it could ever come."""
+    def _review_arm_later(self) -> None:
+        """From the end of the window's ``__init__``: the session's clock
+        starts now, the first look ARM_MS later (_review_arm)."""
         self._review_up_at = time.monotonic()
+        t = QTimer(self)
+        t.setSingleShot(True)
+        t.setInterval(self.ARM_MS)
+        t.timeout.connect(self._review_arm)
+        t.start()
+        self._review_arm_timer = t
+
+    def _review_arm(self) -> None:
+        """A look for the card's moment, only while it could ever come."""
+        from ..core import review_ask
+        if not self._review_up_at:
+            self._review_up_at = time.monotonic()
         try:
             state = review_ask.State.read(self.settings)
         except Exception:
@@ -144,6 +163,7 @@ class _ReviewMixin:
             self._review_timer = None
 
     def _review_tick(self) -> None:
+        from ..core import review_ask
         t = self._review_timer
         if t is not None and t.interval() != self.LOOK_MS:
             t.setInterval(self.LOOK_MS)
@@ -162,6 +182,7 @@ class _ReviewMixin:
 
     def _review_quiet(self, now: float) -> bool:
         """Not now: a moment the card would be in the way or wrong."""
+        from ..core import review_ask
         verdict = build_check.settled()
         if verdict is None:
             build_check.start()
@@ -190,6 +211,7 @@ class _ReviewMixin:
             return True
 
     def _review_ask(self, now: float) -> None:
+        from ..core import review_ask
         n = review_ask.asked(self.settings, now)
         log.info("review: asked (%d of %d)", n, review_ask.MOST)
         if n >= review_ask.MOST:
