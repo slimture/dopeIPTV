@@ -40,6 +40,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from . import agent_fallback
 from .dvr_store import SegmentStore
 from .log import log
 
@@ -335,7 +336,7 @@ class Ingest:
             mine = n.headers(src)
             own_ua = n.own_user_agent(src)
             if own_ua or "User-Agent" not in theirs:
-                mine = {"User-Agent": n.user_agent(src), **mine}
+                mine = {"User-Agent": n.user_agent(src, url), **mine}
             kw["headers"] = stream_extras.merged(mine, headers)
             px = n.proxy(src, url) if n.flag("nerd_proxy_player", True) else ""
             if px:
@@ -396,6 +397,23 @@ class Ingest:
         except Exception:
             return ""
 
+    def _agent_said(self, resp: Any) -> bool:
+        """What *resp*'s status says of the user agent it was asked with
+        (core/agent_fallback.py): True when a 403 to the app's own puts the
+        server on trial as VLC - ask again at once; a 2xx keeps VLC's."""
+        code = getattr(resp, "status_code", None)
+        if type(code) is not int:
+            return False
+        try:
+            sent = str(resp.request.headers.get("User-Agent") or "")
+        except Exception:
+            return False
+        if code == 403:
+            return agent_fallback.refused(self.url, sent)
+        if 200 <= code < 300:
+            agent_fallback.answered(self.url, sent)
+        return False
+
     def _checked(self, resp: Any) -> Iterator[bytes]:
         """*resp*'s bytes, its first SNIFF held back until they show they
         are no page or message - else NotAStream."""
@@ -427,17 +445,20 @@ class Ingest:
             head: bytearray | None = None
             held_since = began
             block = bytearray()
+            again = False       # a 403 to the app's user agent: asked as VLC at once
             try:
                 self.connections += 1
                 self._own_extras()
                 resp = self._open(url=self.url, stream=True,
                                   timeout=self.TIMEOUT,
-                                  headers={"User-Agent": USER_AGENT})
+                                  headers={"User-Agent": agent_fallback.agent(self.url,
+                                                                              USER_AGENT)})
                 with self._lock:
                     if self._stop.is_set():
                         resp.close()
                         break
                     self._resp = resp
+                again = self._agent_said(resp)
                 resp.raise_for_status()
                 answered = time.monotonic()
                 self.state = "streaming"
@@ -528,6 +549,11 @@ class Ingest:
                 self._append(bytes(block))      # what came before the drop
             if self._stop.is_set():
                 break
+            if again:
+                # Refused as dopeIPTV, never as VLC yet: asked once more now,
+                # as VLC - no try counted, no wait (core/agent_fallback.py).
+                self.state = "reconnecting"
+                continue
             if self.refused:
                 if resume:
                     self._end_run()

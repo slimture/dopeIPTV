@@ -7,6 +7,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ## [Unreleased]
 
+### Fixed
+
+- A stream whose server answers 403 to dopeIPTV's user agent but plays for
+  VLC (#77): asked once more as VLC, and once let in, that server gets
+  VLC's for the rest of the run - the player, the rewind buffer,
+  recordings, downloads and the home server - and what failed starts
+  again by itself (`core/agent_fallback.py`). Your own user agent and a
+  playlist's still win.
+
 ## [2.0.1]
 
 ### Fixed

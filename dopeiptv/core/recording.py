@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
-from . import rec_mp4
+from . import agent_fallback, rec_mp4
 from .log import log
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
@@ -2663,7 +2663,7 @@ class RecordingManager(QObject):
             # list (--playlist=) is read all the same.
             cmd = [exe, f"--stream-record={path}", "--vo=null",
                    "--ao=null", "--no-terminal", "--ytdl=no", "--demuxer=lavf",
-                   f"--user-agent={RECORD_UA}"]
+                   f"--user-agent={agent_fallback.agent(url, RECORD_UA)}"]
             cmd += through
             if secs:
                 cmd.append(f"--length={secs}")
@@ -2849,7 +2849,7 @@ class RecordingManager(QObject):
         A local file takes none of them."""
         if "://" not in url:
             return []
-        opts = ["-user_agent", RECORD_UA]
+        opts = ["-user_agent", agent_fallback.agent(url, RECORD_UA)]
         path = url.split("?", 1)[0].lower()
         if url.lower().startswith("http") and not (
                 "/timeshift/" in path or "timeshift.php" in path):

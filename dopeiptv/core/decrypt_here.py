@@ -190,7 +190,7 @@ def _headers(src: dict | None, url: str, extras: Any) -> tuple[dict[str, str], s
     """(the headers the bridge adds, the user agent ffmpeg sends): the
     channel's own (its playlist's), the person's own over them, as the
     player and a recording send them (core/stream_extras.merged)."""
-    from . import nerd, stream_extras
+    from . import agent_fallback, nerd, stream_extras
     from .dvr_ingest import USER_AGENT
     n = nerd.current()
     theirs = extras.header_dict() if extras is not None and extras.http else {}
@@ -198,7 +198,7 @@ def _headers(src: dict | None, url: str, extras: Any) -> tuple[dict[str, str], s
     named = next((v for k, v in headers.items() if k.lower() == "user-agent"), "")
     headers = {k: v for k, v in headers.items() if k.lower() != "user-agent"}
     agent = ((n.own_user_agent(src) if n.on else "") or named
-             or (n.user_agent(src) if n.on else USER_AGENT))
+             or (n.user_agent(src, url) if n.on else agent_fallback.agent(url, USER_AGENT)))
     return headers, agent
 
 

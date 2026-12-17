@@ -105,6 +105,16 @@ def _no_hidden_categories_kept():
 
 
 @pytest.fixture(autouse=True)
+def _no_user_agent_learnt():
+    """What a server let in as VLC is the process's for the run
+    (core/agent_fallback.py): a 403 one test answered never makes the next
+    test's player or probe say it is VLC."""
+    yield
+    from dopeiptv.core import agent_fallback
+    agent_fallback.forget()
+
+
+@pytest.fixture(autouse=True)
 def _online_again():
     """Offline mode is a process's state (core/offline.py): one a test
     turned on never stays on for the next."""

@@ -35,7 +35,7 @@ from ..services.coverart import CoverArtService
 from ..core.series_rules import SeriesRuleStore
 from ..media.players import launch_player
 from ..core.contest import ContestWatch
-from ..core import library, privacy
+from ..core import agent_fallback, library, privacy
 from ..core.names import collapse_repeats
 from ..core.privacy import for_log, url_for_log
 from ..core.health import StreamHealth
@@ -2956,6 +2956,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._sm_hand_over(url, kind)
             self._play_leave(url, key, catchup)
             self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
+            # What a replay as VLC needs (core/agent_fallback.py): where it
+            # began, and whether its server was sent VLC's already.
+            self._agent_began = {"url": url, "key": key, "start_at": resume_at,
+                                 "as_vlc": bool(agent_fallback.agent_for(url))}
             self._play_tell(title, key, kind, item, restart)
             log.info("play: embedded path kind=%s player=%s %s",
                      kind, "yes" if self.player else "NO", for_log(title))
@@ -3692,13 +3696,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         silently."""
         if not url:
             return
-        from ..providers.diagnostics import definitive, reason_for_code, stream_status
+        from ..providers.diagnostics import definitive, reason_for_code, stream_check
         gen = getattr(self, "_diag_gen", 0)
         hkey = self.health.current
 
-        def done(code, gen=gen, item=item):
+        def done(check, gen=gen, item=item):
+            code, learned = check
             # Nerd's backup addresses: a server that is down, asked again.
             self._mirror_probe_said(url, code)
+            if learned:
+                # Refused as dopeIPTV, let in as VLC (core/agent_fallback.py):
+                # the app's reconnect plays it as VLC - no error to show.
+                return
             if (gen != getattr(self, "_diag_gen", -1)
                     or getattr(self, "_diag_shown", False)
                     or (self.player and self.player.current_url)
@@ -3717,7 +3726,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if reason == tr("diag_not_started"):
                 self._offer_upcoming_actions(item)
 
-        run_async(self.pool, lambda: stream_status(url), done, lambda _e: None)
+        run_async(self.pool, lambda: stream_check(url), done, lambda _e: None)
 
     def _diagnose_stream_failure(self, url: str) -> None:
         from ..providers.diagnostics import diagnose_stream
@@ -3732,6 +3741,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if self.player and self.player.current_url:
                 return
             if getattr(self, "_diag_shown", False):
+                return
+            # Refused as dopeIPTV and let in as VLC since - the look above
+            # asked it as VLC -: played again, now as VLC. Once: what failed
+            # as VLC is said as before.
+            began = getattr(self, "_agent_began", None) or {}
+            if (lp and lp.get("url") == url and began.get("url") == url
+                    and began.get("key") == lp.get("key") and not began.get("as_vlc")
+                    and agent_fallback.chosen(url) and self._agent_replay(lp)):
                 return
             self._diag_shown = True
             # An upcoming/scheduled event (HTTP 407) isn't an error to shrug at
@@ -3751,6 +3768,40 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
         run_async(self.pool, lambda: diagnose_stream(url, self.client),
                   show, lambda _e: show(tr("diag_generic")))
+
+    def _agent_replay(self, lp: dict | None) -> bool:
+        """The stream's server refused dopeIPTV's user agent and let VLC's
+        in (core/agent_fallback.py): the same title started again, now as
+        VLC - a live channel through the app's reconnect, a film or an
+        episode where it began. True when it was started."""
+        kind = (lp or {}).get("kind")
+        if not lp or not lp.get("url"):
+            return False
+        if kind == "live":
+            log.info("user agent: the channel started again as VLC")
+            self._diag_shown = False
+            self._stream_retries = 0
+            self._retry_last_stream()
+            return True
+        if kind not in ("vod", "episode"):
+            return False
+        log.info("user agent: the title started again as VLC")
+        # From where it began, without the resume question again - it was
+        # answered (the series page's one-shot start, _sp_take_start).
+        began = getattr(self, "_agent_began", None) or {}
+        self._sp_start_once = (lp.get("key"), float(began.get("start_at") or 0.0))
+        saved = self.series_ctx
+        self.series_ctx = lp.get("series_ctx") or saved
+        if kind == "episode":
+            self._ep_queue_override = list(lp.get("ep_queue") or [])
+            self._ep_index_override = lp.get("ep_index", -1)
+        try:
+            self._start_playback(lp["url"], lp.get("title") or "", lp.get("icon_url"),
+                                 lp.get("key"), kind, record=False, item=lp.get("item"))
+        finally:
+            self.series_ctx = saved
+            self._sp_start_once = None
+        return True
 
     #: What plays from a source - a station, a web page, a file or a
     #: recording is none's, and has nothing to let play unchecked.

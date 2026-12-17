@@ -282,6 +282,7 @@ files = [
     "dopeiptv/core/memory_safe.py",
     "dopeiptv/core/dvr_server.py",
     "dopeiptv/core/dvr_ingest.py",
+    "dopeiptv/core/agent_fallback.py",
     "dopeiptv/core/dvr_session.py",
     "dopeiptv/core/dvr_pool.py",
     "dopeiptv/core/dvr_record.py",

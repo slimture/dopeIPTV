@@ -407,7 +407,7 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
     a source on the internet - the home network."""
     import subprocess
 
-    from . import manifest_pick, nerd, net_bridge
+    from . import agent_fallback, manifest_pick, nerd, net_bridge
     from .dvr_ingest import USER_AGENT
     from .player_exec import NO_WINDOW, ffmpeg_protocols
 
@@ -425,7 +425,7 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
         if way is None:
             raise NotAStream(NO_PRIVATE_WAY)
         cmd = [ffmpeg, "-nostdin", "-loglevel", "error",
-               "-user_agent", n.user_agent(src) if n.on else USER_AGENT]
+               "-user_agent", n.user_agent(src, url) if n.on else agent_fallback.agent(url, USER_AGENT)]
         safe, _held = net_bridge.split_headers(headers)
         if safe and "://" in url:
             cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in safe.items())]

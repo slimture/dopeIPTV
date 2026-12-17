@@ -569,7 +569,7 @@ class KodiManager:
         theirs = {k: v for k, v in (extras.header_dict() if extras is not None else {}).items()
                   if k.lower() != "user-agent"}
         ua = n.own_user_agent(src) or (extras.user_agent if extras is not None else "") \
-            or n.user_agent(src)
+            or n.user_agent(src, url)
         return ua, stream_extras.merged(n.headers(src), theirs)
 
     def cast(self, device_name: str, url: str, title: str,

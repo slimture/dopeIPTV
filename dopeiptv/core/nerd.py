@@ -393,8 +393,12 @@ class Nerd:
 
     # -- network --------------------------------------------------------------
 
-    def user_agent(self, source: dict | None = None) -> str:
-        return self.own_user_agent(source) or DEFAULT_UA
+    def user_agent(self, source: dict | None = None, url: str = "") -> str:
+        """The person's own user agent, else - for a stream's *url* - VLC's
+        where its server turned the app's away (core/agent_fallback.py),
+        else the app's own."""
+        from . import agent_fallback
+        return self.own_user_agent(source) or agent_fallback.agent(url, DEFAULT_UA)
 
     def own_user_agent(self, source: dict | None = None) -> str:
         """The user agent the person set for *source* or for every source
@@ -579,9 +583,10 @@ class Nerd:
                   if k.lower() != "user-agent"}
         hdrs = stream_extras.merged(mine, theirs)
         ref = next((hdrs.pop(k) for k in list(hdrs) if k.lower() == "referer"), "")
+        from . import agent_fallback
         ua = (self.own_user_agent(source)
               or (str(getattr(extras, "user_agent", "") or "") if extras is not None else "")
-              or DEFAULT_UA)
+              or agent_fallback.agent(url, DEFAULT_UA))
         px, _pinned = route if route is not None else self.player_route(source, url, opened,
                                                                          guard)
         return {"user-agent": ua,

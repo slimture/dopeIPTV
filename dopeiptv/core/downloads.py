@@ -99,7 +99,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from . import privacy
+from . import agent_fallback, privacy
 from .log import log
 from .num import number
 from .privacy import for_log
@@ -1629,7 +1629,7 @@ class Downloads:
         while True:
             self._check()
             have = _size(part)
-            headers = {"User-Agent": USER_AGENT}
+            headers = {"User-Agent": agent_fallback.agent(url, USER_AGENT)}
             if have:
                 headers["Range"] = f"bytes={have}-"
             self._got = 0

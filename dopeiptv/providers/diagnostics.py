@@ -141,17 +141,41 @@ def stream_status(url: str) -> int | None:
     """The HTTP status the stream URL answers with, or None if it couldn't be
     reached. A short timeout so it can run in parallel with the reconnect loop
     without adding latency of its own."""
+    return stream_check(url)[0]
+
+
+def stream_check(url: str) -> tuple[int | None, bool]:
+    """(the HTTP status *url* answers with - None when it could not be
+    reached -, whether a 403 to dopeIPTV's own user agent let VLC's in:
+    its server is sent VLC's from now on, core/agent_fallback.py, and the
+    stream is worth starting again)."""
+    headers = _headers_for(url)
     try:
-        r = requests.get(url, stream=True, timeout=(4, 4),
-                         headers={"User-Agent": "dopeIPTV/1.0"})
+        r = requests.get(url, stream=True, timeout=(4, 4), headers=headers)
         code = r.status_code
         try:
             r.close()
         except Exception:
             pass
-        return code
     except Exception:
-        return None
+        return None, False
+    return code, _agent_said(url, headers, code)
+
+
+def _agent_said(url: str, headers: dict[str, str], code: object) -> bool:
+    """What *code* says of the user agent *headers* asked with
+    (core/agent_fallback.py): a 403 to the app's own has *url* asked once as
+    VLC - True when it was let in -, a 2xx to VLC's on trial keeps it, a 403
+    to it ends the trial. Never a user agent the playlist named."""
+    from ..core import agent_fallback
+    sent = headers.get("User-Agent", "")
+    if code == 403 and sent == agent_fallback.DEFAULT:
+        return agent_fallback.try_other(url, headers, get=requests.get)
+    if code == 403:
+        agent_fallback.refused(url, sent)
+    elif isinstance(code, int) and 200 <= code < 300:
+        agent_fallback.answered(url, sent)
+    return False
 
 
 #: How much of a stream that answers is read to tell why it does not play:
@@ -236,16 +260,19 @@ def body_reason(url: str, data: bytes) -> str | None:
 
 def _headers_for(url: str) -> dict[str, str]:
     """What the probe sends: what the playlist says the channel's server
-    wants (core/stream_extras.py), the app's own user agent else."""
-    from ..core import stream_extras
+    wants (core/stream_extras.py), the app's own user agent else - VLC's
+    for a server that let it in where it refused the app's
+    (core/agent_fallback.py)."""
+    from ..core import agent_fallback, stream_extras
     extras = stream_extras.of(url, use=True)
     hdrs = extras.header_dict() if extras is not None else {}
-    return {"User-Agent": "dopeIPTV/1.0", **hdrs}
+    return {"User-Agent": agent_fallback.agent(url), **hdrs}
 
 
 def _probe_url(url: str) -> str:
+    headers = _headers_for(url)
     try:
-        r = requests.get(url, stream=True, timeout=(8, 8), headers=_headers_for(url))
+        r = requests.get(url, stream=True, timeout=(8, 8), headers=headers)
         code = r.status_code
         data = b""
         if code == 200:
@@ -273,6 +300,9 @@ def _probe_url(url: str) -> str:
         log.debug("stream probe failed: %s: %s", type(e).__name__, e)
         return tr("diag_generic")
     log.info("stream probe: HTTP %s", code)
+    # Refused as dopeIPTV: asked once as VLC. Let in, the window plays it
+    # again (it looks whether the server was learnt meanwhile).
+    _agent_said(url, headers, code)
     if data:
         why = body_reason(url, data[:SNIFF_MAX])
         if why:
