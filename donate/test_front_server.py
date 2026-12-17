@@ -1,10 +1,12 @@
 """The home server high on the front page (templates/index.html #server,
 style.css #server, the srv_* words): right under the first picture's
-band, before the features; "Home server" first among the band's words;
-a drawing with no words in it, so it is the same in every language; its
-way on to the home server's own page (/server/). Every language says
-it, the Apple app by the name its own page gives it, and the short words
-that break badly at their hyphen (TV-, QR-) never break there."""
+band, before the features; "Home server" in the header's bar right
+after Features, on every page; its two pictures - the app on the
+computer and the Apple app beside it - each with words of its own, the
+icons decoration; its way on to the home server's own page (/server/)
+and to the Apple app's (/apple/). Every language says it, the Apple app
+by the name its own page gives it, and the short words that break badly
+at their hyphen (TV-, QR-) never break there."""
 import json
 import os
 import re
@@ -21,6 +23,12 @@ pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
 KEYS = ["chip_server", "srv_tag", "srv_h2", "srv_p", "srv_a_h", "srv_a_p", "srv_b_h", "srv_b_p",
         "srv_c_h", "srv_c_p", "srv_d_h", "srv_d_p", "srv_more"]
+
+
+# The pictures the page is made with, in English alone: every language
+# shows the English one where it has none of its own.
+SHOTS = [f"en/hero-{n}" for n in range(1, 6)] + [
+    f"en/feat-{k}" for k in ("c1", "c3", "mv", "lf", "music", "tv")]
 
 
 def _f(*p):
@@ -51,7 +59,7 @@ def _front(release, lang):
             "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
             "--arg", "tip_url", "", "--arg", "tip_hint", "",
             "--argjson", "avail", json.dumps(_codes()), "--argjson", "asset_urls", "{}",
-            "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
+            "--argjson", "screenshots", json.dumps(SHOTS), "--argjson", "help_mtime", "0",
             "--slurpfile", "site", _f("i18n.json"), "--slurpfile", "helpfile", _f("help.json"),
             "--slurpfile", "featfile", _f("features.json"), "--slurpfile", "fmt", _f("formats.json"),
             "--slurpfile", "legal", _f("legal.json"), "--slurpfile", "en", _f("lang", "en.json"),
@@ -64,7 +72,8 @@ def _front(release, lang):
 
 
 def _plain(s):
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#039;"))
 
 
 def test_every_language_has_the_words():
@@ -89,18 +98,23 @@ def test_the_section_is_right_under_the_first_picture(release):
     page = _front(release, "en")
     sections = re.findall(r'<section(?: id="([^"]+)")?(?: class="([^"]+)")?', page)
     order = [i or c for i, c in sections]
-    assert order[:3] == ["hero", "server", "features"], order
-    strip = re.search(r'<div class="strip">(.*?)</div>\s*</div>', page, re.S).group(1)
+    assert order[:2] == ["hero", "server"], order
+    assert order.index("features") > order.index("server"), order
+    # In the header's bar, right after Features - the bar every page has.
+    bar = re.search(r'<nav class="links"[^>]*>(.*?)</nav>', page, re.S).group(1)
+    links = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', bar, re.S)
+    hrefs = [h for h, _ in links]
+    assert hrefs.index("/server/") == hrefs.index("#features") + 1, hrefs
     en = _words("en")
-    first = re.search(r'<span class="chip">(.*?)</span>', strip).group(1)
-    assert first == _plain(en["chip_server"])
+    words = next(t for h, t in links if h == "/server/")
+    assert re.sub(r"<[^>]+>", "", words).strip() == _plain(en["chip_server"])
 
 
 def test_its_link_goes_to_the_home_server_page(release):
     page = _front(release, "en")
     sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
-    links = re.findall(r'<a href="([^"]+)"', sec)
-    assert links == ["/server/"]
+    links = re.findall(r'<a [^>]*href="([^"]+)"', sec)
+    assert links == ["/server/", "/apple/"]
     # Its page leads on to the help's own group on the home server.
     with open(_f("templates", "server.html"), encoding="utf-8") as fh:
         assert 'href="/help/#server"' in fh.read()
@@ -109,13 +123,19 @@ def test_its_link_goes_to_the_home_server_page(release):
     assert "server" in groups
 
 
-def test_the_drawing_has_no_words_and_is_hidden_from_screen_readers(release):
+def test_the_pictures_have_words_and_the_icons_none(release):
     page = _front(release, "en")
-    art = re.search(r'<div class="srv-art"([^>]*)>(.*?)</div>', page, re.S)
-    assert 'aria-hidden="true"' in art.group(1)
-    assert "<text" not in art.group(2) and "<image" not in art.group(2)
-    # Its icons are decoration too: the words beside them say it all.
     sec = re.search(r'<section id="server"[^>]*>(.*?)</section>', page, re.S).group(1)
+    stage = re.search(r'<div class="srv-stage"[^>]*>(.*?)</div>', sec, re.S).group(1)
+    en = _words("en")
+    imgs = re.findall(r"<img\b[^>]*>", stage)
+    assert len(imgs) == 2, imgs
+    assert 'class="srv-pc"' in imgs[0] and f'alt="{_plain(en["srv_pc_alt"])}"' in imgs[0]
+    # The Apple app's own picture, from its page, in the reader's theme.
+    assert 'src="/apple/shots/iphone-home-light.webp' in imgs[1]
+    assert f'alt="{_plain(en["srv_phone_alt"])}"' in imgs[1]
+    assert 'srcset="/apple/shots/iphone-home-dark.webp' in stage
+    # Its icons are decoration: the words beside them say it all.
     for svg in re.findall(r"<svg[^>]*>", sec):
         assert 'aria-hidden="true"' in svg or "focusable" in svg
 

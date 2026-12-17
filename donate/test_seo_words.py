@@ -54,6 +54,12 @@ def test_the_feature_titles_can_be_alt_text():
             assert not re.search(r'[<>"]|&(?!amp;)', title), (code, k, title)
 
 
+
+def _plain(t):
+    return (t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#039;"))
+
+
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     path = tmp_path_factory.mktemp("rel") / "releases.json"
@@ -87,18 +93,31 @@ def _front(release, lang):
 def test_every_picture_on_the_front_page_has_words(release, lang):
     page = _front(release, lang)
     imgs = re.findall(r"<img\b[^>]*>", page)
-    assert len(imgs) >= 1 + 4 + len(FEATS), len(imgs)   # the hero, its slides, the features
     for img in imgs:
         m = re.search(r'\balt="([^"]*)"', img)
         assert m and m.group(1).strip(), img
-    slides = [i for i in imgs if 'class="hs' in i]
-    assert len(slides) == 5
-    assert "aria-hidden" not in slides[0]
-    assert all('aria-hidden="true"' in s for s in slides[1:])
     w = _words(lang)
-    for k in FEATS:
-        title = w["fl_music_h" if k == "music" else f"feat_{k}_h"]
+
+    def alt(img):
+        return re.search(r'\balt="([^"]*)"', img).group(1)
+
+    # The first picture's views, one at a time: each its own words; only
+    # the first fetched with the page, the others once a tab is near.
+    views = [i for i in imgs if 'class="hv ' in i]
+    assert [alt(v) for v in views] == [_plain(w[k]) for k in (
+        "hv_live_alt", "hv_guide_alt", "hv_mv_alt", "hv_films_alt", "hv_music_alt")]
+    assert 'fetchpriority="high"' in views[0] and "loading" not in views[0]
+    assert all('loading="lazy"' in v for v in views[1:])
+    # The home server's two pictures and the music's.
+    assert any('class="srv-pc"' in i and alt(i) == _plain(w["srv_pc_alt"]) for i in imgs)
+    assert any("iphone-home" in i and alt(i) == _plain(w["srv_phone_alt"]) for i in imgs)
+    assert any("feat-music.webp" in i and alt(i) == _plain(w["hv_music_alt"])
+               and 'class="hv ' not in i for i in imgs)
+    # Three of the features, each by its title, on to its row in the list.
+    for k in ("c1", "mv", "tv"):
+        title = w[f"feat_{k}_h"]
         assert any(f"feat-{k}.webp" in img and f'alt="{title}"' in img for img in imgs), k
+    assert len(imgs) == 5 + 2 + 1 + 3, len(imgs)
 
 
 def test_the_support_page_icon_has_words():

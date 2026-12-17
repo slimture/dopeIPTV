@@ -287,6 +287,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) then "apple" else $current end) as $current
     | [[$base + "#features", t("nav_features"), "features"],
        [$base + "#download", t("nav_download"), ""],
+       ["/server/", t("chip_server"), "server"],
+       ["/apple/", "iPhone & Apple TV", "apple"],
        ["/help/", t("nav_help"), "help"]] as $links
     # No GitHub here: a word most visitors do not know, in the one row every
     # one of them reads. The footer has it for whoever looks for the source.
@@ -296,7 +298,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # with the language and the blue Download button - one group, the logo
     # alone on the other side. Text only in the bar; the menu's rows carry
     # icons, a list read downwards.
-    ([$links[] | select(.[2] == "features" or .[2] == "help") | . as [$href, $label, $key]
+    ([$links[] | select(.[2] | IN("features", "server", "apple", "help")) | . as [$href, $label, $key]
       | "      <a class=\"navlink\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>\($label | h)</a>\n"]
      | add) as $navlinks
     # The menu's rows: an icon in a tinted square and the words (no chevron:
@@ -311,6 +313,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      send: "<path d=\"M20.5 3.5 10 14M20.5 3.5l-6.6 17-3.9-6.5-6.5-3.9z\"/>",
      help: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/>",
      heart: "<path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/>",
+     server: "<path d=\"M3.5 10.5 12 4l8.5 6.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z\"/><rect x=\"8\" y=\"11\" width=\"8\" height=\"5.5\" rx=\"1.2\"/><path d=\"M10.5 19h3\"/>",
      apple: apple_icon("devices")} as $ICON
     | def mcur($key): if cur($key) then " is-current" else "" end;
     def macur($key): if cur($key) then " aria-current=\"page\"" else "" end;
@@ -318,6 +321,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      + mrow(" menu-desk"; $base + "#download"; t("nav_download"); $ICON.download; "")
      + mrow(" menu-phone"; "/#download"; t("menu_send_link"); $ICON.send;
             " data-send-link data-copied=\"\(t("dl_phone_copied") | h)\"")
+     + mrow(mcur("server"); "/server/"; t("chip_server"); $ICON.server; macur("server"))
      + mrow(mcur("help"); "/help/"; t("nav_help"); $ICON.help; macur("help"))
      # The Apple app's page, as long as the app is apart from this one.
      + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))) as $menuitems
@@ -612,56 +616,77 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     if ($screenshots | index("\($l)/\($name)-\($small)")) then
       "\(pic_src($l; "\($name)-\($small)"; $version)) \($small)w, \(pic_src($l; $name; $version)) \($full)w"
     else "" end;
-  # The first picture: the app with a channel playing, in five of its themes,
-  # one fading into the next (app.js). Only the first is fetched with the
-  # page; the script fetches the others once it starts the slideshow.
-  # Without them the drawn mock-up after it stays.
-  # Every picture has words (search engines count an empty alt as none);
-  # a screen reader hears the first alone - the others are aria-hidden.
-  def heroshow($version):
-    [range(1; 6) as $n | "hero-\($n)" as $name | pic_lang($name) as $l
-     | select($l != null) | [$l, $name]] as $pics
-    | if ($pics | length) == 0 then "" else
-        "      <div class=\"heroshow\" data-close=\"\(t("lb_close") | h)\">\n"
-        + ($pics | to_entries | map(.key as $i | .value as [$l, $name]
-            | pic_set($l; $name; 1280; 2560; $version) as $set
-            | if $i == 0 then
-                "        <img class=\"hs on\" src=\"\(pic_src($l; $name; $version) | h)\""
-                + (if $set != "" then " srcset=\"\($set | h)\" sizes=\"(max-width: 1100px) 94vw, 1040px\"" else "" end)
-                + " width=\"2560\" height=\"1600\" alt=\"\(t("hero_alt") | h)\" fetchpriority=\"high\" decoding=\"async\">\n"
-              else
-                "        <img class=\"hs\" data-src=\"\(pic_src($l; $name; $version) | h)\""
-                + (if $set != "" then " data-srcset=\"\($set | h)\" sizes=\"(max-width: 1100px) 94vw, 1040px\"" else "" end)
-                + " width=\"2560\" height=\"1600\" alt=\"\(t("hero_alt") | h)\" aria-hidden=\"true\" decoding=\"async\">\n"
-              end)
-          | add)
-        + "      </div>\n" end;
-  # A feature's picture in the explorer, over its drawn scene; the spot it
-  # zooms to and rings (data-x, -y: its centre, -w, -h: its size, all as
-  # parts of the picture) - app.js turns them into the picture's style.
-  # Its words are the feature's title, already HTML ("&amp;"); the stage
-  # it sits in is aria-hidden, so only search engines read them.
-  def fx($k; $version):
-    "feat-\($k)" as $name
-    | (if $k == "music" then "fl_music_h" else "feat_\($k)_h" end) as $alt
+  # One of the app's pictures as an <img>, in the reader's language (else
+  # English), with its smaller copy where there is one. Nothing where the
+  # picture is missing in both.
+  def pic_img($name; $small; $full; $height; $alt; $sizes; $more):
+    ($R.version // "0.7.0" | tostring) as $version_any
     | pic_lang($name) as $l
     | if $l == null then "" else
-        ($SP[$l][$k] // null) as $sp
-        | pic_set($l; $name; 960; 1600; $version) as $set
-        | "<div class=\"fx-pic\""
-          + (if $sp != null then
-               " data-x=\"\($sp.x)\" data-y=\"\($sp.y)\" data-w=\"\($sp.w // 0)\" data-h=\"\($sp.h // 0)\""
-             else "" end)
-          + "><img src=\"\(pic_src($l; $name; $version) | h)\""
-          + (if $set != "" then " srcset=\"\($set | h)\" sizes=\"(max-width: 860px) 94vw, 860px\"" else "" end)
-          + " width=\"1600\" height=\"1000\" alt=\"\(t($alt))\" loading=\"lazy\" decoding=\"async\">"
-          + (if $sp != null then "<i class=\"fx-spot\"></i>" else "" end)
-          + "</div>"
+        pic_set($l; $name; $small; $full; $version_any) as $set
+        | "<img src=\"\(pic_src($l; $name; $version_any) | h)\""
+          + (if $set != "" then " srcset=\"\($set | h)\" sizes=\"\($sizes)\"" else "" end)
+          + " width=\"\($full)\" height=\"\($height)\" alt=\"\($alt | h)\"\($more)>"
       end;
-  def fx_blocks($version):
-    reduce ("c1", "c2", "c3", "mv", "music", "c4", "mine", "tv", "room", "c5", "lf",
-            "cast", "subs", "keys", "c6") as $k
-      ({}; .["fx_\($k)"] = fx($k; $version));
+  # The first picture: the app as it looks, a view at a time - live TV, the
+  # guide, multiview, films and music - picked by the tabs under it. The
+  # tabs are radio buttons, so they work without script and the arrow keys
+  # move between them; a picture is fetched once its tab is picked.
+  def views:
+    [["live", "hero-1", 1280, 2560, 1600, t("hv_live"), t("hv_live_alt"),
+      "<rect x=\"3\" y=\"5\" width=\"18\" height=\"12\" rx=\"2.2\"/><path d=\"M8.5 20.5h7\"/>"],
+     ["guide", "feat-c3", 960, 1600, 1000, t("hv_guide"), t("hv_guide_alt"),
+      "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2.5\"/><path d=\"M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10\"/>"],
+     ["mv", "feat-mv", 960, 1600, 1000, t("feat_mv_h"), t("hv_mv_alt"),
+      "<rect x=\"3.5\" y=\"3.5\" width=\"7.5\" height=\"7.5\" rx=\"2\"/><rect x=\"13\" y=\"3.5\" width=\"7.5\" height=\"7.5\" rx=\"2\"/><rect x=\"3.5\" y=\"13\" width=\"7.5\" height=\"7.5\" rx=\"2\"/><rect x=\"13\" y=\"13\" width=\"7.5\" height=\"7.5\" rx=\"2\"/>"],
+     ["films", "feat-lf", 960, 1600, 1000, t("hv_films"), t("hv_films_alt"),
+      "<rect x=\"4\" y=\"3.5\" width=\"16\" height=\"17\" rx=\"2.2\"/><path d=\"M8 3.5v17M16 3.5v17M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4\"/>"],
+     ["music", "feat-music", 960, 1600, 1000, t("fl_music_h"), t("hv_music_alt"),
+      "<path d=\"M9 17V5l11-2v12\"/><ellipse cx=\"6.5\" cy=\"17.5\" rx=\"2.5\" ry=\"2.2\"/><ellipse cx=\"17.5\" cy=\"15.5\" rx=\"2.5\" ry=\"2.2\"/>"]]
+    | map(select(pic_lang(.[1]) != null)) as $V
+    | if ($V | length) == 0 then "" else
+        "      <div class=\"views\" role=\"radiogroup\" aria-label=\"\(t("hv_label") | h)\" data-close=\"\(t("lb_close") | h)\">\n"
+        + ([$V | to_entries[] | .key as $i | .value as [$k, $name, $s, $f, $hh, $label, $alt, $icon]
+            | "        <input type=\"radio\" name=\"hv\" id=\"hv-\($k)\" class=\"hv-in hv-in-\($k)\"\(if $i == 0 then " checked" else "" end) aria-label=\"\($label | h)\">\n"] | add)
+        + "        <div class=\"views-frame\">\n"
+        + ([$V | to_entries[] | .key as $i | .value as [$k, $name, $s, $f, $hh, $label, $alt, $icon]
+            | "          " + pic_img($name; $s; $f; $hh; $alt; "(max-width: 1100px) 94vw, 760px";
+                " class=\"hv hv-\($k)\" decoding=\"async\""
+                + (if $i == 0 then " fetchpriority=\"high\"" else " loading=\"lazy\"" end)) + "\n"] | add)
+        + "        </div>\n"
+        + "        <div class=\"views-tabs\" aria-hidden=\"true\">"
+        + ([$V[] | . as [$k, $name, $s, $f, $hh, $label, $alt, $icon]
+            | "<label for=\"hv-\($k)\" class=\"hv-tab hv-tab-\($k)\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($icon)</svg><span>\($label | h)</span></label>"] | add)
+        + "</div>\n"
+        + "      </div>\n" end;
+  # The home server's pictures: the app on the computer, and the iPhone app
+  # beside it - in the reader's theme, as the Apple page shows it.
+  def srv_stage:
+    pic_img("hero-3"; 1280; 2560; 1600; t("srv_pc_alt"); "(max-width: 1100px) 94vw, 980px";
+            " class=\"srv-pc\" loading=\"lazy\" decoding=\"async\"") as $pc
+    | (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
+    | "/apple/shots/iphone-home-dark.webp\($q)" as $dark
+    | "/apple/shots/iphone-home-light.webp\($q)" as $light
+    | if $pc == "" then "" else
+        "      <div class=\"srv-stage\">\n"
+        + "        \($pc)\n"
+        + "        <picture class=\"srv-phone\"><source srcset=\"\($dark | h)\" media=\"(prefers-color-scheme: dark)\">"
+        + "<img src=\"\($light | h)\" width=\"390\" height=\"844\" alt=\"\(t("srv_phone_alt") | h)\" loading=\"lazy\" decoding=\"async\"></picture>\n"
+        + "      </div>\n" end;
+  def music_pic:
+    pic_img("feat-music"; 960; 1600; 1000; t("hv_music_alt"); "(max-width: 860px) 94vw, 700px";
+            " loading=\"lazy\" decoding=\"async\"") as $img
+    | if $img == "" then "" else "      <div class=\"split-pic\">\($img)</div>\n" end;
+  # Three things it does, each to its row in the full list (/features/).
+  def tiles:
+    "      <div class=\"tiles\">\n"
+    + ([[["c1", "rewind"], ["mv", "mv"], ["tv", "tvmode"]][] | . as [$k, $f]
+        | "        <a class=\"tile\" href=\"/features/#f-\($f)\">"
+          + pic_img("feat-\($k)"; 960; 1600; 1000; t("feat_\($k)_h") | gsub("&amp;"; "&");
+                    "(max-width: 860px) 94vw, 420px"; " loading=\"lazy\" decoding=\"async\"")
+          + "<span class=\"tile-text\"><h3>\(t("feat_\($k)_h"))<svg class=\"arr\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></h3>"
+          + "<p>\(t("feat_\($k)_p"))</p></span></a>\n"] | add)
+    + "      </div>\n";
   # json_encode(..., JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), which
   # still writes U+2028 and U+2029 escaped - and <, > and & escaped as
   # JSON_HEX_TAG | JSON_HEX_AMP do: it sits in a <script> element, which a
@@ -717,7 +742,11 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | $tpl
     | expand(common + {version: ($version | h), canonical: (url("/"; $lang) | h)};
         ({hreflang: hreflang("/"), jsonld: jsonld($version), nav: nav("home"),
-         heroshow: heroshow($version),
+         views: views, srv_stage: srv_stage, music_pic: music_pic, tiles: tiles,
+         # On an iPhone or iPad (app.js, .is-ios) the button at the top is
+         # the Apple app's: the computer app cannot be installed there.
+         hero_apple: ("          <a class=\"btn primary hero-apple\" href=\"/apple/\">\(apple_svg("devices"; "btn-ico"))"
+           + "\(if $APPLE_STORE == "" then t("apple_news_go") else "App Store" end | h)</a>\n"),
          release_tag: ((if ($reldate | truthy) then " · " + ($reldate | h) else " · " + (t("dl_latest") | h) end)
            + (if $total > 0 then " · <span class=\"dl-count\" title=\"\(t("dl_tip_total") | h)\">↓ \(fmt_count($total) | h)</span>" else "" end)
            + (if $notes == "" then "" else
@@ -730,8 +759,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          # link beside the version (app.js) - no section of their own.
          whatsnew: (if $notes == "" then "" else
            "  <template id=\"wn-notes\" data-title=\"\(t("wn_h2") | h) · v\($version | h)\""
-           + " data-more=\"\(t("wn_full") | h)\" data-close=\"\(t("lb_close") | h)\">\($notes)</template>\n" end)}
-         + fx_blocks($version)));
+           + " data-more=\"\(t("wn_full") | h)\" data-close=\"\(t("lb_close") | h)\">\($notes)</template>\n" end)}));
 
 # -- help/index.php --------------------------------------------------------------
 

@@ -113,7 +113,7 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         # still in the hero, well before the downloads.
         hero = front.index('class="hero-news"')
         assert front.index("<h1>") < front.index('id="heroDownload"') < front.index('class="platnote"') < hero
-        assert hero < front.index('class="mock"') < front.index('id="download"')
+        assert hero < front.index('<ul class="trust') < front.index('id="download"')
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
