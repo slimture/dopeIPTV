@@ -113,12 +113,17 @@
 
   <section id="download" class="pt0">
     <div class="wrap">
+      <!-- The Mellan design's band: the heading and the release on one side,
+           the systems on the other; under it the visitor's own system's card
+           (app.js), another one click away. -->
       <div class="dl-head">
-        <div class="sec-head mb0">
-          <h2>{{h:dl_h2}}</h2>
+        <div class="dl-title">
+          <div class="sec-head mb0">
+            <h2>{{h:dl_h2}}</h2>
+          </div>
+          <span class="release-tag"><b>v{{v:version}}</b>{{b:release_tag}}</span>
         </div>
-        <span class="release-tag"><b>v{{v:version}}</b>{{b:release_tag}}</span>
-      </div>
+{{b:dl_oses}}      </div>
       <!-- On a phone: dopeIPTV is a computer's app. app.js shows the buttons
            (send the link to yourself; the downloads anyway) and folds the
            downloads away; without script the note is all that changes. -->

@@ -443,8 +443,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          short: "Flatpak", cpu: ""}
       else {os: "Other", icon: "📦", title: $name, fmt: "", arch: "", rank: 99, rec: false, short: $name, cpu: ""}
       end;
-  def dl_n($name): ($D[$name] // 0) | if type == "number" then floor else (tonumber? // 0) end;
-  def dl_total: [$D[] | if type == "number" then floor else (tonumber? // 0) end] | add // 0;
   # One file's own bits: its size as GitHub reported it, the counted
   # address, and the checksum shown on hover.
   def dl_size: ((.sub // "") | tostring
@@ -461,12 +459,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | if $s == "" then "" else ($s | sub("\\."; dl_dec) | localdigits($digits)) end;
   def dl_href: ((.name // "" | tostring) as $name
       | (if $name != "" then "/dl.php?f=" + ($name | @uri) else (.url // "#") end));
-  # Everything about a file that has no room on the page, for its tooltip.
+  # Everything about a file that has no room on the page, for its tooltip -
+  # never how many downloaded it: the counts stay the statistics' (dl.php),
+  # not the page's.
   def dl_title:
     (._m as $m
-     | dl_n(.name // "" | tostring) as $n
      | [$m.title, $m.arch, dl_size_l,
-        (if $n > 0 then "↓ \(fmt_count($n)) \(t("dl_tip_row"))" else empty end),
         (if (.sha256 | truthy) then "SHA-256: \(.sha256)" else empty end)]
      | map(select(type == "string" and . != "")) | join(" · ")
      | " title=\"\(h)\"");
@@ -495,6 +493,46 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | ($m.fmt | sub("^\u200e?\\.[A-Za-z0-9]+[[:space:]]*—+[[:space:]]*"; "")) as $what
     | (if $m.cpu == "" then "" else dl_chip end) as $cpu
     | "<li><a href=\"\(dl_href | h)\" rel=\"nofollow\"\(dl_title)><b>\($m.title | h)</b><span>\([$what, ($cpu | h)] | map(select(. != "")) | join(" · "))</span><em>\(dl_size_l | h)</em></a></li>";
+  # The systems' marks on the download's buttons (the Mellan design's):
+  # 24 units, Apple's and Windows' filled, a terminal for Linux, a box for
+  # Docker.
+  def os_svg($id):
+    {macos: "<path class=\"fill\" d=\"M17.1 1c.1 1.3-.5 2.6-1.3 3.5-.8.9-2.1 1.7-3.3 1.6-.2-1.3.5-2.7 1.3-3.5A5.3 5.3 0 0 1 17.1 1zM20.7 8.7c-3.6 2.2-3.1 7 .9 8.5-.6 1.7-1.7 3.4-2.8 4.7-1.9 2.3-3.5.2-6 .2s-4.1 2.1-6-.2C1 15.1 2.8 7 8.4 6.6c1.7-.1 3.2 1.1 4.3 1.1 1 0 2.8-1.3 4.5-1.2 1.7 0 2.8.8 3.5 2.2z\"/>",
+     windows: "<path class=\"fill\" d=\"M2 4l8.4-1.2v8.4H2zm10-1.5L22 1v10.2H12zM2 13h8.4v8.2L2 20zm10 0h10v10l-10-1.5z\"/>",
+     linux: "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"3\"/><path d=\"m6 9 3 3-3 3m6 0h5\"/>",
+     docker: "<path d=\"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10\"/>"}[$id] as $d
+    | "<svg class=\"dlx-os-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\($d)</svg>";
+  # The row of systems over the download (the Mellan design's band): a link
+  # to each system's card, Docker's too. Without script the cards all show
+  # and a link goes down to its own; app.js shows the one picked alone -
+  # the visitor's own system first.
+  def dl_oses:
+    ($R.assets // []) as $assets
+    | [("Linux", "macOS", "Windows") as $os
+       | select($assets | any(dl_meta(.name // "" | tostring).os == $os))
+       | {os: $os, id: ({"Linux": "linux", "macOS": "macos", "Windows": "windows"}[$os])}] as $have
+    | if ($have | length) == 0 then "" else
+        "        <nav class=\"dlx-oses\" aria-label=\"\(t("dl_pick_os") | h)\">"
+        + ([($have + [{os: "Docker", id: "docker"}])[]
+            | "<a class=\"dlx-os\" href=\"#dl-\(.id)\" data-os=\"\(.id)\">\(os_svg(.id))<span>\(.os | h)</span></a>"] | add)
+        + "</nav>\n"
+      end;
+  # Docker's card, built as the systems' are: the server without a window
+  # for a NAS or a computer that is always on, one button to its guide on
+  # GitHub (docs/DOCKER.md), the image's name, more help.
+  def dl_docker:
+    "          <article class=\"dlx-card\" data-os=\"docker\" id=\"dl-docker\">\n"
+    + "            <h3>Docker</h3>\n"
+    + "            <p class=\"dlx-sub\">\(t("dl_s_docker") | h)</p>\n"
+    + "            <div class=\"dlx-pick\" role=\"radiogroup\" aria-label=\"\(t("dl_pick") | h)\"><input type=\"radio\" name=\"arch-docker\" id=\"arch-docker-0\" checked><label for=\"arch-docker-0\">Intel / AMD · ARM</label></div>\n"
+    + "            <div class=\"dlx-btns\">\n"
+    + "              <a class=\"dlx-big\" href=\"\($REPO | h)/blob/main/docs/DOCKER.md\" rel=\"noopener\">\(os_svg("docker") | sub("dlx-os-ico"; "dlx-svg dlx-box"))<span>\(t("dl_docker_btn") | h)</span></a>\n"
+    + "            </div>\n"
+    + "            <div class=\"dlx-meta\"><p>ghcr.io/slimture/dopeiptv</p></div>\n"
+    + "            <div class=\"dlx-foot\">\n"
+    + "              <a class=\"dlx-how\" href=\"/help/#more-headless\">\(t("dl_how_more") | h)</a>\n"
+    + "            </div>\n"
+    + "          </article>\n";
   def downloads($version; $reldate):
     ($R.assets // []) as $assets
     | ($assets | map(. + {_m: dl_meta(.name // "" | tostring)})) as $A
@@ -512,7 +550,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         "      <div class=\"dlx\" data-how-more=\"\(t("dl_how_more") | h)\" data-close=\"\(t("lb_close") | h)\">\n"
         + "        <div class=\"dlx-cards\">\n"
         + ([$groups[] | . as $grp
-            | "          <article class=\"dlx-card\" data-os=\"\($grp.id)\">\n"
+            | "          <article class=\"dlx-card\" data-os=\"\($grp.id)\" id=\"dl-\($grp.id)\">\n"
               + "            <span class=\"badge dlx-yours\">\(t("dl_yours") | h)</span>\n"
               + "            <h3>\($grp.os | h)</h3>\n"
               + "            <p class=\"dlx-sub\">\(t("dl_s_\($grp.id)") | h)</p>\n"
@@ -537,6 +575,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
               + "              <a class=\"dlx-how\" href=\"/help/#start-\($grp.id)\" data-how=\"\($grp.id)\">\(t("dl_how") | h)</a>\n"
               + "            </div>\n"
               + "          </article>\n"] | add)
+        + dl_docker
         + "        </div>\n"
         # The help page's install answers, for the dialog "How to install"
         # opens (app.js): the same text, kept in one place.
@@ -738,7 +777,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     ($R.version // "0.7.0" | tostring) as $version
     | (if ($R.published_at | truthy) then fmt_date($R.published_at | tostring) else "" end) as $reldate
     | (($R.notes // "") | tostring | render_notes) as $notes
-    | dl_total as $total
     | $tpl
     | expand(common + {version: ($version | h), canonical: (url("/"; $lang) | h)};
         ({hreflang: hreflang("/"), jsonld: jsonld($version), nav: nav("home"),
@@ -748,10 +786,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          hero_apple: ("          <a class=\"btn primary hero-apple\" href=\"/apple/\">\(apple_svg("devices"; "btn-ico"))"
            + "\(if $APPLE_STORE == "" then t("apple_news_go") else "App Store" end | h)</a>\n"),
          release_tag: ((if ($reldate | truthy) then " · " + ($reldate | h) else " · " + (t("dl_latest") | h) end)
-           + (if $total > 0 then " · <span class=\"dl-count\" title=\"\(t("dl_tip_total") | h)\">↓ \(fmt_count($total) | h)</span>" else "" end)
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
-         downloads: downloads($version; $reldate),
+         downloads: downloads($version; $reldate), dl_oses: dl_oses,
          apple: apple_news,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),

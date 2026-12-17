@@ -75,7 +75,10 @@ bug.
 - **The downloads**: a card per system, all built alike so their rows line
   up - name, how it installs, the processor (chosen without script), one
   button with the file's size in the reader's own numbers, its format, the
-  other formats in that panel, how to install. On a phone one card instead:
+  other formats in that panel, how to install. On a computer the systems
+  stand as buttons over them (Linux, macOS, Windows and Docker - its guide
+  on GitHub) and one card shows, the visitor's own, as the Mellan design
+  has it (`dl_oses`, app.js); without script they all show. On a phone one card instead:
   where to download, and "Send the link to your computer" first, the menu's
   own words (`menu_send_link`); the downloads fold out per system behind it.
 - **The page you are on** is marked the same way everywhere: the accent, on
@@ -99,7 +102,8 @@ What the PHP version worked out on every request is split in two:
 
 - **Once per sync**, every 15 minutes: `sync-releases.sh` mirrors the release
   and renders every page for every language into `public/i18n/<lang>/`, plus
-  the sitemap. Download counts come from nginx's log of `/dl.php`. A release
+  the sitemap. Download counts come from nginx's log of `/dl.php` - for the
+  statistics alone: since December 2026 the page shows none. A release
   is mirrored only when its tag is a version number and its `SHA256SUMS` is
   signed with dopeIPTV's release key (`donate/release_sums.py`, the public
   half as in the app's `dopeiptv/core/update_keys.py` - a new key goes in

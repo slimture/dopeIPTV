@@ -4,6 +4,7 @@ one button with the file's size, its format, the other formats folded, how
 to install - and on a phone one card that sends the link to the computer.
 Rendered with jq from a release in the shape sync-releases.sh writes."""
 import html
+import glob
 import json
 import os
 import re
@@ -69,7 +70,7 @@ def _index(release: str, lang: str = "en") -> str:
 
 
 def _cards(page: str) -> dict:
-    return dict(re.findall(r'<article class="dlx-card" data-os="([a-z]+)">(.*?)</article>', page, re.S))
+    return dict(re.findall(r'<article class="dlx-card" data-os="([a-z]+)" id="dl-[a-z]+">(.*?)</article>', page, re.S))
 
 
 def _lang(code: str) -> dict:
@@ -79,7 +80,8 @@ def _lang(code: str) -> dict:
 def test_every_card_is_built_alike(release):
     en = _lang("en")
     cards = _cards(_index(release))
-    assert list(cards) == ["linux", "macos", "windows"]
+    assert list(cards) == ["linux", "macos", "windows", "docker"]
+    docker = cards.pop("docker")
     for os_id, card in cards.items():
         parts = re.findall(r'^ {12}<(h3|p class="dlx-sub"|div class="dlx-[a-z]+")', card, re.M)
         assert parts == ["h3", 'p class="dlx-sub"', 'div class="dlx-pick"', 'div class="dlx-btns"',
@@ -101,6 +103,41 @@ def test_every_card_is_built_alike(release):
     assert re.search(r'<summary>Other formats <span class="n">2</span></summary>', cards["windows"])
     assert "dlx-more" not in cards["macos"]
     assert f'<p class="dlx-hint">{html.escape(en["dl_which_mac"])}</p>' in cards["macos"]
+    # Docker's card is built alike - its rows line up with the systems' when
+    # they stand side by side - and its one button goes to the guide on
+    # GitHub, never a file of the site's.
+    parts = re.findall(r'^ {12}<(h3|p class="dlx-sub"|div class="dlx-[a-z]+")', docker, re.M)
+    assert parts == ["h3", 'p class="dlx-sub"', 'div class="dlx-pick"', 'div class="dlx-btns"',
+                     'div class="dlx-meta"', 'div class="dlx-foot"']
+    assert f'<p class="dlx-sub">{html.escape(en["dl_s_docker"])}</p>' in docker
+    assert re.findall(r'class="dlx-big" href="([^"]+)"', docker) == [
+        "https://github.com/slimture/dopeIPTV/blob/main/docs/DOCKER.md"]
+    assert "/dl.php" not in docker and "ghcr.io/slimture/dopeiptv" in docker
+
+
+def test_the_systems_band_leads_to_each_card_and_no_count_shows(release):
+    page = _index(release, "sv")
+    sv = _lang("sv")
+    band = re.search(r'<nav class="dlx-oses" aria-label="([^"]+)">(.*?)</nav>', page, re.S)
+    assert band and band.group(1) == html.escape(sv["dl_pick_os"])
+    links = re.findall(r'<a class="dlx-os" href="#dl-([a-z]+)" data-os="([a-z]+)">', band.group(2))
+    assert links == [(k, k) for k in ("linux", "macos", "windows", "docker")]
+    # In the heading's band, before the cards.
+    assert page.index('<div class="dl-head">') < band.start() < page.index('class="dlx-cards"')
+    for k in ("linux", "macos", "windows", "docker"):
+        assert f'id="dl-{k}"' in page
+    # How many downloaded is the statistics', never the page's: no count by
+    # the release, none in a file's tooltip.
+    assert "dl-count" not in page and "↓" not in page
+    for f in glob.glob(os.path.join(SITE, "lang", "*.json")):
+        have = json.load(open(f, encoding="utf-8"))
+        assert "dl_tip_total" not in have and "dl_tip_row" not in have, f
+        for k in ("dl_pick_os", "dl_s_docker", "dl_docker_btn"):
+            assert have.get(k), (f, k)
+    # One card at a time is app.js's, and a phone keeps them all.
+    js = open(os.path.join(PUBLIC, "app.js"), encoding="utf-8").read()
+    assert "dl-tabbed" in js and ".dlx-os" in js
+    assert js.index("if (phone) { phonePage(); return; }") < js.index('sec.classList.add("dl-tabbed")')
 
 
 def test_sizes_are_written_as_the_reader_writes_numbers(release):

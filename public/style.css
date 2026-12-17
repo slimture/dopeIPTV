@@ -507,7 +507,6 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .dl-head { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 26px; }
 .release-tag { display: inline-block; font-size: 14px; color: var(--faint); }
 .release-tag b { color: var(--text); font-weight: 600; }
-.release-tag .dl-count { color: var(--faint); font-variant-numeric: tabular-nums; }
 /* Downloads, grouped by OS so people pick their system, then their CPU. */
 .dl-group { margin-bottom: 26px; }
 .dl-group:last-of-type { margin-bottom: 0; }
@@ -530,7 +529,6 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
   color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 999px; padding: 1px 7px; }
 .dl .go { margin-left: auto; color: var(--accent); font-weight: 600; font-size: 14px; white-space: nowrap; }
-.dl .meta .sub .dl-count { color: var(--faint); font-variant-numeric: tabular-nums; }
 /* Downloads: a card per system side by side, all built alike (render.jq,
    downloads) - name, how it installs, the processor, one button with the
    file's size, its format, then its other formats folded and how to
@@ -631,6 +629,68 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
   .dlx-card { grid-row: auto; display: flex; flex-direction: column; align-items: center; }
   .dlx-btns, .dlx-foot { align-self: stretch; }
   .dlx-card.is-mine { order: -1; }
+}
+/* The download as the Mellan design has it (render.jq dl_oses, app.js): a
+   band - the heading and the release on one side, the systems as buttons on
+   the other - and under it one card at a time, wide: what it is and how it
+   installs on the left, the processor, the button and the file on the
+   right, its other formats and how to install along its foot. Without
+   script (and on a phone) the cards stand side by side as before and a
+   system's button goes down to its card. */
+.dlx-oses { display: flex; flex-wrap: wrap; gap: 10px; }
+.dlx-os { display: inline-flex; align-items: center; gap: 9px; padding: 13px 19px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); border: 1px solid var(--line);
+  color: var(--text); font-size: 15.5px; font-weight: 575; line-height: 1.2; text-decoration: none;
+  transition: border-color .15s ease, background .15s ease; }
+.dlx-os:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.dlx-os:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dlx-os[aria-current="true"] { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface-2)); }
+.dlx-os-ico { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dlx-os-ico .fill { fill: currentColor; stroke: none; }
+.dlx-box .fill { fill: currentColor; stroke: none; }
+.front .dl-head { gap: 22px; margin-bottom: 22px; }
+.front .dl-head .sec-head h2 { margin: 0; }
+.dl-title { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.dlx-oses { justify-content: center; }
+.dl-tabbed .dlx-cards { display: block; }
+.dl-tabbed .dlx-card { display: none; }
+.dl-tabbed .dlx-card.is-shown { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas: "h pick" "sub btns" "sub meta" "foot foot";
+  column-gap: 40px; justify-items: start; align-items: start; text-align: start;
+  max-width: 760px; margin-inline: auto; padding: 44px 34px 20px; box-shadow: none; }
+.dl-tabbed .dlx-card.is-shown > h3 { grid-area: h; margin: 0; font-size: 30px; }
+.dl-tabbed .dlx-card.is-shown .dlx-sub { grid-area: sub; margin: 8px 0 0; font-size: 15px; max-width: 34ch; }
+.dl-tabbed .dlx-card.is-shown .dlx-pick { grid-area: pick; justify-self: center; align-self: end; }
+.dl-tabbed .dlx-card.is-shown .dlx-btns { grid-area: btns; }
+.dl-tabbed .dlx-card.is-shown .dlx-meta { grid-area: meta; justify-self: center; text-align: center; }
+.dl-tabbed .dlx-card.is-shown .dlx-foot { grid-area: foot; flex-direction: row; flex-wrap: wrap;
+  justify-content: space-between; align-items: center; gap: 10px 24px; margin-top: 26px; }
+.dl-tabbed .dlx-card.is-shown .dlx-how { margin: 0 0 0 auto; }
+.dl-tabbed .dlx-card.is-shown .dlx-more { align-self: auto; flex: 0 1 auto; }
+.dl-tabbed .dlx-card.is-shown .dlx-more summary { justify-content: flex-start; }
+.dl-tabbed .dlx-card.is-shown .dlx-yours { position: absolute; top: 16px; inset-inline-start: 34px; inset-inline-end: auto; }
+/* The card shown is the one picked: its button always the blue one, and
+   alone it does not lift under the pointer as the three side by side do. */
+#download.dl-tabbed .dlx .dlx-cards .dlx-card.is-shown .dlx-big {
+  background: var(--btn); color: var(--accent-ink); box-shadow: none; }
+#download.dl-tabbed .dlx .dlx-cards .dlx-card.is-shown .dlx-big:hover {
+  background: color-mix(in srgb, var(--btn) 88%, #fff); color: var(--accent-ink); }
+#download.dl-tabbed .dlx-card.is-shown:hover { transform: none; box-shadow: none; }
+@media (min-width: 861px) {
+  .dl-tabbed .dlx-card.is-shown .dlx-more ul { inset-inline-end: auto; width: min(420px, 80vw); }
+}
+@media (max-width: 860px) {
+  .dl-tabbed .dlx-card.is-shown { grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
+    grid-template-areas: "h" "sub" "pick" "btns" "meta" "foot"; justify-items: center; text-align: center;
+    padding: 44px 22px 20px; }
+  .dl-tabbed .dlx-card.is-shown .dlx-sub { margin-bottom: 16px; }
+  .dl-tabbed .dlx-card.is-shown .dlx-btns { justify-self: stretch; }
+  .dl-tabbed .dlx-card.is-shown .dlx-yours { inset-inline: 0; margin-inline: auto; width: max-content; }
+  .dl-tabbed .dlx-card.is-shown .dlx-foot { flex-direction: column; justify-self: stretch; }
+  .dl-tabbed .dlx-card.is-shown .dlx-how { margin: 0; }
 }
 /* Donate: one quiet card after the downloads, shown only when render.jq has
    an address. The link is Stripe's own page; nav.js opens the dialog below
@@ -2848,45 +2908,39 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 @keyframes ap-beat { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* The front page's line under the computer app's download (render.jq
-   apple_news): a pill with the tag in the accent's wash, the devices' names,
-   what to do in the accent and the arrow on the button's blue - plainly a
-   link, and plainly about the other app. */
-.hero-news { display: inline-flex; align-items: center; gap: 10px; max-width: 100%;
-  margin: 30px 0 0; padding: 4px; border: 1px solid var(--line); border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--text);
-  font-size: 14px; line-height: 1.3; text-decoration: none;
-  transition: border-color .2s ease, background .2s ease; }
-.hero-news:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-.hero-news:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.hn-tag { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px 4px 9px;
-  border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.hn-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+   apple_news): a quiet line of text, as the Mellan design has it - no pill,
+   no frame, nothing that reads as a second download button. The tag and a
+   small dot, the devices' names, then what to do in the accent with its
+   arrow: plainly a link, and plainly about the other app. */
+.hero-news { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; max-width: 100%;
+  margin: 26px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.45; text-decoration: none; }
+.hero-news:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.hn-tag { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--text);
+  font-weight: 600; white-space: nowrap; }
+.hn-tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   animation: ap-beat 2.4s ease-in-out infinite; }
-.hn-t { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--text);
-  font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hn-ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; }
+.hn-t { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted);
+  font-weight: 500; white-space: nowrap; }
+.hn-ico { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
 .hn-go { flex: none; color: var(--accent); font-weight: 600; white-space: nowrap; }
-.hn-arr { display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: 26px; height: 26px; border-radius: 50%; background: var(--btn); color: var(--accent-ink);
-  transition: background .2s ease; }
-.hn-arr svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2;
+.hn-go::before { content: "·"; margin-inline-end: 9px; color: var(--faint); font-weight: 400; }
+.hn-arr { display: inline-flex; align-items: center; flex: none; color: var(--accent);
+  margin-inline-start: -4px; }
+.hn-arr svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.1;
   stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
-.hero-news:hover .hn-arr { background: color-mix(in srgb, var(--btn) 88%, #fff); }
-.hero-news:hover .hn-arr svg { transform: translateX(2px); }
+.hero-news:hover .hn-go { text-decoration: underline; text-underline-offset: 4px; }
+.hero-news:hover .hn-arr svg { transform: translateX(3px); }
 [dir="rtl"] .hn-arr svg { transform: scaleX(-1); }
-[dir="rtl"] .hero-news:hover .hn-arr svg { transform: scaleX(-1) translateX(2px); }
-/* A phone: smaller still, the devices' icon and the action's words left out -
-   one short line, the arrow on the blue saying it is a link. */
+[dir="rtl"] .hero-news:hover .hn-arr svg { transform: scaleX(-1) translateX(3px); }
+/* A phone: a little smaller and centred as the hero is, one line - the
+   devices' icon and the action's words left out, the arrow saying it is a
+   link. */
 @media (max-width: 600px) {
-  .hero-news { gap: 7px; margin-top: 22px; padding: 3px; font-size: 12.5px; }
-  .hn-tag { padding: 2px 8px 2px 7px; font-size: 11px; gap: 5px; }
-  .hn-tag::before { width: 5px; height: 5px; }
+  .hero-news { margin-top: 20px; font-size: 13.5px; gap: 8px; justify-content: center; flex-wrap: nowrap; }
   .hn-ico, .hn-go { display: none; }
-  .hn-arr { width: 22px; height: 22px; }
-  .hn-arr svg { width: 12px; height: 12px; }
+  .hn-arr { margin-inline-start: 0; }
 }
 
 .ap-hero { padding: 84px 0 8px; text-align: center; }

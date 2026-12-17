@@ -34,6 +34,37 @@
   if (/Mac/i.test(ua)) { os = "macOS"; }
   else if (/Windows/i.test(ua)) { os = "Windows"; }
   else if (/Linux|X11|CrOS/i.test(ua)) { os = "Linux"; }
+  // The download as the Mellan design has it: the systems in a row over
+  // one card - the visitor's own, else the first (Linux) - and a click on
+  // another system shows its card in its place. Without script, and on a
+  // phone, every card shows as before.
+  var sec = document.getElementById("download");
+  var tabs = document.querySelectorAll(".dlx-os");
+  if (sec && tabs.length) {
+    var show = function (id, scroll) {
+      var card = document.getElementById("dl-" + id);
+      if (!card) { return; }
+      [].forEach.call(document.querySelectorAll(".dlx-card.is-shown"), function (c) { c.classList.remove("is-shown"); });
+      card.classList.add("is-shown");
+      [].forEach.call(tabs, function (t) {
+        if (t.getAttribute("data-os") === id) { t.setAttribute("aria-current", "true"); }
+        else { t.removeAttribute("aria-current"); }
+      });
+      if (scroll && card.getBoundingClientRect().bottom > window.innerHeight) {
+        card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    };
+    sec.classList.add("dl-tabbed");
+    var asked = /^#dl-([a-z]+)$/.exec(window.location.hash || "");
+    show(asked && document.getElementById("dl-" + asked[1]) ? asked[1] :
+         (os && document.getElementById("dl-" + os.toLowerCase()) ? os.toLowerCase() : tabs[0].getAttribute("data-os")), false);
+    [].forEach.call(tabs, function (t) {
+      t.addEventListener("click", function (e) {
+        e.preventDefault();
+        show(t.getAttribute("data-os"), true);
+      });
+    });
+  }
   if (!os) { return; }   // unknown system: the server-rendered text stands
   // All three systems stay named - a Mac visitor should see at a glance that
   // it is theirs too, not only that a Linux app exists - with theirs marked.
@@ -224,36 +255,6 @@
       io.observe(el);
     });
   }
-})();
-
-/* Living details: the download count counts up - for reduced motion too,
-   nothing moves. (The format names used to drift by; too much sideways
-   motion beside the other moving parts.) */
-(function () {
-  "use strict";
-  var count = document.querySelector(".release-tag .dl-count");
-  var m = count && count.textContent.match(/^(\D*)([\d\s.,  ]*\d)(\D*)$/);
-  if (!m || !("IntersectionObserver" in window)) { return; }
-  var total = parseInt(m[2].replace(/\D/g, ""), 10);
-  if (!(total > 0)) { return; }
-  var fmt;
-  try { fmt = new Intl.NumberFormat(document.documentElement.lang || undefined); } catch (e) { fmt = null; }
-  var shown = m[2];
-  function put(n) { count.textContent = m[1] + (fmt ? fmt.format(n) : String(n)) + m[3]; }
-  var io = new IntersectionObserver(function (en) {
-    if (!en[0].isIntersecting) { return; }
-    io.disconnect();
-    var t0 = null, dur = 1400;
-    function step(t) {
-      if (t0 === null) { t0 = t; }
-      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      put(Math.round(total * e));
-      if (k < 1) { window.requestAnimationFrame(step); } else { count.textContent = m[1] + shown + m[3]; }
-    }
-    put(0);
-    window.requestAnimationFrame(step);
-  }, { threshold: 1 });
-  io.observe(count);
 })();
 
 /* A dialog over the page for what most visitors never open, a click away
