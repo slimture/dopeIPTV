@@ -920,5 +920,15 @@
     "tvm_remote": "Un mando a distancia o un mando de juegos",
     "tvm_phone": "Tu móvil como mando, sin instalar nada",
     "tvm_sofa": "Retrocede, graba y elige subtítulos desde el sofá",
-    "tvm_link": "Cómo funciona el modo TV"
+    "tvm_link": "Cómo funciona el modo TV",
+    "help_ask": "¿Con qué necesitas ayuda?",
+    "help_topics": "Temas",
+    "help_pick": "Elige un tema",
+    "help_more_q": "Ver más preguntas",
+    "help_clear_short": "Borrar",
+    "help_apple_h": "¿Usas dopeIPTV en iPhone, iPad o Apple TV?",
+    "help_apple_p": "Esa app tiene su propia página de ayuda.",
+    "help_apple_link": "Ayuda para iPhone, iPad y Apple TV",
+    "help_short_label": "Respuesta rápida",
+    "help_hit": "Resultados: 1"
 }

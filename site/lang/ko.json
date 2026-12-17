@@ -920,5 +920,15 @@
     "tvm_remote": "리모컨이나 게임 컨트롤러",
     "tvm_phone": "휴대폰이 리모컨 – 설치할 것 없음",
     "tvm_sofa": "되감기, 녹화, 자막까지 소파에서",
-    "tvm_link": "TV 모드 사용법"
+    "tvm_link": "TV 모드 사용법",
+    "help_ask": "무엇을 도와드릴까요?",
+    "help_topics": "주제",
+    "help_pick": "주제 선택",
+    "help_more_q": "질문 더 보기",
+    "help_clear_short": "지우기",
+    "help_apple_h": "iPhone, iPad 또는 Apple TV에서 dopeIPTV를 사용하시나요?",
+    "help_apple_p": "그 앱에는 전용 도움말 페이지가 있습니다.",
+    "help_apple_link": "iPhone, iPad 및 Apple TV 도움말",
+    "help_short_label": "짧은 답변",
+    "help_hit": "결과: 1"
 }

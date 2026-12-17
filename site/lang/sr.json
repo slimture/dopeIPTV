@@ -920,5 +920,15 @@
     "tvm_remote": "Daljinski upravljač ili kontroler za igre",
     "tvm_phone": "Telefon kao daljinski – ništa ne treba instalirati",
     "tvm_sofa": "Premotavanje, snimanje i titlovi sa kauča",
-    "tvm_link": "Kako radi TV režim"
+    "tvm_link": "Kako radi TV režim",
+    "help_ask": "Sa čime vam je potrebna pomoć?",
+    "help_topics": "Teme",
+    "help_pick": "Izaberite temu",
+    "help_more_q": "Prikaži još pitanja",
+    "help_clear_short": "Obriši",
+    "help_apple_h": "Koristite li dopeIPTV na iPhone-u, iPad-u ili Apple TV-u?",
+    "help_apple_p": "Ta aplikacija ima svoju stranicu pomoći.",
+    "help_apple_link": "Pomoć za iPhone, iPad i Apple TV",
+    "help_short_label": "Kratak odgovor",
+    "help_hit": "Rezultati: 1"
 }

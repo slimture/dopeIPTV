@@ -920,5 +920,15 @@
     "tvm_remote": "遥控器或游戏手柄",
     "tvm_phone": "手机就是遥控器，无需安装",
     "tvm_sofa": "在沙发上就能回看、录制和选字幕",
-    "tvm_link": "电视模式怎么用"
+    "tvm_link": "电视模式怎么用",
+    "help_ask": "需要什么帮助？",
+    "help_topics": "主题",
+    "help_pick": "选择主题",
+    "help_more_q": "显示更多问题",
+    "help_clear_short": "清除",
+    "help_apple_h": "在 iPhone、iPad 或 Apple TV 上使用 dopeIPTV？",
+    "help_apple_p": "该应用有自己的帮助页面。",
+    "help_apple_link": "iPhone、iPad 和 Apple TV 帮助",
+    "help_short_label": "简短回答",
+    "help_hit": "结果：1"
 }

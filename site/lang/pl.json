@@ -920,5 +920,15 @@
     "tvm_remote": "Pilot lub kontroler do gier",
     "tvm_phone": "Telefon jako pilot – nic do instalowania",
     "tvm_sofa": "Przewijanie, nagrywanie i napisy prosto z kanapy",
-    "tvm_link": "Jak działa tryb TV"
+    "tvm_link": "Jak działa tryb TV",
+    "help_ask": "W czym potrzebujesz pomocy?",
+    "help_topics": "Tematy",
+    "help_pick": "Wybierz temat",
+    "help_more_q": "Pokaż więcej pytań",
+    "help_clear_short": "Wyczyść",
+    "help_apple_h": "Używasz dopeIPTV na iPhonie, iPadzie lub Apple TV?",
+    "help_apple_p": "Ta aplikacja ma własną stronę pomocy.",
+    "help_apple_link": "Pomoc dla iPhone’a, iPada i Apple TV",
+    "help_short_label": "Krótka odpowiedź",
+    "help_hit": "Wyniki: 1"
 }

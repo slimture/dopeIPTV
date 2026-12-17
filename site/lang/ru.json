@@ -920,5 +920,15 @@
     "tvm_remote": "Пульт или геймпад",
     "tvm_phone": "Телефон как пульт — ничего не нужно устанавливать",
     "tvm_sofa": "Перемотка, запись и субтитры прямо с дивана",
-    "tvm_link": "Как работает режим ТВ"
+    "tvm_link": "Как работает режим ТВ",
+    "help_ask": "С чем вам помочь?",
+    "help_topics": "Темы",
+    "help_pick": "Выберите тему",
+    "help_more_q": "Показать ещё вопросы",
+    "help_clear_short": "Очистить",
+    "help_apple_h": "Пользуетесь dopeIPTV на iPhone, iPad или Apple TV?",
+    "help_apple_p": "У этого приложения своя страница помощи.",
+    "help_apple_link": "Помощь для iPhone, iPad и Apple TV",
+    "help_short_label": "Короткий ответ",
+    "help_hit": "Найдено: 1"
 }

@@ -920,5 +920,15 @@
     "tvm_remote": "שלט רחוק או בקר משחקים",
     "tvm_phone": "הטלפון כשלט – בלי להתקין כלום",
     "tvm_sofa": "להריץ אחורה, להקליט ולבחור כתוביות מהספה",
-    "tvm_link": "איך מצב טלוויזיה עובד"
+    "tvm_link": "איך מצב טלוויזיה עובד",
+    "help_ask": "במה צריך עזרה?",
+    "help_topics": "נושאים",
+    "help_pick": "בחירת נושא",
+    "help_more_q": "עוד שאלות",
+    "help_clear_short": "ניקוי",
+    "help_apple_h": "משתמשים ב-dopeIPTV ב-iPhone, ‏iPad או Apple TV?",
+    "help_apple_p": "לאפליקציה הזאת יש דף עזרה משלה.",
+    "help_apple_link": "עזרה ל-iPhone, ‏iPad ו-Apple TV",
+    "help_short_label": "תשובה קצרה",
+    "help_hit": "תוצאות: 1"
 }

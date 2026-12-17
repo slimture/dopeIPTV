@@ -920,5 +920,15 @@
     "tvm_remote": "Een afstandsbediening of een gamecontroller",
     "tvm_phone": "Je telefoon als afstandsbediening – niets te installeren",
     "tvm_sofa": "Terugspoelen, opnemen en ondertitels kiezen vanaf de bank",
-    "tvm_link": "Zo werkt de tv‑modus"
+    "tvm_link": "Zo werkt de tv‑modus",
+    "help_ask": "Waarmee heb je hulp nodig?",
+    "help_topics": "Onderwerpen",
+    "help_pick": "Kies een onderwerp",
+    "help_more_q": "Meer vragen tonen",
+    "help_clear_short": "Wissen",
+    "help_apple_h": "Gebruik je dopeIPTV op iPhone, iPad of Apple TV?",
+    "help_apple_p": "Die app heeft een eigen hulppagina.",
+    "help_apple_link": "Hulp voor iPhone, iPad en Apple TV",
+    "help_short_label": "Kort antwoord",
+    "help_hit": "Treffers: 1"
 }

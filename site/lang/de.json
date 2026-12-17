@@ -920,5 +920,15 @@
     "tvm_remote": "Fernbedienung oder Gamecontroller",
     "tvm_phone": "Das Handy als Fernbedienung – nichts zu installieren",
     "tvm_sofa": "Zurückspulen, aufnehmen und Untertitel vom Sofa aus",
-    "tvm_link": "So funktioniert der TV‑Modus"
+    "tvm_link": "So funktioniert der TV‑Modus",
+    "help_ask": "Wobei brauchst du Hilfe?",
+    "help_topics": "Themen",
+    "help_pick": "Thema wählen",
+    "help_more_q": "Weitere Fragen anzeigen",
+    "help_clear_short": "Löschen",
+    "help_apple_h": "Nutzt du dopeIPTV auf iPhone, iPad oder Apple TV?",
+    "help_apple_p": "Diese App hat eine eigene Hilfeseite.",
+    "help_apple_link": "Hilfe für iPhone, iPad und Apple TV",
+    "help_short_label": "Kurze Antwort",
+    "help_hit": "Treffer: 1"
 }

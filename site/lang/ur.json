@@ -920,5 +920,15 @@
     "tvm_remote": "ریموٹ یا گیم کنٹرولر",
     "tvm_phone": "آپ کا فون ہی ریموٹ – کچھ انسٹال نہیں کرنا",
     "tvm_sofa": "صوفے سے ہی پیچھے جائیں، ریکارڈ کریں اور سب ٹائٹل چنیں",
-    "tvm_link": "ٹی وی موڈ کیسے کام کرتا ہے"
+    "tvm_link": "ٹی وی موڈ کیسے کام کرتا ہے",
+    "help_ask": "آپ کو کس چیز میں مدد چاہیے؟",
+    "help_topics": "موضوعات",
+    "help_pick": "موضوع منتخب کریں",
+    "help_more_q": "مزید سوالات دکھائیں",
+    "help_clear_short": "صاف کریں",
+    "help_apple_h": "کیا آپ iPhone، iPad یا Apple TV پر dopeIPTV استعمال کرتے ہیں؟",
+    "help_apple_p": "اس ایپ کا اپنا مدد کا صفحہ ہے۔",
+    "help_apple_link": "iPhone، iPad اور Apple TV کے لیے مدد",
+    "help_short_label": "مختصر جواب",
+    "help_hit": "نتائج: 1"
 }

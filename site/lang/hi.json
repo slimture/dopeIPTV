@@ -920,5 +920,15 @@
     "tvm_remote": "रिमोट या गेम कंट्रोलर",
     "tvm_phone": "आपका फ़ोन ही रिमोट – कुछ इंस्टॉल नहीं करना",
     "tvm_sofa": "सोफ़े से ही पीछे जाएँ, रिकॉर्ड करें और सबटाइटल चुनें",
-    "tvm_link": "टीवी मोड कैसे काम करता है"
+    "tvm_link": "टीवी मोड कैसे काम करता है",
+    "help_ask": "आपको किस बारे में मदद चाहिए?",
+    "help_topics": "विषय",
+    "help_pick": "विषय चुनें",
+    "help_more_q": "और सवाल दिखाएँ",
+    "help_clear_short": "साफ़ करें",
+    "help_apple_h": "क्या आप iPhone, iPad या Apple TV पर dopeIPTV इस्तेमाल करते हैं?",
+    "help_apple_p": "उस ऐप का अपना सहायता पेज है।",
+    "help_apple_link": "iPhone, iPad और Apple TV के लिए सहायता",
+    "help_short_label": "छोटा जवाब",
+    "help_hit": "परिणाम: 1"
 }

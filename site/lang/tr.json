@@ -920,5 +920,15 @@
     "tvm_remote": "Uzaktan kumanda ya da oyun kumandası",
     "tvm_phone": "Telefonun kumanda olur – kurulacak bir şey yok",
     "tvm_sofa": "Geri sarma, kayıt ve altyazı kanepeden",
-    "tvm_link": "TV modu nasıl çalışır"
+    "tvm_link": "TV modu nasıl çalışır",
+    "help_ask": "Ne konuda yardıma ihtiyacın var?",
+    "help_topics": "Konular",
+    "help_pick": "Bir konu seç",
+    "help_more_q": "Daha fazla soru göster",
+    "help_clear_short": "Temizle",
+    "help_apple_h": "dopeIPTV’yi iPhone, iPad ya da Apple TV’de mi kullanıyorsun?",
+    "help_apple_p": "O uygulamanın kendi yardım sayfası var.",
+    "help_apple_link": "iPhone, iPad ve Apple TV için yardım",
+    "help_short_label": "Kısa yanıt",
+    "help_hit": "Sonuç: 1"
 }

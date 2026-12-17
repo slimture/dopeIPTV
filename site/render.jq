@@ -886,6 +886,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
              + "</li>\n"] | add // ""),
          toc: ([$GROUPS[]
            | "          <a href=\"#\(.k | h)\" data-toc=\"\(.k | h)\">\($svg)\(.icon)</svg><span class=\"l\">\(t(.title) | h)</span><span class=\"n\">\(.items | length)</span></a>\n"] | add // ""),
+         topic_options: ([$GROUPS[]
+           | "            <option value=\"\(.k | h)\">\(t(.title) | h)</option>\n"] | add // ""),
          sections: ([$GROUPS[] | . as $g
            | "          <section class=\"help-sec\" id=\"\($g.k | h)\" data-sec=\"\($g.k | h)\" aria-labelledby=\"\($g.k | h)-h\">\n"
              + "            <h2 id=\"\($g.k | h)-h\">\($svg)\($g.icon)</svg>\(t($g.title) | h)</h2>\n"
@@ -893,8 +895,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
              + ([$g.items[] as $id
                  | hq($id) as $q
                  | "            <details class=\"help-item\" id=\"\($id | h)\">\n"
-                   + "              <summary><h3>\($q | h)</h3></summary>\n"
-                   + "              <div class=\"help-a\">\(t(hkey($id) + "_a") | gsub("%LANGS%"; langlist) | gsub("%SUPPORT%"; "/support/"))"
+                   + "              <summary><span class=\"help-q\"><span class=\"help-q-topic\">\(t($g.title) | h)</span><h3>\($q | h)</h3></span></summary>\n"
+                   # The quick answer first (help_<id>_s): a sentence or two
+                   # that answers at once, the steps and the details under it.
+                   + "              <div class=\"help-a\">"
+                   + (t(hkey($id) + "_s") as $s | if $s != hkey($id) + "_s" then
+                        "<div class=\"help-short\"><span class=\"help-short-l\">\(t("help_short_label") | h)</span><p>\($s)</p></div>"
+                      else "" end)
+                   + "\(t(hkey($id) + "_a") | gsub("%LANGS%"; langlist) | gsub("%SUPPORT%"; "/support/"))"
                    # The settings page the answer is about, as the app shows
                    # it in the reader's language (tools/help_screenshots.py
                    # in the app's repository). Inside a closed <details>,

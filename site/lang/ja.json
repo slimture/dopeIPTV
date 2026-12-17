@@ -920,5 +920,15 @@
     "tvm_remote": "リモコンやゲームコントローラー",
     "tvm_phone": "スマホがリモコンに。インストール不要",
     "tvm_sofa": "巻き戻しも録画も字幕も、ソファから",
-    "tvm_link": "テレビモードの使い方"
+    "tvm_link": "テレビモードの使い方",
+    "help_ask": "どんなことでお困りですか？",
+    "help_topics": "トピック",
+    "help_pick": "トピックを選ぶ",
+    "help_more_q": "質問をもっと見る",
+    "help_clear_short": "消去",
+    "help_apple_h": "iPhone、iPad、Apple TV で dopeIPTV をお使いですか？",
+    "help_apple_p": "そのアプリには専用のヘルプページがあります。",
+    "help_apple_link": "iPhone、iPad、Apple TV のヘルプ",
+    "help_short_label": "簡単な答え",
+    "help_hit": "該当: 1"
 }

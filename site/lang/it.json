@@ -920,5 +920,15 @@
     "tvm_remote": "Un telecomando o un controller",
     "tvm_phone": "Il telefono come telecomando, senza installare nulla",
     "tvm_sofa": "Torna indietro, registra e scegli i sottotitoli dal divano",
-    "tvm_link": "Come funziona la modalità TV"
+    "tvm_link": "Come funziona la modalità TV",
+    "help_ask": "Con cosa ti serve aiuto?",
+    "help_topics": "Argomenti",
+    "help_pick": "Scegli un argomento",
+    "help_more_q": "Mostra altre domande",
+    "help_clear_short": "Cancella",
+    "help_apple_h": "Usi dopeIPTV su iPhone, iPad o Apple TV?",
+    "help_apple_p": "Quell’app ha una sua pagina di aiuto.",
+    "help_apple_link": "Aiuto per iPhone, iPad e Apple TV",
+    "help_short_label": "Risposta breve",
+    "help_hit": "Risultati: 1"
 }

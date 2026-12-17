@@ -920,5 +920,15 @@
     "tvm_remote": "Remote atau kontroler game",
     "tvm_phone": "Ponsel sebagai remote – tanpa memasang apa pun",
     "tvm_sofa": "Mundur, rekam, dan pilih subtitle dari sofa",
-    "tvm_link": "Cara kerja Mode TV"
+    "tvm_link": "Cara kerja Mode TV",
+    "help_ask": "Butuh bantuan soal apa?",
+    "help_topics": "Topik",
+    "help_pick": "Pilih topik",
+    "help_more_q": "Tampilkan pertanyaan lain",
+    "help_clear_short": "Hapus",
+    "help_apple_h": "Memakai dopeIPTV di iPhone, iPad, atau Apple TV?",
+    "help_apple_p": "Aplikasi itu punya halaman bantuan sendiri.",
+    "help_apple_link": "Bantuan untuk iPhone, iPad, dan Apple TV",
+    "help_short_label": "Jawaban singkat",
+    "help_hit": "Hasil: 1"
 }

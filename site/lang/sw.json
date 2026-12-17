@@ -920,5 +920,15 @@
     "tvm_remote": "Rimoti au kidhibiti cha michezo",
     "tvm_phone": "Simu yako kama rimoti – hakuna cha kusakinisha",
     "tvm_sofa": "Rudisha nyuma, rekodi na uchague manukuu ukiwa kochini",
-    "tvm_link": "Jinsi Hali ya TV inavyofanya kazi"
+    "tvm_link": "Jinsi Hali ya TV inavyofanya kazi",
+    "help_ask": "Unahitaji msaada kuhusu nini?",
+    "help_topics": "Mada",
+    "help_pick": "Chagua mada",
+    "help_more_q": "Onyesha maswali zaidi",
+    "help_clear_short": "Futa",
+    "help_apple_h": "Unatumia dopeIPTV kwenye iPhone, iPad au Apple TV?",
+    "help_apple_p": "Programu hiyo ina ukurasa wake wa msaada.",
+    "help_apple_link": "Msaada kwa iPhone, iPad na Apple TV",
+    "help_short_label": "Jibu fupi",
+    "help_hit": "Matokeo: 1"
 }

@@ -920,5 +920,15 @@
     "tvm_remote": "Um controle remoto ou um controle de videogame",
     "tvm_phone": "O celular como controle remoto, sem instalar nada",
     "tvm_sofa": "Volte, grave e escolha legendas do sofá",
-    "tvm_link": "Como funciona o modo TV"
+    "tvm_link": "Como funciona o modo TV",
+    "help_ask": "Em que você precisa de ajuda?",
+    "help_topics": "Tópicos",
+    "help_pick": "Escolha um tópico",
+    "help_more_q": "Mostrar mais perguntas",
+    "help_clear_short": "Limpar",
+    "help_apple_h": "Você usa o dopeIPTV no iPhone, iPad ou Apple TV?",
+    "help_apple_p": "Esse app tem a própria página de ajuda.",
+    "help_apple_link": "Ajuda para iPhone, iPad e Apple TV",
+    "help_short_label": "Resposta rápida",
+    "help_hit": "Resultados: 1"
 }

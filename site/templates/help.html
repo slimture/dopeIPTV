@@ -24,10 +24,14 @@
 <body data-copy="{{h:copy_code}}" data-copied="{{h:copy_done}}">
 {{b:nav}}
 <main id="top">
+  <!-- One question at the top and the search under it; then the topics on
+       one side and, on the other, one thing at a time (help.js): the
+       questions asked most, a topic's questions, or what the search found,
+       one answer open at a time. Without script every topic is on the page
+       one under another, as it always was. -->
   <section class="help-top">
     <div class="wrap">
-      <h1>dopeIPTV {{h:help_h1}}</h1>
-      <p class="help-lead">{{h:help_lead}}</p>
+      <h1>{{h:help_ask}}</h1>
 
       <div class="help-searchbar">
         <span class="help-mag" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"
@@ -40,27 +44,38 @@
         <button type="button" id="helpClear" hidden
                 aria-label="{{h:help_clear}}">✕</button>
       </div>
-      <p class="help-count" id="helpCount" hidden aria-live="polite"
-         data-fmt="{{h:help_hits}}"></p>
     </div>
   </section>
 
   <section class="help-main">
     <div class="wrap">
-      <div class="fl-layout help-layout">
-        <nav class="fl-index help-toc" id="helpToc" aria-label="{{h:help_toc}}">
+      <div class="help-layout">
+        <nav class="help-toc" id="helpToc" aria-labelledby="helpTocH">
+          <h2 class="help-col-h" id="helpTocH">{{h:help_topics}}</h2>
 {{b:toc}}        </nav>
 
         <div class="help-body">
-          <div class="help-home">
-            <h2 class="help-steps-h">{{h:help_steps_h}}</h2>
-            <ol class="help-steps">
-{{b:steps}}            </ol>
-            <h2 class="help-steps-h">{{h:help_popular}}</h2>
-            <ul class="help-faq">
-{{b:popular}}            </ul>
+          <div class="help-pick">
+            <select id="helpPick" aria-label="{{h:help_pick}}">
+              <option value="">{{h:help_pick}}</option>
+{{b:topic_options}}            </select>
           </div>
-{{b:sections}}          <p class="help-none" id="helpNone" hidden>{{h:help_no_hits}}</p>
+          <div class="help-bar">
+            <h2 class="help-col-h" id="helpBarH" data-home="{{h:help_popular}}" data-hits="{{h:help_hits}}" data-hit="{{h:help_hit}}">{{h:help_popular}}</h2>
+            <button type="button" class="help-clear2" id="helpClear2" hidden>{{h:help_clear_short}}</button>
+          </div>
+          <a class="help-back" id="helpBack" href="#" hidden>{{h:help_popular}}</a>
+          <ul class="help-faq">
+{{b:popular}}          </ul>
+          <div class="help-list" id="helpList" aria-live="polite"></div>
+          <p class="help-morewrap"><button type="button" class="help-more" id="helpMore" hidden>{{h:help_more_q}}</button></p>
+          <p class="help-none" id="helpNone" hidden>{{h:help_no_hits}}</p>
+{{b:sections}}
+          <aside class="help-apple">
+            <h2>{{h:help_apple_h}}</h2>
+            <p>{{h:help_apple_p}}</p>
+            <p><a class="textlink" href="/apple/support/">{{h:help_apple_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+          </aside>
 
           <!-- Still stuck: what to do, and feedback from here at once - the
                footer's own dialog (nav.js, a[data-feedback]), its own words. -->

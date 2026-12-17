@@ -920,5 +920,15 @@
     "tvm_remote": "جهاز تحكم عن بُعد أو يد ألعاب",
     "tvm_phone": "هاتفك جهاز تحكم – بلا شيء لتثبيته",
     "tvm_sofa": "الرجوع والتسجيل والترجمة من الأريكة",
-    "tvm_link": "كيف يعمل وضع التلفاز"
+    "tvm_link": "كيف يعمل وضع التلفاز",
+    "help_ask": "بماذا تحتاج إلى مساعدة؟",
+    "help_topics": "المواضيع",
+    "help_pick": "اختر موضوعًا",
+    "help_more_q": "عرض المزيد من الأسئلة",
+    "help_clear_short": "مسح",
+    "help_apple_h": "هل تستخدم dopeIPTV على iPhone أو iPad أو Apple TV؟",
+    "help_apple_p": "لهذا التطبيق صفحة مساعدة خاصة به.",
+    "help_apple_link": "المساعدة لـ iPhone وiPad وApple TV",
+    "help_short_label": "إجابة سريعة",
+    "help_hit": "النتائج: 1"
 }

@@ -920,5 +920,15 @@
     "tvm_remote": "Daljinski upravljač ili kontroler za igre",
     "tvm_phone": "Mobitel kao daljinski – ništa za instalirati",
     "tvm_sofa": "Vraćanje, snimanje i titlovi s kauča",
-    "tvm_link": "Kako radi TV način"
+    "tvm_link": "Kako radi TV način",
+    "help_ask": "S čime vam treba pomoć?",
+    "help_topics": "Teme",
+    "help_pick": "Odaberite temu",
+    "help_more_q": "Prikaži još pitanja",
+    "help_clear_short": "Očisti",
+    "help_apple_h": "Koristite li dopeIPTV na iPhoneu, iPadu ili Apple TV-u?",
+    "help_apple_p": "Ta aplikacija ima vlastitu stranicu pomoći.",
+    "help_apple_link": "Pomoć za iPhone, iPad i Apple TV",
+    "help_short_label": "Kratki odgovor",
+    "help_hit": "Rezultati: 1"
 }
