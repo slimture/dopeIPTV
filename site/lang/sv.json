@@ -1093,5 +1093,21 @@
     "help_about_languages_s": "dopeIPTV finns på 27 språk. Alla står i listan nedan.",
     "help_about_heart_s": "Det är appen som ber om dricks – en vecka i månaden, när du har tittat några timmar. Vill du stänga av det, slå av <b>Be om dricks då och då</b> under <b>Inställningar → Allmänt</b>.",
     "help_tech_built_s": "mpv och FFmpeg för uppspelning, Qt och PyQt6 för gränssnittet, plus PyChromecast, TMDB och Trakt. Appen är gratis och har öppen källkod under GPL-3.0.",
-    "apple_sec_h": "dopeIPTV för iPhone, iPad och Apple TV."
+    "apple_sec_h": "dopeIPTV för iPhone, iPad och Apple TV.",
+    "rv_h": "Vad folk säger.",
+    "rv_avg": "%AVG% från %N% omdömen",
+    "rv_avg_sr": "Betyg %AVG% av 5 från %N% omdömen",
+    "rv_of5": "%N% av 5 stjärnor",
+    "rv_anon": "dopeIPTV-användare",
+    "rv_none": "Inga omdömen här än. Har du provat dopeIPTV? Berätta vad du tycker.",
+    "rv_write": "Skriv ett omdöme",
+    "rv_note": "Varje omdöme läses innan det visas här.",
+    "rv_intro": "Vad tycker du om dopeIPTV? Några ord hjälper andra att bestämma sig.",
+    "rv_stars": "Dina stjärnor",
+    "rv_ph": "Vad gillar du – eller vad saknas? (valfritt)",
+    "rv_name": "Ditt namn (valfritt)",
+    "rv_consent": "Dina stjärnor, dina ord och namnet du anger kan visas på dopeiptv.org.",
+    "rv_send": "Skicka omdöme",
+    "rv_sent": "Tack! Ditt omdöme visas när det har lästs.",
+    "rv_busy": "Många omdömen har kommit in i dag – försök igen i morgon."
 }

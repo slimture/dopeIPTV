@@ -931,5 +931,21 @@
     "help_apple_link": "עזרה ל-iPhone, ‏iPad ו-Apple TV",
     "help_short_label": "תשובה קצרה",
     "help_hit": "תוצאות: 1",
-    "apple_sec_h": "dopeIPTV ל-iPhone, ‏iPad ו-Apple TV."
+    "apple_sec_h": "dopeIPTV ל-iPhone, ‏iPad ו-Apple TV.",
+    "rv_h": "מה אנשים אומרים.",
+    "rv_avg": "%AVG% מתוך %N% ביקורות",
+    "rv_avg_sr": "דירוג %AVG% מתוך 5 ב־%N% ביקורות",
+    "rv_of5": "%N% מתוך 5 כוכבים",
+    "rv_anon": "משתמש dopeIPTV",
+    "rv_none": "עדיין אין כאן ביקורות. ניסיתם את dopeIPTV? ספרו לאחרים מה דעתכם.",
+    "rv_write": "כתיבת ביקורת",
+    "rv_note": "כל ביקורת נקראת לפני שהיא מוצגת כאן.",
+    "rv_intro": "מה דעתכם על dopeIPTV? כמה מילים עוזרות לאחרים להחליט.",
+    "rv_stars": "הכוכבים שלכם",
+    "rv_ph": "מה אתם אוהבים – או מה חסר? (לא חובה)",
+    "rv_name": "השם שלכם (לא חובה)",
+    "rv_consent": "הכוכבים, המילים והשם שתמסרו עשויים להיות מוצגים ב־dopeiptv.org.",
+    "rv_send": "שליחת ביקורת",
+    "rv_sent": "תודה! הביקורת שלכם תוצג אחרי שתיקרא.",
+    "rv_busy": "היום הגיעו הרבה ביקורות – נסו שוב מחר."
 }

@@ -35,6 +35,7 @@ SITE=$BASE/site
 FILES=$PUB/files
 REL=$PUB/releases.json
 COUNTS=$BASE/downloads.json
+REVIEWS=${IPTV_REVIEWS:-$BASE/reviews.json}
 DL_LOG=${IPTV_DOWNLOAD_LOG:-/var/log/nginx/iptv.dope.rs-dl-counts.log}
 LOG_STATE=$BASE/.downloads-log.state
 REPO=slimture/dopeIPTV
@@ -586,6 +587,13 @@ rel=$REL
 [ -s "$rel" ] && jq -e 'type == "object"' "$rel" >/dev/null 2>&1 || rel=/dev/null
 counts=$COUNTS
 [ -s "$counts" ] && jq -e 'type == "object"' "$counts" >/dev/null 2>&1 || counts=/dev/null
+# What people say (the front page's #reviews): the reviews an admin let the
+# site show, and the average over every one kept - donate/reviews.py writes
+# it whenever one comes in or is marked (REVIEWS_JSON there). Read at every
+# sync, so a review shown or hidden is on the page within 15 minutes; none,
+# or one that is not an object, is no review (an invitation alone).
+reviews=$REVIEWS
+[ -s "$reviews" ] && jq -e 'type == "object"' "$reviews" >/dev/null 2>&1 || reviews=/dev/null
 # Where each feature picture shows its feature, per language (tools/
 # site_screenshots.py measures it in the app): the spot the picture zooms to.
 spots=$SITE/spots.json
@@ -634,7 +642,7 @@ render() {  # render PAGE LANG TEMPLATE OUTFILE [BODY [BODY_LANG]]
         --slurpfile en "$SITE/lang/en.json" --slurpfile tr "$tr" \
         --slurpfile rel "$rel" --slurpfile dl "$counts" --slurpfile spots "$spots" \
         --slurpfile tpfile "$tpfile" --argjson tplangs "$tplangs" --arg blang "${6:-}" \
-        --slurpfile apple "$SITE/apple.json" \
+        --slurpfile apple "$SITE/apple.json" --slurpfile reviews "$reviews" \
         --rawfile tpl "$3" --rawfile navtpl "$SITE/templates/nav.html" \
         --rawfile body "${5:-/dev/null}" > "$4"
 }

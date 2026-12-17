@@ -931,5 +931,21 @@
     "help_apple_link": "Msaada kwa iPhone, iPad na Apple TV",
     "help_short_label": "Jibu fupi",
     "help_hit": "Matokeo: 1",
-    "apple_sec_h": "dopeIPTV kwa iPhone, iPad na Apple TV."
+    "apple_sec_h": "dopeIPTV kwa iPhone, iPad na Apple TV.",
+    "rv_h": "Watu wanachosema.",
+    "rv_avg": "%AVG% kutoka maoni %N%",
+    "rv_avg_sr": "Alama %AVG% kati ya 5 kutoka maoni %N%",
+    "rv_of5": "Nyota %N% kati ya 5",
+    "rv_anon": "Mtumiaji wa dopeIPTV",
+    "rv_none": "Bado hakuna maoni hapa. Umejaribu dopeIPTV? Waambie wengine unavyoona.",
+    "rv_write": "Andika maoni",
+    "rv_note": "Kila maoni husomwa kabla ya kuonyeshwa hapa.",
+    "rv_intro": "Unaonaje dopeIPTV? Maneno machache huwasaidia wengine kuamua.",
+    "rv_stars": "Nyota zako",
+    "rv_ph": "Unapenda nini – au nini kinakosekana? (si lazima)",
+    "rv_name": "Jina lako (si lazima)",
+    "rv_consent": "Nyota zako, maneno yako na jina unalotoa vinaweza kuonyeshwa kwenye dopeiptv.org.",
+    "rv_send": "Tuma maoni",
+    "rv_sent": "Asante! Maoni yako yataonyeshwa baada ya kusomwa.",
+    "rv_busy": "Maoni mengi yamefika leo – tafadhali jaribu tena kesho."
 }

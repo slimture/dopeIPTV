@@ -16,6 +16,7 @@ them too). Everything in a temporary directory.
 from __future__ import annotations
 
 import grp
+import json
 import os
 import socket
 import stat
@@ -196,7 +197,8 @@ def _service(conf_lines: str) -> tuple:
     path = os.path.join(run, "donate.sock")
     conf = os.path.join(root, "donate.conf")
     with open(conf, "w") as fh:
-        fh.write(f"STATS_DIR={stats}\nLISTEN=unix:{path}\n{conf_lines}")
+        # The front page's reviews (reviews.py) in this folder too, never the site's own.
+        fh.write(f"STATS_DIR={stats}\nLISTEN=unix:{path}\nREVIEWS_JSON={root}/reviews.json\n{conf_lines}")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("STATS_", "LISTEN", "SOCKET_"))}
     env["DONATE_CONFIG"] = conf
     return path, env
@@ -225,6 +227,11 @@ def test_the_service_starts_on_it_and_answers_through_it():
     st, said = _answers(path, env)
     assert stat.S_ISSOCK(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o660 and st.st_gid == os.getgid()
     assert f"listening on unix:{path} (0660, group {_own_group()})" in said, said
+    # The site's reviews written at its start, readable by the web server's sync.
+    pub = os.path.join(os.path.dirname(os.path.dirname(path)), "reviews.json")
+    assert stat.S_IMODE(os.stat(pub).st_mode) == 0o644
+    with open(pub, encoding="utf-8") as fh:
+        assert json.load(fh) == {"reviews": [], "avg": None, "n": 0}
 
 
 def test_without_the_group_the_service_does_not_start_and_says_why():

@@ -931,5 +931,21 @@
     "help_apple_link": "iPhone, iPad ve Apple TV için yardım",
     "help_short_label": "Kısa yanıt",
     "help_hit": "Sonuç: 1",
-    "apple_sec_h": "iPhone, iPad ve Apple TV için dopeIPTV."
+    "apple_sec_h": "iPhone, iPad ve Apple TV için dopeIPTV.",
+    "rv_h": "Kullanıcıların söyledikleri.",
+    "rv_avg": "%N% değerlendirmeden %AVG%",
+    "rv_avg_sr": "%N% değerlendirmede 5 üzerinden %AVG%",
+    "rv_of5": "5 üzerinden %N% yıldız",
+    "rv_anon": "dopeIPTV kullanıcısı",
+    "rv_none": "Burada henüz değerlendirme yok. dopeIPTV'yi denedin mi? Ne düşündüğünü başkalarına anlat.",
+    "rv_write": "Değerlendirme yaz",
+    "rv_note": "Her değerlendirme burada gösterilmeden önce okunur.",
+    "rv_intro": "dopeIPTV hakkında ne düşünüyorsun? Birkaç kelime başkalarının karar vermesine yardımcı olur.",
+    "rv_stars": "Yıldızların",
+    "rv_ph": "Neyi seviyorsun – ya da ne eksik? (isteğe bağlı)",
+    "rv_name": "Adın (isteğe bağlı)",
+    "rv_consent": "Yıldızların, sözlerin ve verdiğin ad dopeiptv.org'da gösterilebilir.",
+    "rv_send": "Değerlendirmeyi gönder",
+    "rv_sent": "Teşekkürler! Değerlendirmen okunduktan sonra gösterilir.",
+    "rv_busy": "Bugün çok sayıda değerlendirme geldi – lütfen yarın tekrar dene."
 }

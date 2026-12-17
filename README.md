@@ -159,6 +159,19 @@ TestFlight sends the invitations. The privacy policy's section on it
 (`site/legal/*/privacy.html`, `#vantelistan` / `#waitlist`) says what the
 code does.
 
+Reviews (`donate/reviews.py`) are the service's too: the app and the
+front page's "Write a review" (`public/nav.js`) post to `/reviews/send` -
+stars, words, a name if given, the language, app or site, the version and
+the system; no address, no IP. They are kept beside the statistics
+(`<STATS_DIR>/reviews.jsonl`, an admin's word on each in
+`reviews-state.json`) and read, shown, hidden or deleted on the admin
+page. What the front page may show - the shown ones, and the average over
+every review kept - the service writes to the site's own `reviews.json`
+(`REVIEWS_JSON` in its config, `<site>/reviews.json` by default; never in
+git), and `sync-releases.sh` renders it into "What people say"
+(`IPTV_REVIEWS` if it is elsewhere). nginx passes `/reviews/send` to the
+service as it passes `/feedback/report`.
+
 ## Before a change goes out
 
 `python3 -m pytest donate` checks, among the rest, the stylesheet against

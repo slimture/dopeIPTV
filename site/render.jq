@@ -98,6 +98,23 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        | {name, kind, size: (.size | floor), sha256}] as $files
     | select([$files[] | select(.kind == "source")] | length == 1)
     | {version: $r.version, added: $r.added, key: $r.key, files: $files}]) as $APPLE_SOURCES
+# What people say (the front page's #reviews): the reviews an admin let the
+# site show, from the site's reviews.json (donate/reviews.py, read by
+# sync-releases.sh) - their stars, words, name, language and month, each
+# looked at again here: nothing else of a review reaches the page. The
+# average and the count are over every review kept, shown or not.
+| ((($ARGS.named.reviews // [{}])[0] // {}) | if type == "object" then . else {} end) as $RV
+| ([($RV.reviews // []) | if type == "array" then .[] else empty end
+    | select(type == "object")
+    | select((.stars | type) == "number" and .stars == (.stars | floor) and .stars >= 1 and .stars <= 5)
+    | {stars: .stars,
+       text: (.text | if type == "string" then .[:1000] else "" end),
+       name: (.name | if type == "string" then (gsub("[\\r\\n\\t]"; " ") | .[:40]) else "" end),
+       lang: (.lang | if type == "string" and test("^[a-z]{2}$") then . else "en" end),
+       month: (.month | if type == "string" and test("^[0-9]{4}-(0[1-9]|1[0-2])$") then . else "" end)}]
+   | .[:60]) as $REVIEWS
+| ($RV.n | if type == "number" and . >= 0 and . < 1e9 then floor else 0 end) as $RV_N
+| ($RV.avg | if type == "number" and . >= 1 and . <= 5 then . else null end) as $RV_AVG
 
 # -- the PHP helpers ---------------------------------------------------------
 
@@ -633,6 +650,91 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # icon, why in a sentence, and one button to the support page, where the
   # tip is. A soft glow behind it; the button's heart beats
   # while the band is in view (nav.js .is-live).
+  # A month in the reader's own date format ("Dec 2026", "dec. 2026",
+  # "2026/12"): its day and the mark beside it left out.
+  def fmt_month($ym):
+    (try ($ym + "-01T00:00:00Z" | fromdateiso8601) catch null) as $ts
+    | if $ts == null then ""
+      elif ($F.formats[$lang] // null) == null then $ym
+      else
+        $F.formats[$lang] as $f
+        | ($ts | gmtime) as $g
+        | ([$f.date[] | .[1] | IN("d", "dd")] | index(true)) as $di
+        | ($f.date | if $di == null then .
+                     elif $di + 1 < length then del(.[$di, $di + 1])
+                     elif $di > 0 then del(.[$di - 1, $di])
+                     else del(.[$di]) end) as $parts
+        | [$parts[] as [$kind, $x]
+           | if $kind == "lit" then $x
+             elif $x == "MMM" then $f.mmm[$g[1]]
+             else (if $x == "M" then $g[1] + 1 | tostring
+                   elif $x == "MM" then $g[1] + 1 | pad2
+                   else $g[0] | tostring end)
+                  | localdigits($f.date_digits)
+             end] | add // "" | sub("^[ \u00a0\u202f]+"; "") | sub("[ \u00a0\u202f]+$"; "")
+      end;
+  # A rating with one decimal, in the reader's own digits and decimal mark.
+  def fmt_rating($x):
+    ($x * 10 | round) as $t
+    | ($F.formats[$lang] // null) as $f
+    | (if $f == null or $f.group == "," then "." elif $f.group == "\u066c" then "\u066b" else "," end) as $dot
+    | "\(($t / 10) | floor)\($dot)\($t % 10)"
+    | if $f == null then . else localdigits($f.digits) end;
+  # Five stars as one picture, *n* of them lit - each the section's one star
+  # (#rv-star); a screen reader hears "4 of 5 stars".
+  def stars_svg($n; $cls):
+    "<svg class=\"\($cls)\" viewBox=\"0 0 120 24\" role=\"img\" aria-label=\"\(t("rv_of5") | gsub("%N%"; $n | tostring) | h)\" focusable=\"false\">"
+    + ([range(0; 5) as $i
+        | "<use href=\"#rv-star\" x=\"\($i * 24)\" width=\"24\" height=\"24\"\(if $i < $n then "" else " class=\"off\"" end)/>"]
+       | add)
+    + "</svg>";
+  # What people say, before the downloads: the reviews an admin let the
+  # site show - in the page's language first, then English ones - at most
+  # six, each its stars, words, name (or "dopeIPTV user") and month; the
+  # average over every review kept once there are five. With none shown, a
+  # line that invites the first and the button alone - never an empty grid.
+  # "Write a review" opens nav.js's dialog (#review-i18n holds its words).
+  def reviews_section:
+    ([$REVIEWS[] | select(.lang == $lang)]
+     + (if $lang == "en" then [] else [$REVIEWS[] | select(.lang == "en")] end))[:6] as $cards
+    | "  <section id=\"reviews\" class=\"rvw\" aria-labelledby=\"rv-h\">\n"
+    + "    <div class=\"wrap\">\n"
+    + "      <div class=\"sec-head rv-head\">\n"
+    + "        <h2 id=\"rv-h\">\(t("rv_h") | h)</h2>\n"
+    + (if $RV_N >= 5 and $RV_AVG != null then
+         fmt_rating($RV_AVG) as $avg | fmt_count($RV_N) as $n
+         | "        <p class=\"rv-avg\"><span aria-hidden=\"true\">"
+           + (t("rv_avg") | h | gsub("%N%"; $n)
+              | gsub("%AVG%"; "<b class=\"rv-score\">\($avg)<span class=\"rv-star\">\u2605</span></b>"))
+           + "</span><span class=\"rv-vh\">\(t("rv_avg_sr") | gsub("%AVG%"; $avg) | gsub("%N%"; $n) | h)</span></p>\n"
+       else "" end)
+    + (if ($cards | length) == 0 then "        <p class=\"rv-none\">\(t("rv_none") | h)</p>\n" else "" end)
+    + "      </div>\n"
+    + (if ($cards | length) == 0 then "" else
+         "      <svg class=\"rv-defs\" aria-hidden=\"true\" focusable=\"false\"><symbol id=\"rv-star\" viewBox=\"0 0 24 24\"><path d=\"M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5-4.8-4.5 6.5-.8z\"/></symbol></svg>\n"
+         + "      <ul class=\"rv-list\">\n"
+         + ([$cards[]
+             | "        <li class=\"rv-card\">\n"
+               + "          \(stars_svg(.stars; "rv-stars"))\n"
+               + (if .text == "" then "" else
+                    "          <p class=\"rv-text\" lang=\"\(.lang)\" dir=\"auto\">\(.text | h)</p>\n" end)
+               + "          <p class=\"rv-by\"><span class=\"rv-name\" dir=\"auto\">"
+               + (if .name == "" then t("rv_anon") | h else .name | h end) + "</span>"
+               + (if .month == "" then "" else
+                    "<time datetime=\"\(.month)\">\(fmt_month(.month) | h)</time>" end)
+               + "</p>\n"
+               + "        </li>\n"] | add)
+         + "      </ul>\n" end)
+    + "      <p class=\"rv-act\"><a class=\"btn ghost\" href=\"#review\" data-review>\(t("rv_write") | h)</a></p>\n"
+    + "      <p class=\"rv-note\">\(t("rv_note") | h)</p>\n"
+    + "      <div id=\"review-i18n\" hidden"
+    + ([[["title", "rv_write"], ["intro", "rv_intro"], ["stars", "rv_stars"], ["of5", "rv_of5"], ["ph", "rv_ph"],
+         ["name", "rv_name"], ["consent", "rv_consent"], ["send", "rv_send"], ["sent", "rv_sent"],
+         ["busy", "rv_busy"], ["failed", "fbs_failed"], ["close", "tip_close"]][]
+        | . as [$k, $key] | " data-\($k)=\"\(t($key) | h)\""] | add)
+    + "></div>\n"
+    + "    </div>\n"
+    + "  </section>\n\n";
   def support_band:
       "  <section id=\"support\" class=\"pt0\">\n"
       + "    <div class=\"wrap\">\n"
@@ -836,7 +938,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
          downloads: downloads($version; $reldate), dl_oses: dl_oses,
-         apple_sec: apple_section,
+         apple_sec: apple_section, reviews: reviews_section,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),
          # What's new: the notes in a <template>, opened in a dialog from the

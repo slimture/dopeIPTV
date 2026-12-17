@@ -21,6 +21,7 @@
 <ul>
 <li>Uppdateringskontrollen – går att stänga av</li>
 <li>En felrapport eller feedback som du själv skickar</li>
+<li>Ett omdöme som du själv skriver – visas först när vi har läst det</li>
 <li>Synk, Titta tillsammans och att nå din hemserver utifrån, låsta – om du slår på dem</li>
 <li>Ett besök här: din IP-adress blir ett land och glöms</li>
 <li>En betalning via Stripe, eller ett mejl du skickar</li>
@@ -32,9 +33,9 @@
 <div class="lead">
 <h2 id="kort">Kort sagt</h2>
 <ul>
-<li><strong>Vi vet inte vem du är, och vi försöker inte ta reda på det.</strong> Du har inget konto hos oss, och det vi sparar innehåller inga namn och inga IP-adresser – och en e-postadress bara om du själv skriver upp dig för testet av appen för Apples enheter. Det enda som kan knytas till en person är den adressen, ett mejl du själv skickar till oss och en betalning, som Stripe hanterar.</li>
+<li><strong>Vi vet inte vem du är, och vi försöker inte ta reda på det.</strong> Du har inget konto hos oss, och det vi sparar innehåller inga namn och inga IP-adresser – utom ett namn du själv anger med ett omdöme, för att visas med det, och en e-postadress bara om du själv skriver upp dig för testet av appen för Apples enheter. Det enda som kan knytas till en person är den adressen, ett mejl du själv skickar till oss och en betalning, som Stripe hanterar.</li>
 <li><strong>Appen sparar allt på din dator.</strong> Dina källor, inloggningar, favoriter, din historik och dina inställningar lämnar aldrig datorn. Ingen analys, ingen telemetri, ingen reklam.</li>
-<li><strong>Appen hör bara av sig när det finns ett skäl:</strong> för att leta efter uppdateringar (det går att stänga av), när du själv skickar en felrapport eller feedback – som du ser i sin helhet och som redan är rensad från namn, adresser, inloggningar och det du har tittat på – och, om du slår på det, för synkronisering och för att titta tillsammans, båda krypterade så att vi inte kan läsa dem, och för att hjälpa dina enheter att hitta din egen hemserver utifrån.</li>
+<li><strong>Appen hör bara av sig när det finns ett skäl:</strong> för att leta efter uppdateringar (det går att stänga av), när du själv skickar en felrapport eller feedback – som du ser i sin helhet och som redan är rensad från namn, adresser, inloggningar och det du har tittat på – eller ett omdöme du skriver, och, om du slår på det, för synkronisering och för att titta tillsammans, båda krypterade så att vi inte kan läsa dem, och för att hjälpa dina enheter att hitta din egen hemserver utifrån.</li>
 <li><strong>Webbplatsens statistik skriver aldrig ned din IP-adress.</strong> Inga kakor och inga externa analystjänster. Webbservern lämnar varje sidvisning direkt till vår egen tjänst, som gör om din IP-adress till ett land i sitt minne och glömmer den – ingen logg, ingen fil och ingen säkerhetskopia innehåller den någonsin. Ett besök sparas i 30 dagar – inom en kalendermånad kan vi se att besök var samma besökares, aldrig från en månad till nästa – och raderas sedan; bara antal finns kvar, och nyckeln som kopplar ihop en månads besök finns bara i serverns minne. Det gör det mycket svårare, men aldrig helt omöjligt, att veta vem som besökte sidan (se avsnitt 3).</li>
 <li><strong>Dricks</strong> betalas via Stripe. Kortuppgifter går direkt till Stripe och aldrig till oss, och vår server sparar inget om betalningen.</li>
 <li><strong>Det här samlar vi aldrig in:</strong> vad du tittar på, dina källor, kanaler och inloggningar, och var du är noggrannare än land. Vi använder inga kakor som följer dig, säljer inga uppgifter, visar ingen reklam och har inga spårare från andra – inte ens typsnitten hämtas från någon annan.</li>
@@ -60,7 +61,7 @@
 
 <h2 id="ansvarig">1. Vem som ansvarar</h2>
 <p>Solecraft AB (org.nr 559601-3176), Mogatan 21, 702 13 Örebro, Sverige, är personuppgiftsansvarig för den behandling av personuppgifter som beskrivs här. Kontakta oss på <a href="mailto:info@solecraft.se">info@solecraft.se</a> – även när du vill använda dina rättigheter (avsnitt 10).</p>
-<p>Policyn gäller webbplatsen dopeiptv.org (den gamla adressen iptv.dope.rs skickar bara vidare dit), tjänsterna på den – dricks, feedback och felrapporter, väntelistan för testet av appen för Apples enheter, synkronisering av inställningar, titta tillsammans, mötespunkten för att nå en hemserver utifrån och uppdateringar – och appen dopeIPTV så som vi ger ut den. dopeIPTV på iPhone, iPad och Apple TV har en egen integritetspolicy: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
+<p>Policyn gäller webbplatsen dopeiptv.org (den gamla adressen iptv.dope.rs skickar bara vidare dit), tjänsterna på den – dricks, feedback och felrapporter, omdömen, väntelistan för testet av appen för Apples enheter, synkronisering av inställningar, titta tillsammans, mötespunkten för att nå en hemserver utifrån och uppdateringar – och appen dopeIPTV så som vi ger ut den. dopeIPTV på iPhone, iPad och Apple TV har en egen integritetspolicy: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
 
 <h2 id="appen">2. Appen dopeIPTV</h2>
 <h3>Det som stannar på din dator</h3>
@@ -102,6 +103,9 @@
 </ul>
 <p>Vi rensar texten en gång till och sparar rapporten utan IP-adress och utan uppgifter om webbläsare. I 30 dagar frågar appen då och då om det finns ett svar och skickar då bara dessa hashsummor.</p>
 
+<h4>Omdömen</h4>
+<p>Ett omdöme du skriver i appen når oss som ett från vår startsida gör, och sparas och visas på samma sätt – se <a href="#omdomen">Omdömen</a> i avsnitt 3.</p>
+
 <h4>Synkronisering av inställningar</h4>
 <p>För alla, bara om du slår på den. Det du väljer att synka – favoriter, inställningar och, om du slår på dem, spellistor med inloggningar och tittarhistorik – krypteras på din dator, innan något skickas, med en nyckel som tas fram ur en synkkod som bara dina datorer känner till.</p>
 <p>Vår server sparar bara de krypterade uppgifterna, under ett slumpmässigt nummer som också tas fram ur koden, tillsammans med ett versionsnummer och tidpunkten då de skrevs. Vi kan inte läsa dem och kan inte se vems de är: synkroniseringen kräver inget konto, ingen e-postadress och inget namn, och inget som visar vem du är skickas. Anrop för synkronisering loggas inte.</p>
@@ -132,7 +136,7 @@
 <p>De här anropen har inget med sig om dig eller dina enheter och loggas inte.</p>
 
 <h4>Bara officiella versioner</h4>
-<p>När appen letar efter uppdateringar, skickar en felrapport eller feedback, synkroniserar, tittar tillsammans eller använder mötespunkten anger den också om den är en officiell version från oss, körs från källkoden eller är ändrad.</p>
+<p>När appen letar efter uppdateringar, skickar en felrapport, feedback eller ett omdöme, synkroniserar, tittar tillsammans eller använder mötespunkten anger den också om den är en officiell version från oss, körs från källkoden eller är ändrad.</p>
 <p>En ändrad version använder inte de tjänsterna – den letar inte efter uppdateringar här, och ett fel i den rapporteras till den som har gjort den. Vi räknar bara hur många anrop som nekas per dag och tjänst, utan IP-adress och utan något annat som visar vem det gäller.</p>
 
 <p>Rättslig grund: vårt berättigade intresse av att leverera uppdateringar och veta hur många som installeras, och av att rätta de fel du rapporterar (artikel 6.1 f i dataskyddsförordningen); för synkronisering, titta tillsammans och mötespunkten att tillhandahålla den tjänst du har bett om (artikel 6.1 b).</p>
@@ -165,7 +169,7 @@
 <ul>
 <li>Frontservern, som hanterar den krypterade anslutningen, för ingen logg över anropen till dopeiptv.org, och skriver bara ned ett fel när något hindrar den från att fungera (nedan). Anrop för synkronisering, för att titta tillsammans och till mötespunkten loggas aldrig någonstans.</li>
 <li>Inget annat loggas: servern bakom skriver ingen logg över andra anrop, och ingen som innehåller din IP-adress. För statistiken nedan lämnar den varje sidvisning, sidornas visningssignal och varje klick på en nedladdning direkt till vår egen tjänst genom en socket på samma maskin – med IP-adress, tidpunkt, sidan som efterfrågades (bara sidan – aldrig det en länk lade till i dess adress), status, webbläsare och språk –, som räknar den i minnet inom en minut och inte skriver ned någon IP-adress någonstans (nedan). För den öppna nedladdningsräknaren för den en liten logg över klick på nedladdningar: filens namn, svaret och om en webbläsare, appen eller en robot frågade – ingen IP-adress, ingen tidpunkt, ingen webbläsare. En fil räknas en gång per dygn och adress: för det håller vår tjänst en nyckelhash av adressen och filen i minnet bara det dygnet, aldrig på disk. Loggen byts varje natt och bara föregående dygn sparas – högst två dygn –, sedan tas den bort automatiskt.</li>
-<li>Tjänsterna bakom webbplatsen – dricks, feedback, synkronisering, titta tillsammans och mötespunkten – håller IP-adresser bara i minnet, en kort stund – högst ett dygn – för att begränsa hur många anrop en adress kan göra, och hur mycket av det som alla delar på ett nätverk kan ta på ett dygn (då räknas en IPv4-adress efter sina tre första tal, en IPv6-adress efter sin första halva). För att begränsa hur många rum för att titta tillsammans en adress och dess nätverk skapar håller ett rum en nyckelhash av vardera – aldrig adressen – i minnet, så länge rummet finns kvar.</li>
+<li>Tjänsterna bakom webbplatsen – dricks, feedback, omdömen, synkronisering, titta tillsammans och mötespunkten – håller IP-adresser bara i minnet, en kort stund – högst ett dygn – för att begränsa hur många anrop en adress kan göra, och hur mycket av det som alla delar på ett nätverk kan ta på ett dygn (då räknas en IPv4-adress efter sina tre första tal, en IPv6-adress efter sin första halva). För att begränsa hur många rum för att titta tillsammans en adress och dess nätverk skapar håller ett rum en nyckelhash av vardera – aldrig adressen – i minnet, så länge rummet finns kvar.</li>
 </ul>
 <p>Varje logg på vår server, vad den innehåller och hur länge den sparas:</p>
 <ul>
@@ -220,6 +224,17 @@
 <h3>Feedbackformuläret</h3>
 <p>Länken <em>Feedback</em> längst ned på varje sida fungerar som feedback från appen: du väljer ämne och om det gäller appen eller webbplatsen och skriver din text. E-postadresser och webbadresser i texten tas bort, och feedbacken sparas utan IP-adress och utan uppgifter om webbläsare.</p>
 <p>Eftersom vi inte vet vem som skickade den kan vi inte svara – vill du ha svar, mejla oss. Din webbläsare kommer ihåg när du senast skickade feedback, så att det går en minut mellan två.</p>
+
+<h3 id="omdomen">Omdömen</h3>
+<p>Med <em>Skriv ett omdöme</em> på vår startsida, eller i appen, kan du ge dopeIPTV en till fem stjärnor och, om du vill, några ord och ett namn. Det skickas bara när du trycker på <em>Skicka</em>, och raden precis ovanför knappen säger vad som kan visas.</p>
+<ul>
+<li><strong>Det vi sparar:</strong> stjärnorna, dina ord, namnet du anger (inget om du inte anger något), sidans eller appens språk, appens version och operativsystemets namn (webbplatsens anger bara ”Web”), om det kom från appen eller webbplatsen, och om appen är en officiell version eller körs från källkoden. Ingen IP-adress, inga uppgifter om webbläsare, ingen kaka och inget konto. Vi rensar orden och namnet som vi rensar feedback: webbadresser och e-postadresser tas bort, och ett namn som innehåller en sådan sparas inte.</li>
+<li><strong>Inget visas innan vi har läst det</strong> och valt att visa det. Vår startsida visar då stjärnorna, orden, namnet – eller ”dopeIPTV-användare” – och månaden; aldrig dagen, versionen eller systemet.</li>
+<li><strong>Snittet räknar varje omdöme vi sparar,</strong> visat eller inte: att vi väljer att inte visa ett omdöme får aldrig snittet att se bättre ut. Bara ett omdöme vi raderar – vilket är för skräp – räknas inte längre.</li>
+<li><strong>En notis till administratörerna:</strong> ett nytt omdöme ger deras egna enheter en notis med stjärnorna och om det kom från appen eller webbplatsen – aldrig orden eller namnet.</li>
+<li><strong>Hur länge:</strong> tills vi raderar det.</li>
+</ul>
+<p>Rättslig grund: ditt samtycke (artikel 6.1 a), som du ger när du skickar omdömet. Du kan ta tillbaka det genom att be oss radera omdömet (avsnitt 10).</p>
 
 <h3 id="vantelistan">Väntelistan för testet av appen för iPhone, iPad och Apple TV</h3>
 <p>På sidan om appen för Apples enheter kan du skriva upp dig för att testa den innan den finns i App Store. Testet sker genom Apples TestFlight.</p>
@@ -294,6 +309,7 @@
 <li><strong>Serverloggar</strong> – ingen logg sparar en IP-adress som regel: statistikens rader går till vår tjänsts minne, och nedladdningsräknarens logg innehåller bara filen, svaret och sorten av webbläsare, i högst två dygn. Frontservern för ingen logg över anrop. En webbservers felrad, vilket är sällsynt, kan ange en adress; felloggarna sparas högst en vecka; tjänsternas egna loggar innehåller ingen IP-adress och sparas i månader (avsnitt 3).</li>
 <li><strong>Statistik</strong> – ingen IP-adress, inget namn och inget märke av en besökare: varje besök i 30 dagar, besökaren namngiven bara för sin månad, sedan raderat; skisserna som räknar olika besökare och exemplar av appen, och varje exemplars första dag, bara i minnet, tills månaden efter är slut, och nyckeln – bara i minnet – lika länge; bara antal finns kvar. Uppgifter om uppdateringar, aldrig med IP-adress eller id: 30 dagar. Summorna av appens egna ord om exemplar som används: sparas, som antal per dag.</li>
 <li><strong>Felrapporter och feedback</strong> – ingen IP-adress, inget namn, ingen e-postadress, och rensade från sådant som kan identifiera innan de sparas: 12 månader, sedan tas de bort automatiskt – med våra svar på dem och dina svar på ett svar. Ett svar vi skriver på ett helt problem på en gång innehåller bara våra egna ord och sparas tills vi tar bort det.</li>
+<li><strong>Omdömen</strong> – stjärnorna, orden, namnet du anger och det andra som räknas upp i avsnitt 3, ingen IP-adress: tills vi raderar dem, visade eller inte.</li>
 <li><strong>Väntelistan för testet</strong> – din e-postadress med enheter, språk, tidpunkt och den text du godkände: tills du lämnar listan eller vi tar bort den, och senast 183 dagar efter att appen har kommit ut i App Store, då hela listan raderas automatiskt (avsnitt 3).</li>
 <li><strong>Synkade data</strong> – krypterade på din dator, så att vi varken kan läsa dem eller se vems de är: tills du raderar dem, eller 180 dagar efter att de senast användes – 7 dagar om de skrevs en gång och aldrig lästes.</li>
 <li><strong>En kort kods paket</strong> – din synkkod krypterad med en nyckel som tas fram ur den korta koden, bara i minnet, aldrig på disk: tills den andra datorn hämtar det, och högst tio minuter – borta ur minnet senast en minut efter dem.</li>
@@ -318,9 +334,9 @@
 </ul>
 <p><strong>I praktiken har vi nästan inget som säger vem du är.</strong></p>
 <ul>
-<li>Vi har inga konton, inga namn och inga e-postadresser – utom i ett mejl du skickar till oss, den adress du själv skriver upp på väntelistan för testet, och det namn eller den e-postadress du anger hos Stripe när du betalar.</li>
+<li>Vi har inga konton, inga namn och inga e-postadresser – utom ett namn du anger med ett omdöme, i ett mejl du skickar till oss, den adress du själv skriver upp på väntelistan för testet, och det namn eller den e-postadress du anger hos Stripe när du betalar.</li>
 <li>Statistiken sparar inga IP-adresser, bara ett pseudonymt id som inte visar adressen och som vi inte använder för att ta reda på vem du är.</li>
-<li>Rapporter och feedback sparas utan IP-adress, webbläsaruppgifter och e-postadress.</li>
+<li>Rapporter, feedback och omdömen sparas utan IP-adress, webbläsaruppgifter och e-postadress.</li>
 <li>Synkroniserade uppgifter, Titta tillsammans och en hemservers adresser är krypterade, så att vi varken kan läsa dem eller se vems de är.</li>
 <li>Din IP-adress skrivs hos oss aldrig ned av statistiken eller nedladdningsräknaren – bara, sällan, i en webbservers felrad, som raderas automatiskt efter högst en vecka (avsnitt 9).</li>
 </ul>
@@ -328,7 +344,7 @@
 <p>Eftersom vi inte själva kan peka ut dig behöver vi oftast din hjälp för att hitta något alls:</p>
 <ul>
 <li>för dina besök i statistiken den IP-adress och den webbläsare du använde och ungefär när;</li>
-<li>för en rapport eller en feedback vad du skrev;</li>
+<li>för en rapport, en feedback eller ett omdöme vad du skrev;</li>
 <li>för en betalning datum, belopp och e-postadressen på kvittot;</li>
 <li>för väntelistan den adress du skrev upp.</li>
 </ul>

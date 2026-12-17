@@ -931,5 +931,21 @@
     "help_apple_link": "iPhone, iPad 및 Apple TV 도움말",
     "help_short_label": "짧은 답변",
     "help_hit": "결과: 1",
-    "apple_sec_h": "iPhone, iPad 및 Apple TV용 dopeIPTV."
+    "apple_sec_h": "iPhone, iPad 및 Apple TV용 dopeIPTV.",
+    "rv_h": "사용자들의 이야기입니다.",
+    "rv_avg": "%AVG% · 후기 %N%개",
+    "rv_avg_sr": "후기 %N%개, 5점 만점에 %AVG%점",
+    "rv_of5": "5점 만점에 %N%점",
+    "rv_anon": "dopeIPTV 사용자",
+    "rv_none": "아직 후기가 없습니다. dopeIPTV를 써 보셨나요? 어떻게 생각하시는지 다른 분들께 알려 주세요.",
+    "rv_write": "후기 쓰기",
+    "rv_note": "모든 후기는 읽은 뒤에 여기에 표시됩니다.",
+    "rv_intro": "dopeIPTV는 어떠신가요? 몇 마디가 다른 분들의 선택에 도움이 됩니다.",
+    "rv_stars": "별점",
+    "rv_ph": "마음에 드는 점, 또는 아쉬운 점은? (선택)",
+    "rv_name": "이름 (선택)",
+    "rv_consent": "별점, 남기신 글, 입력한 이름이 dopeiptv.org에 표시될 수 있습니다.",
+    "rv_send": "후기 보내기",
+    "rv_sent": "감사합니다! 후기는 읽은 뒤에 표시됩니다.",
+    "rv_busy": "오늘은 후기가 많이 들어왔습니다. 내일 다시 시도해 주세요."
 }

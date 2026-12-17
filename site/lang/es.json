@@ -931,5 +931,21 @@
     "help_apple_link": "Ayuda para iPhone, iPad y Apple TV",
     "help_short_label": "Respuesta rápida",
     "help_hit": "Resultados: 1",
-    "apple_sec_h": "dopeIPTV para iPhone, iPad y Apple TV."
+    "apple_sec_h": "dopeIPTV para iPhone, iPad y Apple TV.",
+    "rv_h": "Lo que dice la gente.",
+    "rv_avg": "%AVG% en %N% reseñas",
+    "rv_avg_sr": "Valoración de %AVG% sobre 5 en %N% reseñas",
+    "rv_of5": "%N% de 5 estrellas",
+    "rv_anon": "Usuario de dopeIPTV",
+    "rv_none": "Todavía no hay reseñas. ¿Has probado dopeIPTV? Cuéntales a otros qué te parece.",
+    "rv_write": "Escribir una reseña",
+    "rv_note": "Cada reseña se lee antes de mostrarse aquí.",
+    "rv_intro": "¿Qué te parece dopeIPTV? Unas pocas palabras ayudan a otros a decidir.",
+    "rv_stars": "Tus estrellas",
+    "rv_ph": "¿Qué te gusta, o qué echas en falta? (opcional)",
+    "rv_name": "Tu nombre (opcional)",
+    "rv_consent": "Tus estrellas, tus palabras y el nombre que indiques pueden mostrarse en dopeiptv.org.",
+    "rv_send": "Enviar reseña",
+    "rv_sent": "¡Gracias! Tu reseña se mostrará cuando se haya leído.",
+    "rv_busy": "Hoy han llegado muchas reseñas: vuelve a intentarlo mañana."
 }

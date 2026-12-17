@@ -931,5 +931,21 @@
     "help_apple_link": "Bantuan untuk iPhone, iPad, dan Apple TV",
     "help_short_label": "Jawaban singkat",
     "help_hit": "Hasil: 1",
-    "apple_sec_h": "dopeIPTV untuk iPhone, iPad, dan Apple TV."
+    "apple_sec_h": "dopeIPTV untuk iPhone, iPad, dan Apple TV.",
+    "rv_h": "Apa kata mereka.",
+    "rv_avg": "%AVG% dari %N% ulasan",
+    "rv_avg_sr": "Nilai %AVG% dari 5 dalam %N% ulasan",
+    "rv_of5": "%N% dari 5 bintang",
+    "rv_anon": "Pengguna dopeIPTV",
+    "rv_none": "Belum ada ulasan di sini. Sudah mencoba dopeIPTV? Ceritakan pendapatmu kepada orang lain.",
+    "rv_write": "Tulis ulasan",
+    "rv_note": "Setiap ulasan dibaca sebelum ditampilkan di sini.",
+    "rv_intro": "Apa pendapatmu tentang dopeIPTV? Beberapa kata membantu orang lain memutuskan.",
+    "rv_stars": "Bintangmu",
+    "rv_ph": "Apa yang kamu suka – atau apa yang kurang? (opsional)",
+    "rv_name": "Namamu (opsional)",
+    "rv_consent": "Bintangmu, kata-katamu, dan nama yang kamu berikan bisa ditampilkan di dopeiptv.org.",
+    "rv_send": "Kirim ulasan",
+    "rv_sent": "Terima kasih! Ulasanmu ditampilkan setelah dibaca.",
+    "rv_busy": "Hari ini sudah banyak ulasan masuk – coba lagi besok."
 }

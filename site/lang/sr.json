@@ -931,5 +931,21 @@
     "help_apple_link": "Pomoć za iPhone, iPad i Apple TV",
     "help_short_label": "Kratak odgovor",
     "help_hit": "Rezultati: 1",
-    "apple_sec_h": "dopeIPTV za iPhone, iPad i Apple TV."
+    "apple_sec_h": "dopeIPTV za iPhone, iPad i Apple TV.",
+    "rv_h": "Šta ljudi kažu.",
+    "rv_avg": "%AVG% · broj recenzija: %N%",
+    "rv_avg_sr": "Ocena %AVG% od 5, broj recenzija: %N%",
+    "rv_of5": "%N% od 5 zvezdica",
+    "rv_anon": "Korisnik dopeIPTV-a",
+    "rv_none": "Ovde još nema recenzija. Isprobali ste dopeIPTV? Recite drugima šta mislite.",
+    "rv_write": "Napišite recenziju",
+    "rv_note": "Svaka recenzija se pročita pre nego što se ovde prikaže.",
+    "rv_intro": "Šta mislite o dopeIPTV-u? Nekoliko reči pomaže drugima da odluče.",
+    "rv_stars": "Vaše zvezdice",
+    "rv_ph": "Šta vam se dopada – ili šta nedostaje? (nije obavezno)",
+    "rv_name": "Vaše ime (nije obavezno)",
+    "rv_consent": "Vaše zvezdice, vaše reči i ime koje navedete mogu biti prikazani na dopeiptv.org.",
+    "rv_send": "Pošalji recenziju",
+    "rv_sent": "Hvala! Vaša recenzija biće prikazana kada bude pročitana.",
+    "rv_busy": "Danas je stiglo mnogo recenzija – pokušajte ponovo sutra."
 }

@@ -931,5 +931,21 @@
     "help_apple_link": "iPhone、iPad 和 Apple TV 帮助",
     "help_short_label": "简短回答",
     "help_hit": "结果：1",
-    "apple_sec_h": "适用于 iPhone、iPad 和 Apple TV 的 dopeIPTV。"
+    "apple_sec_h": "适用于 iPhone、iPad 和 Apple TV 的 dopeIPTV。",
+    "rv_h": "用户怎么说。",
+    "rv_avg": "%AVG%，共 %N% 条评价",
+    "rv_avg_sr": "评分 %AVG%（满分 5），共 %N% 条评价",
+    "rv_of5": "%N% 星（满分 5 星）",
+    "rv_anon": "dopeIPTV 用户",
+    "rv_none": "这里还没有评价。用过 dopeIPTV 吗？告诉大家你的看法。",
+    "rv_write": "写评价",
+    "rv_note": "每条评价都会先经过阅读，再显示在这里。",
+    "rv_intro": "你觉得 dopeIPTV 怎么样？几句话就能帮助别人做决定。",
+    "rv_stars": "你的评分",
+    "rv_ph": "你喜欢什么，或者还缺什么？（可选）",
+    "rv_name": "你的名字（可选）",
+    "rv_consent": "你的评分、你写的话和你填写的名字可能会显示在 dopeiptv.org 上。",
+    "rv_send": "发送评价",
+    "rv_sent": "谢谢！你的评价经阅读后会显示出来。",
+    "rv_busy": "今天收到的评价很多——请明天再试。"
 }

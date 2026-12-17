@@ -1721,6 +1721,152 @@ window.iptvCopyButtons(document);
   if (window.location.hash === "#feedback") { open(); }
 })();
 
+/* Write a review, from the front page's "What people say": the stars, a few
+ * words and a name if they like - to POST /reviews/send (donate/reviews.py),
+ * marked as from the website, and on the page only once an admin has read
+ * it. The line right above Send says what may be shown. Nothing about the
+ * visitor goes with it, and the service scrubs the words as it does
+ * feedback's. The stars are a group of five radio buttons: Tab to it, the
+ * arrows (mirrored right to left), Home and End pick. The words are in
+ * #review-i18n (render.jq reviews_section).
+ */
+(function () {
+  "use strict";
+  var words = document.getElementById("review-i18n");
+  if (!words || !window.fetch || typeof HTMLDialogElement !== "function") { return; }
+  var T = words.dataset, dlg = null, el = {}, opened = 0, stars = 0;
+  var STAR = "M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5-4.8-4.5 6.5-.8z";
+  function mk(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) { n.className = cls; }
+    if (text) { n.textContent = text; }
+    return n;
+  }
+  function starIcon() {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"),
+        p = document.createElementNS(ns, "path");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    p.setAttribute("d", STAR);
+    svg.append(p);
+    return svg;
+  }
+  // *n* stars lit: the pick, or where the pointer is while it is over them.
+  function paint(n) {
+    el.stars.forEach(function (b, i) { b.classList.toggle("is-on", i < n); });
+  }
+  function pick(n, focus) {
+    stars = n;
+    el.stars.forEach(function (b, i) {
+      b.setAttribute("aria-checked", i + 1 === n ? "true" : "false");
+      b.tabIndex = (n ? i + 1 === n : i === 0) ? 0 : -1;
+    });
+    paint(n);
+    if (focus && n) { el.stars[n - 1].focus(); }
+    el.send.disabled = !stars;
+  }
+  function keys(e) {
+    var rtl = window.getComputedStyle(el.row).direction === "rtl", k = e.key, n = null;
+    if (k === "ArrowDown" || k === (rtl ? "ArrowLeft" : "ArrowRight")) { n = stars + 1; }
+    else if (k === "ArrowUp" || k === (rtl ? "ArrowRight" : "ArrowLeft")) { n = stars - 1; }
+    else if (k === "Home") { n = 1; }
+    else if (k === "End") { n = 5; }
+    if (n === null) { return; }
+    e.preventDefault();
+    pick(Math.max(1, Math.min(5, n)), true);
+  }
+  function build() {
+    dlg = mk("dialog", "dn rvd");
+    dlg.setAttribute("aria-labelledby", "rvd-title");
+    var head = mk("div", "dn-head"), ht = mk("div");
+    var h = mk("h2", "", T.title); h.id = "rvd-title";
+    ht.append(h, mk("p", "", T.intro));
+    var x = mk("button", "dn-x", "×"); x.type = "button"; x.setAttribute("aria-label", T.close);
+    x.addEventListener("click", close);
+    head.append(ht, x);
+    el.form = mk("div", "dn-step");
+    var label = mk("p", "fbs-label", T.stars); label.id = "rvd-stars";
+    el.row = mk("div", "rvd-stars");
+    el.row.setAttribute("role", "radiogroup");
+    el.row.setAttribute("aria-labelledby", "rvd-stars");
+    el.stars = [];
+    [1, 2, 3, 4, 5].forEach(function (n) {
+      var b = mk("button", "rvd-star"); b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", T.of5.replace("%N%", String(n)));
+      b.append(starIcon());
+      b.addEventListener("click", function () { pick(n, false); });
+      b.addEventListener("mouseenter", function () { paint(n); });
+      el.stars.push(b);
+      el.row.append(b);
+    });
+    el.row.addEventListener("mouseleave", function () { paint(stars); });
+    el.row.addEventListener("keydown", keys);
+    el.text = mk("textarea", "dn-input fbs-text");
+    Object.assign(el.text, { rows: 4, maxLength: 1000, placeholder: T.ph });
+    el.text.setAttribute("aria-label", T.ph);
+    var nameRow = mk("label", "dn-other rvd-name");
+    el.name = mk("input", "dn-input");
+    Object.assign(el.name, { type: "text", maxLength: 40, autocomplete: "off", spellcheck: false });
+    nameRow.append(mk("span", "", T.name), el.name);
+    // Left empty by people (out of sight and out of the tab order); a robot
+    // filling in every field gives itself away.
+    var trap = mk("label", "fbs-trap"); trap.setAttribute("aria-hidden", "true");
+    el.trap = mk("input"); Object.assign(el.trap, { type: "text", name: "website", tabIndex: -1, autocomplete: "off" });
+    trap.append(el.trap);
+    el.err = mk("p", "dn-error"); el.err.hidden = true; el.err.setAttribute("role", "alert");
+    el.send = mk("button", "btn primary fbs-send", T.send); el.send.type = "button";
+    el.send.addEventListener("click", send);
+    el.form.append(label, el.row, el.text, nameRow, trap, el.err, mk("p", "rvd-consent", T.consent), el.send);
+    el.done = mk("div", "dn-step fbs-done"); el.done.hidden = true;
+    el.done.append(mk("p", "fbs-thanks", T.sent));
+    var body = mk("div", "dn-body");
+    body.append(el.form, el.done);
+    dlg.append(head, body);
+    dlg.addEventListener("cancel", function (e) { e.preventDefault(); close(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) { close(); } });
+    document.body.appendChild(dlg);
+  }
+  function open() {
+    if (!dlg) { build(); }
+    el.form.hidden = false; el.done.hidden = true; el.err.hidden = true;
+    opened = Date.now();
+    pick(stars, false);
+    dlg.showModal();
+    el.stars[stars ? stars - 1 : 0].focus();
+  }
+  function close() { if (dlg && dlg.open) { dlg.close(); } }
+  function fail(text) { el.err.textContent = text; el.err.hidden = false; el.send.disabled = false; }
+  function thanked() {
+    el.form.hidden = true; el.done.hidden = false;
+    el.text.value = ""; el.name.value = ""; pick(0, false);
+  }
+  function send() {
+    if (!stars) { return; }
+    // A robot: thanked, and nothing sent.
+    if (el.trap.value || Date.now() - opened < 3000) { thanked(); return; }
+    el.send.disabled = true; el.err.hidden = true;
+    fetch("/reviews/send", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stars: stars, text: el.text.value.trim(), name: el.name.value.trim(),
+                             lang: document.documentElement.lang || "en", from: "site", version: "site",
+                             os: "Web", consent: true, hp: el.trap.value }) })
+      .then(function (r) {
+        if (r.ok) { thanked(); return; }
+        fail(r.status === 429 ? T.busy : T.failed);
+      })
+      .catch(function () { fail(T.failed); });
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("a[data-review]") : null;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
+    e.preventDefault();
+    open();
+  });
+  if (window.location.hash === "#review") { open(); }
+})();
+
 /* The legal pages' tabs: the bar's frosted look once the page is scrolled
    (style.css keeps them in view under the site's bar), and on a phone the
    page you are on brought into the middle of their row. */

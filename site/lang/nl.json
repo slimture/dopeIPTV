@@ -931,5 +931,21 @@
     "help_apple_link": "Hulp voor iPhone, iPad en Apple TV",
     "help_short_label": "Kort antwoord",
     "help_hit": "Treffers: 1",
-    "apple_sec_h": "dopeIPTV voor iPhone, iPad en Apple TV."
+    "apple_sec_h": "dopeIPTV voor iPhone, iPad en Apple TV.",
+    "rv_h": "Wat mensen zeggen.",
+    "rv_avg": "%AVG% uit %N% beoordelingen",
+    "rv_avg_sr": "Beoordeeld met %AVG% van 5 in %N% beoordelingen",
+    "rv_of5": "%N% van 5 sterren",
+    "rv_anon": "dopeIPTV-gebruiker",
+    "rv_none": "Hier staan nog geen beoordelingen. dopeIPTV al geprobeerd? Vertel anderen wat je ervan vindt.",
+    "rv_write": "Schrijf een beoordeling",
+    "rv_note": "Elke beoordeling wordt gelezen voordat ze hier verschijnt.",
+    "rv_intro": "Wat vind je van dopeIPTV? Een paar woorden helpen anderen kiezen.",
+    "rv_stars": "Jouw sterren",
+    "rv_ph": "Wat vind je goed – of wat mis je? (optioneel)",
+    "rv_name": "Je naam (optioneel)",
+    "rv_consent": "Je sterren, je woorden en de naam die je opgeeft kunnen op dopeiptv.org worden getoond.",
+    "rv_send": "Beoordeling versturen",
+    "rv_sent": "Bedankt! Je beoordeling verschijnt zodra ze gelezen is.",
+    "rv_busy": "Er zijn vandaag al veel beoordelingen binnengekomen – probeer het morgen opnieuw."
 }

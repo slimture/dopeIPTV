@@ -33,6 +33,7 @@
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
   --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
+  --band-rev: var(--bg); --band-rev-card: var(--surface);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -47,6 +48,7 @@
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
   --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
+  --band-rev: #fbf6ec; --band-rev-card: var(--surface-2);
   }
 }
 :root[data-theme="dark"] {
@@ -60,6 +62,7 @@
   --mus-1: #402440; --mus-2: #1d1723; --warm-1: #ff8049; --warm-2: #f2a967; --warm-3: #e349ad; --warm-ink: #ffba8d;
   --dl-1: #1c2a43; --tip-1: #2a1d2c; --tip-2: #1b1922;
   --band-tvm: var(--bg); --band-srv: var(--bg); --band-mus: var(--bg); --band-ap: var(--surface); --band-dl: var(--surface);
+  --band-rev: var(--bg); --band-rev-card: var(--surface);
 }
 :root[data-theme="light"] {
   --ink: #f5f5f7; --bg: #fbfbfd; --surface: #f2f2f5; --surface-2: #fff;
@@ -72,6 +75,7 @@
   --mus-1: #f4dcec; --mus-2: #f9eef5; --warm-1: #d4470f; --warm-2: #c2620c; --warm-3: #b8237f; --warm-ink: #a8410f;
   --dl-1: #e2ebfa; --tip-1: #fbe6ee; --tip-2: #f6eef5;
   --band-tvm: #eef1f7; --band-srv: #e8f2f4; --band-mus: #f7edf3; --band-ap: var(--bg); --band-dl: var(--bg);
+  --band-rev: #fbf6ec; --band-rev-card: var(--surface-2);
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -356,6 +360,42 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
     justify-items: center; text-align: center; row-gap: 8px; padding: 28px 20px 24px; }
   .front .supband-calm h2, .front #support .supband-calm p { text-align: center; }
   .front .supband-calm .supband-btn { margin-top: 10px; }
+}
+
+/* What people say (render.jq reviews_section): the reviews an admin let the
+   site show, as calm cards on the page's own ground before the downloads -
+   a row of three on a computer, one under another on a phone (three of
+   them: the rest wait on a computer); the average under the heading, the
+   button that opens the review dialog (nav.js) under the cards. */
+.front #reviews { background: var(--band-rev); }
+.rv-head { margin-inline: auto; text-align: center; }
+.rv-head .rv-avg { margin: 12px 0 0; color: var(--muted); font-size: 1.05rem; }
+.rv-score { color: var(--text); font-weight: 700; margin-inline-end: 4px; }
+.rv-star { color: var(--warm-2); margin-inline-start: 3px; }
+.rv-vh, .rv-defs { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; }
+.rv-head .rv-none { margin: 14px auto 0; color: var(--muted); font-size: 1.05rem; max-width: 46ch; }
+.rv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.rv-card { flex: 1 1 290px; max-width: 352px; display: flex; flex-direction: column; gap: 12px; margin: 0;
+  padding: 22px 22px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--band-rev-card); }
+.rv-stars { display: block; width: 100px; height: 20px; fill: var(--warm-2); }
+.rv-stars .off { fill: color-mix(in srgb, var(--faint) 40%, transparent); }
+/* Four: two and two, never three and one alone (a phone shows three). */
+@media (min-width: 641px) {
+  .rv-list:has(> .rv-card:nth-child(4):last-child) .rv-card { flex-basis: 40%; max-width: 440px; }
+}
+.rv-text { flex: 1; margin: 0; white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
+.rv-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: auto 0 0;
+  color: var(--muted); font-size: 14px; }
+.rv-name { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.rv-by time::before { content: "·"; margin-inline-end: 8px; color: var(--faint); }
+.rv-act { margin: 32px 0 0; text-align: center; }
+.rv-note { margin: 10px auto 0; text-align: center; font-size: 13px; color: var(--faint); }
+.rv-head + .rv-act { margin-top: -16px; }
+@media (max-width: 640px) {
+  .rv-card { flex-basis: 100%; max-width: none; padding: 18px 18px 16px; }
+  .rv-card:nth-child(n+4) { display: none; }
+  .rv-act { margin-top: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2416,6 +2456,22 @@ footer { background: var(--bg); border-top: 1px solid var(--line); margin-top: 0
 .fbs-send { align-self: stretch; justify-content: center; padding: 14px 18px; font-size: 16px; }
 .fbs-send:disabled { opacity: .55; cursor: default; transform: none; }
 .fbs-thanks { margin: 18px 0; text-align: center; font-weight: 650; font-size: 1.05rem; }
+/* Write a review (nav.js): the feedback dialog's look, five stars to pick -
+   buttons a finger hits, lit up to the one picked or under the pointer -
+   and the line that says what may be shown right above Send. */
+.rvd-stars { display: flex; gap: 2px; margin: -6px 0 -4px -6px; }
+[dir="rtl"] .rvd-stars { margin: -6px -6px -4px 0; }
+.rvd-star { display: grid; place-items: center; width: 48px; height: 48px; padding: 7px; border: 0;
+  border-radius: 12px; background: none; color: var(--faint); cursor: pointer; }
+.rvd-star svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor;
+  stroke-width: 1.6; stroke-linejoin: round; }
+.rvd-star.is-on { color: var(--warm-2); }
+.rvd-star.is-on svg { fill: currentColor; }
+.rvd-star:focus { outline: none; }
+.rvd-star:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+@media (hover: hover) { .rvd-star:hover { background: var(--surface-2); } }
+.rvd-name .dn-input { font-weight: 500; }
+.rvd-consent { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
 /* The band, calm (render.jq support_band): the support page's top, small -
    the heart icon, why in a sentence, one button to the support page.

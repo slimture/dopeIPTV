@@ -140,6 +140,10 @@ named by DONATE_CONFIG (default /usr/local/etc/iptv-donate.conf):
                             is not there now
     STATS_DIR, DOWNLOADS_JSON  where stats_collect.py and sync-releases.sh keep
                             their counts (<site>/stats, <site>/downloads.json)
+    REVIEWS_JSON            the reviews the front page may show (reviews.py
+                            public()), written here whenever one comes in
+                            or is marked, read by sync-releases.sh
+                            (default <site>/reviews.json, its IPTV_REVIEWS)
     ADMIN_SESSION_KEY_FILE  the key that signs the admin's session cookie
                             (default <STATS_DIR>/admin-session.key, made on
                             first use). Deleting it signs every browser out.
@@ -326,6 +330,8 @@ WAITLIST_PER_WINDOW = 10
 # cannot take it between them. Each is held in memory for a day, as the
 # daily limits above are.
 FEEDBACK_NET_KEEP = 64            # how many of a network's reports today are told apart (feedback.py)
+REVIEWS_PER_WINDOW = 6            # reviews from one address in WINDOW (reviews.py: 3 a day a network)
+REVIEWS_BODY = 16384              # a review's request: 1000 letters escaped (an emoji twelve bytes), a name
 SYNC_BYTES_PER_DAY = 128 << 20    # bytes one network writes to sync in a day (a household's KBs)
 # The meeting point (meet.py): a home server writes a slot per device (64 at
 # most) every six hours and when its addresses change; a device away reads
@@ -730,6 +736,13 @@ def _stats_dir() -> str:
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stats")
 
 
+def _reviews_json() -> str:
+    """The site's reviews.json (REVIEWS_JSON): what the front page may show,
+    beside downloads.json, for sync-releases.sh."""
+    import admin
+    return CONF.get("REVIEWS_JSON", os.path.join(admin.SITE, "reviews.json"))
+
+
 def _site_root() -> str:
     """Where the site's files are: site/ (its words, apple.json) and
     public/ (its pages) - the service's own folder's parent, as admin.py
@@ -1117,6 +1130,22 @@ _WL_PUSH: dict = {"last": -1e18, "waiting": 0, "lock": threading.Lock()}
 _DEVICE_NAMES = {"iphone": "iPhone", "ipad": "iPad", "appletv": "Apple TV"}
 
 
+#: A review reaches the admins' devices as reports do: the first at once,
+#: those within this many seconds after it as one notice.
+REVIEW_PUSH_GAP = 600
+_RV_PUSH: dict = {"last": -1e18, "waiting": 0, "lock": threading.Lock()}
+
+
+def review_notice(stars: int, where: str) -> bool:
+    """A review that waits for an admin's word, to the devices: its stars
+    and where it came from - never its words or its name (a notice can show
+    on a locked screen). Paced as reports are."""
+    return _paced(_RV_PUSH, REVIEW_PUSH_GAP, "A new review",
+                  "★" * stars + "☆" * (5 - stars) + (" · from the website" if where == "site" else " · from the app"),
+                  "/admin/#reviews", "reviews",
+                  lambda n: (f"{n} more review{'s' if n != 1 else ''}", "Reviews wait for your word"))
+
+
 def waitlist_notice(picked: list, total: int | None) -> bool:
     """Someone new on the waiting list, to the devices: the devices ticked
     and how many are on it now - never the address (a notice can show on a
@@ -1221,17 +1250,21 @@ DOWNLOADS_ONCE = DownloadsOnce()
 ADMIN_DATA = ("/admin/data", "/admin/visits", "/admin/visitor", "/admin/find", "/admin/rows", "/admin/account",
               "/admin/live", "/admin/builds")
 ADMIN_FEEDBACK = ("/admin/feedback", "/admin/feedback-item", "/admin/feedback-copy")
+ADMIN_REVIEWS = "/admin/reviews"
 ADMIN_WAITLIST = "/admin/waitlist"
 ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/logtools.js", "/admin/account.js",
              "/admin/builds.js", "/admin/feedback.js", "/admin/waitlist.js", *ADMIN_DATA, *ADMIN_FEEDBACK,
-             ADMIN_WAITLIST)
+             ADMIN_WAITLIST, ADMIN_REVIEWS)
 ADMIN_POST = ("/admin/notify-test", "/admin/push-subscribe", "/admin/push-unsubscribe", "/admin/pick",
               "/admin/feedback-mark", "/admin/feedback-reply", "/admin/feedback-archive",
-              "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge")
+              "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge",
+              "/admin/review-mark", "/admin/review-delete")
 # From the app: an error report or feedback, sent when its user pressed Send.
 FEEDBACK_POST = "/feedback/report"
 # The app asking whether its reports have answers (with the hashes of its codes).
 FEEDBACK_REPLIES = "/feedback/replies"
+# A review from the app or the front page (reviews.py): stars and a few words.
+REVIEWS_SEND = "/reviews/send"
 # The reports for reading elsewhere (a fixing session), with a read-only
 # token of their own - FEEDBACK_READ_TOKEN in the config; off without one.
 FEEDBACK_EXPORT = "/feedback/export"
@@ -1514,12 +1547,19 @@ class Handler(BaseHTTPRequestHandler):
                 fb_days = int(query.get("days", "30"))
             except ValueError:
                 fb_days = 30
+            import reviews
             # The page asks again now and then with the revision it has:
-            # nothing changed, nothing read.
-            rev = feedback.revision(fb_dir)
+            # nothing changed, nothing read. A review coming in or marked
+            # changes it too: the summary says how many wait.
+            rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir)).encode()).hexdigest()[:16]
             if query.get("rev") == rev:
                 return self._send(200, {"rev": rev, "same": True})
-            return self._send(200, feedback.summary(fb_dir, fb_days))
+            body = feedback.summary(fb_dir, fb_days)
+            body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir))
+            return self._send(200, body)
+        if path == ADMIN_REVIEWS:
+            import reviews
+            return self._send(200, reviews.view(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))))
         if path in ADMIN_DATA:
             query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
             stats_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
@@ -1822,6 +1862,15 @@ class Handler(BaseHTTPRequestHandler):
             if gone < 0:
                 return self._send(400, {"ok": False})
             return self._send(200, {"ok": True, "gone": gone})
+        if path in ("/admin/review-mark", "/admin/review-delete"):
+            import admin
+            import reviews
+            rv_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
+            if path == "/admin/review-mark":
+                ok = reviews.mark(rv_dir, data.get("id"), str(data.get("state") or ""), _reviews_json())
+            else:
+                ok = reviews.delete(rv_dir, data.get("id"), _reviews_json())
+            return self._send(200 if ok else 400, {"ok": ok})
         if path in ("/admin/waitlist-mark", "/admin/waitlist-remove"):
             import waitlist
             try:
@@ -1919,6 +1968,40 @@ class Handler(BaseHTTPRequestHandler):
         import feedback
         got = feedback.replies_for(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")), data["codes"])
         return self._send(200, {"replies": got})
+
+    def _reviews_send(self) -> None:
+        """A review from the app or the front page (reviews.py): its stars,
+        words, name and where it came from. Nothing about who sent it is
+        kept - the limits hold the address and its network in memory only."""
+        if self._refused("feedback"):          # counted with feedback: the admin page's numbers stay as they are
+            return
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        # The app sends no Origin; a browser always does, and only the
+        # site's own pages may post one here.
+        if origin and origin != ORIGIN:
+            return self._send(403, {"error": "origin"})
+        if not _allowed("rv:" + self._asker(), REVIEWS_PER_WINDOW):
+            return self._send(429, {"error": "busy"})
+        data = self._body(REVIEWS_BODY)
+        if data is None:
+            return self._send(400, {"error": "bad"})
+        if data.get("from") == "site":
+            if origin != ORIGIN:
+                return self._send(403, {"error": "origin"})
+            if data.get("hp"):                 # the field people never see: a robot, thanked
+                return self._send(200, {"ok": True})
+        import admin
+        import official
+        import reviews
+        before = data.get("consent") is True and type(data.get("stars")) is int and 1 <= data["stars"] <= 5
+        today = _count("rv-net:" + self._network(), reviews.NET_DAY_MOST) if before else 1
+        rv_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
+        waited = reviews.waiting(rv_dir)
+        status, body = reviews.accept(rv_dir, data, official.kind(self.headers.get(official.HEADER)), today,
+                                      _reviews_json())
+        if status == 200 and reviews.waiting(rv_dir) > waited and push_ready():
+            review_notice(data["stars"], "site" if data.get("from") == "site" else "app")
+        return self._send(status, body)
 
     def _feedback_export(self) -> None:
         token = CONF.get("FEEDBACK_READ_TOKEN", "")
@@ -2409,6 +2492,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._feedback()
         if path == FEEDBACK_REPLIES:
             return self._feedback_replies()
+        if path == REVIEWS_SEND:
+            return self._reviews_send()
         if path == WAITLIST_JOIN:
             return self._waitlist_join()
         if path == WAITLIST_LEAVE:
@@ -2752,6 +2837,11 @@ def main() -> None:
     if narrowed:
         print(f"[donate] {narrowed} file(s) and folder(s) beside the statistics were readable by others "
               "on this machine: now the service's alone", file=sys.stderr, flush=True)
+    try:                                    # the front page's reviews: one deleted or never made comes back
+        import reviews
+        reviews.publish(_stats_dir(), _reviews_json())
+    except Exception as e:  # noqa: BLE001 - support starts all the same
+        print(f"[donate] the site's reviews not written: {type(e).__name__}", file=sys.stderr, flush=True)
     srv: socketserver.BaseServer
     how = ""
     if LISTEN.startswith("unix:"):

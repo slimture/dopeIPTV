@@ -931,5 +931,21 @@
     "help_apple_link": "iPhone、iPad、Apple TV のヘルプ",
     "help_short_label": "簡単な答え",
     "help_hit": "該当: 1",
-    "apple_sec_h": "iPhone、iPad、Apple TV 向け dopeIPTV。"
+    "apple_sec_h": "iPhone、iPad、Apple TV 向け dopeIPTV。",
+    "rv_h": "使っている人たちの声です。",
+    "rv_avg": "%AVG%（%N% 件のレビュー）",
+    "rv_avg_sr": "%N% 件のレビューで 5 点中 %AVG% 点",
+    "rv_of5": "5 つ星中 %N%",
+    "rv_anon": "dopeIPTV ユーザー",
+    "rv_none": "まだレビューはありません。dopeIPTV を試しましたか？感想をほかの人に伝えてください。",
+    "rv_write": "レビューを書く",
+    "rv_note": "レビューはすべて、読まれてからここに表示されます。",
+    "rv_intro": "dopeIPTV はいかがですか？ひとことが、ほかの人の判断に役立ちます。",
+    "rv_stars": "評価",
+    "rv_ph": "気に入っている点、足りない点は？（任意）",
+    "rv_name": "お名前（任意）",
+    "rv_consent": "評価の星、書いた言葉、入力した名前は dopeiptv.org に表示されることがあります。",
+    "rv_send": "レビューを送信",
+    "rv_sent": "ありがとうございます！レビューは読まれたあとに表示されます。",
+    "rv_busy": "今日はたくさんのレビューが届いています。明日もう一度お試しください。"
 }

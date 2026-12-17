@@ -1,5 +1,5 @@
 {
-    "updated": "2026-12-15",
+    "updated": "2026-12-17",
     "pages": [
         "privacy",
         "terms",
@@ -25,14 +25,14 @@
     },
     "text": {
         "sv": {
-            "updated": "Senast uppdaterad 15 december 2026",
+            "updated": "Senast uppdaterad 17 december 2026",
             "governing": "Det här är den svenska texten, som är den som gäller.",
             "other": "Read in English",
             "link": "en",
             "toc": "Innehåll"
         },
         "en": {
-            "updated": "Last updated 15 December 2026",
+            "updated": "Last updated 17 December 2026",
             "governing": "This is a translation of the Swedish text, which is the one that applies.",
             "other": "Läs på svenska",
             "link": "sv",

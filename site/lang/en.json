@@ -1093,5 +1093,21 @@
     "help_about_languages_s": "dopeIPTV is translated into 27 languages. They are all listed below.",
     "help_about_heart_s": "It is the app asking for a tip — one week a month, once you have watched a few hours. To turn it off, switch off <b>Ask for a tip now and then</b> under <b>Settings → General</b>.",
     "help_tech_built_s": "mpv and FFmpeg for playback, Qt and PyQt6 for the interface, plus PyChromecast, TMDB and Trakt. It is free and open source under the GPL-3.0 licence.",
-    "apple_sec_h": "dopeIPTV for iPhone, iPad and Apple TV."
+    "apple_sec_h": "dopeIPTV for iPhone, iPad and Apple TV.",
+    "rv_h": "What people say.",
+    "rv_avg": "%AVG% from %N% reviews",
+    "rv_avg_sr": "Rated %AVG% out of 5 in %N% reviews",
+    "rv_of5": "%N% of 5 stars",
+    "rv_anon": "dopeIPTV user",
+    "rv_none": "No reviews here yet. Tried dopeIPTV? Tell others what you think.",
+    "rv_write": "Write a review",
+    "rv_note": "Every review is read before it is shown here.",
+    "rv_intro": "What do you think of dopeIPTV? A few words help others decide.",
+    "rv_stars": "Your stars",
+    "rv_ph": "What do you like - or what is missing? (optional)",
+    "rv_name": "Your name (optional)",
+    "rv_consent": "Your stars, your words and the name you give may be shown on dopeiptv.org.",
+    "rv_send": "Send review",
+    "rv_sent": "Thank you! Your review is shown once it has been read.",
+    "rv_busy": "Many reviews have come in today - please try again tomorrow."
 }
