@@ -5,6 +5,7 @@ how it went. No network: _post is faked, or refused before it connects."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -42,8 +43,39 @@ def test_the_body_is_exactly_its_fields(posted):
     assert tuple(body) == review.FIELDS
     assert body == {"stars": 4, "text": "Great app.", "name": "Anna", "lang": "sv",
                     "from": "app", "version": __version__, "os": review.system(),
-                    "consent": True}
+                    "consent": True, "work": body["work"]}
     assert calls[0]["url"] == review.ENDPOINT == "https://dopeiptv.org/reviews/send"
+
+
+def _works(body: dict) -> bool:
+    # The site's rule (donate/reviews.py work_digest on the website
+    # branch), written out again here so a change on one side shows.
+    said = f"{body['stars']}\n{body['text']}\n{body['name']}".encode("utf-8")
+    n = body["work"]
+    assert isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 1 << 32
+    digest = hashlib.sha256(b"r1:" + hashlib.sha256(said).hexdigest()[:40].encode() + b":" + str(n).encode()).digest()
+    return int.from_bytes(digest[:4], "big") >> (32 - 18) == 0
+
+
+def test_a_review_carries_its_work_and_a_robot_would_pay_for_each(posted):
+    calls, _answer = posted
+    assert review.WORK_BITS == 18
+    review.send(5, "Works on my TV", "Kim", personal=(), lang="en")
+    review.send(5, "Works on my TV", "Kim", personal=(), lang="en")
+    first, second = calls[0]["body"], calls[1]["body"]
+    assert _works(first) and _works(second)
+    # A second try sends another number, so the site never takes it for
+    # the first one sent again.
+    assert first["work"] != second["work"]
+    # The work holds for what the review says and nothing else.
+    assert not _works(dict(first, text="Works on my TV!")) or not _works(dict(first, stars=4))
+
+
+def test_work_found_or_not_sent(monkeypatch, posted):
+    calls, _answer = posted
+    monkeypatch.setattr(review, "WORK_TRIES", 0)
+    assert review.send(5, "x", "", personal=(), lang="en") == review.LATER
+    assert calls == []
 
 
 def test_consent_is_always_said_and_the_system_one_of_three():

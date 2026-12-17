@@ -393,6 +393,10 @@ is.
   `core/review.py`), with the app's language, version and system - and
   show it on the site. It carries no id, account or code, so the site
   cannot tell two reviews from one computer apart but by their address.
+  Its one number more is work, not a mark (`core/review.work`): a number
+  that, hashed with the review, begins with 18 zero bits - a moment for a
+  person's computer, the same for a robot's every review - found from a
+  random start, so it says nothing of who found it.
 - See the Trakt sign-in's one-time code pass through `/trakt/callback`.
 
 **What it could not do.**

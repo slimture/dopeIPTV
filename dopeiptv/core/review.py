@@ -20,6 +20,14 @@ nothing sent), every request asked core/site_out.check on its way (a login
 of the person's refused there whatever the scrub left). The words and the
 name are never logged; the log says only how it went.
 
+A review carries a little work (``work``): a number that, with what the
+review says, makes a SHA-256 begin with ``WORK_BITS`` zero bits - about a
+quarter of a million tries, a moment on the worker that sends it, so a
+robot pays for every review it would send. The site refuses one without it
+(400) and one it has had before. The front page's form does the same
+(public/nav.js ``reviewWork``); the rule is donate/reviews.py's
+``work_digest`` on the website branch, and both sides change together.
+
 The site's answers (``outcome``): 200 with ``{"ok": true}`` sent (``SENT``),
 400 refused as malformed (``REFUSED``), 403 a modified build (``MODIFIED``),
 429 enough for today from here (``TOMORROW``), anything else - another
@@ -28,9 +36,11 @@ answer, no answer, no network - ``LATER``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import platform
 import re
+import secrets
 from typing import Iterable
 
 from . import build_check, report
@@ -46,7 +56,13 @@ NAME_MAX = 40
 SENT, REFUSED, MODIFIED, TOMORROW, LATER = "sent", "refused", "modified", "tomorrow", "later"
 OUTCOMES = (SENT, REFUSED, MODIFIED, TOMORROW, LATER)
 #: The fields a review is, and nothing else (tests/test_review_send.py).
-FIELDS = ("stars", "text", "name", "lang", "from", "version", "os", "consent")
+FIELDS = ("stars", "text", "name", "lang", "from", "version", "os", "consent", "work")
+#: The work a review carries: its hash begins with this many zero bits
+#: (donate/reviews.py WORK_BITS on the website branch says the same).
+WORK_BITS = 18
+#: The most numbers tried before giving up (never met: 2**26 tries miss
+#: an 18-bit mark about once in e**256).
+WORK_TRIES = 1 << 26
 
 _LINES = re.compile(r"\r\n?")
 
@@ -79,6 +95,22 @@ def clean_name(name: str) -> str:
     """The name to show as it goes: one line, plain, at most NAME_MAX
     characters."""
     return " ".join(_plain(name).split())[:NAME_MAX].strip()
+
+
+def work(stars: int, text: str, name: str, *, start: int | None = None) -> int:
+    """The number that, with what the review says (its stars, words and
+    name as they are sent), makes SHA-256("r1:" + the first 40 hex digits of
+    SHA-256(stars "\\n" text "\\n" name) + ":" + the number) begin with
+    WORK_BITS zero bits. From a random start, so a second try sends another;
+    on a worker - a quarter of a million tries on average."""
+    said = f"{stars}\n{text}\n{name}".encode("utf-8")
+    prefix = b"r1:" + hashlib.sha256(said).hexdigest()[:40].encode("ascii") + b":"
+    first = secrets.randbelow(1 << 31) if start is None else start
+    shift = 32 - WORK_BITS
+    for n in range(first, first + WORK_TRIES):
+        if int.from_bytes(hashlib.sha256(prefix + str(n).encode("ascii")).digest()[:4], "big") >> shift == 0:
+            return n
+    raise RuntimeError("no work found")
 
 
 def scrub(text: str, personal: Iterable[str]) -> str:
@@ -141,10 +173,10 @@ def send(stars: int, text: str, name: str, *, personal: Iterable[str],
     if lang is None:
         from ..i18n import current_language
         lang = current_language()
-    body = json.dumps(fields(stars, text, name, personal=personal, lang=lang),
-                      ensure_ascii=False).encode("utf-8")
+    said = fields(stars, text, name, personal=personal, lang=lang)
     try:
-        status, data = _post(endpoint or ENDPOINT, body, timeout)
+        said["work"] = work(said["stars"], said["text"], said["name"])
+        status, data = _post(endpoint or ENDPOINT, json.dumps(said, ensure_ascii=False).encode("utf-8"), timeout)
     except Exception as e:  # noqa: BLE001 - said in the window as "later"
         log.info("review: not sent (%s)", type(e).__name__)
         return LATER

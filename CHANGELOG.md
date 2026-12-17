@@ -15,6 +15,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   minutes into this version (a new install after two days), once more a
   month later if left unanswered, then never (`core/review.py`,
   `core/review_ask.py`, `ui/review_dialog.py`, `ui/mw_review.py`).
+  Each review carries a little work - a number that, hashed with it,
+  begins with 18 zero bits, found in under a second - so a robot pays
+  for every one; the site refuses one without it or with one used before.
 - The download queue's order: Download next, Move up and Move down on a
   waiting download; the running one is never interrupted.
 
