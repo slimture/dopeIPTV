@@ -1,45 +1,44 @@
 # Screenshots
 
-Drop PNG screenshots here with these exact names — the README and the Flathub
-AppStream metadata (`packaging/io.github.slimture.dopeIPTV.metainfo.xml`) both
-point at them:
-
-| File | What to capture |
-|---|---|
-| `live.png` | **The hero shot.** Live TV: the sidebar, the channel list, and a channel playing with the now/next guide. |
-| `epg-grid.png` | The **programme guide's timeline grid**. |
-| `multiview.png` | **Multiview** with four live channels. |
-| `player.png` | **Timeshift**: a live channel rewound, the timeline over the video. |
-| `themes.png` | **Settings → Appearance**: the theme pictures, dark and light, and the accent colours. |
-
-`themes.png` is taken offscreen the way `tools/help_screenshots.py` takes the
-help's pictures of the settings (a throwaway settings store, the demo
-source, the default theme and accent, English): the Settings window at
-1040×720 with `QT_SCALE_FACTOR=2`, so 2080×1440, on Appearance, scrolled
-until the accent colours' row is at the bottom, saved as PNG.
-
-The others are the website's English front-page pictures, made by
-`tools/site_screenshots.py` (see `docs/MAINTAINING.md`): take them with
-`xvfb-run -a -s "-screen 0 2560x1600x24" python tools/site_screenshots.py OUT en`,
-then save `hero-1`, `feat-c3`, `feat-mv` and `feat-c1` from WebP
-as 1600×1000 PNG under the names above (`hero-1` scaled down from 2560×1600). The file names stay as they are:
+The README's pictures, and the app catalogs' through the AppStream metadata
+(`packaging/io.github.slimture.dopeIPTV.metainfo.xml`). Keep the file names:
 the metainfo of every release already out points at them on `main`.
 
-## Getting content for free (no personal provider needed)
+| File | What it shows | Where it comes from |
+|---|---|---|
+| `live.png` | **The hero.** The TV place: the channel list with what is on, a channel playing, its programmes later today | `hero-1` |
+| `movies.png` | The Movies place: posters, Continue, a film picked with its story and cast | `movies` |
+| `tv-mode.png` | TV mode, with the phone remote beside it | `feat-tv` |
+| `music.png` | Music: an album, and the song playing | `feat-music` |
+| `multiview.png` | Multiview: four live channels at once | `feat-mv` |
+| `epg-grid.png` | The guide following a category | `feat-c3` |
+| `player.png` | A live channel rewound, the timeshift timeline over it | `feat-c1` |
+| `themes.png` | Settings → Appearance: the themes, the accent colours and the app icons | see below |
+| `download.png` | The README's "Download at dopeiptv.org" button | drawn, see below |
 
-- Load the public **iptv-org** M3U (add a playlist → type **M3U** →
-  `https://iptv-org.github.io/iptv/index.m3u`), or just use the built-in
-  **🎬 Demo channels** button.
-- The theme pictures need no content at all.
-- Don't want your provider's category names visible? Use the **◉** solo
-  toggle by "Categories" (shows only the active one) or the **☰** icon-rail
-  (`Ctrl+B`).
+The pictures named after a scene are the website's English pictures, made by
+`tools/site_screenshots.py` (see `docs/MAINTAINING.md`) from this release's
+own window, driven the way a person would use it - everything it shows is
+made up, nothing of a provider's or a user's:
 
-## Tips for good store screenshots
+```bash
+xvfb-run -a -s "-screen 0 2560x1600x24" python tools/site_screenshots.py OUT en \
+    --only hero-1,movies,feat-tv,feat-music,feat-mv,feat-c3,feat-c1
+```
 
-- **1280×800 or 1600×1000** (16:10-ish), the whole window, no desktop clutter.
-- Use a dark theme (the default) — it looks best and matches the store cards.
-- PNG, keep each under ~1 MB if you can. Flathub wants at least one; **3–4 is
-  ideal** and all four here render in the README and the AppStream page.
-- Once added and pushed to `main`, the README images render immediately and
-  the Flathub `<image>` URLs resolve via `raw.githubusercontent.com`.
+then each saved from WebP as a 1600×1000 PNG under the name above (`hero-1`
+and `movies` scaled down from 2560×1600).
+
+`themes.png` is taken offscreen the way `tools/help_screenshots.py` takes the
+help's pictures of the settings (a throwaway settings store, the demo source,
+the default theme and accent, English): the Settings window at 1040×720 with
+`QT_SCALE_FACTOR=2`, so 2080×1440, on Appearance with the accent colours'
+row in sight, saved as PNG.
+
+`download.png` is a drawing, 600×104 (300×52 at twice the pixels): a
+rounded rectangle (radius 14) in the default accent `#4C8DFF`, a download
+arrow and "Download at **dopeiptv.org**" in white Inter (Medium, then
+SemiBold for the address, 19 px).
+
+Keep each PNG under about 600 KB; GitHub shows them at about half their
+width, sharp on any screen.

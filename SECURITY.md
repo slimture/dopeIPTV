@@ -71,14 +71,16 @@ Update channel → Test builds) first, as it is made.
 **In scope:**
 
 - the app, in every package the project releases (AppImage, .deb, Flatpak,
-  the Mac .dmg, the Windows installer and zip, the Python package) and from
-  a checkout of this repository;
+  the Mac .dmg, the Windows installer and zip, the Python package, the
+  Docker image `ghcr.io/slimture/dopeiptv`) and from a checkout of this
+  repository;
 - the way it is built and updated: the workflows, the pinned build inputs,
   the signed checksum list and build manifest, the update itself;
 - dopeiptv.org's services: the update feed and downloads, feedback and its
-  answers (`/feedback/`), settings sync (`/sync/`), the Watch together
-  relay (`/together/`), the Trakt sign-in's redirect (`/trakt/callback`),
-  the tip dialog (`/pay/`), and the site
+  answers (`/feedback/`), settings sync and its pair codes (`/sync/`,
+  `/sync/pair/`), the Watch together relay (`/together/`), the meeting
+  point that finds a home server from away (`/meet/`), the Trakt sign-in's
+  redirect (`/trakt/callback`), the tip dialog (`/pay/`), and the site
   itself.
 
 **Out of scope:**
@@ -132,16 +134,22 @@ Useful context for researchers; the threat model says what protects each.
     download of an update, which the AppImage, the Windows installer's copy
     and the Mac app install themselves, each checked against a checksum
     list signed with the project's release key (`core/selfupdate.py`); the
-    user agent names the app's version and system, and the site counts
-    update checks from its log;
+    user agent names the app's version and system, and `X-dopeIPTV-Count`
+    says which periods the check is a copy's first of - the same words
+    from every copy alike, no id (`core/usage_count.py`);
   - feedback and error reports, only when the person presses Send, and the
     answers to them (`/feedback/report`, `/feedback/replies`);
   - settings sync when turned on (`/sync/`: ciphertext only, under a slot
     made from the sync code, end-to-end encrypted with a key made from the
     same code; once bound, a slot is read, written or deleted only with a
     credential from the code too);
+  - Add another computer (`/sync/pair/`: the sync code sealed under a
+    one-time pair code for ten minutes, taken once);
   - Watch together when a room is used (`/together/`: a relay of sealed
     messages);
+  - Reach from away, when turned on (`/meet/`, `core/meet.py`: a sealed
+    blob per paired device with the addresses the home server can be
+    reached at - the site cannot read it nor tell whose it is);
   - the Trakt sign-in's redirect (`/trakt/callback`), handed on to the
     app's loopback listener.
 
@@ -158,22 +166,30 @@ Useful context for researchers; the threat model says what protects each.
   click is reported only when turned on); the iTunes Search API for album
   art of music that has none (on by default, Settings → Local files);
   SiliconDust's `api.hdhomerun.com` for an HDHomeRun's guide; plex.tv for
-  the Plex sign-in and the account's servers; and, only when the user
-  turns them on, Trakt, Simkl, OpenSubtitles.com and DNS over HTTPS
-  (Nerd's own DNS: Cloudflare, Quad9, Google or the user's own resolver).
+  the Plex sign-in and the account's servers; Apple's podcast directory
+  (`itunes.apple.com`) when a podcast is searched for, and the feeds the
+  person adds; and, only when the user turns them on or asks, Trakt,
+  Simkl, OpenSubtitles.com, ListenBrainz, Schedules Direct (with the
+  person's own account), Hugging Face (the speech model for subtitles made
+  from the sound, downloaded once) and DNS over HTTPS (Nerd's own DNS:
+  Cloudflare, Quad9, Google or the user's own resolver).
   Discord is told what plays over its local IPC socket only, when turned
   on.
 - **On the local network** it discovers devices: Chromecasts and Kodi
   (mDNS), DLNA/UPnP TVs and SAT>IP servers (SSDP), HDHomeRun tuners (UDP
   broadcast), Jellyfin/Emby (UDP 7359) and Plex (GDM); "Find on my
   network" also probes the ports these servers use on the local /24 (and
-  on the networks listed under Nerd › Network › Other networks).
+  on the networks listed under Settings › Home server › Other networks
+  (VLANs)).
 - **Servers the app runs itself** (`core/exclusive_bind.py`):
   - on 127.0.0.1 only: the app's own rewind buffer for the embedded player
-    (random token, `core/dvr_server.py`); a loopback proxy that carries the
-    player's and recorder's connections over a source's own DNS or pinned
-    certificate (Nerd, a key made for each run, `core/net_bridge.py`); the
-    Trakt sign-in's redirect listener, briefly, on port 41794
+    (random token, `core/dvr_server.py`); the loopback bridge every program
+    the app starts on a stream - and the player, for a source on the
+    internet - reads it through, which judges where each connection lands
+    (a 192-bit key per bridge, `core/net_bridge.py`); the relay that plays a
+    paired home server's recordings, files and channels over its pinned TLS
+    (a key in every path, `core/server_relay.py`); the Trakt sign-in's
+    redirect listener, briefly, on port 41794
     (`providers/oauth_loopback.py`);
   - on the LAN while a cast needs it, each under a random path and stopped
     with the cast: a local file served to a DLNA TV (`providers/dlna.py`),
@@ -185,11 +201,22 @@ Useful context for researchers; the threat model says what protects each.
     token in every address, rate limit and lock-out, `core/phone_remote.py`);
     the remote API and the shared M3U/XMLTV (Nerd; a token on every request,
     this computer only unless chosen, then the home network,
-    `core/remote_api.py`, `services/share.py`); server mode (Nerd, or
-    `dopeiptv --server`: HTTP for home addresses with a token on all but
-    the HDHomeRun tuner's endpoints, which with the UDP 65001 discovery
-    answer only this computer's own networks and Nerd's other networks,
-    `services/home_server.py`, `core/hdhr.py`);
+    `core/remote_api.py`, `services/share.py`); server mode (Settings ›
+    Home server, or `dopeiptv --server`): its HTTP on 3675 for home
+    addresses with a token on every request - the HDHomeRun tuner's in its
+    own address, unless the person lets named devices in without it - and
+    the UDP 65001 discovery, both only for this computer's own networks
+    and the other networks listed under Settings › Home server
+    (`services/home_server.py`, `core/hdhr.py`), with the web player
+    (`/web/`) and, when turned on, the Subsonic API for music apps
+    (`/rest/`) on it; its API for paired devices on 3676, TLS only, with
+    its UDP search (`services/server_api.py`); the WireGuard tunnel's one
+    UDP port for devices away, answering only the devices let in
+    (`services/wg_keeper.py`); the DLNA media server for the shared folders
+    (SSDP on UDP 1900, only for the devices let in,
+    `services/server_dlna.py`); and cast to this computer, a UPnP renderer
+    that plays nothing before the person says yes
+    (`services/cast_receiver.py`);
   - a local socket of the user's own for a second start's command
     (`core/instance.py`).
 - **Credentials** (provider logins, the sync code, tokens) are stored

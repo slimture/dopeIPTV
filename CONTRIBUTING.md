@@ -19,7 +19,9 @@ No provider account handy? The first-run welcome offers free demo
 channels, enough to exercise most of the UI.
 
 Read `docs/ARCHITECTURE.md` for the module map and the one-way import rule
-(`providers/ → core/ → media/ → services/ → ui/`),
+(`ui/` may use everything below it, `services/` builds on `providers/` and
+`core/`, `media/` and `providers/` use `core/`, and `core/` depends on
+nothing above it),
 `docs/DEVELOPER_NOTES.md` for subsystem specifics, and `AGENTS.md` for the
 conventions in one page (it is written for AI assistants, but it is the
 quickest map for people too). Taking the project over, or cutting a
@@ -32,7 +34,8 @@ Settings → Posters & info) and `DOPEIPTV_OPENSUBTITLES_KEY`.
 
 ## Before you open a pull request
 
-Run the same quality gate as CI — all four must pass:
+Run the same quality gate as CI - the first three are what CI runs, the
+last is the check every release build makes - all four must pass:
 
 ```bash
 ruff check dopeiptv tests              # lint (pyflakes, bugbear, comprehensions)
@@ -49,10 +52,10 @@ python3 dopeiptv.py --self-check       # libmpv loads, GL player constructs
 - **Every user-visible string goes through `tr()`.** Add the English source
   to `_STRINGS` in `dopeiptv/i18n.py` (English is the only language inline);
   each of the other 26 languages lives in its own `dopeiptv/locale/<code>.json`
-  file. A new key falls back to English until a locale file covers it, so you
-  can add the string and translate the locales in follow-up. Tests enforce
-  placeholder consistency across languages and full coverage for the core
-  locales; machine translation for the non-English entries is acceptable.
+  file. Add a new key to every `locale/*.json` in the same pull request -
+  CI fails when a language is missing a key, and tests enforce placeholder
+  consistency across languages; machine translation for the non-English
+  entries is acceptable.
   Right-to-left languages (`ar`, `fa`, `he`, `ur`) are listed in
   `RTL_LANGUAGES` so the UI mirrors its layout. `python tools/i18n_status.py`
   reports every language's health; see

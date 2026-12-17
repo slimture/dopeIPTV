@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: dopeIPTV version
-      description: Shown in Help → About dopeIPTV (on a Mac, in the dopeIPTV menu) and at the foot of Settings → General (e.g. 1.6.6).
-      placeholder: "1.6.6"
+      description: Shown in Help → About dopeIPTV (on a Mac, in the dopeIPTV menu) and at the foot of Settings → General (e.g. 2.0.1).
+      placeholder: "2.0.1"
     validations:
       required: true
   - type: dropdown
@@ -36,6 +36,7 @@ body:
         - macOS .dmg (Intel)
         - Windows installer (.exe)
         - Windows portable .zip
+        - Docker image
         - From source (git)
         - pip / pipx
     validations:
@@ -49,6 +50,8 @@ body:
         - M3U / M3U8
         - Stalker / Ministra portal
         - A box or TV server at home (Enigma2, Tvheadend, HDHomeRun, SAT>IP, VDR, DVBViewer, NextPVR, MythTV)
+        - A DVB tuner in this computer
+        - A dopeIPTV home server (paired)
         - Jellyfin / Emby / Plex
         - Local files, radio or a web address (YouTube, Twitch …)
         - More than one kind

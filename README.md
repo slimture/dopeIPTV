@@ -1,66 +1,110 @@
-# dopeIPTV
+<p align="center">
+  <img src="packaging/icons/io.github.slimture.dopeIPTV-128.png" width="96" height="96" alt="">
+</p>
 
-**Website, downloads and help: [dopeiptv.org](https://dopeiptv.org/?ref=github)**
+<h1 align="center">dopeIPTV</h1>
 
-I was looking for a good IPTV-client on Linux but couldn't find one. So I built
-dopeIPTV based on what I think is a good IPTV-player. I think you will like it.
+<p align="center">
+  <b>The IPTV player for Linux, macOS and Windows.</b><br>
+  Instant channel changes, smooth playback and an interface that stays out of the way.<br>
+  It can be the TV server for the whole home, too.
+</p>
 
-It's primarily for Linux — and runs on **macOS** and **Windows** too — with a
-modern interface, supporting the **Xtream Codes API**, **M3U playlists** and
-**Stalker / Ministra portals** as well as the receivers, TV servers and media
-servers at home, a full **EPG**, rewinding live TV, and an
-**embedded mpv** video player (with optional external mpv/VLC playback).
-And it is **a server for the whole home**: your other computers, TVs and
-phones can watch through it - at home, and away from home over its own
-WireGuard tunnel.
+<p align="center">
+  <a href="https://dopeiptv.org/?ref=github#download"><img src="docs/screenshots/download.png" width="300" alt="Download dopeIPTV at dopeiptv.org"></a>
+</p>
+
+<p align="center">
+  Free &amp; open source · no channels included: bring your own TV service, or try the demo in the app
+</p>
+
+<p align="center">
+  <a href="https://dopeiptv.org/features/?ref=github">Features</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/server/?ref=github">Home server</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/apple/?ref=github">iPhone &amp; Apple TV (beta)</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/help/?ref=github">Help</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/transparency/?ref=github">Audit us</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/support/?ref=github">♥ Leave a tip</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/slimture/dopeIPTV/releases/latest"><img src="https://img.shields.io/github/v/release/slimture/dopeIPTV?label=release&color=3b82f6" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-6b7280" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/languages-27-6b7280" alt="27 languages">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/live.png" alt="dopeIPTV: the channel list with what is on now, a channel playing and the programmes later today" width="100%">
+</p>
+
+<p align="center">
+  <b>No ads</b> &nbsp;·&nbsp; <b>Open source</b> &nbsp;·&nbsp; <b>27 languages</b> &nbsp;·&nbsp; <b>No account needed</b>
+</p>
+
+## Your computer becomes the home's TV server
+
+Turn on **Home server** and the whole household watches through
+your computer, with the same sources, guide and recordings.
+
+- **Every screen at home** – best with dopeIPTV for iPhone, iPad and Apple TV
+  ([in beta](https://dopeiptv.org/apple/?ref=github)), made for the home
+  server. Other phones and computers watch too, and two people on the same
+  channel use just one connection to the provider.
+- **Your other apps too** – other IPTV apps sign in as they would with any
+  provider. Plex, Jellyfin and Emby see the server as a TV tuner.
+- **Away from home too** – dopeIPTV for iPhone and iPad keeps playing on
+  mobile data once paired at home, with nothing more to install. For other
+  apps WireGuard is built in: scan a QR code with your phone.
+- **Your own files on the TV** – share folders of films and series, and they
+  show up in the apps on the TV and your phone.
+
+It runs in the app's window, without a window (`dopeiptv --server`) or
+[in Docker](docs/DOCKER.md) on a NAS. **[How to get started →](https://dopeiptv.org/server/?ref=github)**
+
+## Your music. Your queue.
+
+<img src="docs/screenshots/music.png" alt="Music: an album's songs, and the song playing with its cover" width="100%">
+
+Albums, artists, songs and a queue – without pauses, at an even loudness,
+with lyrics. Your own folders and network shares, beside your TV service.
+**[How to add your music →](https://dopeiptv.org/help/?ref=github#local-music)**
+
+## Built for how people actually watch TV
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/player.png" alt="A live channel rewound, with the timeline over the picture and the channel's programmes under it"><br><b>Timeshift &amp; catch-up</b> – scrub back into a channel's archive on a live timeline, or jump straight to a past programme from the guide. Without your provider's catch-up, dopeIPTV's own buffer rewinds up to six hours.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/multiview.png" alt="Multiview: four live channels at once over the channel list"><br><b>Multiview</b> – up to nine live channels at once in a grid: mix different playlists, click any one for its sound.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-mode.png" alt="TV mode: Continue watching and favourite channels in big tiles, the phone remote beside it"><br><b>TV mode &amp; phone remote</b> – a full-screen layout made for the sofa, run with a remote, a game controller or your phone, with nothing to install.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/movies.png" alt="The Movies place: posters, Continue, and a film's story, rating and cast beside the list"><br><b>Films and series</b> – posters, Continue watching and Watch later, a page for every series, and one search across all your sources.</td>
+</tr>
+</table>
+
+Record, a full guide, casting to Chromecast, smart TVs and Kodi, local
+files, private viewing and a lot more. **[See everything dopeIPTV does →](https://dopeiptv.org/features/?ref=github)**
+
+**Works with** Xtream Codes · M3U / M3U8 · Stalker · XMLTV · Enigma2 · Tvheadend · HDHomeRun · SAT>IP · VDR · DVBViewer · NextPVR · MythTV · Plex · Jellyfin · Emby · Chromecast · DLNA – and the built-in demo channels, to look around with nothing set up.
+
+## Download
+
+| | |
+|---|---|
+| **Linux** | AppImage or .deb (x86_64 and ARM64), or Flatpak. No install – updates itself. |
+| **macOS** | .dmg for Apple Silicon and Intel, signed and notarized by Apple. Drag to Applications – updates itself. |
+| **Windows** | Installer for x64 and ARM64, or a portable .zip. Installs for you – updates itself. |
+| **Docker** | The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md) |
+| **iPhone, iPad, Apple TV** | dopeIPTV for Apple devices – in beta, [join the test](https://dopeiptv.org/apple/?ref=github) |
+
+<a href="https://dopeiptv.org/?ref=github#download"><img src="docs/screenshots/download.png" width="260" alt="Download at dopeiptv.org"></a>
+
+Or from [Releases](https://github.com/slimture/dopeIPTV/releases/latest) here on GitHub. Every build has everything it needs inside.
 
 > **dopeIPTV is a player, not a content source.** You connect it to a service
-> you already subscribe to (an Xtream Codes account, an M3U playlist or a
-> Stalker portal) or to your own receiver or media server — it
-> doesn't provide any channels itself. The built-in **demo channels** are free,
-> public test streams so you can try the app with nothing to configure.
-
-## Screenshots
-
-|  |  |
-|---|---|
-| ![Live TV with the programme guide](docs/screenshots/live.png) | ![The programme guide's timeline grid](docs/screenshots/epg-grid.png) |
-| *Live TV with the programme guide* | *The guide's timeline grid* |
-| ![Multiview with four live channels](docs/screenshots/multiview.png) | ![Rewinding a live channel](docs/screenshots/player.png) |
-| *Multiview: up to nine live channels at once* | *Timeshift: rewind a live channel* |
-
-## Features
-
-- **Embedded video** via libmpv's OpenGL render API — plays right inside the app on any compositor (GNOME, KDE, Hyprland, ...), with fullscreen, a pop-out window (detach to a second screen, optionally always-on-top), a hover scrubber and arrow-key seeking
-- **In the player** — playback speed (`[` `]`), chapters (`Alt`+`←` `→`), **Skip intro**, the recap or the credits where your media server or the file's chapters mark them, pictures over the timeline, the picture on screen saved with `S` and a live channel's last 30 seconds as a clip with `C`, where the sound goes, and each channel's own volume kept by itself
-- **Your provider, and the boxes and servers at home** — Xtream Codes logins, M3U playlists and Stalker / Ministra portals (portal address + MAC; *experimental*); Enigma2 receivers (VU+, Dreambox, Zgemma, ...), Tvheadend, HDHomeRun, SAT>IP servers (a Fritz!Box Cable, Octopus NET, minisatip, ...), VDR, DVBViewer, NextPVR and MythTV with their channels, guide and recordings; and Jellyfin, Emby and Plex with your own films and series, their resume points and watched marks. **Find on my network** looks for them, and each source has a page of its own in Settings
-- **A server for the whole home** — under **Settings → Home server** this computer serves your sources to the rest of the house: dopeIPTV on another computer pairs with it by a code, watches its channels and your shared folders through it and records on it; TiviMate, IPTV Smarters and other IPTV apps log in to it as to an Xtream provider - live channels, films and series; Plex, Jellyfin and Emby see an HDHomeRun tuner, and VLC and Kodi take its playlist and guide. Devices on one channel share its one connection to your provider. **Away from home** a phone comes in over the server's own WireGuard tunnel - **Watch on your phone away from home** sets it up in a few steps, with a code the WireGuard app scans. The server can start with the computer, run without a window (`dopeiptv --server`) or [in Docker](docs/DOCKER.md), and has an open API for apps of your own ([server-api.md](docs/design/server-api.md))
-- **TV, Movies & Series** — every series with a page of its own (seasons in a row, episodes as cards with their progress, one button that plays on), favorites, history, resume where you stopped, and **one search across all your sources** (channels, the guides, movies and series) — and `Ctrl`+`K` (`⌘`+`K` on a Mac) finds an action, a setting, a channel or a programme from one field
-- **Profiles** — one per person in the household, each with its own favorites, history, Continue watching, watched marks and theme; "Who's watching?" at start, a PIN if you like, and kids profiles that never see a locked or adult category
-- **TV mode and a phone remote** — a full-screen layout for the sofa (`Ctrl`+`Shift`+`T`), run from a remote, a game controller or LIRC: Home, channels with what is on, the guide, movies and series in posters, search with an on-screen keyboard. And your phone as a remote over the home network: scan a code, and it plays channels, favorites, films, a series' episodes, your files, radio and recordings, shows what is on now and next, rewinds live TV, records, picks the sound track and subtitles and sets a sleep timer, and in TV mode turns into a d-pad or a touchpad — on its home screen as *dopeIPTV Remote*, with nothing to install
-- **Multiview** — watch 2/4/6/9 live channels at once in a separate grid - or one big and three or five small, and sets saved by name -, each an independent stream (even from different playlists), with per-window audio/subtitles, click-to-focus audio and a real timeshift timeline on catch-up channels
-- **Rewind live TV** — pause and go back in the channel you are watching, even without your provider's catch-up: up to 6 hours in **dopeIPTV's own buffer** on disk, which goes on downloading while you pause, comes back to live without reconnecting, keeps each channel's history for when you return and records from the buffer
-- **Home, TV, Movies and Series** — the sidebar is the app, and it opens where you left off. Home holds what is yours: continue watching with the time left, your favourite channels live now in the order you usually watch them, favourite films and series, Watch later as a queue, new episodes of the series you follow (with a notification) and History by day; TV shows the channels with what is on and next; Movies and Series show this week's popular titles your provider has and Continue; every series has a page of its own, and a film shows its plot, cast and a Continue button in the column beside the list
-- **Watch together** — start a room, share its code, and friends watch the same film, episode or channel in step, each from their own source; the messages are encrypted with a key made from the code, so dopeiptv.org only passes them on
-- **27 languages** — from English, Svenska and Español to 中文, 日本語, हिन्दी and العربية, with full right-to-left support (Arabic, Persian, Hebrew, Urdu) — switchable live in Settings
-- **Local files** — point it at a folder (or a mounted network share) and browse your own videos beside the provider's: a folder view and a library view that builds series with seasons out of the file names, the titles, plots and posters of the NFO files beside them (else TMDB's), resume, History, Trakt, casting and multiview
-- **Music and podcasts** — **Music** is a place of its own: the songs in your Local files folders as albums, artists, songs and a queue, from their own tags and covers, without a pause between songs and at an even loudness (ReplayGain). **Now playing** fills the picture's place for whatever is only sound - a song with the lyrics of its .lrc file, the line being sung lit, a radio station, a podcast. **Podcasts** under Radio: Apple's directory, or any RSS feed
-- **Internet radio and web streams** — stations from radio-browser.info by country, language and genre, kept among your favorites; and YouTube Live, Twitch and similar sites through yt-dlp (**Open address…**, `Ctrl`+`L`), which the app can download for you
-- **Full EPG** with now/next progress bars, a searchable guide, colours by genre, a **Sport** view of what is on now and later, channels matched to the guide in one go, Schedules Direct with your own account, and a persistent disk cache that shows instantly on startup
-- **TMDB metadata** — posters, ratings (linked to IMDb), and a clickable cast list that finds an actor's other titles in your playlist
-- **Recording & Timeshift** — record on a timer/schedule (single-connection friendly) or a whole series by its title or a word (or a reminder for each airing instead), and watch catch-up archives from the EPG; recordings can be saved as MP4, and reminders and recordings to come export to your calendar. A priority decides which recording wins, a series rule can keep only the latest, the computer can wake for a recording, comskip (where installed) finds the adverts, and **File → Close and keep recording** closes the window and records on in the background
-- **Subtitles and teletext** — find subtitles on OpenSubtitles for the film or episode you are watching, remembered for next time, or load a file; a channel's DVB subtitles and teletext subtitle pages in the subtitle menu by language; and a teletext viewer (`T`) with the colour keys, subpages, hold and reveal, read from dopeIPTV's own rewind buffer
-- **Cast to a Chromecast, a smart TV or Kodi** — Samsung, LG, Sony and other DLNA/UPnP TVs and Kodi show up beside the Chromecasts, and on macOS an Apple TV through AirPlay; a card in the video's place shows what plays and on which TV, with pause, seek and volume (on an Apple TV a channel plays live, and its own remote sets the volume), a TV stuck buffering is sent the stream again by itself, a channel picked while casting goes to the same TV, and a device on another part of the network can be added by its address
-- **Enigma2 from the app** — the box's signal, a screenshot of its TV, its remote control and its recordings; its channel lists edited from the computer, with a backup first; its AutoTimer rules beside the app's series rules; and it asks first when a stream would cut off a recording or what the box's TV shows
-- **System media controls** — the keyboard's media keys and the system's own controls pause, play and skip, and show what is playing: GNOME/KDE media controls, headphone buttons and KDE Connect on Linux (MPRIS), Control Center, the lock screen and AirPods on macOS (Now Playing), the media box by the volume and the lock screen on Windows
-- **Trakt and Simkl** scrobbling, **Discord status** if you want it, **multiple playlists** (drag to reorder, export/import, or drop an M3U file or link on the window), parental control, content manager and editable channel lists
-- **Night mode, statistics and private viewing** — night mode (`N`) brings loud adverts, bangs and scenes down towards speech, never louder; **Your statistics** shows what you watch, counted on this computer only; private viewing keeps nothing until the app closes
-- **Sync and backup** — favorites and settings, and if you like playlists and watch history, the same on all your computers, encrypted on your computer with a code only your computers know; or everything in one backup file
-- **Themes** — 27 themes picked from previews — dark and light, and some with a colour of their own (sea, forest, wine, neon, an amber terminal, coffee, sand, sky) — 10 accent colours or any colour you like, follow the desktop's light/dark mode, corner style and interface size — all applied live
-- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, the home server's finer settings, films and series as `.strm` files for Jellyfin, Emby and Kodi, a remote API, webhooks and MQTT for Home Assistant, and searching the other parts of a home network split in VLANs
-- **Updates itself** — the AppImage, the installed Windows app and the Mac app download, verify and swap in a new release from the update banner; official builds carry a signed list of their own files, so a changed copy is told apart; **Settings → General → Update channel → Test builds** offers the next version's test builds early
-
-See [FEATURES.md](docs/FEATURES.md) for the full feature list.
+> you already have – an Xtream Codes account, an M3U playlist or a Stalker
+> portal – or to your own receiver or media server. It comes with no channels
+> of its own; the demo plays a few free, public test streams.
 
 ## What dopeIPTV will not do
 
@@ -87,32 +131,48 @@ Written down so nobody has to ask:
   docs/SECURITY.md and the site's "Audit us" page say exactly what does
   leave your computer, and why.
 
-## Dependencies
+## Everything else
 
-dopeIPTV's embedded player is built around **libmpv** and its Record/Cast
-features around **ffmpeg** and **pychromecast**, so these are required, not
-optional:
+<details>
+<summary><b>Every feature</b></summary>
 
-| Component | Provides | Required |
-|---|---|---|
-| `python3` (≥ 3.11) | runtime | ✅ |
-| `mpv` / `libmpv` | embedded video playback | ✅ |
-| `python-mpv` | Python binding to libmpv | ✅ (pip) |
-| `ffmpeg` | recording backend | ✅ |
-| `pychromecast` | Chromecast casting | ✅ (pip) |
-| `vlc` | optional *external* player only | ⬜ |
-| `yt-dlp` | YouTube, Twitch and similar sites (the app can download the official build into your data folder) | ⬜ |
-| `pysdl2` | game controllers in TV mode (on Linux, pads are also read without it) | ⬜ |
+- **Embedded video** via libmpv's OpenGL render API — plays right inside the app on any compositor (GNOME, KDE, Hyprland, ...), with fullscreen, a pop-out window (detach to a second screen, optionally always-on-top), a hover scrubber and arrow-key seeking
+- **In the player** — playback speed (`[` `]`), chapters (`Alt`+`←` `→`), **Skip intro**, the recap or the credits where your media server or the file's chapters mark them, pictures over the timeline, the picture on screen saved with `S` and a live channel's last 30 seconds as a clip with `C`, where the sound goes, and each channel's own volume kept by itself
+- **Your provider, and the boxes and servers at home** — Xtream Codes logins, M3U playlists and Stalker / Ministra portals (portal address + MAC; *experimental*); Enigma2 receivers (VU+, Dreambox, Zgemma, ...), Tvheadend, HDHomeRun, SAT>IP servers (a Fritz!Box Cable, Octopus NET, minisatip, ...), VDR, DVBViewer, NextPVR and MythTV with their channels, guide and recordings; and Jellyfin, Emby and Plex with your own films and series, their resume points and watched marks; on Linux a DVB tuner stick in the computer itself. **Find on my network** looks for them, and each source has a page of its own in Settings
+- **A server for the whole home** — under **Settings → Home server** this computer serves your sources to the rest of the house: dopeIPTV on another computer pairs with it by a code, watches its channels and your shared folders through it - or along with what the server plays - and records on the server, on itself or on both; a web browser watches through it with nothing to install (**Connect a device**); other IPTV apps log in to it as to an Xtream provider - live channels, films and series; music apps play your music through its Subsonic API, and TVs find your shared folders as a DLNA media server; Plex, Jellyfin and Emby see an HDHomeRun tuner, and VLC and Kodi take its playlist and guide. What you watch through it goes on to a TV on its one connection, a paired computer can wake it (Wake-on-LAN), and it joins a source's multicast channels for the devices at home. Devices on one channel share its one connection to your provider. **Away from home** a phone comes in over the server's own WireGuard tunnel - **Watch on your phone away from home** sets it up in a few steps, with a code the WireGuard app scans. The server can start with the computer, run without a window (`dopeiptv --server`) or [in Docker](docs/DOCKER.md), and has an open API for apps of your own ([server-api.md](docs/design/server-api.md))
+- **Profiles** — one per person in the household, each with its own favorites, history, Continue watching, watched marks and theme; "Who's watching?" at start, a PIN if you like, and kids profiles that never see a locked or adult category
+- **TV mode and a phone remote** — a full-screen layout for the sofa (`Ctrl`+`Shift`+`T`), run from a remote, a game controller or LIRC: Home, channels with what is on, the guide, movies and series in posters, search with an on-screen keyboard. And your phone as a remote over the home network: scan a code, and it plays channels, favorites, films, a series' episodes, your files, radio and recordings, shows what is on now and next, rewinds live TV, records, picks the sound track and subtitles and sets a sleep timer, and in TV mode turns into a d-pad or a touchpad — on its home screen as *dopeIPTV Remote*, with nothing to install
+- **Multiview** — watch 2/4/6/9 live channels at once in a separate grid - or one big and three or five small, and sets saved by name -, each an independent stream (even from different playlists), with per-window audio/subtitles, click-to-focus audio and a real timeshift timeline on catch-up channels
+- **Rewind live TV** — pause and go back in the channel you are watching, even without your provider's catch-up: up to 6 hours in **dopeIPTV's own buffer** on disk, which goes on downloading while you pause, comes back to live without reconnecting, keeps each channel's history for when you return and records from the buffer
+- **Home, TV, Movies and Series** — the sidebar is the app, and it opens where you left off. Home holds what is yours: continue watching with the time left, your favourite channels live now in the order you usually watch them, favourite films and series in folders with an icon and a colour of their own, Watch later as a queue, new episodes of the series you follow (with a notification) and History by day; TV shows the channels with what is on and next - every source's in one list if you like; Movies and Series show this week's popular titles your provider has and Continue; every series has a page of its own (seasons in a row, episodes as cards with their progress, one button that plays on), and a film shows its plot, cast and a Continue button in the column beside the list. **One search across all your sources** finds channels, the guides, movies and series, and `Ctrl`+`K` (`⌘`+`K` on a Mac) finds an action, a setting, a channel or a programme from one field
+- **Watch together** — start a room, share its code, and friends watch the same film, episode or channel in step, each from their own source; the messages are encrypted with a key made from the code, so dopeiptv.org only passes them on
+- **27 languages** — from English, Svenska and Español to 中文, 日本語, हिन्दी and العربية, with full right-to-left support (Arabic, Persian, Hebrew, Urdu) — switchable live in Settings
+- **Local files** — point it at a folder (or a network share, added with a click) and browse your own videos beside the provider's: a folder view and a library view that builds series with seasons out of the file names, the titles, plots and posters of the NFO files beside them (else TMDB's), resume, History, Trakt, casting and multiview
+- **Music and podcasts** — **Music** is a place of its own: the songs in your Local files folders as albums, artists, songs and a queue, from their own tags and covers, without a pause between songs and at an even loudness (ReplayGain). **Now playing** fills the picture's place for whatever is only sound - a song with the lyrics of its .lrc file, the line being sung lit, a radio station, a podcast. Music plays on beside a video, each profile keeps its own playlists, and what you listen to can go to ListenBrainz. **Podcasts** under Radio: Apple's directory, or any RSS feed
+- **Internet radio and web streams** — stations from radio-browser.info by country, language and genre, kept among your favorites; and YouTube Live, Twitch and similar sites through yt-dlp (**Open address…**, `Ctrl`+`L`), which the app can download for you
+- **Full EPG** with now/next progress bars, a searchable guide, colours by genre, a **Sport** view of what is on now and later, channels matched to the guide in one go, Schedules Direct with your own account, and a persistent disk cache that shows instantly on startup
+- **TMDB metadata** — posters, ratings (linked to IMDb), and a clickable cast list that finds an actor's other titles in your playlist
+- **Recording & Timeshift** — record on a timer/schedule (single-connection friendly) or a whole series by its title or a word (or a reminder for each airing instead), and watch catch-up archives from the EPG; recordings can be saved as MP4, and reminders and recordings to come export to your calendar. A priority decides which recording wins, a series rule can keep only the latest, the computer can wake for a recording, comskip (where installed) finds the adverts, **File → Close and keep recording (standby)** closes the window and records on in the background (not in the Flatpak), and **Power off when recordings are done** turns the computer off after the last one
+- **Downloads and offline** — download a film or an episode to watch without the network (**Downloaded** in the sidebar), one at a time and at a calm pace so your connection is left alone; when the network goes, offline mode shows what you have downloaded and your own files
+- **Subtitles and teletext** — find subtitles on OpenSubtitles for the film or episode you are watching, remembered for next time, or load a file; a channel's DVB subtitles and teletext subtitle pages in the subtitle menu by language; and a teletext viewer (`T`) with the colour keys, subpages, hold and reveal, read from dopeIPTV's own rewind buffer
+- **Cast to a Chromecast, a smart TV or Kodi** — Samsung, LG, Sony and other DLNA/UPnP TVs and Kodi show up beside the Chromecasts, and on macOS an Apple TV through AirPlay; a card in the video's place shows what plays and on which TV, with pause, seek and volume (on an Apple TV a channel plays live, and its own remote sets the volume), a TV stuck buffering is sent the stream again by itself, a channel picked while casting goes to the same TV, and a device on another part of the network can be added by its address. The other way round too: phones and computers at home can cast to dopeIPTV (**Settings → Casting → Cast to this computer**)
+- **Enigma2 from the app** — the box's signal, a screenshot of its TV, its remote control and its recordings; its channel lists edited from the computer, with a backup first; its AutoTimer rules beside the app's series rules; and it asks first when a stream would cut off a recording or what the box's TV shows
+- **System media controls** — the keyboard's media keys and the system's own controls pause, play and skip, and show what is playing: GNOME/KDE media controls, headphone buttons and KDE Connect on Linux (MPRIS), Control Center, the lock screen and AirPods on macOS (Now Playing), the media box by the volume and the lock screen on Windows
+- **Trakt and Simkl** scrobbling, **Discord status** if you want it, **multiple playlists** (drag to reorder, export/import, or drop an M3U file or link on the window), parental control, content manager and editable channel lists
+- **Night mode, statistics and private viewing** — night mode (`N`) brings loud adverts, bangs and scenes down towards speech, never louder; **Your statistics** shows what you watch, counted on this computer only; private viewing keeps nothing until the app closes
+- **Sync and backup** — favorites and settings, and if you like playlists and watch history, the same on all your computers, encrypted on your computer with a code only your computers know; or everything in one backup file
+- **Themes** — 27 themes picked from previews — dark and light, and some with a colour of their own (sea, forest, wine, neon, an amber terminal, coffee, sand, sky) — 10 accent colours or any colour you like, follow the desktop's light/dark mode, corner style and interface size — all applied live, but for the interface size, which takes effect at the next start
+- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, the home server's finer settings, films and series as `.strm` files for Jellyfin, Emby and Kodi, a remote API, webhooks and MQTT for Home Assistant
+- **Updates itself** — the AppImage, the installed Windows app and the Mac app download, verify and swap in a new release from the update banner; official builds carry a signed list of their own files, so a changed copy is told apart; **Settings → General → Update channel → Test builds** offers the next version's test builds early
 
-The Python packages (`PyQt6`, `requests`, `python-mpv`, `pychromecast`) are
-installed automatically by pip/pipx from `requirements.txt` — on macOS and
-Windows with the bridges to the system's media controls (and AirPlay on
-macOS). The system packages (`mpv`, `ffmpeg`, and optionally `vlc`) come
-from your distro.
+See [FEATURES.md](docs/FEATURES.md) for the full feature list.
 
-## Installation
+</details>
 
-### Option A — download a ready-to-run build (easiest, no dependencies to install)
+<details>
+<summary><b>Installing, updating and running</b></summary>
+
+### Download a ready-to-run build (easiest)
 
 Grab the latest build for your system from the
 [Releases page](https://github.com/slimture/dopeIPTV/releases) or
@@ -122,7 +182,9 @@ nothing else to install.
 
 **Linux** — a self-contained `dopeIPTV-*.AppImage`, a `.deb` for
 Debian/Ubuntu (both for x86_64 and ARM64, e.g. a Raspberry Pi), or a
-`.flatpak` (x86_64; the newest of the formats). For the AppImage:
+`.flatpak` (x86_64; the newest of the formats). The x86_64 builds run from
+Ubuntu 22.04 and Debian 12, the ARM64 ones from Ubuntu 24.04 and Debian 13
+(on a Raspberry Pi, the Raspberry Pi OS based on Debian 13). For the AppImage:
 
 ```bash
 chmod +x dopeIPTV-*.AppImage
@@ -137,30 +199,27 @@ AppImageLauncher do the same job if you prefer to manage it yourself.)
 
 **macOS** — two `.dmg` files: `macOS-arm64` for Apple Silicon (M-series,
 macOS 14 or later) and `macOS-x86_64` for Intel Macs (macOS 14 or later).
-Not sure which Mac you have? Apple menu → About This Mac. (From 1.2.11 to
-1.3.0 there was no Intel build; it came back in 1.4.0, built with mpv and
-ffmpeg from conda-forge after Homebrew stopped building binary packages
-for Intel Macs.)
+Not sure which Mac you have? Apple menu → About This Mac. On an Intel Mac
+the home server's API, which paired devices use, does not start (a library
+it needs is not made for Intel Macs any more); everything else works.
 
 Open the `.dmg` and drag dopeIPTV to Applications. The app is signed by
 Solecraft AB and notarized by Apple, so it opens like any other app; macOS
 only asks once whether to open something downloaded from the internet.
-A `.dmg` downloaded before 13 November 2026 is not notarized: allow its
-first launch under **System Settings → Privacy & Security → Open Anyway**,
-or download the current one.
 
-**Windows** — from 1.4.5 an installer, `dopeIPTV-*-windows-x64-setup.exe`
+**Windows** — an installer, `dopeIPTV-*-windows-x64-setup.exe`
 (and `-windows-arm64-setup.exe` for Snapdragon laptops): it installs for
 your user only, without admin rights, adds dopeIPTV to the Start menu and
 to **Settings → Apps**, and the installed app updates itself. Uninstalling
 it there removes everything dopeIPTV kept - settings, playlists, history,
 caches and its shortcuts - except your own recordings. Or the
-portable `dopeIPTV-*-windows-x64.zip`: unzip the folder and run
-`dopeiptv.exe`; a Start-menu/desktop shortcut lives under **Settings →
-Advanced → Create shortcut**, and the bundled `README.txt` covers removing
+portable `dopeIPTV-*-windows-x64.zip` (or `-windows-arm64.zip`): unzip the
+folder and run `dopeiptv.exe`; a Start-menu/desktop shortcut lives under
+**Settings → General → Create shortcut**, and the bundled `README.txt` covers removing
 every trace of the app. The app isn't code-signed for Windows yet, so
 SmartScreen may show *"Windows protected your PC"* — click **More info →
-Run anyway**.
+Run anyway**. On Windows on ARM, as on an Intel Mac, the home server's
+API does not start.
 
 **Docker** — the server alone, without a window: the home's tuner for Plex,
 Jellyfin, Emby and Channels, its shared playlist and guide, and what is
@@ -177,7 +236,8 @@ docker run -d --name dopeiptv --network host --restart unless-stopped \
 
 Your sources come from dopeIPTV on your computer, end-to-end encrypted:
 `docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair` and the short code
-from **Settings → Sync between computers → Add another computer**.
+from **Settings → Sync between computers → Add another computer** (with
+sync turned on).
 `:nightly` is the newest test build. The first start, the server's page,
 Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 
@@ -195,7 +255,7 @@ Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 > sudo pacman -S mpv vlc        # Arch
 > ```
 
-### Option B — install from source with pipx
+### Install from source with pipx
 
 ```bash
 git clone https://github.com/slimture/dopeIPTV.git
@@ -203,7 +263,7 @@ cd dopeIPTV
 ./install.sh
 ```
 
-`install.sh` detects your package manager (apt / dnf / pacman), installs the
+`install.sh` detects your package manager (apt / dnf / pacman / zypper), installs the
 system dependencies, then installs dopeIPTV with `pipx`.
 
 To do it manually instead:
@@ -220,49 +280,51 @@ pipx ensurepath
 pipx install .
 ```
 
-`pipx install .` also installs PyQt6, requests, python-mpv and pychromecast.
+`pipx install .` also installs PyQt6, requests, python-mpv, pychromecast
+and cryptography (for the home server's API).
 
 ### Updating
 
 Your settings, playlists and favorites are kept whichever way you update.
 
-- **AppImage** — from 1.2.15 on it updates itself: when a new version is
-  out, **Update now** in the banner (or in About) downloads it from
-  dopeiptv.org, checks its SHA-256, test-starts it and swaps it in, then
-  offers to restart. With an
-  older AppImage, download the new one, make it executable, delete the old
-  file and start the new one — the menu entry follows it.
+- **AppImage** — it updates itself: when a new version is out, **Update
+  now** in the banner (or in About) downloads it from dopeiptv.org, checks
+  its signed SHA-256, test-starts it and swaps it in, then offers to
+  restart.
 - **.deb** — install the new package over the old one:
   `sudo apt install ./dopeiptv_<version>_amd64.deb`.
 - **Flatpak** — install the new `.flatpak` the same way as the first one;
   it replaces the old version.
-- **Windows** — installed with the installer (from 1.4.5), it updates
+- **Windows** — installed with the installer, it updates
   itself: **Update now** downloads the next installer, checks it, closes
   the app, installs it and opens it again. The portable zip: close the
   app, delete the old `dopeiptv` folder and unzip the new one in its place
   (settings live in the registry, not the folder).
-- **macOS** — from 1.4.5 it updates itself: **Update now** downloads the
+- **macOS** — it updates itself: **Update now** downloads the
   new version, checks that it is Solecraft AB's and notarised by Apple,
   and puts it in place when the app restarts. It needs to be in a folder
   you can write to, such as Applications; otherwise drag the new dopeIPTV
   to Applications and choose **Replace**.
 - **From source** — `git pull` in your clone, then `./install.sh` again.
 
-## Running
+### Running
 
 ```bash
 dopeiptv
 ```
 
-The first time, a short setup asks for your provider: an Xtream Codes
-server (e.g. `http://server:8080`) with username and password, an M3U
-playlist URL, a Stalker / Ministra portal address with a MAC address, or
-a Jellyfin, Emby or Plex server to sign in to. No account yet? Pick the
-**demo channels** — free public test streams — to look around first. More
-sources — the receivers and TV servers at home among them, which **Find on
-my network** looks for — can be added later under **Settings → Sources**.
+The first time, a short guide asks **What do you want to watch?**: an
+IPTV provider (an Xtream Codes server such as `http://server:8080` with
+username and password, an M3U playlist, or a Stalker / Ministra portal with
+a MAC address), a media server (Jellyfin, Emby or Plex, to sign in to), a
+box at home (a receiver or TV server, which **Find on my network** looks
+for - or on Linux a DVB tuner stick), or just your own files and radio. No
+account yet? **Try it without an account (demo)** plays free public test
+streams. Already use dopeIPTV on another computer? **Bring your settings**
+takes them over with its sync code. More sources can be added later under
+**Settings → Sources**.
 
-## Add to the application menu (optional)
+### Add to the application menu (optional)
 
 The app offers this itself the first time it starts somewhere no menu
 entry exists — say yes and it writes one to `~/.local/share/applications`,
@@ -290,7 +352,10 @@ some earlier tool is the usual reason — GTK reads that instead of the
 directory. The app deletes one older than its own icons; deleting it by
 hand costs nothing either.
 
-## Usage
+</details>
+
+<details>
+<summary><b>How to…</b></summary>
 
 | Action | How |
 |---|---|
@@ -298,10 +363,10 @@ hand costs nothing either.
 | Pause / stop / volume | The player bar buttons + the volume slider & mute |
 | Seek (movies/series/catch-up) | Hover the video for the scrubber, turn the mouse wheel over the picture (up = forward), or click the video and use ← / → (tap = one seek step, 10 s unless Settings → Playback says otherwise; hold = continuous) |
 | Resume where you left off | Prompted automatically when you replay a movie/episode |
-| Audio track / subtitles / aspect / buffer | The ⚙ button in the player bar (also in fullscreen) |
-| Stats for nerds | ⚙ → Stats for nerds (live overlay on the video) |
+| Audio track / subtitles / aspect / buffer | The **⋯** button in the player bar, also in fullscreen - or right-click the video |
+| Stats for nerds | **⋯** → Stats for nerds (live overlay on the video), or `I` |
 | Fullscreen | Double-click the video, or press `F` — `Esc` to leave |
-| Pop the player out to its own window | The **⧉** button in the player bar (keep it on a second screen while you browse — click it again, or close the window, to dock it back). it's a clean title-bar-less video window by default — drag the video to move it. Right-click for **Always on top**, **Show title bar** or **Auto-hide controls**; double-click for fullscreen, `Esc` to leave it. |
+| Pop the player out to its own window | The **⧉** button in the player bar (keep it on a second screen while you browse — click it again, or close the window, to dock it back). It's a clean title-bar-less video window by default — drag the video to move it. Right-click for **Always on top**, **Show title bar** or **Auto-hide controls**; double-click for fullscreen, `Esc` to leave it. |
 | Zap to next/previous channel | Ctrl+Right / Ctrl+Left |
 | Rename / hide a channel | Right-click it |
 | Open in an external player (mpv/VLC) | Right-click → Open externally |
@@ -310,7 +375,7 @@ hand costs nothing either.
 | Change theme / accent color | Settings → Appearance |
 | Pause / rewind a live channel | Hover the video for the rewind bar, or pause; **LIVE** brings you back (how far back: Settings → Playback) |
 | Switch between rewind and catch-up | **DVR \| TIMESHIFT** at the left of the bar, on a channel with the provider's catch-up |
-| Watch a programme from the start | Right-click a ⏪ channel → Timeshift |
+| Watch a programme from the start | **From the start** on the channel's card under the video, or right-click a ⏪ channel → Timeshift / catch-up → Watch … from the start |
 | Browse the full guide | **Guide** in the sidebar (↻ in the guide refreshes it, **Pop out** gives it a window of its own) |
 | Filter the list you are in | The filter field in the place's header |
 | Find a category | The 🔍 over the categories in the sidebar (by its name, or a channel, film or series in it) |
@@ -320,10 +385,14 @@ hand costs nothing either.
 | Use your phone as a remote | View → Phone remote… and scan the code |
 | Let your other computers, TVs and phones watch | Settings → Home server (and **Set up…** for a phone away from home) |
 | Play your own music | **Music** in the sidebar (it finds the songs in your Local files folders) |
+| Download a film or an episode | Right-click it → Download, or **Download** beside its poster; **Downloaded** in the sidebar has them |
 | TV mode for the sofa | View → TV mode, or `Ctrl`+`Shift`+`T` |
 | Switch source (playlist, provider, box) | The button with your source's initials at the foot of the sidebar, or Settings → Sources |
 
-## Keyboard shortcuts
+</details>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
 
 **Anywhere in the app**
 
@@ -343,7 +412,7 @@ hand costs nothing either.
 | `Ctrl`+`O` | Open a video file |
 | `Ctrl`+`L` | Open an address (a stream, or a page on YouTube, Twitch and the like) |
 | `Ctrl`+`Shift`+`N` | Private viewing |
-| `Ctrl`+`Shift`+`Del` | Clear recent history |
+| `Ctrl`+`Shift`+`Del` | Clear recent history (`⌘`+`Shift`+`⌫` on a Mac) |
 | `M` | Mute |
 | `N` | Night mode for the sound |
 | `P` | Pop the player out to its own window |
@@ -372,7 +441,8 @@ keys stay the app's).
 | Key | Action |
 |---|---|
 | `←` / `→` | Seek back / forward by the seek step - 10 s, or 5, 15 or 30 under Settings → Playback (hold to scrub continuously); the mouse wheel over the picture does the same |
-| `↑` / `↓` | Volume down / up |
+| `↑` / `↓` | Volume up / down |
+| `Shift`+`←` / `Shift`+`→` | Step the timeline back / forward through the archive, on a channel with catch-up |
 | `Enter` | Skip intro (or a recap, the credits) while the button for it is on the picture |
 | Double-click | Fullscreen |
 
@@ -384,11 +454,15 @@ keys stay the app's).
 | `P` | Jump to the channel that's playing |
 | `←` `→` `↑` `↓` | Move between programmes |
 | `Enter` | Play the selected programme |
-| `Esc` | Close the guide |
+| `Ctrl`+`=` / `Ctrl`+`-` / `Ctrl`+`0` | Zoom in / out / back (or `Ctrl` and the mouse wheel) |
+| `Esc` | Close the guide's window, or go back from the Guide page |
 
-## Troubleshooting
+</details>
 
-- **Hardware decoding (Linux)** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** takes VA-API (Intel, AMD), NVDEC or VDPAU and falls back to the CPU by itself, and **On - direct** (zero-copy: the GPU's frame drawn where it is, never copied - the least power) falls back to **On - safe** where it cannot start; on Linux it takes full effect once the app starts again. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once. The AppImage and .deb use your system's VA-API (`libva`) and its GPU driver, with mpv and FFmpeg of their own built for it (current releases that still run on Ubuntu 22.04 and Debian 12). To play with your system's own libmpv instead of the bundled one, start with `DOPEIPTV_LIBMPV=system` (or the path to a `libmpv.so.2`); if it will not load, the bundled one plays and the log says why. Nerd → Diagnostics says which are in use.
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+- **Hardware decoding (Linux)** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** takes VA-API (Intel, AMD), NVDEC or VDPAU and falls back to the CPU by itself, and **On - direct** (zero-copy: the GPU's frame drawn where it is, never copied - the least power) falls back to **On - safe** where it cannot start; on Linux it takes full effect once the app starts again. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once. The AppImage and .deb use your system's VA-API (`libva`) and its GPU driver, with mpv and FFmpeg of their own built for it (current releases that still run on Ubuntu 22.04 and Debian 12 - the ARM64 builds on Ubuntu 24.04 and Debian 13). To play with your system's own libmpv instead of the bundled one, start with `DOPEIPTV_LIBMPV=system` (or the path to a `libmpv.so.2`); if it will not load, the bundled one plays and the log says why. Nerd → Diagnostics says which are in use.
 - **Embedded playback disabled** — install `mpv`/`libmpv` and `python-mpv` (see Dependencies). Not needed for the packaged AppImage/.deb/Flatpak, which bundle the embedded player.
 - **"Open externally" does nothing** — the external-player options launch a standalone `mpv` or `vlc` from your system; install one (`sudo apt install mpv vlc`). The embedded player does not need them.
 - **Recording does nothing** — install `ffmpeg`; it is the recording backend.
@@ -399,7 +473,35 @@ keys stay the app's).
 - **Fullscreen video flickers around its edges (Linux)** — that is variable refresh rate (VRR); turn it off in your display settings.
 - **Anything else** — the [help page](https://dopeiptv.org/help/?ref=github) answers most questions; for a bug, open an issue with a log (`DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log dopeiptv`).
 
-## Language
+</details>
+
+<details>
+<summary><b>Running from source: what it needs</b></summary>
+
+dopeIPTV's embedded player is built around **libmpv** and its Record/Cast
+features around **ffmpeg** and **pychromecast**, so these are required, not
+optional:
+
+| Component | Provides | Required |
+|---|---|---|
+| `python3` (≥ 3.11) | runtime | ✅ |
+| `mpv` / `libmpv` | embedded video playback | ✅ |
+| `python-mpv` | Python binding to libmpv | ✅ (pip) |
+| `ffmpeg` | recording backend | ✅ |
+| `pychromecast` | Chromecast casting | ✅ (pip) |
+| `vlc` | optional *external* player only | ⬜ |
+| `yt-dlp` | YouTube, Twitch and similar sites (the app can download the official build into your data folder) | ⬜ |
+| `pysdl2` | game controllers in TV mode (on Linux, pads are also read without it) | ⬜ |
+
+The Python packages (`PyQt6`, `requests`, `python-mpv`, `pychromecast` and,
+for the home server's API, `cryptography`) are installed automatically by pip/pipx from `requirements.txt` — on macOS and
+Windows with the bridges to the system's media controls (and AirPlay on
+macOS). The system packages (`mpv`, `ffmpeg`, and optionally `vlc`) come
+from your distro.
+
+</details>
+
+## 27 languages
 
 dopeIPTV ships with translations for **27 languages**: English, Svenska,
 Español, Deutsch, Français, 中文, Русский, ไทย, Português, Italiano,

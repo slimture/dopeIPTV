@@ -1330,6 +1330,12 @@ def feat_music(st: Stage):
     panel = w.player._np_card.controls
     panel.star.click()
     no_focus(st)
+    # Both covers read from the album's folder before the picture is taken:
+    # the album's head and the playing card's (else their initials show).
+    card = w.player._np_card
+    if not wait(st, lambda: page.head._cover is not None
+                and card._np is not None and card._np.art is not None, 12):
+        raise RuntimeError("The album's cover did not load")
     spin(st, 1.5)
     if not panel.pause.isVisible() or not panel.preview.isVisible():
         raise RuntimeError("The music panel is hidden")
