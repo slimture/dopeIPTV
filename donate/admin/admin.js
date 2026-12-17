@@ -1686,7 +1686,7 @@
       mk("span", "v-from", "Updated itself"),
       mk("span", "v-pages", (u.from ? u.from + " \u2192 " : "to ") + to));
     const tags = mk("span", "v-tags");
-    tags.append(badge(test ? "Test build" : "Release", "app"));
+    tags.append(badge(test ? "Test build" : "Release", "update"));
     if (u.own) { tags.append(badge("Your network")); }
     sum.append(tags);
     row.append(sum);

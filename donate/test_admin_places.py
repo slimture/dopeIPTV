@@ -96,6 +96,19 @@ def test_reviews_are_shown_only_when_approved_and_quiet_when_not_switched_on():
         assert rule in css, rule
 
 
+def test_a_marks_class_is_never_one_of_the_pages_own():
+    # The visitor log's "Release" mark was class "app" - the admin's frame,
+    # a grid as tall as the window - and drew a blue column down the row.
+    # A class a mark is given styles nothing but marks.
+    css = _read("admin.css")
+    script = "".join(_read(n) for n in sorted(os.listdir(os.path.join(HERE, "admin"))) if n.endswith(".js"))
+    marks = set(re.findall(r'badge\([^()]*,\s*"([a-z-]+)"\)', script)) | set(re.findall(r'"badge ([a-z-]+)', script))
+    assert "update" in marks and "app" not in marks
+    for cls in marks:
+        alone = re.findall(r"(?:^|[\s,>+~}])\.%s(?![\w-])(?!\.)" % re.escape(cls), css, re.M)
+        assert not alone, cls
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:
