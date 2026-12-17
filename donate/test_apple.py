@@ -21,7 +21,7 @@ SITE = os.path.join(ROOT, "site")
 
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
-KEYS = ["apple_beta", "apple_h", "apple_short",
+KEYS = ["apple_h", "apple_short",
         "apple_meta_title", "apple_desc", "apple_lede", "apple_intro", "apple_iphone_p", "apple_ipad_p",
         "apple_tv_p", "apple_news_tag", "apple_news_go", "apple_privacy_link",
         "apple_shots_h", "apple_shots_soon", "apple_shot_alt", "apple_shot_prev", "apple_shot_next",
@@ -34,7 +34,7 @@ KEYS = ["apple_beta", "apple_h", "apple_short",
         "aps_q3", "aps_a3", "aps_q4", "aps_a4", "aps_report_h", "aps_report_p",
         "aps_contact_h", "aps_contact_p"]
 #: What the pages no longer say (the waiting list's "Coming soon" days).
-GONE = ["apple_soon", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note"]
+GONE = ["apple_beta", "apple_soon", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note"]
 
 
 def _f(*p):
@@ -123,8 +123,8 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
-        # "In beta - join the test", a link down to the waiting list.
-        assert f'<a class="ap-soon" href="#waitlist">{en["apple_beta"]}</a>' in page
+        # No small label over the headline: its button says it is a test.
+        assert "ap-soon" not in page
         assert "ap-note" not in page and "ap-until" not in page and "ap-art" not in page
         # The waiting list in sight under the headline: a button down to the
         # form, which is further down - after the pictures and what it does.
@@ -174,7 +174,7 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
                                  'https://apps.apple.com/app/"><script>', 42])
 def test_only_an_address_on_apples_store_is_taken(release, tmp_path, bad):
     page = _render(release, "apple", apple={"app_store": bad}, tmp=str(tmp_path))
-    assert 'class="ap-soon"' in page and 'id="waitlist"' in page
+    assert 'id="waitlist"' in page
     assert "javascript:" not in page and "<script>" not in page and "evil" not in page
 
 

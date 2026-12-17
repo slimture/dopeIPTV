@@ -251,10 +251,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      devices: "<rect x=\"2.5\" y=\"4.5\" width=\"13\" height=\"10\" rx=\"1.8\"/><path d=\"M5.5 18.5h7\"/><rect x=\"16.5\" y=\"8.5\" width=\"5\" height=\"11\" rx=\"1.4\"/>"}[$k];
   def apple_svg($k; $cls):
     "<svg class=\"\($cls)\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\(apple_icon($k))</svg>";
-  # "In beta - join the test" while the app is not in the App Store, down to
-  # the waiting list's form; once it is, nothing (the store's button says it).
-  def apple_soon:
-    if $APPLE_STORE == "" then "<a class=\"ap-soon\" href=\"#waitlist\">\(t("apple_beta") | h)</a>" else "" end;
   # Safari's Smart App Banner on the Apple pages, once the app has its id in
   # the App Store (apple.json app_id); nothing before.
   def apple_banner:
@@ -1085,7 +1081,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     "/apple/" as $path
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
-        {hreflang: hreflang($path), nav: nav("apple"), banner: apple_banner, soon: apple_soon,
+        {hreflang: hreflang($path), nav: nav("apple"), banner: apple_banner,
          gallery: apple_gallery, does: apple_does, facts: apple_facts,
          waitlist: apple_waitlist, links: apple_links,
          # In the App Store: the way there. Until then the waiting list,

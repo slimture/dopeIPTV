@@ -2892,17 +2892,11 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 }
 
 /* -- dopeIPTV for iPhone, iPad and Apple TV (November 2026) -----------------
-   An app of its own, apart from the computer app: the front page's line
-   over the headline (render.jq apple_news), its page /apple/ (page_apple)
-   and its support, /apple/support/ (page_apple_support). "In beta" is the
-   accent's light wash with a dot; the devices and what it does are the
+   An app of its own, apart from the computer app: a section
+   of its own on the front page (render.jq apple_section), its page /apple/
+   (page_apple) and its support, /apple/support/ (page_apple_support). No
+   small label over a headline; the devices and what it does are the
    menu's line icons; its pictures sit in frames of their device's shape. */
-.ap-soon { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px;
-  border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: -.005em; }
-.ap-soon::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
-  animation: ap-beat 2.4s ease-in-out infinite; }
-@keyframes ap-beat { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* The Apple app's own section on the front page (render.jq apple_section),
    right after the home server: the words on one side, its pictures on the
@@ -2943,10 +2937,6 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .ap-intro { max-width: 38em; margin: 14px auto 0; color: var(--muted); font-size: 17px; line-height: 1.6;
   text-wrap: pretty; }
 .ap-hero .cta-row { justify-content: center; margin-top: 26px; }
-/* "In beta - join the test": a link down to the waiting list. */
-a.ap-soon { text-decoration: none; transition: background .2s ease; }
-a.ap-soon:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-a.ap-soon:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* The waiting list's button under the headline: its arrow the size of the
    other buttons' icons, the button as wide as its words (never the row). */
 .ap-hero .cta-row .btn { flex: none; gap: 8px; }
@@ -3256,7 +3246,6 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
   .aps-card { padding: 18px 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ap-soon::before { animation: none; }
-  .ap-shot .ap-frame, .ap-link, .ap-link-arr, a.ap-soon, .ap-view button, .ap-step { transition: none; }
+  .ap-shot .ap-frame, .ap-link, .ap-link-arr, .ap-view button, .ap-step { transition: none; }
   .ap-shot:hover .ap-frame { transform: none; }
 }
