@@ -55,6 +55,23 @@
 {{b:toc}}        </nav>
 
         <div class="help-body">
+          <!-- Your questions: what this browser asked with "I'd like an
+               answer" ticked (nav.js keeps their codes, iptvAsks) and the
+               answers, asked for with the codes' hashes alone (help.js).
+               Shown only in a browser that has asked. -->
+          <section class="help-asks" id="your-questions" hidden aria-labelledby="asksH"
+                   data-asked="{{h:asks_asked}}" data-waiting="{{h:asks_waiting}}" data-answer="{{h:asks_answer}}"
+                   data-replied="{{h:asks_replied}}" data-thanks="{{h:asks_thanks}}" data-known="{{h:asks_known}}"
+                   data-fixed="{{h:asks_fixed}}" data-fixednext="{{h:asks_fixed_next}}"
+                   data-needinfo="{{h:asks_needinfo}}" data-hint="{{h:asks_reply_hint}}" data-ph="{{h:asks_reply_ph}}"
+                   data-send="{{h:asks_reply_send}}" data-sent="{{h:asks_reply_sent}}"
+                   data-sendfailed="{{h:asks_reply_failed}}" data-closed="{{h:asks_reply_closed}}"
+                   data-wait="{{h:fbs_wait}}" data-failed="{{h:asks_failed}}" data-forget="{{h:asks_forget}}">
+            <h2 id="asksH">{{h:asks_h}}</h2>
+            <p class="help-asks-p">{{h:asks_p}}</p>
+            <p class="help-asks-note" id="asksNote" role="status" hidden></p>
+            <ol class="help-asks-list" id="asksList"></ol>
+          </section>
           <div class="help-pick">
             <select id="helpPick" aria-label="{{h:help_pick}}">
               <option value="">{{h:help_pick}}</option>
@@ -78,11 +95,14 @@
           </aside>
 
           <!-- Still stuck: what to do, and feedback from here at once - the
-               footer's own dialog (nav.js, a[data-feedback]), its own words. -->
+               footer's own dialog (nav.js, a[data-feedback]), its own words;
+               Ask a question opens it as a question with its answer asked
+               for (a[data-ask]), which then shows under "Your questions". -->
           <aside class="help-stuck">
             <h2>{{h:help_stuck_h}}</h2>
             <p>{{t:help_stuck_p}}</p>
-            <p class="help-stuck-act"><a class="btn ghost" href="#feedback" data-feedback>{{h:fbs_title}}</a></p>
+            <p class="help-stuck-act"><a class="btn primary" href="#feedback" data-feedback data-ask>{{h:help_q_ask}}</a> <a class="btn ghost" href="#feedback" data-feedback>{{h:fbs_title}}</a></p>
+            <p class="help-stuck-note">{{h:help_q_note}}</p>
           </aside>
         </div>
       </div>

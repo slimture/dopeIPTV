@@ -172,6 +172,16 @@ git), and `sync-releases.sh` renders it into "What people say"
 (`IPTV_REVIEWS` if it is elsewhere). nginx passes `/reviews/send` to the
 service as it passes `/feedback/report`.
 
+Questions from the site are answered on the site, with nothing new kept:
+the footer's feedback dialog has "I'd like an answer" (ticked for a
+question, and by the help page's "Ask a question"), and then the browser
+makes a random code, keeps it in its localStorage (`dopeiptv-asks`:
+`iptvAsks` in `public/nav.js`) and sends only its SHA-256 as the report's
+`reply` - as the app does. The help page's "Your questions"
+(`public/help.js`) asks `/feedback/replies` with the hashes, shows the
+answers in the page's language, and sends a reply to an answer that lets
+them as a follow-up with the same hash as its `thread`.
+
 ## Before a change goes out
 
 `python3 -m pytest donate` checks, among the rest, the stylesheet against

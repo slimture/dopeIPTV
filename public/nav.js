@@ -1601,6 +1601,60 @@ window.iptvCopyButtons(document);
   });
 })();
 
+/* The questions this browser asked with "I'd like an answer" ticked (the
+ * feedback dialog below; the help page's "Your questions", help.js): each a
+ * random code that never leaves the browser - only its SHA-256 goes with the
+ * question, and with the ask for answers (POST /feedback/replies) - with the
+ * time it was asked, its first 80 letters and the replies sent to an answer.
+ * At most 20; none kept 120 days after its last word, when the service
+ * forgets the hash too (donate/feedback.py CODE_DAYS). In localStorage
+ * "dopeiptv-asks"; nothing of it is a cookie or goes anywhere else.
+ */
+var iptvAsks = (function () {
+  "use strict";
+  var KEY = "dopeiptv-asks", MOST = 20, DAYS = 120, LETTERS = 80;
+  function ok() {
+    if (!(window.crypto && crypto.getRandomValues && crypto.subtle && window.TextEncoder)) { return false; }
+    try { localStorage.setItem(KEY + "-t", "1"); localStorage.removeItem(KEY + "-t"); return true; } catch (e) { return false; }
+  }
+  function start(s) { return Array.from(String(s || "")).slice(0, LETTERS).join(""); }
+  function when(x) { return typeof x === "number" && isFinite(x) && x > 0 ? x : 0; }
+  function last(a) { return a.r.reduce(function (m, r) { return Math.max(m, r.t); }, a.t); }
+  function clean(l) {
+    var cut = Date.now() - DAYS * 864e5;
+    return (Array.isArray(l) ? l : []).filter(function (a) {
+      return a && typeof a.code === "string" && /^[0-9a-f]{64}$/.test(a.code) && when(a.t);
+    }).map(function (a) {
+      return { code: a.code, t: a.t, q: start(a.q),
+               r: (Array.isArray(a.r) ? a.r : []).filter(function (r) { return r && when(r.t); })
+                 .map(function (r) { return { t: r.t, q: start(r.q) }; }).slice(-10) };
+    }).filter(function (a) { return last(a) > cut; })
+      .sort(function (x, y) { return y.t - x.t; }).slice(0, MOST);
+  }
+  function list() {
+    try { return clean(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch (e) { return []; }
+  }
+  function put(l) {
+    l = clean(l);
+    try {
+      if (l.length) { localStorage.setItem(KEY, JSON.stringify(l)); } else { localStorage.removeItem(KEY); }
+    } catch (e) { /* not kept: the next visit asks with what is there */ }
+  }
+  function hex(buf) {
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  function code() { var b = new Uint8Array(32); crypto.getRandomValues(b); return hex(b); }
+  function hash(c) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(c)).then(hex); }
+  function add(c, q) { var l = list(); l.unshift({ code: c, t: Date.now(), q: q, r: [] }); put(l); }
+  function replied(c, q) {
+    var l = list();
+    l.forEach(function (a) { if (a.code === c) { a.r.push({ t: Date.now(), q: q }); } });
+    put(l);
+  }
+  function remove(c) { put(list().filter(function (a) { return a.code !== c; })); }
+  return { ok: ok, list: list, code: code, hash: hash, add: add, replied: replied, remove: remove };
+})();
+
 /* Feedback from the footer's link: what it is about, the app or this
  * website, a few words - to the admin page's Feedback part, as the app's
  * Send feedback does (POST /feedback/report, donate/feedback.py), marked as
@@ -1608,6 +1662,9 @@ window.iptvCopyButtons(document);
  * scrubs the words of addresses and e-mail addresses. Not a door for
  * spam: a field only a robot fills in, no sending in the first seconds, a
  * minute between two from one browser - and the service's own limits.
+ * "I'd like an answer" (ticked for a question, and by the help page's "Ask
+ * a question", a[data-ask]) sends the hash of a new random code the browser
+ * keeps (iptvAsks); the answer shows on the help page, in this browser.
  * The words are in #feedback-i18n (render.jq).
  */
 (function () {
@@ -1616,6 +1673,9 @@ window.iptvCopyButtons(document);
   if (!words || !window.fetch || typeof HTMLDialogElement !== "function") { return; }
   var T = words.dataset, dlg = null, el = {}, opened = 0, topic = "", where = "app";
   var TOPICS = ["bug", "idea", "like", "question"];
+  // A question is asked to get an answer: its box ticks with it, until
+  // the person ticks or unticks it themselves.
+  var canAsk = iptvAsks.ok(), askTouched = false;
   function mk(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) { n.className = cls; }
@@ -1657,6 +1717,14 @@ window.iptvCopyButtons(document);
     Object.assign(el.text, { rows: 5, maxLength: 4000, placeholder: T.ph });
     el.text.setAttribute("aria-label", T.ph);
     el.text.addEventListener("input", mark);
+    if (canAsk) {
+      el.askRow = mk("label", "fbs-ask");
+      el.ask = mk("input"); el.ask.type = "checkbox";
+      el.ask.addEventListener("change", function () { askTouched = true; });
+      var askWords = mk("span", "fbs-ask-t");
+      askWords.append(mk("span", "fbs-ask-h", T.answer), mk("small", "", T.answernote));
+      el.askRow.append(el.ask, askWords);
+    }
     // Left empty by people (it is out of sight and out of the tab order);
     // a robot filling in every field gives itself away.
     var trap = mk("label", "fbs-trap"); trap.setAttribute("aria-hidden", "true");
@@ -1665,11 +1733,21 @@ window.iptvCopyButtons(document);
     el.err = mk("p", "dn-error"); el.err.hidden = true; el.err.setAttribute("role", "alert");
     el.send = mk("button", "btn primary fbs-send", T.send); el.send.type = "button";
     el.send.addEventListener("click", send);
-    el.form.append(t1, chipRow(TOPICS, function (k) { topic = k; }, T.topic),
+    el.form.append(t1, chipRow(TOPICS, function (k) {
+                     topic = k;
+                     if (el.ask && !askTouched) { el.ask.checked = k === "question"; }
+                   }, T.topic),
                    t2, chipRow(["app", "site"], function (k) { where = k; }, T.where),
-                   el.text, trap, el.err, el.send, mk("p", "dn-lock", T.privacy));
+                   el.text);
+    if (el.askRow) { el.form.append(el.askRow); }
+    el.form.append(trap, el.err, el.send, mk("p", "dn-lock", T.privacy));
     el.done = mk("div", "dn-step fbs-done"); el.done.hidden = true;
-    el.done.append(mk("p", "fbs-thanks", T.sent));
+    el.thanks = mk("p", "fbs-thanks", T.sent);
+    el.to = mk("p", "fbs-to"); el.to.hidden = true;
+    var toLink = mk("a", "textlink", T.toanswers); toLink.href = "/help/#your-questions";
+    toLink.addEventListener("click", close);
+    el.to.append(toLink);
+    el.done.append(el.thanks, el.to);
     var body = mk("div", "dn-body");
     body.append(el.form, el.done);
     dlg.append(head, body);
@@ -1677,38 +1755,59 @@ window.iptvCopyButtons(document);
     dlg.addEventListener("click", function (e) { if (e.target === dlg) { close(); } });
     document.body.appendChild(dlg);
   }
-  function open() {
+  // *ask*: the help page's "Ask a question" - a question with its answer
+  // asked for.
+  function open(ask) {
     if (!dlg) { build(); }
     el.form.hidden = false; el.done.hidden = true; el.err.hidden = true;
     opened = Date.now();
+    if (ask) { topic = "question"; }
+    if (el.ask) {
+      askTouched = !!ask;
+      el.ask.checked = topic === "question";
+    }
     mark();
     dlg.showModal();
+    if (ask) { el.text.focus(); }
   }
   function close() { if (dlg && dlg.open) { dlg.close(); } }
   function fail(text) { el.err.textContent = text; el.err.hidden = false; el.send.disabled = false; }
   function last() { try { return Number(localStorage.getItem("fbs-last") || 0); } catch (e) { return 0; } }
-  function thanked() {
+  function thanked(asked) {
     el.form.hidden = true; el.done.hidden = false;
+    el.thanks.textContent = asked ? T.sentanswer : T.sent;
+    el.to.hidden = !asked;
     el.text.value = ""; topic = ""; mark();
+    if (asked) { window.dispatchEvent(new Event("dopeiptv-asked")); }
   }
   function send() {
     var text = el.text.value.trim();
     if (!topic || text.length < 3) { return; }
     // A robot: thanked, and nothing sent.
-    if (el.trap.value || Date.now() - opened < 3000) { thanked(); return; }
+    if (el.trap.value || Date.now() - opened < 3000) { thanked(false); return; }
     if (Date.now() - last() < 60000) { fail(T.wait); return; }
     el.send.disabled = true; el.err.hidden = true;
-    fetch("/feedback/report", { method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Dopeiptv-Report": "1" },
-      body: JSON.stringify({ kind: "feedback", from: "site", version: "site", os: "Web", text: text,
-                             topic: topic, area: where === "site" ? "website" : "", hp: el.trap.value }) })
+    // An answer asked for: a new random code, kept here once the report is;
+    // only its hash goes with it.
+    var code = el.ask && el.ask.checked ? iptvAsks.code() : "";
+    (code ? iptvAsks.hash(code) : Promise.resolve(""))
+      .then(function (reply) {
+        var body = { kind: "feedback", from: "site", version: "site", os: "Web", text: text,
+                     topic: topic, area: where === "site" ? "website" : "", hp: el.trap.value };
+        if (reply) { body.reply = reply; }
+        return fetch("/feedback/report", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Dopeiptv-Report": "1" },
+          body: JSON.stringify(body) });
+      })
       .then(function (r) {
-        if (r.ok) {
+        if (!r.ok) { fail(r.status === 429 ? T.wait : T.failed); return; }
+        return r.json().catch(function () { return {}; }).then(function (got) {
           try { localStorage.setItem("fbs-last", String(Date.now())); } catch (e) { /* none kept */ }
-          thanked();
-          return;
-        }
-        fail(r.status === 429 ? T.wait : T.failed);
+          // The same words sent before are not kept again: no answer comes to this code.
+          var asked = !!code && !got.duplicate;
+          if (asked) { iptvAsks.add(code, text); }
+          thanked(asked);
+        });
       })
       .catch(function () { fail(T.failed); });
   }
@@ -1716,9 +1815,9 @@ window.iptvCopyButtons(document);
     var a = e.target.closest ? e.target.closest("a[data-feedback]") : null;
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
     e.preventDefault();
-    open();
+    open(a.hasAttribute("data-ask"));
   });
-  if (window.location.hash === "#feedback") { open(); }
+  if (window.location.hash === "#feedback") { open(false); }
 })();
 
 /* Write a review, from the front page's "What people say": the stars, a few

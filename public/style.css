@@ -1345,13 +1345,46 @@ body.searching .help-sec-more { display: none; }
 .help-stuck p { margin: 0; color: var(--muted); line-height: 1.65; max-width: 74ch; }
 .help-stuck a { color: var(--accent); }
 .help-stuck b { color: var(--text); font-weight: 600; }
-.help-stuck .help-stuck-act { margin-top: 16px; }
+.help-stuck .help-stuck-act { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.help-stuck .help-stuck-act .btn.primary { color: var(--accent-ink); }
+.help-stuck .help-stuck-note { margin-top: 10px; font-size: 14px; }
+/* Your questions (help.js): what this browser asked, and the answers. */
+.help-asks { margin: 0 0 32px; padding: 22px 24px; border-radius: 16px; background: var(--surface); scroll-margin-top: 80px; }
+.help-asks h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: -.02em; }
+.help-asks-p { margin: 0; color: var(--muted); line-height: 1.6; max-width: 74ch; }
+.help-asks-note { margin: 12px 0 0; color: var(--warm-2); }
+.help-asks-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.ask { display: grid; gap: 10px; padding: 16px 18px; border-radius: 12px; background: var(--bg);
+  border: 1px solid var(--line); }
+.ask p { margin: 0; }
+.ask-meta { font-size: 13px; color: var(--faint); }
+.ask-q { font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.ask-a, .ask-r { display: grid; gap: 4px; padding-inline-start: 14px; border-inline-start: 3px solid var(--line-2); }
+.ask-a { border-inline-start-color: var(--accent); }
+.ask-words { font-size: 15px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.ask-wait, .ask-said { color: var(--muted); font-size: 14px; }
+.ask-reply { display: grid; gap: 8px; }
+.ask-hint { font-size: 13px; color: var(--muted); }
+.ask-reply textarea { resize: vertical; font: inherit; line-height: 1.5; }
+.ask-send { justify-self: start; }
+.ask-send:disabled { opacity: .55; cursor: default; transform: none; }
+.ask-forget { justify-self: end; padding: 4px 0; border: 0; background: none; color: var(--faint); font: inherit;
+  font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (hover: hover) { .ask-forget:hover { color: var(--muted); } }
+@media (max-width: 640px) {
+  .help-stuck .help-stuck-act .btn { flex: 1 1 100%; justify-content: center; }
+  .help-asks { padding: 18px 14px; }
+  .help-asks h2, .help-asks-p { padding-inline: 4px; }
+  .ask { padding: 14px; }
+  .ask-a, .ask-r { padding-inline-start: 12px; }
+}
 /* While filtering, sections lose their headings' distance - the list should
    read as results, not as a table of contents with gaps in it. */
 body.searching .help-sec { margin-bottom: 26px; }
 @media (max-width: 860px) {
   .help-sec { scroll-margin-top: 130px; }
   .help-item { scroll-margin-top: 130px; }
+  .help-asks { scroll-margin-top: 130px; }
   .help-sec h2 { font-size: 22px; }
   .help-sec h2 .ic { width: 22px; height: 22px; }
   .help-home { margin: 12px 0 36px; }
@@ -2456,6 +2489,14 @@ footer { background: var(--bg); border-top: 1px solid var(--line); margin-top: 0
 .fbs-send { align-self: stretch; justify-content: center; padding: 14px 18px; font-size: 16px; }
 .fbs-send:disabled { opacity: .55; cursor: default; transform: none; }
 .fbs-thanks { margin: 18px 0; text-align: center; font-weight: 650; font-size: 1.05rem; }
+/* "I'd like an answer": the browser's own box in the site's colour, what
+   it means under its words. */
+.fbs-ask { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.fbs-ask input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--btn); cursor: pointer; }
+.fbs-ask-t { display: grid; gap: 2px; min-width: 0; }
+.fbs-ask-h { font-size: 15px; font-weight: 600; }
+.fbs-ask small { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.fbs-to { margin: -8px 0 18px; text-align: center; }
 /* Write a review (nav.js): the feedback dialog's look, five stars to pick -
    buttons a finger hits, lit up to the one picked or under the pointer -
    and the line that says what may be shown right above Send. */
@@ -3419,6 +3460,7 @@ body.help-js .help-sec { display: none; margin: 0; }
 body.help-js .help-sec.is-shown { display: block; }
 body.hv-topic .help-bar, body.hv-topic .help-list, body.hv-topic .help-morewrap { display: none; }
 body.hv-search .help-apple, body.hv-topic .help-apple { display: none; }
+body.hv-search .help-asks, body.hv-topic .help-asks { display: none; }
 body.help-js .help-sec h2 { font-size: 24px; }
 body.help-js .help-sec-p { margin: 10px 0 8px; }
 @media (max-width: 860px) {

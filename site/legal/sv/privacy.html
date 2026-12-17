@@ -223,7 +223,13 @@
 
 <h3>Feedbackformuläret</h3>
 <p>Länken <em>Feedback</em> längst ned på varje sida fungerar som feedback från appen: du väljer ämne och om det gäller appen eller webbplatsen och skriver din text. E-postadresser och webbadresser i texten tas bort, och feedbacken sparas utan IP-adress och utan uppgifter om webbläsare.</p>
-<p>Eftersom vi inte vet vem som skickade den kan vi inte svara – vill du ha svar, mejla oss. Din webbläsare kommer ihåg när du senast skickade feedback, så att det går en minut mellan två.</p>
+<p>Vi vet inte vem som skickade den. Vill du ha svar utan att berätta vem du är, kryssa i <em>Jag vill ha svar</em> (en fråga kryssar i den åt dig):</p>
+<ul>
+<li><strong>En kod som stannar i din webbläsare:</strong> din webbläsare gör en slumpmässig kod och sparar den i sin lokala lagring (<code>dopeiptv-asks</code>, avsnitt 4), med när du frågade och de första 80 tecknen av din fråga och dina svar. Bara en hash av koden (SHA-256) skickas med feedbacken; själva koden lämnar aldrig din webbläsare.</li>
+<li><strong>Dina frågor på hjälpsidan:</strong> när din webbläsare har sådana koder frågar hjälpsidan efter svar med bara deras hashar och visar dina frågor med våra svar där. Ett svar du skriver på ett svar som ber om det skickas på samma sätt – dina ord och hashen, inget annat.</li>
+<li><strong>Att glömma den:</strong> <em>Ta bort från den här webbläsaren</em> under en fråga, eller att rensa den här webbplatsens data i din webbläsare, glömmer koden, och då kan ingen se svaren på den. Din webbläsare glömmer en kod av sig själv efter 120 dagar, och vår server glömmer hashen 120 dagar efter det sista ordet i samtalet; själva feedbacken sparas som avsnitt 9 säger.</li>
+</ul>
+<p>Eller mejla oss. Din webbläsare kommer ihåg när du senast skickade feedback, så att det går en minut mellan två.</p>
 
 <h3 id="omdomen">Omdömen</h3>
 <p>Med <em>Skriv ett omdöme</em> på vår startsida, eller i appen, kan du ge dopeIPTV en till fem stjärnor och, om du vill, några ord och ett namn. Det skickas bara när du trycker på <em>Skicka</em>, och raden precis ovanför knappen säger vad som kan visas.</p>
@@ -260,7 +266,8 @@
 <ul>
 <li><code>dn-currency</code> – valutan du valde i dricksrutan;</li>
 <li><code>dn-wallet</code> – om din enhet erbjöd Apple Pay eller Google Pay, så att rätt knapp visas direkt;</li>
-<li><code>fbs-last</code> – när du senast skickade feedback.</li>
+<li><code>fbs-last</code> – när du senast skickade feedback;</li>
+<li><code>dopeiptv-asks</code> – bara när du bad om svar på feedback: de slumpmässiga koderna för dina frågor, när du frågade och de första 80 tecknen av dina frågor och svar (avsnitt 3, feedbackformuläret), högst 20, var och en i 120 dagar.</li>
 </ul>
 <p>Du kan rensa dem i webbläsarens inställningar.</p></li>
 <li><strong>Bara för administratörer:</strong> webbplatsens administratörer har en inloggningskaka, en markering att deras webbläsare har loggat in förut (så att den som gissar deras lösenord någon annanstans inte kan låsa ute dem) och en markering som håller deras egna besök utanför statistiken. De sätts aldrig för andra besökare.</li>

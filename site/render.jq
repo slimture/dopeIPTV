@@ -256,7 +256,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + ([[["title", "fbs_title"], ["intro", "fbs_intro"], ["topic", "fbs_topic"], ["bug", "fbs_t_bug"],
          ["idea", "fbs_t_idea"], ["like", "fbs_t_like"], ["question", "fbs_t_question"], ["where", "fbs_where"],
          ["app", "fbs_app"], ["site", "fbs_site"], ["ph", "fbs_ph"], ["send", "fbs_send"], ["sent", "fbs_sent"],
-         ["failed", "fbs_failed"], ["wait", "fbs_wait"], ["privacy", "fbs_privacy"], ["close", "tip_close"]][]
+         ["failed", "fbs_failed"], ["wait", "fbs_wait"], ["privacy", "fbs_privacy"], ["close", "tip_close"],
+         ["answer", "fbs_answer"], ["answernote", "fbs_answer_note"], ["sentanswer", "fbs_sent_answer"],
+         ["toanswers", "fbs_to_answers"]][]
         | . as [$k, $key] | " data-\($k)=\"\(t($key) | h)\""] | add)
     + "></div>\n";
   # The Apple app's devices as the menu's icons are drawn: 24 units, a 1.8

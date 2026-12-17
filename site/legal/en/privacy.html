@@ -223,7 +223,13 @@
 
 <h3>The feedback form</h3>
 <p>The <em>Feedback</em> link at the foot of every page works like feedback from the app: you choose a topic and whether it is about the app or the website, and write your text. E-mail addresses and web addresses in the text are removed, and the feedback is stored without an IP address or browser details.</p>
-<p>Because we do not know who sent it, we cannot answer – if you want an answer, e-mail us. Your browser remembers when you last sent feedback, so that there is a minute between two.</p>
+<p>We do not know who sent it. If you want an answer without telling us who you are, tick <em>I’d like an answer</em> (a question ticks it for you):</p>
+<ul>
+<li><strong>A code that stays in your browser:</strong> your browser makes a random code and keeps it in its local storage (<code>dopeiptv-asks</code>, section 4), with when you asked and the first 80 characters of your question and of your replies. Only a hash of the code (SHA-256) is sent with the feedback; the code itself never leaves your browser.</li>
+<li><strong>Your questions on the help page:</strong> when your browser has such codes, the help page asks for answers with their hashes alone and shows your questions with our answers there. A reply you write to an answer that asks for one is sent the same way – your words and the hash, nothing else.</li>
+<li><strong>Forgetting it:</strong> <em>Remove from this browser</em> under a question, or clearing this site’s data in your browser, forgets the code, and nobody can then see the answers to it. Your browser forgets a code by itself after 120 days, and our server forgets the hash 120 days after the last word in the conversation; the feedback itself is kept as section 9 says.</li>
+</ul>
+<p>Or e-mail us. Your browser remembers when you last sent feedback, so that there is a minute between two.</p>
 
 <h3 id="reviews">Reviews</h3>
 <p>With <em>Write a review</em> on our front page, or in the app, you can give dopeIPTV one to five stars and, if you like, a few words and a name. It is sent only when you press <em>Send</em>, and the line right above that button says what may be shown.</p>
@@ -260,7 +266,8 @@
 <ul>
 <li><code>dn-currency</code> – the currency you chose in the tip dialog;</li>
 <li><code>dn-wallet</code> – whether your device offered Apple Pay or Google Pay, so that the right button shows at once;</li>
-<li><code>fbs-last</code> – when you last sent feedback.</li>
+<li><code>fbs-last</code> – when you last sent feedback;</li>
+<li><code>dopeiptv-asks</code> – only when you asked for an answer to feedback: the random codes for your questions, when you asked, and the first 80 characters of your questions and replies (section 3, the feedback form), at most 20, each for 120 days.</li>
 </ul>
 <p>You can clear them in your browser's settings.</p></li>
 <li><strong>Administrators only:</strong> the website's administrators have a sign-in cookie, a mark that their browser has signed in before (so that someone guessing their password elsewhere cannot lock them out) and a mark that keeps their own visits out of the statistics. These are never set for other visitors.</li>
