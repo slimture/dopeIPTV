@@ -100,6 +100,17 @@
 
   function phonePage() {
     document.documentElement.classList.add("is-phone");
+    // An iPhone or iPad: dopeIPTV's own app for it comes first, before the
+    // computer app it cannot run. Moved in the page itself, so a screen
+    // reader and the keyboard meet it first too; Android and search
+    // engines keep the page's own order.
+    var apple = document.getElementById("apple");
+    var hero = document.querySelector("main > .hero");
+    if ((/iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua)) && apple && hero &&
+        apple.parentNode === hero.parentNode) {
+      hero.parentNode.insertBefore(apple, hero);
+      document.documentElement.classList.add("is-ios");
+    }
     var share = document.getElementById("dlShare");
     var show = document.getElementById("dlShow");
     var sec = document.getElementById("download");
