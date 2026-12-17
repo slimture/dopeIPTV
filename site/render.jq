@@ -804,10 +804,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | expand(common + {version: ($version | h), canonical: (url("/"; $lang) | h)};
         ({hreflang: hreflang("/"), jsonld: jsonld($version), nav: nav("home"),
          views: views, srv_stage: srv_stage, music_pic: music_pic, tiles: tiles,
-         # On an iPhone or iPad (app.js, .is-ios) the button at the top is
-         # the Apple app's: the computer app cannot be installed there.
-         hero_apple: ("          <a class=\"btn primary hero-apple\" href=\"/apple/\">\(apple_svg("devices"; "btn-ico"))"
-           + "\(if $APPLE_STORE == "" then t("apple_news_go") else "App Store" end | h)</a>\n"),
          release_tag: ((if ($reldate | truthy) then " · " + ($reldate | h) else " · " + (t("dl_latest") | h) end)
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),

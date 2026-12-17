@@ -1938,13 +1938,8 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    section, and Download is in the menu. An app-store button comes back
    here once there is a phone app. */
 .is-phone .hero .cta-row { display: none; }
-/* ...but an iPhone or iPad has the Apple app's: there is one there now. */
-.hero-apple { display: none; }
-.is-ios .hero .cta-row { display: flex; }
-.is-ios .hero .cta-row > :not(.hero-apple) { display: none; }
-.is-ios .hero .hero-apple { display: inline-flex; }
-.hero-apple .btn-ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
-  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* An iPhone or iPad too: the Apple app has its own section further down,
+   with its one button - not a second one here. */
 /* The downloads go last on a phone: nothing there installs on it. What to
    do here - read, see, support - comes first. That swaps the last two bands
    (a computer has downloads, then support), so their colours swap with them

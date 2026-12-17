@@ -100,11 +100,6 @@
 
   function phonePage() {
     document.documentElement.classList.add("is-phone");
-    // An iPhone or iPad: dopeIPTV has an app of its own there, and the
-    // button at the top is its (style.css .is-ios).
-    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
-      document.documentElement.classList.add("is-ios");
-    }
     var share = document.getElementById("dlShare");
     var show = document.getElementById("dlShow");
     var sec = document.getElementById("download");

@@ -108,7 +108,8 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         assert "hero-news" not in front and "hn-tag" not in front
         assert front.index('id="download"') > front.index('id="music"') > front.index('id="apple"') > front.index('id="server"')
         hero = front[front.index('<section class="hero">'):front.index('id="server"')]
-        assert "/apple/" not in hero.replace('class="btn primary hero-apple" href="/apple/"', "")
+        # and its one button is there: none in the hero, on an iPhone either
+        assert "/apple/" not in hero and "hero-apple" not in front
         assert f'<h2 id="apsec-h">{en["apple_h"]}</h2>' in sec
         assert f'<a class="btn primary" href="/apple/">{en["apple_news_go"]}</a>' in sec
         assert "Coming soon" not in sec and "In beta" not in sec
