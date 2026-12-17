@@ -36,6 +36,10 @@ def test_an_ipv6_address_counts_by_its_64_and_an_ipv4_one_as_itself():
     assert asker.network("192.0.2.7") == asker.network("192.0.2.200") == "192.0.2.0/24"
     assert asker.network("192.0.3.7") != asker.network("192.0.2.7")
     assert asker.network(V6 + ":9") == "2001:db8:1:2::/64"
+    assert asker.network(V6 + ":9", v6=48) == "2001:db8:1::/48" and asker.network("192.0.2.7", v6=48) == "192.0.2.0/24"
+    # as one() gives it: the /64 widened alike, kept as it is at /64
+    assert asker.network(asker.one(V6 + ":9"), v6=48) == "2001:db8:1::/48"
+    assert asker.network(asker.one(V6 + ":9")) == asker.one(V6 + ":9") and asker.network("local", v6=48) == "local"
 
 
 def _donate():

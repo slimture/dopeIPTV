@@ -25,7 +25,10 @@ makes SHA-256("r1:" + the first 40 hex digits of SHA-256(stars "\\n" words
 quarter of a million tries, a moment for the app (core/review.py work) and
 the front page (public/nav.js reviewWork). One without it, or one taken
 before (the digests of those taken since the service started, in memory,
-at most SPENT_MOST), is refused (400 "work") before anything is counted.
+at most SPENT_MOST), is refused (400 "work") before anything is counted;
+the check and the taking are one step (work_claim), so the same work sent
+many times at once is taken once, and it is spent whatever comes of the
+review after it.
 The app and the page change with this rule, together.
 
 Not a way to fill the disk: a network's reviews past NET_DAY_MOST a day,
@@ -68,6 +71,10 @@ MAX_FILE = 8 << 20
 #: How many shown reviews the site's file holds.
 SHOWN_MOST = 60
 STATES = ("waiting", "shown", "hidden")
+#: What the rating counts: the reviews an admin has read - shown or hidden,
+#: so hiding one never makes it look better, and one nobody has read (a
+#: robot's among them) never moves it.
+JUDGED = ("shown", "hidden")
 #: The work a review carries: its hash begins with this many zero bits
 #: (the app's core/review.py WORK_BITS and public/nav.js say the same).
 WORK_BITS = 18
@@ -108,18 +115,17 @@ def work_digest(body: dict) -> str | None:
     return digest.hex()
 
 
-def work_fresh(digest: str) -> bool:
-    """Whether a review with this work was never taken (since the start)."""
+def work_claim(digest: str) -> bool:
+    """A review's work taken: True the first time since the start, False
+    ever after - checked and taken in one step, whatever then comes of the
+    review."""
     with _LOCK:
-        return digest not in _SPENT
-
-
-def work_spent(digest: str) -> None:
-    """A review with this work taken: never again."""
-    with _LOCK:
+        if digest in _SPENT:
+            return False
         _SPENT[digest] = None
         while len(_SPENT) > SPENT_MOST:
             del _SPENT[next(iter(_SPENT))]
+        return True
 
 
 def _paths(stats_dir: str) -> tuple[str, str]:
@@ -189,11 +195,13 @@ def _stars(row: dict) -> int:
 
 
 def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
-           public_path: str = "") -> tuple[int, dict]:
+           public_path: str = "", kept: list | None = None) -> tuple[int, dict]:
     """One review; (status, answer). *build*: what the request's
     X-dopeIPTV-Build header said (official.kind). *today*: how many reviews
     its sender's network has sent today, this one counted (donate.py).
-    *public_path*: the site's file, written again once it is kept."""
+    *public_path*: the site's file, written again once it is kept. *kept*
+    gets the new review's id when one was written (not for words kept once
+    already today), so the caller reads no file to know."""
     stars = body.get("stars")
     if body.get("consent") is not True or type(stars) is not int or not 1 <= stars <= 5:
         return 400, {"error": "bad"}
@@ -228,7 +236,14 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         _publish(stats_dir, public_path)
+    if kept is not None:
+        kept.append(row["id"])
     return 200, {"ok": True}
+
+
+def judged(rows: list[dict], state: dict) -> list[dict]:
+    """The rows an admin has read (JUDGED): what the rating counts."""
+    return [r for r in rows if state.get(r["id"]) in JUDGED]
 
 
 def rating(rows: list[dict]) -> dict:
@@ -245,7 +260,8 @@ def rating(rows: list[dict]) -> dict:
 
 def view(stats_dir: str) -> dict:
     """What the admin's Reviews tab shows: every review, the newest first,
-    with its state, how many are in each, and the rating over them all."""
+    with its state, how many are in each, and the rating as the site has it
+    (over the ones read, shown or hidden: judged)."""
     rows = [r for r in _rows(stats_dir) if _stars(r)]
     state = _state(stats_dir)
     counts = dict.fromkeys(STATES, 0)
@@ -257,7 +273,7 @@ def view(stats_dir: str) -> dict:
                     "name": str(r.get("name") or ""), "lang": str(r.get("lang") or "en"),
                     "from": str(r.get("from") or "app"), "version": str(r.get("version") or "?"),
                     "os": str(r.get("os") or ""), "build": str(r.get("build") or "unknown"), "state": st})
-    return {"reviews": out, "counts": counts, "rating": rating(rows)}
+    return {"reviews": out, "counts": counts, "rating": rating(judged(rows, state))}
 
 
 def waiting(stats_dir: str) -> int:
@@ -336,11 +352,12 @@ def _month(t: int) -> str:
 def public(stats_dir: str) -> dict:
     """What the front page may show: the shown reviews' stars, words, name,
     language and month, the newest first, at most SHOWN_MOST - and the
-    average and count over every review kept."""
+    average and count over every review an admin has read and kept, shown
+    or hidden (judged): never one still waiting."""
     rows = [r for r in _rows(stats_dir) if _stars(r)]
     state = _state(stats_dir)
     shown = [r for r in sorted(rows, key=lambda r: -_t(r)) if state.get(r["id"]) == "shown"]
-    rate = rating(rows)
+    rate = rating(judged(rows, state))
     return {"reviews": [{"stars": _stars(r), "text": str(r.get("text") or ""), "name": str(r.get("name") or ""),
                          "lang": r.get("lang") if r.get("lang") in LANGS else "en", "month": _month(_t(r))}
                         for r in shown[:SHOWN_MOST]],

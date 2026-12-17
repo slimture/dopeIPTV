@@ -1994,19 +1994,20 @@ class Handler(BaseHTTPRequestHandler):
         import official
         import reviews
         # A robot pays for every review it would send (reviews.work_digest),
-        # and one taken is never taken again - before anything is counted.
+        # and one taken is never taken again - checked and taken in one step
+        # before anything is counted, spent whatever comes of the review.
         work = reviews.work_digest(data)
-        if work is None or not reviews.work_fresh(work):
+        if work is None or not reviews.work_claim(work):
             return self._send(400, {"error": "work"})
+        import asker
         before = data.get("consent") is True and type(data.get("stars")) is int and 1 <= data["stars"] <= 5
-        today = _count("rv-net:" + self._network(), reviews.NET_DAY_MOST) if before else 1
+        # An IPv6 sender's network as a /48: one place may hold many /64s.
+        today = _count("rv-net:" + asker.network(self._asker(), v6=48), reviews.NET_DAY_MOST) if before else 1
         rv_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
-        waited = reviews.waiting(rv_dir)
+        kept: list = []
         status, body = reviews.accept(rv_dir, data, official.kind(self.headers.get(official.HEADER)), today,
-                                      _reviews_json())
-        if status == 200:
-            reviews.work_spent(work)
-        if status == 200 and reviews.waiting(rv_dir) > waited and push_ready():
+                                      _reviews_json(), kept)
+        if kept and push_ready():
             review_notice(data["stars"], "site" if data.get("from") == "site" else "app")
         return self._send(status, body)
 

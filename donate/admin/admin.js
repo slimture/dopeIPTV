@@ -1466,7 +1466,8 @@
         line("Rating", stars(g.avg || 0), document.createTextNode(" "), mk("b", "", (g.avg || 0).toFixed(1)),
              mk("span", "muted", " · " + num.format(g.n)));
       } else {
-        line("Rating", mk("span", "muted", "no reviews yet"));
+        const w = (rv.counts || {}).waiting || 0;
+        line("Rating", mk("span", "muted", w ? "none read yet" : "no reviews yet"));
       }
     }
     card.append(rows);

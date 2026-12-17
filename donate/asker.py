@@ -42,11 +42,19 @@ def one(addr: str) -> str:
     return str(ip)
 
 
-def network(addr: str) -> str:
+def network(addr: str, v6: int = 64) -> str:
     """*addr* as a daily budget counts its asker: IPv4 by its /24, IPv6 by
-    its /64."""
+    its /64 - or by the wider network *v6* names, where one place may hold
+    many /64s (a review: a /48). An IPv6 network as one() gives it is
+    widened to *v6* the same way."""
     ip = _ip(addr)
     if ip is None:
+        try:
+            net = ipaddress.ip_network(addr, strict=False)
+        except ValueError:
+            return addr
+        if isinstance(net, ipaddress.IPv6Network) and net.prefixlen > v6:
+            return str(net.supernet(new_prefix=v6))
         return addr
-    bits = 64 if isinstance(ip, ipaddress.IPv6Address) else 24
+    bits = v6 if isinstance(ip, ipaddress.IPv6Address) else 24
     return str(ipaddress.ip_network(f"{ip}/{bits}", strict=False))

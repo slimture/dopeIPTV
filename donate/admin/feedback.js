@@ -38,7 +38,8 @@
  * Reviews (AdminReviews): what people rate the app, from the app and the
  * website, waiting until shown on the site or hidden - nothing shows on
  * dopeiptv.org before it is approved here; deleted for good when it is
- * spam, asked first. The rating counts every review, shown or not.
+ * spam, asked first. The rating counts every review read, shown or hidden -
+ * never one still waiting, as the site's.
  *
  * /admin/feedback, /admin/feedback-item, /admin/feedback-copy,
  * /admin/feedback-mark, /admin/feedback-reply, /admin/feedback-archive,
@@ -1279,8 +1280,8 @@
   };
 
   // -- Reviews -------------------------------------------------------------------
-  // Waiting until approved, on the site, or hidden; the rating over all of
-  // them. A service without the reviews (404) is said quietly, on the page
+  // Waiting until approved, on the site, or hidden; the rating over the
+  // ones read, shown or hidden - as the site's. A service without the reviews (404) is said quietly, on the page
   // and on Home, and not asked again until the page is loaded anew.
   const RV_STATES = [["waiting", "Waiting"], ["shown", "On the site"], ["hidden", "Hidden"]];
   let rvRes = null, rvAsk = null, rvAt = 0, rvOff = false, rvState = "waiting", rvInSummary = false;
@@ -1387,8 +1388,13 @@
   function rvRating() {
     const g = rvRes.rating || {}, box = $("rv-rating");
     const head = mk("div", "card-head");
-    head.append(mk("h2", "", "Rating"), mk("span", "sub", "all reviews, also not shown"));
-    if (!g.n) { box.replaceChildren(head, mk("p", "quiet-note", "No reviews yet.")); return; }
+    head.append(mk("h2", "", "Rating"), mk("span", "sub", "the ones you have read, shown or hidden - as on the site"));
+    if (!g.n) {
+      const w = (rvRes.counts || {}).waiting || 0;
+      box.replaceChildren(head, mk("p", "quiet-note", w ? "None read yet - " + plural(w, "review waits", "reviews wait") +
+                                   " for you." : "No reviews yet."));
+      return;
+    }
     const sum = mk("div", "summary-rating");
     const left = mk("div");
     left.append(mk("div", "big-n", (g.avg || 0).toFixed(1)), rvStars(g.avg || 0),

@@ -166,7 +166,8 @@ the system; no address, no IP. They are kept beside the statistics
 (`<STATS_DIR>/reviews.jsonl`, an admin's word on each in
 `reviews-state.json`) and read, shown, hidden or deleted on the admin
 page. What the front page may show - the shown ones, and the average over
-every review kept - the service writes to the site's own `reviews.json`
+every review an admin has read, shown or hidden (never one still waiting,
+so no robot moves it) - the service writes to the site's own `reviews.json`
 (`REVIEWS_JSON` in its config, `<site>/reviews.json` by default; never in
 git), and `sync-releases.sh` renders it into "What people say"
 (`IPTV_REVIEWS` if it is elsewhere). nginx passes `/reviews/send` to the
@@ -177,9 +178,11 @@ send: `work`, a number whose SHA-256 with the review's stars, words and
 name (`reviews.work_digest`) begins with `WORK_BITS` (18) zero bits -
 about a quarter of a million tries, under a second for the app
 (`core/review.py`) and the page (`reviewWork` in `public/nav.js`). The
-service checks it before anything is counted and refuses a missing,
-wrong or already used one (400 `work`); the used ones are kept in
-memory alone, at most `SPENT_MOST`. Deploy the service and `nav.js`
+service checks and takes it in one step (`reviews.work_claim`) before
+anything is counted and refuses a missing, wrong or already used one
+(400 `work`) - spent whatever comes of the review; the used ones are kept
+in memory alone, at most `SPENT_MOST`. A network's three a day count an
+IPv6 sender by its /48. Deploy the service and `nav.js`
 together: an older page sends no work.
 
 On the server the service runs as a user of its own that may not write

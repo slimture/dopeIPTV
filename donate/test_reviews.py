@@ -2,8 +2,8 @@
 donate.py, the front page's "What people say" in render.jq, its dialog in
 nav.js, sync-releases.sh reading the site's reviews.json): what a review
 keeps - and never keeps -, the limits, an admin's word on each, the file
-the front page is made from (the shown ones alone, the average over them
-all), and the section itself in every language.
+the front page is made from (the shown ones alone, the average over the
+ones an admin has read), and the section itself in every language.
 
 Everything in a temporary directory; the service on 127.0.0.1 for the HTTP
 part."""
@@ -177,7 +177,8 @@ def test_the_admins_view_marks_and_delete(tmp_path):
     assert [r["id"] for r in v["reviews"]] == ids[::-1]
     assert set(v["reviews"][0]) == KEYS | {"state"} and v["reviews"][0]["state"] == "waiting"
     assert v["counts"] == {"waiting": 5, "shown": 0, "hidden": 0}
-    assert v["rating"] == {"avg": 3.4, "n": 5, "by_star": {"1": 1, "2": 1, "3": 0, "4": 1, "5": 2}}
+    # Nothing waiting counts: a review nobody has read - a robot's - moves no rating.
+    assert v["rating"] == {"avg": None, "n": 0, "by_star": {str(s): 0 for s in range(1, 6)}}
     assert reviews.waiting(d) == 5
     before = reviews.revision(d)
     assert reviews.mark(d, ids[0], "shown", pub) and reviews.mark(d, ids[2], "hidden", pub)
@@ -188,7 +189,12 @@ def test_the_admins_view_marks_and_delete(tmp_path):
     assert reviews.mark(d, ids[0], "shown", pub)
     for rid, state in ((ids[0], "gone"), ("f" * 16, "shown"), ("../x", "shown"), (None, "shown")):
         assert not reviews.mark(d, rid, state, pub)
-    # Hiding never makes the average look better; deleting takes one out.
+    # Read, each counts, shown or hidden: hiding never makes the average
+    # look better; deleting takes one out.
+    for rid in (ids[1], ids[3], ids[4]):
+        assert reviews.mark(d, rid, "shown", pub)
+    assert reviews.view(d)["rating"] == {"avg": 3.4, "n": 5, "by_star": {"1": 1, "2": 1, "3": 0, "4": 1, "5": 2}}
+    assert reviews.mark(d, ids[3], "hidden", pub)
     assert reviews.view(d)["rating"]["avg"] == 3.4
     assert reviews.delete(d, ids[2], pub)
     assert not reviews.delete(d, ids[2], pub) and not reviews.delete(d, "../x", pub)
@@ -202,11 +208,11 @@ def test_the_admins_view_marks_and_delete(tmp_path):
                                                            "by_star": {str(s): 0 for s in range(1, 6)}}}
 
 
-def test_the_sites_file_holds_the_shown_alone_and_the_average_over_all(tmp_path):
+def test_the_sites_file_holds_the_shown_alone_and_the_average_over_the_read(tmp_path):
     d, pub = str(tmp_path / "stats"), str(tmp_path / "site" / "reviews.json")
     os.makedirs(os.path.dirname(pub))
     reviews.accept(d, _review(stars=5, text="Shown one", name="Anna", lang="sv"), "official", 1, pub)
-    assert _load(pub) == {"reviews": [], "avg": 5.0, "n": 1}
+    assert _load(pub) == {"reviews": [], "avg": None, "n": 0}          # waiting: not counted yet
     reviews.accept(d, _review(stars=1, text="Hidden one", name="Bo"), "official", 1, pub)
     reviews.accept(d, _review(stars=4, text="Waiting one"), "official", 1, pub)
     a, b, _c = (r["id"] for r in _kept(d))
@@ -215,11 +221,11 @@ def test_the_sites_file_holds_the_shown_alone_and_the_average_over_all(tmp_path)
     got = _load(pub)
     month = time.strftime("%Y-%m", time.gmtime())
     assert got == {"reviews": [{"stars": 5, "text": "Shown one", "name": "Anna", "lang": "sv", "month": month}],
-                   "avg": 3.3, "n": 3}
+                   "avg": 3.0, "n": 2}                                   # the waiting one left out
     assert oct(os.stat(pub).st_mode & 0o777) == "0o644"
     assert sorted(os.listdir(os.path.dirname(pub))) == ["reviews.json"]
     reviews.delete(d, b, pub)
-    assert _load(pub)["n"] == 2
+    assert _load(pub)["n"] == 1
     # Never the day, the version, the system or the build.
     for word in ("2.0.2", "Linux", "official", '"t"', '"id"'):
         assert word not in _read(pub)
@@ -234,7 +240,7 @@ def test_the_sites_file_holds_the_shown_alone_and_the_average_over_all(tmp_path)
     reviews.publish(d, pub)
     got = _load(pub)
     assert len(got["reviews"]) == reviews.SHOWN_MOST and got["reviews"][0]["text"] == "n69"
-    assert got["n"] == 72
+    assert got["n"] == 70
     # A file that cannot be written leaves the old one; the review is kept.
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -343,6 +349,44 @@ def test_a_review_without_its_work_or_with_it_spent_is_refused(service):
     assert _call(srv, "POST", "/reviews/send", "official", odd, ip="192.0.2.44") == (200, {"ok": True})
 
 
+def test_one_work_is_taken_once_whatever_comes_of_the_review(service):
+    srv, stats, _pub, _donate = service
+    # Checked and taken in one step: sent many times at once, taken once.
+    digest, got = "ab" * 32, []
+    gate = threading.Barrier(16)
+
+    def claim() -> None:
+        gate.wait()
+        got.append(reviews.work_claim(digest))
+
+    threads = [threading.Thread(target=claim) for _ in range(16)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert got.count(True) == 1 and len(got) == 16
+    # A review refused after its work was taken spends it all the same: the
+    # same work again (it does not cover consent) is refused before anything.
+    body = _with_work(_review(text="Refused, then sent again", consent=False))
+    assert _call(srv, "POST", "/reviews/send", "official", body, ip="192.0.2.80") == (400, {"error": "bad"})
+    assert _call(srv, "POST", "/reviews/send", "official", dict(body, consent=True), ip="192.0.2.81") \
+        == (400, {"error": "work"})
+    assert not os.path.exists(os.path.join(stats, "reviews.jsonl"))
+
+
+def test_an_ipv6_senders_reviews_are_counted_by_its_48(service):
+    # One place may hold many /64s: a review's network budget counts a /48.
+    srv, stats, _pub, _donate = service
+    for i in range(reviews.NET_DAY_MOST):
+        assert _call(srv, "POST", "/reviews/send", "official", _review(text=f"Six four {i}"),
+                     ip=f"2001:db8:5:{i + 1}::9") == (200, {"ok": True})
+    assert _call(srv, "POST", "/reviews/send", "official", _review(text="One more"), ip="2001:db8:5:ff::9") \
+        == (429, {"error": "busy"})
+    assert _call(srv, "POST", "/reviews/send", "official", _review(text="Another place"), ip="2001:db8:6:1::9") \
+        == (200, {"ok": True})
+    assert len(_kept(stats)) == reviews.NET_DAY_MOST + 1
+
+
 def test_the_page_finds_the_work_the_service_takes():
     # public/nav.js reviewWork, run as it is, against reviews.work_digest:
     # one rule on both sides (the app's core/review.py work is held to it
@@ -381,7 +425,7 @@ def test_a_review_from_the_app_and_one_from_the_site(service):
     app, web = _kept(stats)
     assert (app["from"], app["build"], web["from"], web["build"], web["os"]) == \
         ("app", "official", "site", "unknown", "Web")
-    assert _load(pub) == {"reviews": [], "avg": 5.0, "n": 2}
+    assert _load(pub) == {"reviews": [], "avg": None, "n": 0}          # both still waiting
     for kept in (_read(os.path.join(stats, "reviews.jsonl")), _read(pub)):
         assert IP not in kept and FAR not in kept and "198.51.100" not in kept
 
@@ -438,7 +482,7 @@ def test_the_admins_routes_are_the_signed_in_admins_from_the_page_only(service):
     assert [r["text"] for r in got["reviews"]] == ["Second", "First"] or \
         [r["text"] for r in got["reviews"]] == ["First", "Second"]
     assert got["counts"] == {"waiting": 2, "shown": 0, "hidden": 0}
-    assert got["rating"] == {"avg": 3.0, "n": 2, "by_star": {"1": 0, "2": 1, "3": 0, "4": 1, "5": 0}}
+    assert got["rating"] == {"avg": None, "n": 0, "by_star": {str(s): 0 for s in range(1, 6)}}                    # both still waiting
     rid = next(r["id"] for r in got["reviews"] if r["text"] == "First")
     for path, body in (("/admin/review-mark", {"id": rid, "state": "shown"}),
                        ("/admin/review-delete", {"id": rid})):
@@ -446,12 +490,13 @@ def test_the_admins_routes_are_the_signed_in_admins_from_the_page_only(service):
         assert _admin(srv, "POST", path, body, origin=False)[0] == 403
     assert _admin(srv, "POST", "/admin/review-mark", {"id": rid, "state": "shown"}) == (200, {"ok": True})
     assert [r["text"] for r in _load(pub)["reviews"]] == ["First"]
+    assert (_load(pub)["avg"], _load(pub)["n"]) == (4.0, 1)              # "Second" still waiting
     assert _admin(srv, "POST", "/admin/review-mark", {"id": rid, "state": "nope"}) == (400, {"ok": False})
     assert _admin(srv, "POST", "/admin/review-mark", {"id": "../x", "state": "shown"}) == (400, {"ok": False})
     assert _admin(srv, "GET", "/admin/reviews")[1]["counts"] == {"waiting": 1, "shown": 1, "hidden": 0}
     assert _admin(srv, "POST", "/admin/review-delete", {"id": rid}) == (200, {"ok": True})
     assert _admin(srv, "POST", "/admin/review-delete", {"id": rid}) == (400, {"ok": False})
-    assert _load(pub) == {"reviews": [], "avg": 2.0, "n": 1}
+    assert _load(pub) == {"reviews": [], "avg": None, "n": 0}
 
 
 def test_the_feedback_summary_counts_the_reviews_waiting(service):
@@ -470,6 +515,7 @@ def test_the_feedback_summary_counts_the_reviews_waiting(service):
 def test_the_service_writes_the_sites_file_at_its_start(tmp_path, monkeypatch):
     d, pub = str(tmp_path / "stats"), str(tmp_path / "reviews.json")
     reviews.accept(d, _review(), "official", 1, "")
+    reviews.mark(d, _kept(d)[0]["id"], "shown")
     assert not os.path.exists(pub)
     reviews.publish(d, pub)
     assert _load(pub)["n"] == 1
