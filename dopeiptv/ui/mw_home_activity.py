@@ -78,6 +78,9 @@ def _menu_text(text: str) -> str:
 
 class _HomeActivityMixin(_HomeControlsMixin):
     _hs_card: Any = None
+    #: (source, stream, name) of the broadcast whose logo the card was last
+    #: asked for - asked once a broadcast, not every refresh.
+    _hs_card_logo_key: tuple | None = None
     _hs_activity_timer: QTimer | None = None
     _hs_activity_rows: tuple = ()
     _hs_activity_index = 0
@@ -556,6 +559,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_activity_online = self._hs_window_idle = False
             self._hs_activity_index = 0
             self._hs_card.clear()
+            self._hs_card_logo_key = None
             self._hs_activity_timer.start()
             self._hs_activity_later()
         else:
@@ -653,6 +657,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_activity_index = rows.index(selected) if selected in rows else 0
         if not rows and (not self._hs_activity_online or (self.player and self.player.current_url)):
             card.clear()
+            self._hs_card_logo_key = None
             if self._hs_hidden_player:
                 self._hs_hidden_player = False
                 if (self.player is not None and self.player.isHidden()
@@ -686,6 +691,35 @@ class _HomeActivityMixin(_HomeControlsMixin):
                                         and (ch.follow == "host" or (ch.media and ch.joinable))),
                           can_move=can_join and ch.follow == "host" and p.may("control"),
                           unshared=ch.follow == "host" and not ch.joinable)
+        if not playing:
+            self._hs_card_logo(ch)
+
+    def _hs_card_logo(self, ch: Any) -> None:
+        """The broadcast's logo on the card, as this computer's lists have
+        it: one the logo loader holds in memory, or decodes from its copy on
+        disk - never fetched for the card (a film's or episode's: none)."""
+        key = (ch.source, ch.stream, ch.name)
+        loader = getattr(self, "logos", None)
+        if self._hs_card is None or loader is None or self._hs_card_logo_key == key:
+            return
+        self._hs_card_logo_key = key
+        from ..core import picture_files
+
+        def put(pm: Any) -> None:
+            card = self._hs_card
+            if self._hs_card_logo_key == key and card is not None and not sip.isdeleted(card):
+                card.set_logo(ch.name, pm)
+
+        def url_in(url: str) -> None:
+            if self._hs_card_logo_key != key:
+                return
+            pm = loader.cache.get(url)
+            if pm is not None and not pm.isNull():
+                put(pm)
+            elif picture_files.local_path(url) is not None or loader.disk_file(url) is not None:
+                loader.get(url, put)
+
+        self._hs_tv_logo(ch, url_in)
 
     def _hs_activity_stop(self) -> None:
         p = self._hs_paired()

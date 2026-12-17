@@ -4,30 +4,30 @@ One card (``ServerActivity``) in two forms. While nothing plays here it
 stands in the picture's place and reads like a paused one: the server's pill
 in its corner (media/origin_pill.py's - the same one a joined stream has
 over its picture, with the same choices behind it), in the middle what the
-server plays - LIVE, the channel, the programme - and one button, Join;
-under it who is watching. While something of this computer's own plays it
+server plays - the channel's logo where this computer has it, LIVE, the
+channel, the programme - and one button, Join; under it who is watching. While something of this computer's own plays it
 is one calm row over the player: the pill, what the server plays, Join.
 
 More than one broadcast: an arrow at each side steps through them and a row
 of dots says which one shows, as a picture carousel does.
 
-No video or artwork is fetched to draw it.
+No video or artwork is fetched to draw it: the logo is one the window's
+loaders already hold (set_logo), else there is none.
 """
 from __future__ import annotations
 
 from typing import Callable
 
 from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QAction, QColor, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QWidget
 
 from ..i18n import tr
 from ..media.control_icons import _control_icon
 from ..media.origin_pill import OriginPill
 from . import a11y
-from .cast_card import ElidedLabel
+from .cast_card import ArtTile, ElidedLabel
 from .channel_list import paint_chevron
-from .media_cards import initials_of
 from .theme import P, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
@@ -47,6 +47,9 @@ DOTS_MOST = 7
 PAGER_GAP = 6
 #: The least room for the words between two arrows at the card's sides.
 WORDS_LEAST = 110
+#: The channel's logo over its name in the tall form, and the gap under it.
+LOGO = 64
+LOGO_GAP = 10
 
 
 class _Line(ElidedLabel):
@@ -173,6 +176,10 @@ class ServerActivity(QWidget):
         self.join.setCursor(Qt.CursorShape.PointingHandCursor)
         self.screen = QLabel(self)
         self.devices = ElidedLabel(parent=self)
+        # The channel's logo, on a tile as the cast card has it - only one
+        # the window hands it (set_logo), never letters in its place.
+        self.art = ArtTile(self)
+        self.art.setFixedSize(LOGO, LOGO)
         self.note = QLabel(self)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setWordWrap(True)
@@ -180,7 +187,7 @@ class ServerActivity(QWidget):
         self.prev = a11y.words_later(self._arrow(-1))
         self.dots = _Dots(self)
         self.next = a11y.words_later(self._arrow(1))
-        for part in (self.live, self.channel, self.programme, self.join, self.screen,
+        for part in (self.art, self.live, self.channel, self.programme, self.join, self.screen,
                      self.devices, self.note, self.prev, self.dots, self.next):
             part.hide()
         self.setTabOrder(self.pill, self.prev)
@@ -191,7 +198,7 @@ class ServerActivity(QWidget):
         self._row = False           # one row over a playing player
         self._tall = 0              # the picture's height, from the window
         self._icon: Callable[[str], QPixmap] | None = None
-        self._mark = ""             # the channel's initials, faint behind it
+        self._channel = ""          # the channel shown, whose logo set_logo may give
         # What there is to show; which of it shows is the room's to say.
         self._has: dict[str, bool] = {}
 
@@ -251,9 +258,10 @@ class ServerActivity(QWidget):
             label.setToolTip("")
         self.pill.set_look("", None, False)
         self.join.setAccessibleName("")
-        for part in (self.pill, self.join, self.prev, self.dots, self.next):
+        for part in (self.pill, self.join, self.art, self.prev, self.dots, self.next):
             part.hide()
-        self._mark = ""
+        self._channel = ""
+        self.art.set_picture(None, "logo", "")
 
     def _set_pill(self, server: str, menu: bool) -> None:
         self.pill.set_look(server, self._icon, menu)
@@ -269,7 +277,8 @@ class ServerActivity(QWidget):
             action.setVisible(False)
         self._set_pill(server, False)
         self.channel.clear()
-        self._mark = ""
+        self._channel = ""
+        self.art.set_picture(None, "logo", "")
         self.programme.setText(tr("toast_nothing_playing"))
         self.programme.setToolTip(plain_text(self.programme.text()))
         self.devices.clear()
@@ -291,7 +300,10 @@ class ServerActivity(QWidget):
         badge = {"film": "nav_movies", "episode": "nav_series"}.get(media, "mv_live")
         self.live.setText("●  " + tr(badge))
         self.channel.setText(channel)
-        self._mark = initials_of(channel, 2)
+        if channel != self._channel:
+            # Another channel: its logo only once the window has one for it.
+            self._channel = channel
+            self.art.set_picture(None, "logo", "")
         self.programme.setText(programme)
         self.screen.setPixmap(icon)
         self.devices.setText(who)
@@ -308,7 +320,8 @@ class ServerActivity(QWidget):
             btn.setAccessibleName(tr("tooltip_previous_channel" if previous else "tooltip_next_channel"))
             btn.setAccessibleDescription(place)
             btn.update()
-        self._has = {"live": True, "channel": True, "programme": bool(programme),
+        self._has = {"art": self.art.pixmap is not None and not row,
+                     "live": True, "channel": True, "programme": bool(programme),
                      "who": bool(who) and not row, "join": bool(can_join),
                      "note": bool(unshared), "pager": total > 1}
         for label in (self.channel, self.programme, self.devices):
@@ -317,6 +330,18 @@ class ServerActivity(QWidget):
             # The row has no line for who watches: said where the pointer rests.
             self.channel.setToolTip(plain_text(f"{channel} · {who}"))
         self._settle()
+
+    def set_logo(self, channel: str, pixmap: QPixmap | None) -> None:
+        """*channel*'s logo, from the window's own loaders - kept while the
+        card shows that channel, nothing for any other."""
+        if not channel or channel != self._channel or pixmap is None or pixmap.isNull():
+            return
+        self.art.set_picture(pixmap, "logo", "")
+        self.art.setAccessibleName(channel)
+        if not self._row and self._has.get("channel"):
+            self._has["art"] = True
+            self._fit()
+            self.update()
 
     # -- the pill's menu ------------------------------------------------------------
 
@@ -366,7 +391,7 @@ class ServerActivity(QWidget):
         if self.isRightToLeft():
             # Laid out from the left; mirrored whole for a right-to-left reader.
             w = self.width()
-            for part in (self.pill, self.live, self.channel, self.programme, self.join,
+            for part in (self.pill, self.art, self.live, self.channel, self.programme, self.join,
                          self.screen, self.devices, self.note, self.prev, self.dots, self.next):
                 if not part.isHidden():
                     g = part.geometry()
@@ -399,6 +424,7 @@ class ServerActivity(QWidget):
         has = self._has
         w = max(120, self.width())
         mid = ROW_H // 2
+        self.art.hide()
         self.screen.hide()
         self.devices.hide()
         note_h = 0
@@ -483,6 +509,14 @@ class ServerActivity(QWidget):
             block.append((self.note, self.note.heightForWidth(words_w), 0))
         need = sum(h + gap for _p, h, gap in block) - (block[-1][2] if block else 0)
         top = MARGIN + self.pill.height() + 8
+        # The logo over the rest where the picture's place has room for it:
+        # it never makes the card taller.
+        art = bool(has.get("art") and block
+                   and top + need + LOGO + LOGO_GAP + MARGIN + foot <= max(TALL_LEAST, self._tall))
+        self.art.setVisible(art)
+        if art:
+            block.insert(0, (self.art, LOGO, LOGO_GAP))
+            need += LOGO + LOGO_GAP
         height = max(TALL_LEAST, self._tall, top + need + MARGIN + foot)
         y = top + max(0, (height - MARGIN - foot - top - need) // 2)
         for part, h, gap in block:
@@ -529,16 +563,5 @@ class ServerActivity(QWidget):
             p.setBrush(wash)
             radius = corner_radius(14)
             p.drawRoundedRect(r, radius, radius)
-            if self._mark and not self._row:
-                # The channel's initials, faint, as a still picture's ghost.
-                font = QFont(self.font())
-                font.setPixelSize(max(40, int(self.height() * 0.62)))
-                font.setWeight(QFont.Weight.Black)
-                p.setFont(font)
-                ghost = QColor(P["text"])
-                ghost.setAlpha(13)
-                p.setPen(ghost)
-                p.setClipRect(self.rect().adjusted(1, 1, -1, -1))
-                p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), self._mark)
         finally:
             p.end()
