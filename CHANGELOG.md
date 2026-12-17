@@ -5,10 +5,26 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
-## [Unreleased]
+## [2.0.2]
+
+### Added
+
+- Rate dopeIPTV (Help menu): one to five stars, optional words and a name,
+  sent to dopeiptv.org's `/reviews/send` with nothing that says who sends
+  it, shown on the site only once the owner approved it. Asked once a few
+  minutes into this version (a new install after two days), once more a
+  month later if left unanswered, then never (`core/review.py`,
+  `core/review_ask.py`, `ui/review_dialog.py`, `ui/mw_review.py`).
+- The download queue's order: Download next, Move up and Move down on a
+  waiting download; the running one is never interrupted.
 
 ### Fixed
 
+- The home server's pill names its stream while a parental PIN's lock is
+  shut (its name alone, the title and menu once the lock is open) and
+  after a channel slow to start (its first moments again from the first
+  picture).
+- The home server's idle card shows the channel's logo, not its initials.
 - A stream whose server answers 403 to dopeIPTV's user agent but plays for
   VLC (#77): asked once more as VLC, and once let in, that server gets
   VLC's for the rest of the run - the player, the rewind buffer,

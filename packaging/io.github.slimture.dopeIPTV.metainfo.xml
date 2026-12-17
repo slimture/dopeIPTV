@@ -82,6 +82,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.2" date="2026-12-17">
+      <description>
+        <p>Rate dopeIPTV with a few stars from the Help menu, and put your downloads in the order you want. The home server's name now shows on everything it plays, and a stream whose server turns dopeIPTV away is asked once more as VLC.</p>
+      </description>
+    </release>
     <release version="2.0.1" date="2026-12-16">
       <description>
         <p>See what the home server plays and watch along from another computer, TV mode or a web browser on the account's one connection. Record on the server, cast through it, and see and remove its paired devices on the server computer.</p>
