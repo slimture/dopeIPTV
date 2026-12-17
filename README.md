@@ -6,8 +6,7 @@
 
 <p align="center">
   <b>The IPTV player for Linux, macOS and Windows.</b><br>
-  Instant channel changes, smooth playback and an interface that stays out of the way.<br>
-  It can be the TV server for the whole home, too.
+  Instant channel changes, smooth playback and an interface that stays out of the way.
 </p>
 
 <p align="center">
