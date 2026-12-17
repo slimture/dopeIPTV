@@ -2145,3 +2145,26 @@ found what the app does by design - this round and the two before it -
 are no longer looked for (`.github/codeql/codeql-config.yml`,
 `tests/test_codeql_workflow.py`); path injection, XML, command lines,
 requests to addresses from outside and every other query still run.
+
+## December 2026 - 2.0.2: reviews, the user agent's second try (testing 52e3d137, website 5fa0a465)
+
+Before 2.0.2 the round's changes went to a separate AI reviewer, given the
+code and the rules, not the conclusions: the app from v2.0.1 to 52e3d137 -
+Rate dopeIPTV (`core/review.py`, `core/review_ask.py`, the dialog), the
+403 asked once more as VLC (`core/agent_fallback.py`), the download queue's
+order, the home server's pill and card - and the website's reviews,
+questions from the site and the new admin pages. It scored the round 7/10
+and found no XSS (the admin pages make every element with `textContent`
+under a CSP of their own; the front page escapes a review's words and
+name), nothing about who sends a review, and the app's request to
+dopeiptv.org as rule 2 has it. Its two findings on the site were fixed
+before the release, both on the service alone (website 4a07d1b8):
+
+| Area | Finding | Severity (theirs) | Done |
+|------|---------|-------------------|------|
+| Website: reviews | The front page's average and count took in reviews nobody had read, so robots could move them without an admin ever showing one; an IPv6 sender counted by its /64 could spread over many | medium | Fixed: the rating counts only the reviews an admin has read, shown or hidden - hiding still never makes it look better, and one still waiting never moves it (`reviews.JUDGED`, `judged`; the privacy policy says so); a network's three a day count an IPv6 sender by its /48 (`asker.network`'s *v6*). A robot can still fill the day's 200 for others; the reviews wait unread and are deleted |
+| Website: reviews | The work was checked and taken in two steps, with the review between them: the same work sent many times at once was taken many times, and a refused review left its work unspent | low-medium | Fixed: checked and taken in one step under the lock (`reviews.work_claim`), before anything is counted, spent whatever comes of the review; the notice of a new review no longer reads the file twice (`accept`'s *kept*). tests: `test_one_work_is_taken_once_whatever_comes_of_the_review`, `test_an_ipv6_senders_reviews_are_counted_by_its_48` |
+| App: the second try as VLC | The status probe and its try as VLC go out as the app's plain requests, not through a source's own proxy, DNS or pinned certificate set in Nerd | low | Planned for the next release: the probe on the source's route, or no try while the source has one. The probe without the route was there before; the try adds one request like it, to the same server |
+| App: one connection | The try as VLC can overlap the player's reconnect for a moment | low / info | Planned: the try only while no reconnect waits. It reads the answer's status alone and closes; the buffer itself never holds two |
+| CodeQL | Five queries are off for the whole repository | info | Answered: the maintainer's choice after three rounds that found only what the app does by design (the CodeQL round above); the rules they stand for are held by `tests/test_security_rules.py` |
+| Reviews | A review's name is something that says who asks | info | Answered: it is what the person types to be shown beside their words, optional, cleaned of addresses, and shown before Send; the privacy policy says it is kept |
