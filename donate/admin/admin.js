@@ -1,11 +1,18 @@
-/* The admin page: /admin/data drawn as tiles, two charts, top lists and the
- * donations, and the visitor log (/admin/visits, /admin/visitor) one visit at
- * a time; the Analysis tab is analysis.js, the log's sort, groups and
- * filters logtools.js, both built on window.AdminKit below. The tab and
- * what it shows live in the address (#visitors?span=month...), so a reload
- * stays where it was, while the page opened afresh starts on the overview;
- * each move to another view is a step in the browser's history, so Back
- * (the browser's, the phone's, or the page's own) returns to the last one.
+/* The admin page: the places beside it (on a phone a bar at the foot of the
+ * screen) - Home, Inbox, Reviews; Statistics and Tips; Builds, the waiting
+ * list and the account. Home says what waits (questions and feedback to
+ * answer, reviews to approve, new problems) and how the week went against
+ * the one before; Statistics is /admin/data drawn as tiles, two charts and
+ * top lists - each card's longer words behind its "?", a card with nothing
+ * in it yet left out and named in one line at the end - and the visitor log
+ * (/admin/visits, /admin/visitor) one visit at a time; Tips the tips and
+ * monthly support and the way to them. The Analysis tab is analysis.js, the
+ * log's sort, groups and filters logtools.js, the Inbox and Reviews
+ * feedback.js, all built on window.AdminKit below. The page and what it
+ * shows live in the address (#visitors?span=month...), so a reload stays
+ * where it was, while the page opened afresh starts on Home; each move to
+ * another view is a step in the browser's history, so Back (the browser's,
+ * the phone's, or the page's own) returns to the last one.
  * An external file for the site's CSP (script-src 'self'); the charts are
  * SVG made here, sizes set through the DOM, never inline styles.
  */
@@ -59,15 +66,30 @@
     "/transparency/": "Behind the scenes", "/apple/": "Apple apps", "/apple/privacy/": "Apple apps' privacy",
     "/privacy/": "Privacy", "/terms/": "Terms", "/payments/": "Payment terms", "/about/": "About" };
 
-  let days = 30, data = null, tab = "overview";
+  let days = 30, data = null, tab = "home";
   try {
     const saved = localStorage.getItem("admin-days");
     if (saved !== null && RANGES.indexOf(Number(saved)) >= 0) { days = Number(saved); }
   } catch (e) { /* default */ }
-  // The page's sections: Statistics holds three views, the rest are one
-  // each. The period applies where it says (the visitor log has its own).
+  // The page's places: Statistics holds three views, the rest are one
+  // each. The period applies where it says (the visitor log has its own,
+  // the Inbox too).
   const STATS = ["overview", "visitors", "analysis"];
-  const WITH_RANGE = ["overview", "analysis", "feedback"];
+  const WITH_RANGE = ["overview", "analysis", "tips"];
+  // Each place's name over it, and a line on what it holds.
+  const PAGES = {
+    home: ["Home", ""],
+    feedback: ["Inbox", "Questions from the site, feedback and error reports from the app."],
+    reviews: ["Reviews", "Nothing shows on dopeiptv.org until you approve it."],
+    overview: ["Statistics", "The site and the app in numbers."],
+    visitors: ["Statistics", "Every visit, one at a time."],
+    analysis: ["Statistics", "Every visit kept in detail, summed any way you like."],
+    tips: ["Tips", "Tips and monthly support, and the way to them."],
+    builds: ["Builds", "The release on the site and the newest test builds, built from testing after each change. " +
+                       "Every link goes through dopeiptv.org/dl.php and works for anyone; the site lists no test build."],
+    waitlist: ["Waiting list", "Who asked to test the Apple app."],
+    account: ["Account", "How you sign in, the other admins, and this device."],
+  };
   // Statistics opens where it was left, in this browser.
   let lastStats = "overview";
   try {
@@ -124,7 +146,6 @@
     });
     load();
     if (tab === "analysis" && window.AdminAnalysis) { window.AdminAnalysis.show(); }
-    if (tab === "feedback" && window.AdminFeedback) { window.AdminFeedback.show(); }
   }
   // Tips and monthly support seen here are not shown again in the note on the site's own
   // pages (public/nav.js, the same browser's storage).
@@ -134,12 +155,20 @@
       if (newest > (+localStorage.getItem("dn-admin-seen") || 0)) { localStorage.setItem("dn-admin-seen", String(newest)); }
     } catch (e) { /* no storage: the note shows them once more */ }
   }
+  // The period being asked for (Home waits for it when it is its own).
+  let asking = null;
   function load() {
     status(data ? "" : "Loading…");
+    asking = days;
     fetch("/admin/data?days=" + days, { credentials: "same-origin", cache: "no-store" })
       .then((r) => { if (!r.ok) { throw new Error("the service answered " + r.status); } return r.json(); })
-      .then((d) => { data = d; status(""); render(); markSeen(); if (d.dl) { dlCounts = d.dl; drawDl(); } })
-      .catch((e) => status("Could not load the numbers: " + e.message + "."));
+      .then((d) => {
+        asking = null;
+        data = d; status(""); render(); markSeen();
+        if (d.dl) { dlCounts = d.dl; drawDl(); }
+        if (tab === "home" && d.days === 30) { home(); }
+      })
+      .catch((e) => { asking = null; status("Could not load the numbers: " + e.message + "."); });
   }
 
   // -- tiles -----------------------------------------------------------------------
@@ -207,7 +236,7 @@
     return text;
   }
   function summary() {
-    const T = data.totals, B = data.before || {}, D = data.donations, S = data.series;
+    const T = data.totals, B = data.before || {}, S = data.series, A = data.apps;
     const unique = T.unique !== null && T.unique !== undefined;
     const people = unique ? T.unique : T.visitors;
     const peopleBefore = unique ? B.unique : B.visitors;
@@ -216,9 +245,8 @@
     const head = mk("div", "sum-head");
     const line = mk("p", "sentence");
     const strong = (t) => mk("strong", "", t);
-    line.append(strong(num.format(people)), document.createTextNode(people === 1 ? " person found dopeIPTV, " : " people found dopeIPTV, "),
-                strong(num.format(T.downloads)), document.createTextNode(" downloaded it and "),
-                strong(num.format(D.count || 0)), document.createTextNode((D.count === 1 ? " supported." : " supported.")));
+    line.append(strong(num.format(people)), document.createTextNode(people === 1 ? " person found dopeIPTV and " : " people found dopeIPTV and "),
+                strong(num.format(T.downloads)), document.createTextNode(" downloaded it."));
     head.append(mk("div", "when", when), line);
     const judged = judgedLine();
     if (judged) { head.append(mk("div", "judged", judged)); }
@@ -230,9 +258,12 @@
       bigStat(unique ? "People" : "Visits", num.format(people), days ? change(people, peopleBefore) : null,
               spark(S.map((d) => d.visitors), "s1"), "", vs),
       bigStat("Downloads", num.format(T.downloads), days ? change(T.downloads, B.downloads) : null,
-              spark(S.map((d) => d.downloads), "s3"), "", num.format(data.downloads_all_time) + " all time"),
-      bigStat("Support", D.error ? "–" : num.format(D.count || 0), null, null, "heart",
-              D.error ? "Stripe did not answer" : (D.count ? sums(D.sums) : "none yet in this period")));
+              spark(S.map((d) => d.downloads), "s3"), "", num.format(data.downloads_all_time) + " all time"));
+    // The app in use: different copies that asked in the period.
+    if (A) {
+      stats.append(bigStat("Apps in use", num.format(A.total || 0), null, spark((A.series || []).map((d) => d.apps), "s1"), "",
+                           num.format(A.new || 0) + ((A.new || 0) === 1 ? " new copy" : " new copies")));
+    }
     box.replaceChildren(head, stats);
   }
 
@@ -243,7 +274,9 @@
     rows.forEach(([, r]) => { t.visits += r.visits; t.more += r.more; t.downloaded += r.downloaded; t.donate += r.donate; });
     const donated = data.donations && !data.donations.error ? data.donations.count || 0 : null;
     const box = $("funnel");
-    if (!t.visits) { box.replaceChildren(mk("p", "empty", "No visits in this period yet.")); $("funnel-note").textContent = ""; return; }
+    // No visit kept: the card waits out of sight.
+    $("funnel-card").hidden = !t.visits;
+    if (!t.visits) { box.replaceChildren(); $("funnel-note").textContent = ""; return; }
     $("funnel-note").textContent = "share of all visits";
     const steps = [["Visits", t.visits], ["Read more than one page", t.more], ["Downloaded", t.downloaded],
                    ["Clicked a support link", t.donate]];
@@ -262,7 +295,7 @@
   }
 
   function tiles() {
-    const T = data.totals, B = data.before || {}, D = data.donations;
+    const T = data.totals, B = data.before || {};
     // Different people over the whole span where the hashes reach (400
     // days); visits are a person on a day, summed.
     const unique = T.unique !== null && T.unique !== undefined;
@@ -274,7 +307,6 @@
     const avg = timed ? T.engaged / timed : 0;
     const bounce = timed ? Math.round(T.bounces / timed * 100) : 0;
     const untimed = Math.max(0, (T.visits || 0) - timed);
-    const opened = (data.top.events || []).find((e) => e[0] === "donate");
     // The secondary numbers, under the summary's three.
     $("kpis").replaceChildren(
       tile("Visits", num.format(T.visits || T.visitors), num.format(T.returning || 0) + " by returning visitors",
@@ -283,7 +315,6 @@
            delta(T.views, B.views)),
       tile("Time per visit", timed ? duration(avg) : "–",
            timed ? bounce + "% left within 10 s" + (untimed ? " · " + num.format(untimed) + " without a time" : "") : "", "", true),
-      tile("Support links", num.format(opened ? opened[1] : 0), "clicks" + (D.error ? "" : " · " + sums(D.sums)), "", true),
       // The app updating itself through dopeiptv.org: people who keep it,
       // never counted among the downloads above.
       tile("Updates from the app", num.format(T.updates || 0), "", delta(T.updates || 0, B.updates), false, updatesNote())
@@ -474,8 +505,39 @@
     head.append(mk("h2", "", title));
     c.append(head);
     c.append(rankList(rows, name, by, title));
-    if (more) { c.append(mk("h3", "subhead", more[0]), rankList(more[1], more[2], more[3], more[0])); }
+    if (more) { subList(c, more[0], more[1], more[2], more[3]); }
     return c;
+  }
+  // A list under a card's own, under its name - left out while it has no rows.
+  function subList(card, title, rows, name, by) {
+    if (!rows || !rows.length) { return null; }
+    const list = rankList(rows, name, by, title);
+    card.append(mk("h3", "subhead", title), list);
+    return list;
+  }
+  // A card's longer words behind a "?" in its head: the numbers stay in
+  // sight, what they count a click away.
+  let helpN = 0;
+  function explain(card, text) {
+    let head = card.querySelector(".card-head");
+    if (!head) { head = mk("div", "card-head"); card.prepend(head); }
+    const p = typeof text === "string" ? mk("p", "explain", text) : text;
+    p.classList.add("explain");
+    p.id = p.id || "help-" + (++helpN);
+    p.hidden = true;
+    const b = mk("button", "help-btn", "?");
+    b.type = "button";
+    b.title = "What this counts";
+    b.setAttribute("aria-label", "What this counts");
+    b.setAttribute("aria-controls", p.id);
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", () => {
+      p.hidden = !p.hidden;
+      b.setAttribute("aria-expanded", p.hidden ? "false" : "true");
+    });
+    head.append(b);
+    head.after(p);
+    return card;
   }
   // The app's own updates: per system, to which file, from which version.
   function updatesCard(L) {
@@ -485,10 +547,10 @@
     const [rel, test] = updateSplit(L.update_files);
     const split = mk("p", "upd-split", splitText(rel, test));
     c.querySelector(".card-head") ? c.querySelector(".card-head").after(split) : c.prepend(split);
-    c.append(mk("h3", "subhead", "Updated from"), rankList(L.update_from || [], (k) => k === "other" ? "Other versions" : k));
+    subList(c, "Updated from", L.update_from, (k) => k === "other" ? "Other versions" : k);
     const own = ownText(L.update_own);
-    c.append(mk("p", "muted", "Fetched by the app itself from dopeiptv.org, once per address and file a day - not among the " +
-      "downloads. A test build is one of the app's Test builds channel." + (own ? " Besides these: " + own + "." : "")));
+    explain(c, "Fetched by the app itself from dopeiptv.org, once per address and file a day - not among the " +
+      "downloads. A test build is one of the app's Test builds channel." + (own ? " Besides these: " + own + "." : ""));
     return c;
   }
   // A page elsewhere, opened in a new tab without telling it where from.
@@ -552,11 +614,23 @@
     box.append(ul, more);
     return box;
   }
+  // A card holds something once a list has a row, a chart or a table its
+  // numbers; one with nothing yet is left out and named at the page's end.
+  let nothingYet = [];
+  const holds = (c) => !!c.querySelector(".rank li, .chart, table, .statline, .funnel, .an-chips");
   function group(title, cards) {
+    const shown = cards.filter((c) => {
+      if (!c) { return false; }
+      if (holds(c)) { return true; }
+      const h = c.querySelector("h2");
+      nothingYet.push(h ? h.textContent : title);
+      return false;
+    });
+    if (!shown.length) { return null; }
     const g = mk("section", "group");
     g.append(mk("h3", "group-head", title));
     const grid = mk("div", "lists");
-    grid.append(...cards);
+    grid.append(...shown);
     g.append(grid);
     return g;
   }
@@ -655,7 +729,7 @@
       ["this week", num.format(I.week || 0), "Different copies this week, Monday to Sunday (UTC)"],
       ["today", num.format(I.today || 0), "Different copies today (UTC)"],
       ["new this month", num.format(I.new_month || 0), "First started and first counted this month"]]));
-    now.append(mk("h3", "subhead", "By system, this month"), rankList(rows(I.systems), null, null, "System"));
+    subList(now, "By system, this month", rows(I.systems), null, null);
     if (I.own_today) {
       now.append(mk("p", "own-apps", "From your own network today: " + num.format(I.own_today) + " - not counted above."));
     }
@@ -663,13 +737,14 @@
       now.append(mk("p", "own-apps", num.format(I.capped) + " checks in the period past ten from one address in a " +
         "day - not counted."));
     }
-    now.append(mk("p", "muted", "Each copy's update check says which periods it is its first of - its first ever, " +
+    explain(now, "Each copy's update check says which periods it is its first of - its first ever, " +
       "the year, the month, the week, the day, in UTC - and the month it was first started: the same words from " +
       "every copy, so these are sums, with no id and nothing of an address. A copy with the update check off is " +
       "not counted; on Windows a copy installed again after uninstalling counts as new. Counting began with the " +
-      "version that says these words, so its first weeks count the copies from before as they update."));
+      "version that says these words, so its first weeks count the copies from before as they update.");
+    if (!I.ever && !I.month) { now.querySelector(".statline").remove(); }
     const versions = listCard("Versions this month", I.versions, null);
-    versions.append(mk("p", "muted", "Each copy once in the month, by the version it checked with first."));
+    explain(versions, "Each copy once in the month, by the version it checked with first.");
     const where = listCard("Countries this month", I.countries,
                            (k) => k === "other" || k === "unknown" ? "Not known" : flag(k) + countryName(k));
     const growth = mk("section", "card wide");
@@ -677,18 +752,20 @@
     gh.append(mk("h2", "", "Over time"));
     growth.append(gh);
     const months = I.months || [];
-    growth.append(mk("h3", "subhead", "All copies ever, at each month's end"),
-                  columnsChart(months.map((m) => ({ v: m.ever, tick: mon(m.month), label: mon(m.month),
-                                                    partial: m.month === thisMonth })),
-                               "All copies ever", "All copies ever, month by month"));
-    growth.append(mk("h3", "subhead", "In use each month"),
-                  columnsChart(months.map((m) => ({ v: m.active, tick: mon(m.month), label: mon(m.month),
-                                                    partial: m.month === thisMonth })),
-                               "Copies in use", "Copies in use, month by month"));
-    growth.append(mk("h3", "subhead", "In use each day"),
-                  columnsChart((I.days || []).map((d) => ({ v: d.active, tick: dayFmt.format(new Date(d.date + "T12:00:00")),
-                                                            label: dayFmt.format(new Date(d.date + "T12:00:00")) })),
-                               "Copies in use", "Copies in use, day by day, " + spanWords()));
+    // A chart only with something to draw.
+    const chartIn = (title, points, label, aria) => {
+      if (points.some((x) => x.v)) { growth.append(mk("h3", "subhead", title), columnsChart(points, label, aria)); }
+    };
+    chartIn("All copies ever, at each month's end",
+            months.map((m) => ({ v: m.ever, tick: mon(m.month), label: mon(m.month), partial: m.month === thisMonth })),
+            "All copies ever", "All copies ever, month by month");
+    chartIn("In use each month",
+            months.map((m) => ({ v: m.active, tick: mon(m.month), label: mon(m.month), partial: m.month === thisMonth })),
+            "Copies in use", "Copies in use, month by month");
+    chartIn("In use each day",
+            (I.days || []).map((d) => ({ v: d.active, tick: dayFmt.format(new Date(d.date + "T12:00:00")),
+                                         label: dayFmt.format(new Date(d.date + "T12:00:00")) })),
+            "Copies in use", "Copies in use, day by day, " + spanWords());
     if (months.length) {
       growth.append(smallTable([["Month", ""], ["In use", "num"], ["New", "num"], ["Counted first", "num"], ["All ever", "num"]],
         months.slice().reverse().map((m) => [[mon(m.month), ""], [num.format(m.active), "num"], [num.format(m.new), "num"],
@@ -701,9 +778,7 @@
     kept.append(kh);
     const after = [1, 2, 3, 6, 12];
     const cohorts = (I.cohorts || []).slice().reverse();
-    if (!cohorts.length) {
-      kept.append(mk("p", "empty", "Nothing yet - the first month's group shows once counting has run a month."));
-    } else {
+    if (cohorts.length) {
       kept.append(smallTable([["Started", ""], ["Copies", "num"]].concat(after.map((n) => [n === 1 ? "After 1 month" : "After " + n, "num"])),
         cohorts.map((c) => [[mon(c.month), ""], [num.format(c.started), "num"]].concat(after.map((n) => {
           const got = c.kept[String(n)];
@@ -711,9 +786,9 @@
           return [num.format(got) + " · " + pct(got, c.started), "num", num.format(got) + " of " + num.format(c.started) + " still in use"];
         })))));
     }
-    kept.append(mk("p", "muted", "A copy belongs to the month it was first started, and counts as in use a month " +
+    explain(kept, "A copy belongs to the month it was first started, and counts as in use a month " +
       "on when it checks that month. Groups that started before counting began are left out - only their copies " +
-      "still in use were ever counted."));
+      "still in use were ever counted.");
     return group("Copies in use", [now, versions, where, growth, kept]);
   }
   function appsGroup() {
@@ -725,28 +800,27 @@
     inUse.append(head, statLine([
       ["different copies", num.format(A.total || 0), "Each copy once, however many days it asked - a month at a time"],
       ["new copies", num.format(A.new || 0), "Not seen this month or the one before"]]));
-    inUse.append(mk("h3", "subhead", "By system"), rankList(rows(A.systems), null, null, "System"));
+    subList(inUse, "By system", rows(A.systems), null, null);
     const ownToday = sumOf(A.own_today), ownAll = sumOf(A.own);
     if (ownAll) {
       inUse.append(mk("p", "own-apps", "From your own network: " + num.format(ownToday) + " today, " +
         num.format(ownAll) + " app-days in the period - not counted above."));
     }
-    inUse.append(mk("p", "muted", "The app asks dopeiptv.org for the newest version when it starts - once a day for " +
+    explain(inUse, "The app asks dopeiptv.org for the newest version when it starts - once a day for " +
       "releases, every six hours for test builds - unless the update check is off. One copy is an address, a system " +
-      "and a processor: two computers alike behind one address are one, a laptop on several networks can be several."));
+      "and a processor: two computers alike behind one address are one, a laptop on several networks can be several.");
+    if (!A.total && !A.new) { inUse.querySelector(".statline").remove(); }
     const T = A.top || {};
     const versions = listCard("Versions in use", T.app_versions, null,
                               ["Channel", T.app_channels, (k) => ({ release: "Releases", test: "Test builds" }[k] || k)]);
-    versions.append(mk("h3", "subhead", "Processor"), rankList(T.app_cpu));
-    versions.append(mk("p", "muted", "App-days: each copy once a day it asked - a share of use, not a count of people."));
+    subList(versions, "Processor", T.app_cpu);
+    explain(versions, "App-days: each copy once a day it asked - a share of use, not a count of people.");
     const where = listCard("Where the apps are", T.app_countries,
                            (k) => k === "other" ? "Other countries" : flag(k) + countryName(k));
-    where.append(mk("h3", "subhead", "New copies by country"),
-                 rankList(T.apps_new_countries, (k) => k === "other" ? "Other countries" : flag(k) + countryName(k)));
-    where.append(mk("p", "muted", "App-days, as versions."));
-    const g = group("The app in use", [inUse, versions, where]);
-    g.querySelector(".lists").append(wayToApp(A));
-    return g;
+    subList(where, "New copies by country", T.apps_new_countries,
+            (k) => k === "other" ? "Other countries" : flag(k) + countryName(k));
+    explain(where, "App-days, as versions.");
+    return group("The app in use", [inUse, versions, where, wayToApp(A)]);
   }
   // Week by week: visitors, downloads, new copies of the app and how many of
   // those were still in use 7 and 30 days on (admin.py apps()'s "cohorts").
@@ -756,7 +830,7 @@
     head.append(mk("h2", "", "The way to the app, week by week"));
     c.append(head);
     const weeks = (A.cohorts || []).slice().reverse();
-    if (!weeks.length) { c.append(mk("p", "empty", "Nothing yet.")); return c; }
+    if (!weeks.length) { return c; }
     const wrap = mk("div", "table-wrap"), t = mk("table"), hr = mk("tr");
     [["Week", ""], ["Visitors", "num"], ["Downloads", "num"], ["New copies", "num"], ["In use after 7 days", "num"],
      ["After 30 days", "num"]].forEach(([h, cl]) => hr.append(mk("th", cl, h)));
@@ -786,10 +860,11 @@
     });
     t.append(thead, tb);
     wrap.append(t);
-    c.append(wrap, mk("p", "muted", "Point at a number for its systems. A copy counts as new in the week it was first " +
+    c.append(wrap);
+    explain(c, "Point at a number for its systems. A copy counts as new in the week it was first " +
       "seen, and as still in use once it asks again 7 or 30 days later - shown in the week it was new." +
       (A.since ? " Counting began " + dayFmt.format(new Date(A.since + "T12:00:00")) + ": copies first seen in the " +
-        "month after that include those that were there before." : "")));
+        "month after that include those that were there before." : ""));
     return c;
   }
   // admin.py tips(): the support page, the tip dialog and where it came from.
@@ -803,14 +878,12 @@
       ["support page views", num.format(T.support_views || 0)],
       ["tip dialog opened", num.format(T.opened || 0), "On the front page's band or the support page"],
       ["tips paid", num.format(T.paid || 0), "Counted per day only, never on a visit"]]));
-    way.append(mk("h3", "subhead", "How they came to it"),
-               rankList(T.came, (k) => (k === "app-heart" ? "The app's heart (app-heart)" : k)));
+    subList(way, "How they came to it", T.came, (k) => (k === "app-heart" ? "The app's heart (app-heart)" : k));
     way.append(mk("p", "muted", "Of the visits still kept (" + keptFor() + "): " + num.format(T.visits || 0) +
       " reached the support page or the tip dialog, " + num.format(T.visits_opened || 0) + " opened the dialog."));
     const started = listCard("Where those visits began", T.started_on, (k) => PAGE_NAMES[k] || k || "A download");
-    started.append(mk("h3", "subhead", "Went on to"),
-                   rankList(T.went, (k) => ({ "buy.stripe.com": "Stripe (monthly support)",
-                     "checkout.stripe.com": "Stripe checkout", "github.com": "GitHub (sponsors and more)" }[k] || k)));
+    subList(started, "Went on to", T.went, (k) => ({ "buy.stripe.com": "Stripe (monthly support)",
+      "checkout.stripe.com": "Stripe checkout", "github.com": "GitHub (sponsors and more)" }[k] || k));
     return group("On the way to a tip", [way, started]);
   }
   function spanWords() {
@@ -824,12 +897,10 @@
     };
     const countries = listCard("Countries", L.countries,
                                (k) => k === "other" ? "Other countries" : flag(k) + countryName(k), null, "country");
-    if ((L.countries || []).some(([k]) => k === "other")) {
-      countries.append(mk("p", "muted", "Other countries: " + OTHER_TIP));
-    }
-    if (!data.geo) {
-      countries.append(mk("p", "muted", "The country database is fetched by the quarter-hour run (DB-IP, once a month)."));
-    }
+    const countryWords = [];
+    if ((L.countries || []).some(([k]) => k === "other")) { countryWords.push("Other countries: " + OTHER_TIP); }
+    if (!data.geo) { countryWords.push("The country database is fetched by the quarter-hour run (DB-IP, once a month)."); }
+    if (countryWords.length) { explain(countries, countryWords.join(" ")); }
     const sites = listCard("Sites that linked here", L.refs, (k) => k === "other" ? "Other sites" : k,
                            ["Tagged links", L.sources, null, "source"], "ref");
     // The exact pages that linked here, before the tagged links: each one's
@@ -845,13 +916,15 @@
       sites.insertBefore(pages, tagged);
       sites.insertBefore(mk("h3", "subhead", "Exact pages"), pages);
     }
-    sites.append(mk("p", "muted", "The exact page shows when the site that linked sends it - many send only their " +
+    explain(sites, "The exact page shows when the site that linked sends it - many send only their " +
       "address (Google, Facebook and X always do). Tagged links carry ?ref=name, e.g. dopeiptv.org/?ref=github: " +
-      "add one to a link you post yourself."));
-    // In three groups, by the question each answers.
+      "add one to a link you post yourself.");
+    // In groups, by the question each answers; the cards with nothing yet
+    // named in one quiet line at the end instead.
+    nothingYet = [];
     $("lists").replaceChildren(...[
       group("Where they come from", [listCard("How they found the site", L.channels, null, null, "channel"), sites, countries]),
-      installsGroup(), appsGroup(), tipsGroup(),
+      installsGroup(), appsGroup(),
       group("What they read and get", [listCard("Pages", L.pages, (k) => PAGE_NAMES[k] || k, null, "page"),
         listCard("Languages", L.langs, lang, null, "lang"),
         listCard("Downloads", L.downloads, null,
@@ -861,6 +934,18 @@
         listCard("Browsers", L.browsers, null, ["Versions", L.browser_versions, null, "browser_version"], "browser"),
         listCard("Devices", L.devices, null, ["Screens", L.screens, null, "screen"], "device")])
     ].filter(Boolean));
+    sayNothingYet(nothingYet);
+    // On the way to a tip: on the Tips page.
+    nothingYet = [];
+    $("tips-lists").replaceChildren(...[tipsGroup()].filter(Boolean));
+  }
+  // The overview's cards with nothing in them yet, named in one quiet line
+  // at its end.
+  let saidNothing = [];
+  function sayNothingYet(names) {
+    saidNothing = [...new Set(names)];
+    $("nothing-yet").hidden = !saidNothing.length;
+    $("nothing-yet").textContent = saidNothing.length ? "Nothing yet in " + spanWords() + ": " + saidNothing.join(", ") + "." : "";
   }
 
   // -- support ---------------------------------------------------------------------
@@ -1005,7 +1090,8 @@
   // and a word at the top of the page past 80 % of it.
   function syncSpace() {
     const S = data.sync, card = $("sync"), warn = $("sync-warn");
-    card.hidden = !S;
+    // Nothing kept yet: not a card of its own.
+    card.hidden = !S || (!S.slots && !S.bytes && !S.warn);
     warn.hidden = !(S && S.warn);
     if (!S) { return; }
     const gb = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : Math.max(0, Math.round(b / 1048576)) + " MB";
@@ -1024,17 +1110,23 @@
   const REFUSED_BY = [["together", "Watch together"], ["sync", "Settings sync"], ["feedback", "Feedback"], ["meet", "Meeting point"]];
   function refusedBuilds() {
     const R = data.refused, card = $("refused");
-    card.hidden = !R;
+    // None ever refused: not a card of its own.
+    card.hidden = !R || !(R.all || R.total);
     if (!R) { return; }
     $("refused-count").textContent = num.format(R.total) + (R.total === 1 ? " request" : " requests") +
       (days ? (days === 365 ? " in the last 12 months" : " in the last " + days + " days") : " in all");
     $("refused-by").textContent = REFUSED_BY.map(([k, t]) => t + " " + num.format((R.by || {})[k] || 0)).join(" · ") +
       " · " + num.format(R.all || 0) + " since counting began";
   }
-  function donations() {
-    const D = data.donations, box = $("payments");
+  // This device's notifications, on the Account page: asked of the browser
+  // once, drawn again as the numbers come.
+  function notifyCard() {
+    if (!data) { return; }
     checkPush().then(notifyRow);
     notifyRow();
+  }
+  function donations() {
+    const D = data.donations, box = $("payments");
     $("payments-all").textContent = D.error ? "" :
       "All time: " + num.format(D.count_all) + (D.count_all === 1 ? " payment" : " payments") +
       (D.count_all ? " · " + sums(D.sums_all) : "");
@@ -1070,7 +1162,12 @@
   // -- what visitors did, by how they came ------------------------------------------
   function byChannel() {
     const rows = data.by_channel || [];
-    if (!rows.length) { $("by-channel").replaceChildren(mk("p", "empty", "No visits in this period yet.")); return; }
+    $("by-channel-group").hidden = !rows.length;
+    if (!rows.length) {
+      $("by-channel").replaceChildren();
+      sayNothingYet(saidNothing.concat(["What visitors did, by how they came"]));
+      return;
+    }
     const most = Math.max(1, ...rows.map(([, r]) => r.visits));
     const meter = (n, of, cls, label) => {
       const p = of ? Math.round(n / of * 100) : 0, cell = mk("span", "m " + cls), track = mk("span", "track"), fill = mk("i");
@@ -1113,6 +1210,306 @@
                                                    : "No donations"));
       return c;
     }));
+  }
+
+
+  // -- Home: what waits for you, and how the week goes ------------------------------
+  // What waits: questions and feedback not answered yet (feedback.js),
+  // reviews not yet approved (AdminReviews), problems first reported this
+  // week. The week: four numbers, the last seven whole days against the
+  // seven before, each with its fourteen days drawn small; where the new
+  // copies of the app are; the release, its share of the copies, the newest
+  // test build and the rating. Nothing here is asked for itself: the
+  // numbers are /admin/data for 30 days (the overview's own when that is
+  // its period), the rest the other places' own answers.
+  const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
+  function since(t) {
+    const s = Math.max(0, Date.now() / 1000 - t);
+    if (s < 60) { return "now"; }
+    if (s < 3600) { return Math.floor(s / 60) + " min"; }
+    if (s < 86400) { return Math.floor(s / 3600) + " h"; }
+    const d = Math.floor(s / 86400);
+    if (d === 1) { return "yesterday"; }
+    if (d < 7) { return d + " days"; }
+    return dayFmt.format(new Date(t * 1000));
+  }
+  function homeSub() { return longDate.format(new Date()) + " · what waits for you, and how the week goes"; }
+  let homeData = null, homeAsked = 0, buildsRes = null, buildsAt = 0, reviewsRes = null;
+  // A card's head: its name and the place it leads to.
+  function cardHead(card, title, to, label) {
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", title));
+    if (to) {
+      const a = mk("a", "link", label + " \u203a");
+      a.href = "#" + (to === "feedback" ? "inbox" : to === "overview" ? "statistics" : to);
+      if (to === "overview") { a.dataset.section = "statistics"; } else { a.dataset.tab = to; }
+      head.append(a);
+    }
+    card.replaceChildren(head);
+    return card;
+  }
+  function todoCount(card, n, what, bad, done) {
+    card.append(mk("div", "count" + (bad && n ? " bad" : ""), num.format(n)),
+                mk("div", "what" + (!n ? " done" : ""), n ? what : done));
+  }
+  function stars(n) {
+    const s = mk("span", "stars");
+    s.setAttribute("role", "img");
+    s.setAttribute("aria-label", n + (n === 1 ? " star" : " stars") + " of 5");
+    const k = Math.max(0, Math.min(5, Math.round(n)));
+    s.append(document.createTextNode("\u2605".repeat(k)));
+    if (k < 5) { s.append(mk("span", "off", "\u2605".repeat(5 - k))); }
+    return s;
+  }
+  function openInbox(key) {
+    navStep();
+    setTab("feedback");
+    window.scrollTo(0, 0);
+    if (window.AdminFeedback) { window.AdminFeedback.open(key); }
+  }
+  function homeInbox(fb) {
+    const card = cardHead($("home-inbox"), "Questions and feedback", "feedback", "Inbox");
+    if (!fb) { card.append(mk("p", "quiet-note", window.AdminFeedback ? "Loading…" : "The Inbox's script did not load.")); return; }
+    if (fb.error) { card.append(mk("p", "quiet-note", "Could not load the inbox: " + fb.error)); return; }
+    const FB = window.AdminFeedback;
+    const items = FB.waiting(fb);
+    todoCount(card, items.length, "waiting for an answer", false, "Nothing waits - all read and answered");
+    items.slice(0, 2).forEach((it) => {
+      const b = mk("button", "item");
+      b.type = "button";
+      const t = mk("div", "t");
+      t.append(mk("span", "p", it.preview || "(empty)"), mk("span", "meta", FB.label(it) + " · " + FB.origin(it) + " · " + since(it.last)));
+      b.append(mk("span", "dot"), t);
+      b.addEventListener("click", () => openInbox("i:" + it.id));
+      card.append(b);
+    });
+  }
+  function homeProblems(fb) {
+    const card = cardHead($("home-problems"), "Crashes and errors", "feedback", "Inbox");
+    if (!fb || fb.error) { card.append(mk("p", "quiet-note", fb ? "Could not load the reports." : "Loading…")); return; }
+    const week = Date.now() / 1000 - 7 * 86400;
+    const fresh = (fb.groups || []).filter((g) => !g.archived && g.state === "new" && g.first >= week)
+      .sort((a, b) => b.count - a.count || b.last - a.last);
+    const open = (fb.groups || []).filter((g) => !g.archived && g.state !== "fixed").length;
+    todoCount(card, fresh.length, fresh.length === 1 ? "new problem this week" : "new problems this week", true,
+              "No new problem this week" + (open ? " · " + num.format(open) + " not fixed yet" : ""));
+    fresh.slice(0, 2).forEach((g) => {
+      const b = mk("button", "item");
+      b.type = "button";
+      const t = mk("div", "t");
+      t.append(mk("span", "p", g.sig || "(no message)"),
+               mk("span", "meta", num.format(g.count) + (g.count === 1 ? " report" : " reports") + " · " +
+                  g.systems.join(", ") + " · " + g.versions[g.versions.length - 1]));
+      b.append(mk("span", "dot err"), t);
+      b.addEventListener("click", () => openInbox("g:" + g.key));
+      card.append(b);
+    });
+  }
+  function homeReviews(rv) {
+    reviewsRes = rv;
+    const card = cardHead($("home-reviews"), "Reviews", "reviews", "Reviews");
+    const RV = window.AdminReviews;
+    if (!rv) { card.append(mk("p", "quiet-note", RV ? "Loading…" : "The Reviews' script did not load.")); return; }
+    if (rv.off) { card.append(mk("p", "quiet-note", "Reviews aren't switched on yet.")); return; }
+    if (rv.error) { card.append(mk("p", "quiet-note", "Could not load the reviews: " + rv.error)); return; }
+    const waiting = (rv.reviews || []).filter((r) => r.state === "waiting").sort((a, b) => b.t - a.t);
+    const n = (rv.counts && rv.counts.waiting !== undefined) ? rv.counts.waiting : waiting.length;
+    todoCount(card, n, "to approve before they show", false, "Nothing waits for approval");
+    const r = waiting[0];
+    if (!r) { homeReleases(); return; }
+    const box = mk("div", "item");
+    const t = mk("div", "t");
+    t.append(stars(r.stars), mk("span", "p", r.text || "No words - stars only."), mk("span", "meta", RV.byLine(r, true)));
+    box.append(t);
+    const acts = mk("div", "row-btns");
+    const said = mk("span", "muted");
+    const act = (label, cls, state) => {
+      const b = mk("button", "pill-btn" + (cls ? " " + cls : ""), label);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        acts.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+        RV.mark(r.id, state).then(() => RV.latest(true)).then(homeReviews, () => {
+          said.textContent = "Not saved - try again.";
+          acts.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+        });
+      });
+      return b;
+    };
+    acts.append(act("Show on site", "primary", "shown"), act("Hide", "", "hidden"), said);
+    card.append(box, acts);
+    homeReleases();
+  }
+  // The days of a daily series, whole ones only (today is not over): the
+  // last seven and the seven before.
+  function twoWeeks(list) {
+    const whole = (list || []).slice(0, -1).slice(-14);
+    return [whole.slice(-7), whole.slice(0, Math.max(0, whole.length - 7)), whole];
+  }
+  function homeKpi(label, value, ch, points, note) {
+    const k = mk("div", "card kpi home-kpi");
+    k.append(mk("div", "label", label), mk("div", "value", value));
+    const d = mk("div", "delta" + (ch ? " " + ch.cls : ""), ch ? ch.text : note || "");
+    if (ch && note) { d.title = note; }
+    k.append(d);
+    if (points && points.length > 1) { k.append(spark(points, "s1")); }
+    return k;
+  }
+  function homeWeek() {
+    const D = homeData;
+    if (!D) { return; }
+    const sum = (rows, key) => rows.reduce((a, r) => a + (r[key] || 0), 0);
+    const [dl, dlBefore, dl14] = twoWeeks(D.series);
+    const [ins, insBefore, ins14] = twoWeeks((D.installs || {}).days);
+    const avg = (rows) => (rows.length ? Math.round(sum(rows, "active") / rows.length) : 0);
+    const kpis = [
+      homeKpi("Downloads", num.format(sum(dl, "downloads")),
+              dlBefore.length === 7 ? change(sum(dl, "downloads"), sum(dlBefore, "downloads")) : null,
+              dl14.map((d) => d.downloads), "the last 7 days"),
+    ];
+    if (ins14.some((d) => d.active)) {
+      kpis.push(homeKpi("Copies in use", num.format(avg(ins)),
+                        insBefore.length === 7 ? change(avg(ins), avg(insBefore)) : null,
+                        ins14.map((d) => d.active), "a day, on average"));
+    } else {
+      const A = D.apps || {};
+      kpis.push(homeKpi("Apps in use", num.format(A.total || 0), null, (A.series || []).map((d) => d.apps), "the last 30 days"));
+    }
+    kpis.push(homeKpi("Visitors", num.format(sum(dl, "visitors")),
+                      dlBefore.length === 7 ? change(sum(dl, "visitors"), sum(dlBefore, "visitors")) : null,
+                      dl14.map((d) => d.visitors), "different visitors each day, summed"));
+    // Tips this month, from the newest Stripe gave (25 at most).
+    const Dn = D.donations || {};
+    if (Dn.error) {
+      kpis.push(homeKpi("Tips this month", "–", null, null, "Stripe did not answer"));
+    } else {
+      const now = new Date(), first = new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000;
+      const month = (Dn.recent || []).filter((r) => r.t >= first);
+      const byCur = {};
+      month.forEach((r) => { byCur[r.currency] = (byCur[r.currency] || 0) + r.amount; });
+      const capped = (Dn.recent || []).length >= 25 && month.length === (Dn.recent || []).length;
+      const perDay = [];
+      for (let i = 13; i >= 0; i--) {
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1).getTime() / 1000;
+        perDay.push((Dn.recent || []).filter((r) => r.t >= end - 86400 && r.t < end).length);
+      }
+      const k = homeKpi("Tips this month", month.length ? sums(byCur) : "–",
+                        month.length ? { text: "\u25b2 " + num.format(month.length) + (capped ? "+" : "") +
+                                         (month.length === 1 ? " tip" : " tips"), cls: "up" } : null,
+                        perDay, month.length ? "" : "none yet this month");
+      k.querySelector(".value").classList.toggle("small", Object.keys(byCur).length > 1);
+      kpis.push(k);
+    }
+    $("home-kpis").replaceChildren(...kpis);
+    homeWhere();
+    homeReleases();
+  }
+  function homeWhere() {
+    const D = homeData, card = cardHead($("home-where"), "Where the new copies are", "overview", "Statistics");
+    if (!D) { return; }
+    const T = (D.apps || {}).top || {};
+    let list = (T.apps_new_countries || []).filter(([k]) => k !== "other");
+    let sub = "new copies, the last 30 days";
+    if (!list.length) {
+      list = ((D.installs || {}).countries || []).filter(([k]) => k !== "other" && k !== "unknown");
+      sub = "copies in use this month";
+    }
+    if (!list.length) { card.append(mk("p", "quiet-note", "No new copies counted yet.")); return; }
+    card.querySelector(".card-head h2").after(mk("span", "sub", sub));
+    const top = list[0][1] || 1, bars = mk("div", "hbars");
+    list.slice(0, 6).forEach(([k, v]) => {
+      const row = mk("div", "hbar"), track = mk("span", "track"), fill = mk("i");
+      fill.style.width = Math.max(2, v / top * 100) + "%";
+      track.append(fill);
+      row.title = countryName(k) + ": " + num.format(v);
+      row.append(mk("span", "k", flag(k) + countryName(k)), track, mk("span", "v", num.format(v)));
+      bars.append(row);
+    });
+    card.append(bars);
+  }
+  function homeReleases() {
+    const card = $("home-releases");
+    if (!card || tab !== "home") { return; }
+    cardHead(card, "Releases", "builds", "Builds");
+    const B = buildsRes, rows = mk("div", "rel");
+    const line = (label, ...value) => {
+      const l = mk("div", "l"), r = mk("span", "r");
+      r.append(...value);
+      l.append(mk("span", "", label), r);
+      rows.append(l);
+    };
+    if (!B) { card.append(mk("p", "quiet-note", "Loading…")); return; }
+    const R = B.release;
+    if (R) {
+      const v = mk("b", "", R.version);
+      line("Latest release", v, R.published_at ? mk("span", "muted", " · " + dayFmt.format(new Date(R.published_at))) : "");
+      const vers = ((homeData || {}).installs || {}).versions || [];
+      const all = vers.reduce((a, [, n]) => a + n, 0);
+      const on = vers.filter(([k]) => String(k).replace(/^v/, "") === String(R.version).replace(/^v/, ""))
+        .reduce((a, [, n]) => a + n, 0);
+      const share = mk("b", "", all ? Math.round(on / all * 100) + " %" : "–");
+      share.title = all ? num.format(on) + " of the " + num.format(all) + " copies that checked this month" : "Not counted yet";
+      line("Copies on it", share);
+    } else {
+      line("Latest release", mk("span", "muted", "none on the site"));
+    }
+    const t = (B.tests || [])[0];
+    if (t) {
+      const built = (t.assets || []).length > 0;
+      line("Latest test build", mk("span", built ? "ok" : "wait", t.version + (built ? " · built \u2713" : " · building…")));
+    } else if (B.error) {
+      line("Latest test build", mk("span", "muted", "GitHub did not answer"));
+    }
+    const rv = reviewsRes;
+    if (rv && !rv.off && !rv.error && rv.rating) {
+      const g = rv.rating;
+      if (g.n) {
+        line("Rating", stars(g.avg || 0), document.createTextNode(" "), mk("b", "", (g.avg || 0).toFixed(1)),
+             mk("span", "muted", " · " + num.format(g.n)));
+      } else {
+        line("Rating", mk("span", "muted", "no reviews yet"));
+      }
+    }
+    card.append(rows);
+  }
+  function home() {
+    $("page-sub").textContent = homeSub();
+    const FB = window.AdminFeedback, RV = window.AdminReviews;
+    if (FB) {
+      FB.latest().then((fb) => { if (tab === "home") { homeInbox(fb); homeProblems(fb); } },
+                       (e) => { if (tab === "home") { homeInbox({ error: e.message }); homeProblems({ error: e.message }); } });
+    }
+    homeInbox(null); homeProblems(null);
+    if (RV) { RV.latest().then((rv) => { if (tab === "home") { homeReviews(rv); } }); }
+    homeReviews(reviewsRes);
+    if (data && data.days === 30) { homeData = data; }
+    if (homeData) { homeWeek(); } else { homeWhere(); }
+    if (!(data && data.days === 30) && asking !== 30 && Date.now() - homeAsked > 60000) {
+      homeAsked = Date.now();
+      fetch("/admin/data?days=30", { credentials: "same-origin", cache: "no-store" })
+        .then((r) => { if (!r.ok) { throw new Error("the service answered " + r.status); } return r.json(); })
+        .then((d) => { homeData = d; if (tab === "home") { homeWeek(); } })
+        .catch((e) => { homeAsked = 0; if (!homeData) { $("home-kpis").replaceChildren(mk("p", "quiet-note", "Could not load the numbers: " + e.message + ".")); } });
+    }
+    if (Date.now() - buildsAt > 300000) {
+      buildsAt = Date.now();
+      fetch("/admin/builds", { credentials: "same-origin", cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) { buildsRes = b; } homeReleases(); })
+        .catch(() => { buildsAt = 0; homeReleases(); });
+    }
+    homeReleases();
+  }
+
+  // -- Tips: the tips and monthly support, and the way to them ----------------------
+  function tipsPage() {
+    const D = data.donations || {}, T = data.tips || {};
+    $("tips-kpis").replaceChildren(
+      tile("Tips and support", D.error ? "–" : num.format(D.count || 0),
+           D.error ? "Stripe did not answer" : (D.count ? sums(D.sums) : "none yet in this period"), "", false),
+      tile("Support page views", num.format(T.support_views || 0), "the support page itself", "", false),
+      tile("Tip dialog opened", num.format(T.opened || 0), "on any page", "", false),
+      tile("Tips paid", num.format(T.paid || 0), "through the tip dialog", "", false));
+    donations(); funnel(); years();
+    $("years-group").hidden = !(data.years || []).length;
   }
 
   // -- the visitor log -------------------------------------------------------------
@@ -1657,13 +2054,20 @@
   // views shows: "true", the view itself "page"), its views, the period.
   function markNav(name) {
     const inStats = STATS.indexOf(name) >= 0;
-    document.querySelectorAll(".tabs a, .subtabs a").forEach((a) => {
-      const on = a.dataset.section === "statistics" ? (inStats ? "true" : "") : a.dataset.tab === name ? "page" : "";
+    document.querySelectorAll(".nav a, .subtabs a").forEach((a) => {
+      const on = a.dataset.section === "statistics" ? (inStats ? "page" : "") : a.dataset.tab === name ? "page" : "";
       if (on) { a.setAttribute("aria-current", on); } else { a.removeAttribute("aria-current"); }
     });
+    const [title, line] = PAGES[name] || ["", ""];
+    $("page-title").textContent = title;
+    $("page-sub").textContent = name === "home" ? homeSub() : line;
+    document.title = title + " · dopeIPTV admin";
     $("subtabs").hidden = !inStats;
     document.querySelector(".range").hidden = WITH_RANGE.indexOf(name) < 0;
-    $("subbar").hidden = !inStats && WITH_RANGE.indexOf(name) < 0;
+    $("ib-filters").hidden = name !== "feedback";
+    $("rv-filters").hidden = name !== "reviews";
+    document.querySelector(".foot").hidden = !inStats && name !== "tips";
+    if (name !== "overview" && name !== "tips" && name !== "analysis") { status(""); }
   }
   function setTab(name, keepLog) {
     tab = name;
@@ -1672,6 +2076,9 @@
       lastStats = name;
       try { localStorage.setItem("admin-stats-view", name); } catch (e) { /* this time only */ }
     }
+    $("tab-home").hidden = name !== "home";
+    $("tab-tips").hidden = name !== "tips";
+    $("tab-reviews").hidden = name !== "reviews";
     $("tab-overview").hidden = name !== "overview";
     $("tab-visitors").hidden = name !== "visitors";
     $("tab-analysis").hidden = name !== "analysis";
@@ -1681,11 +2088,20 @@
     $("tab-waitlist").hidden = name !== "waitlist";
     if (name === "feedback") {
       if (window.AdminFeedback) { window.AdminFeedback.show(); } else {
-        $("fb-status").textContent = "The Feedback tab's script did not load. The service on the server serves it " +
+        $("fb-status").textContent = "The Inbox's script did not load. The service on the server serves it " +
           "once restarted: service iptv_donate restart - then reload this page.";
       }
     }
     if (name === "account" && window.AdminAccount) { window.AdminAccount.show(); }
+    if (name === "account") { notifyCard(); }
+    if (name === "home") { home(); }
+    if (name === "tips" && !data) { status("Loading…"); }
+    if (name === "reviews") {
+      if (window.AdminReviews) { window.AdminReviews.show(); } else {
+        $("rv-list").replaceChildren(mk("p", "error", "The Reviews' script did not load. The service on the " +
+          "server serves it once restarted: service iptv_donate restart - then reload this page."));
+      }
+    }
     if (name === "waitlist") {
       if (window.AdminWaitlist) { window.AdminWaitlist.show(); } else {
         $("waitlist").replaceChildren(mk("p", "error", "The Waiting list tab's script did not load. The service on the " +
@@ -1711,7 +2127,7 @@
     // The visitor log writes the address once its visits are in, the
     // Analysis tab once drawn: a step back then scrolls to where it was.
     if (name === "overview" || name === "account" || name === "builds" || name === "feedback" ||
-        name === "waitlist") { writeHash(); }
+        name === "waitlist" || name === "home" || name === "tips" || name === "reviews") { writeHash(); }
     // Drawn while the tab was hidden (data arriving, a resize), a chart
     // measured its box as 0 wide, fell back to its narrowest size and was
     // then stretched to the full width - tall as a wall. Drawn again now
@@ -1748,7 +2164,9 @@
       h = "visitors?" + p.toString();
     } else if (tab === "analysis") {
       h = "analysis" + (window.AdminAnalysis ? window.AdminAnalysis.toHash() : "");
-    } else if (tab === "account" || tab === "builds" || tab === "feedback" || tab === "waitlist") {
+    } else if (tab === "feedback") {
+      h = "inbox";
+    } else if (["overview", "account", "builds", "waitlist", "tips", "reviews"].indexOf(tab) >= 0) {
       h = tab;
     }
     const url = h ? "#" + h : location.pathname + location.search;
@@ -1769,8 +2187,10 @@
   function back(fallback) {
     if (depth() > 0) { history.back(); } else { fallback(); }
   }
-  // At start: the page opened afresh shows the overview; reloaded, what it
-  // showed (the scripts after this one are in by then).
+  // At start: the page opened afresh shows Home; reloaded, what it showed
+  // (the scripts after this one are in by then). The addresses of before -
+  // #feedback, #payments, #sync, as a notification still opens them - lead
+  // to where those are now.
   function readHash() {
     started = true;
     pending = false;
@@ -1789,18 +2209,22 @@
       if (/^\d{4}-\d\d-\d\d$/.test(p.get("day") || "")) { logDay = p.get("day"); }
       return setTab("visitors");
     }
-    if (name === "feedback") { return setTab("feedback"); }
+    if (name === "feedback" || name === "inbox") { return setTab("feedback"); }
+    if (name === "payments" || name === "tips") { return setTab("tips"); }
+    if (name === "reviews") { return setTab("reviews"); }
+    if (name === "overview" || name === "sync") { return setTab("overview"); }
     if (name === "analysis" && window.AdminAnalysis) {
       window.AdminAnalysis.fromHash(h.slice("analysis".length));
       return setTab("analysis");
     }
     if (name === "account" || name === "builds" || name === "waitlist") { return setTab(name); }
     // The section by its name: the view last used in it.
-    if (name === "statistics" && lastStats !== "overview") {
+    if (name === "statistics") {
       if (lastStats === "visitors") { return setTab("visitors"); }
-      if (window.AdminAnalysis) { return setTab("analysis"); }
+      if (lastStats === "analysis" && window.AdminAnalysis) { return setTab("analysis"); }
+      return setTab("overview");
     }
-    setTab("overview");
+    setTab("home");
   }
 
   function render() {
@@ -1813,7 +2237,9 @@
     const S = data.series, best = S.reduce((a, d, i) => (d.downloads > (S[a] || {}).downloads ? i : a), 0);
     $("n-downloads").textContent = num.format(T.downloads) + (T.downloads === 1 ? " download" : " downloads") +
       (T.downloads && S[best] ? " · most on " + pointLabel(S[best].date, best) : "");
-    summary(); tiles(); funnel(); visitsChart(); downloadsChart(); visitsTable(); lists(); byChannel(); years(); donations(); syncSpace(); statsTrouble(); refusedBuilds();
+    summary(); tiles(); visitsChart(); downloadsChart(); visitsTable(); lists(); byChannel(); syncSpace(); statsTrouble(); refusedBuilds();
+    $("services").hidden = $("sync").hidden && $("refused").hidden;
+    tipsPage(); notifyCard();
     $("updated").textContent = data.updated ? "Counts updated " + stamp.format(new Date(data.updated)) + "." : "";
     $("kept").textContent = keptFor();
   }
@@ -1834,17 +2260,34 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => { if (data) { visitsChart(); downloadsChart(); } }, 120);
   });
-  // The sections and Statistics' views are links (#builds, #visitors...),
-  // so one opens in a new tab as well; a plain click moves here, a step in
-  // the history like any other.
-  document.querySelectorAll(".tabs a, .subtabs a").forEach((a) => a.addEventListener("click", (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
+  // The places, Statistics' views and the links between them (Home's
+  // "Inbox ›") are links (#builds, #visitors...), so one opens in a new tab
+  // as well; a plain click moves here, a step in the history like any other.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a[data-tab], a[data-section]") : null;
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
     e.preventDefault();
     if (a.dataset.section === "statistics" && STATS.indexOf(tab) >= 0) { return; }    // in it already
     const to = a.dataset.section === "statistics" ? lastStats : a.dataset.tab;
-    if (to !== tab) { navStep(); }
+    if (to === tab) { return; }
+    navStep();
     setTab(to);
-  }));
+    window.scrollTo(0, 0);
+  });
+  // A card's longer words in the page itself (settings sync, refused builds)
+  // behind its "?" too.
+  document.querySelectorAll("p.explain").forEach((p) => explain(p.closest(".card"), p));
+  // Who is signed in, at the foot of the places.
+  fetch("/admin/account", { credentials: "same-origin", cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((a) => {
+      if (!a) { return; }
+      const me = a.me || {};
+      const how = (me.passkeys || []).length ? "passkey" : me.password ? "password" : "";
+      $("me").textContent = a.legacy ? "Signed in · the old password" : "Signed in" + (how ? " · " + how : "");
+      if (me.name) { $("me").title = "Signed in as " + me.name + (me.user && me.user !== me.name ? " (" + me.user + ")" : ""); }
+    })
+    .catch(() => { /* "Signed in" stays */ });
   $("nav-back").addEventListener("click", () => history.back());
   $("day-pick").addEventListener("change", (e) => loadDay(e.target.value));
   $("day-prev").addEventListener("click", () => loadDay(logDays[logDays.indexOf(logDay) + 1]));
@@ -1893,11 +2336,11 @@
     showGroup: (label, keys) => { navStep(); showGroup(label, keys); },
     days: () => days,
     spanText: () => (days ? (days === 365 ? "the last 12 months" : "the last " + days + " days") : "everything kept"),
+    since: since, stars: stars, explain: explain, home: () => { if (tab === "home") { home(); } },
   };
   setRange(days);
   // The other scripts (defer) run after this one: the address is read once
   // they are in, so a reload on the Analysis tab finds it.
-  setTab("overview");
   window.addEventListener("DOMContentLoaded", readHash);
   // Back and Forward, and an address typed or pasted: the view of the entry,
   // scrolled to where it was left.
@@ -1949,37 +2392,4 @@
     }, { passive: true });
   })();
 
-  // On a phone the bar over the page - the name, the sections, the period -
-  // took a third of the screen all the way down a long list. It gives that
-  // back while the page is scrolled down and comes back as soon as it is
-  // scrolled up, at the top, or when something in it has the focus.
-  (function barAway() {
-    const bar = document.querySelector(".top");
-    const phone = window.matchMedia && window.matchMedia("(max-width: 600px)");
-    if (!bar || !phone) { return; }
-    let last = window.scrollY, away = false, queued = false;
-    const set = (on) => {
-      if (on === away) { return; }
-      away = on;
-      bar.classList.toggle("away", on);
-      document.documentElement.classList.toggle("top-away", on);
-    };
-    const look = () => {
-      queued = false;
-      const y = Math.max(0, window.scrollY), d = y - last;
-      if (!phone.matches || y <= bar.offsetHeight || bar.contains(document.activeElement)) {
-        set(false);
-        last = y;
-        return;
-      }
-      if (Math.abs(d) < 8) { return; }
-      set(d > 0);
-      last = y;
-    };
-    window.addEventListener("scroll", () => {
-      if (!queued) { queued = true; window.requestAnimationFrame(look); }
-    }, { passive: true });
-    bar.addEventListener("focusin", () => set(false));
-    if (phone.addEventListener) { phone.addEventListener("change", look); }
-  })();
 })();

@@ -467,7 +467,7 @@ def test_the_page_asks_by_itself_and_has_the_reply_switch_archive_and_delete():
     # Asked while in front only, with the revision it has; the sign-in as everywhere.
     assert 'document.visibilityState === "visible"' in js and "visibilitychange" in js
     assert '"&rev=" + encodeURIComponent' in js and "r.same" in js and "r.status === 401" in js
-    assert "EVERY = 45000" in js and "count(r.new)" in js
+    assert "EVERY = 45000" in js and "count(toAnswer(r))" in js
     # Drawn in place: the open report kept with what is typed, the scroll kept, typing waited for.
     assert "bodyFor(rk, list)" in js and "keepPlace(anchor)" in js and "busy()" in js and "body.fbForm" in js
     # The conversation, the switch (on for "needinfo" until flipped), archive and delete.

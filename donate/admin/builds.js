@@ -120,9 +120,8 @@
   function render() {
     const box = $("builds");
     const tests = res.tests || [];
-    const parts = [mk("p", "muted build-intro", "The release the site offers and the newest test builds, built from " +
-      "testing after each change. Every link goes through dopeiptv.org/dl.php and works for anyone; the site " +
-      "itself lists no test build.")];
+    // What they are is said over the page (admin.js PAGES).
+    const parts = [];
     if (res.error) {
       parts.push(mk("p", "error", tests.length
         ? "The newest test builds could not be fetched just now (" + res.error + "); these are from " +

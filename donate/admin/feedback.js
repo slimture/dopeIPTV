@@ -1,36 +1,51 @@
-/* The admin page's Feedback part: error reports and feedback sent from the
- * app (Send feedback…, and the offer after an error or a crash), laid out
- * like the statistics - the numbers for the period, a row a day, the
- * problems grouped by what went wrong, what people wrote. Each report can
- * be read in full, marked seen or fixed, archived (out of the lists and the
- * unread count, under Archived) or deleted for good, and copied - as plain
- * text from its row (Copy; the service writes the text, feedback.py plain(),
- * the conversation after it included), the whole list as shown (Copy all
- * shown), or as a block to paste into a conversation with whoever fixes it.
- * Which build sent a report: "source" is marked, and the lists filter by
- * build.
+/* The admin page's Inbox and Reviews.
+ *
+ * The Inbox: questions from the website, feedback and error reports from
+ * the app (Send feedback…, and the offer after an error or a crash) in one
+ * list beside the one open. Its filters over the page: To answer (what was
+ * written and not read or answered yet, what they replied, the problems
+ * nobody has looked at), Questions, Feedback (by what it is about),
+ * Crashes (the problems grouped by what went wrong - the same error from
+ * many people is one row), Answered and Archived; how far back it reaches
+ * over the list, everything kept to begin with. The one open shows the
+ * whole conversation - report, answer, reply, answer… - with the answer box
+ * under it; a problem shows its latest report under the answer to everyone
+ * who has it. Each can be marked seen or fixed, archived (out of the lists
+ * and the count, under Archived) or deleted for good, and copied - as plain
+ * text from its row (Copy; the service writes the text, feedback.py
+ * plain(), the conversation after it included), the whole list as shown
+ * (Copy all shown), or as a block to paste into a conversation with whoever
+ * fixes it. Which build sent a report: "source" is marked, and the lists
+ * filter by build. From the website only what was written is kept, and the
+ * page's language: no browser or system is shown for it.
  *
  * A conversation, still anonymous: an answer may let the person reply once
  * ("Let them reply", on by default for "Need more details"); their reply
- * shows in the report's thread - report, answer, reply, answer… - and
- * makes the report unread again.
+ * shows in the thread and makes the report unread again.
  *
  * New reports and replies come in by themselves: while the page is in
  * front the service is asked every EVERY ms with the revision the page has
  * (nothing read when nothing changed), and what is new is drawn in place -
- * the report open stays open with what is typed in it, the filters and the
- * scroll stay, the tab's count follows.
+ * the one open stays open with what is typed in it, the filters and the
+ * scroll stay, the count beside Inbox follows.
  *
  * Several at once: a box before each row (Shift for a run of them), and
  * over the list what is picked - marked seen (fixed, for problems),
  * archived or deleted together, deletion asked first. What people wrote
- * can be ordered the latest, the oldest or the unread first.
+ * can be ordered the latest, the oldest or the unread first. The numbers -
+ * a bar a day, by version, system and build - folded under the list.
+ *
+ * Reviews (AdminReviews): what people rate the app, from the app and the
+ * website, waiting until shown on the site or hidden - nothing shows on
+ * dopeiptv.org before it is approved here; deleted for good when it is
+ * spam, asked first. The rating counts every review, shown or not.
  *
  * /admin/feedback, /admin/feedback-item, /admin/feedback-copy,
  * /admin/feedback-mark, /admin/feedback-reply, /admin/feedback-archive,
- * /admin/feedback-delete in donate.py (feedback.py). The app scrubs a
- * report before the person sends it; the service scrubs it again. An
- * external file for the CSP.
+ * /admin/feedback-delete in donate.py (feedback.py); /admin/reviews,
+ * /admin/review-mark, /admin/review-delete for the reviews (a service
+ * without them: said quietly). The app scrubs a report before the person
+ * sends it; the service scrubs it again. An external file for the CSP.
  */
 (function () {
   "use strict";
@@ -47,8 +62,19 @@
   const OFTEN = { always: "every time", sometimes: "sometimes", once: "once" };
   // Which build sent it (X-dopeIPTV-Build; reports from before it are unknown).
   const BUILD = { official: "Official", source: "From source", unknown: "Unknown" };
-  // The feedback list shows the archive instead of the rest while on.
-  let topic = "", build = "", archived = false;
+  // What the Inbox shows: its filters over the page.
+  const VIEWS = [["todo", "To answer"], ["questions", "Questions"], ["feedback", "Feedback"],
+                 ["crashes", "Crashes"], ["answered", "Answered"], ["archived", "Archived"]];
+  let view = "todo";
+  // How far back it reaches: everything kept, unless narrowed.
+  const SPANS = [[0, "Any time"], [7, "The last 7 days"], [30, "The last 30 days"], [90, "The last 90 days"],
+                 [365, "The last 12 months"]];
+  let span = 0;
+  const spanText = () => (span ? (span === 365 ? "the last 12 months" : "the last " + span + " days") : "everything kept");
+  // Feedback by what it is about, and every list by the build that sent it.
+  let topic = "", build = "";
+  // A list's sorting and filtering, folded away until asked for.
+  const tools = { g: false, i: false };
   // Answers the app shows in its own language (feedback.py REPLY_CODES);
   // words of one's own go with any of them, or alone as a note.
   const REPLY = [["thanks", "Thanks, noted"], ["known", "Known problem, being worked on"],
@@ -56,7 +82,7 @@
   const SAID = { thanks: "Thanks - read and noted.", known: "A known problem, being worked on.",
                  fixed: "Fixed in {v}.", needinfo: "More details would help.", note: "" };
   let res = null, loading = false, again = false, refill = false;
-  // The report or problem open below its row ("i:" + id, "g:" + key): kept
+  // The report or problem open beside the list ("i:" + id, "g:" + key): kept
   // open, with what is typed in it, when the lists are drawn again.
   let open = null, openKey = "";
   // Rows that came or changed since the last look: lit up for a moment.
@@ -77,7 +103,7 @@
   const lastPick = { g: "", i: "" };
   const bars = { g: null, i: null };
 
-  const LOGIN = "/admin/login?next=" + encodeURIComponent("/admin/#feedback");
+  const LOGIN = "/admin/login?next=" + encodeURIComponent("/admin/#inbox");
   function get(url) {
     return fetch(url, { credentials: "same-origin", cache: "no-store" }).then((r) => {
       if (r.status === 401) { location.replace(LOGIN); }
@@ -90,6 +116,51 @@
                         body: JSON.stringify(body) }).then((r) => r.ok);
   }
   const plural = (n, one, more) => num.format(n) + " " + (n === 1 ? one : more);
+
+  // What was written (feedback, a question from the website) against an
+  // error or a crash; a question: one picked as such in the app, or asked
+  // on the website.
+  const written = (i) => i.kind === "feedback";
+  const isQuestion = (i) => i.topic === "question" || (i.from === "site" && !i.topic);
+  // What waits for an answer: not read yet, a reply to an answer, or asked
+  // for one in the app and not given it - until answered or archived.
+  const waitsForMe = (i) => written(i) && !i.archived && (i.state === "new" || !!i.waiting || (i.answerable && !i.replies));
+  const newProblem = (g) => !g.archived && g.state === "new";
+  // How many wait in a summary: the count beside Inbox.
+  function toAnswer(r) {
+    return (r.items || []).filter(waitsForMe).length + (r.groups || []).filter(newProblem).length;
+  }
+  // What a row is, in a word or three.
+  function label(i) {
+    if (i.waiting) { return "Reply to your answer"; }
+    if (isQuestion(i)) { return "Question"; }
+    if (i.topic && TOPIC[i.topic]) { return "Feedback · " + TOPIC[i.topic]; }
+    return KIND[i.kind] || "Feedback";
+  }
+  function langName(code) {
+    try { return code && K.langNames ? K.langNames.of(code) : code || ""; } catch (e) { return code; }
+  }
+  // Where it came from: the website (and the page's language), or the app
+  // and its version - never the browser or the system of a question asked
+  // on the website.
+  function origin(i) {
+    if (i.from === "site") { return "site" + (i.lang ? " · " + langName(i.lang) : ""); }
+    return "app" + (i.version && i.version !== "?" ? " " + i.version : "");
+  }
+  // How many each filter holds, before a list's own filters.
+  function viewCount(v) {
+    const items = (res.items || []).filter(written), groups = res.groups || [];
+    const n = {
+      todo: () => items.filter(waitsForMe).length + groups.filter(newProblem).length,
+      questions: () => items.filter((i) => !i.archived && isQuestion(i)).length,
+      feedback: () => items.filter((i) => !i.archived && !isQuestion(i)).length,
+      crashes: () => groups.filter((g) => !g.archived && g.state !== "fixed").length,
+      answered: () => items.filter((i) => !i.archived && i.replies && !i.waiting).length +
+                      groups.filter((g) => !g.archived && g.replies).length,
+      archived: () => items.filter((i) => i.archived).length + groups.filter((g) => g.archived).length,
+    }[v];
+    return n ? n() : 0;
+  }
   const saidText = (a) => (SAID[a.code] || "").replace("{v}", a.version || "the next version") + (a.text ? " " + a.text : "");
 
   // -- copying, phones included -----------------------------------------------
@@ -177,7 +248,7 @@
   // A problem's line above its latest report.
   function groupHead(g) {
     return "Problem: " + (g.sig || "(no message)") + "\n" +
-      "Reported " + g.count + (g.count === 1 ? " time" : " times") + " in " + K.spanText() + " - versions " +
+      "Reported " + g.count + (g.count === 1 ? " time" : " times") + " in " + spanText() + " - versions " +
       g.versions.join(", ") + " - " + g.systems.join(", ") + " - builds " + buildsText(g.builds) +
       " - first " + utc(g.first) + ", last " + utc(g.last) + " - " + g.state + "\n\nThe latest report:\n";
   }
@@ -191,7 +262,7 @@
   // Everything the list shows, in its order, as one text.
   function copyAll(what, shown, ids, one) {
     return copyButton("Copy all shown", "btn btn-small quiet fb-copy-all", () => fetchCopies(ids).then((c) =>
-      "dopeIPTV " + what + " - " + shown.length + " shown, " + K.spanText() + (build ? ", build " + BUILD[build].toLowerCase() : "") +
+      "dopeIPTV " + what + " - " + shown.length + " shown, " + spanText() + (build ? ", build " + BUILD[build].toLowerCase() : "") +
       RULE + shown.map((x) => one(x, c)).join(RULE)));
   }
   function buildSelect() {
@@ -199,7 +270,7 @@
     sel.setAttribute("aria-label", "Build");
     [["", "Every build"], ["official", "Official"], ["source", "From source"], ["unknown", "Unknown build"]]
       .forEach(([v, t]) => { const o = mk("option", "", t); o.value = v; o.selected = build === v; sel.append(o); });
-    sel.addEventListener("change", () => { build = sel.value; problems(); words(); });
+    sel.addEventListener("change", () => { build = sel.value; lists(); });
     return sel;
   }
   function sourceChip(n, total) {
@@ -208,24 +279,25 @@
       : num.format(n) + " of " + num.format(total) + " from an app run from source (a checkout)";
     return c;
   }
-  function metaLine(text, button) {
-    const meta = mk("div", "fb-meta");
-    meta.append(mk("span", "fb-meta-text", text), button);
-    return meta;
-  }
-
   function show() {
     if (loading) { again = true; return; }
     loading = true;
     later();
     $("fb-status").textContent = res ? "" : "Loading…";
-    get("/admin/feedback?days=" + K.days()).then((r) => { res = r; waiting = null; draw(); })
+    const asked = span;
+    get("/admin/feedback?days=" + asked).then((r) => {
+      if (asked !== span) { return; }                // narrowed meanwhile: asked again
+      res = r;
+      waiting = null;
+      if (!span) { allRes = r; badgeRev = r.rev; }
+      draw();
+    })
       .catch((e) => { $("fb-status").textContent = "Could not load the reports: " + e.message; })
       .finally(() => { loading = false; if (again) { again = false; show(); } });
     K.writeHash();
   }
   // After a change made here (a mark, an answer, the archive): the lists
-  // again, and the report open below its row drawn again with them.
+  // again, and the one open drawn again with them.
   function reload() { refill = true; show(); }
 
   function big(label, value, note, cls) {
@@ -244,7 +316,7 @@
     const strong = (t) => mk("strong", "", t);
     line.append(strong(num.format(res.total)), document.createTextNode(res.total === 1 ? " report, " : " reports, "),
                 strong(num.format(res.open_groups)), document.createTextNode(res.open_groups === 1 ? " problem not yet fixed." : " problems not yet fixed."));
-    head.append(mk("div", "when", K.spanText().replace(/^./, (c) => c.toUpperCase())), line,
+    head.append(mk("div", "when", spanText().replace(/^./, (c) => c.toUpperCase())), line,
                 mk("div", "today", num.format(res.new) + " not read yet"));
     const bigs = mk("div", "bigs");
     bigs.append(big("Errors", num.format(k.error || 0), "caught by the app"),
@@ -255,8 +327,9 @@
     $("fb-versions").replaceChildren(K.listCard("By version", res.by_version || [], (v) => v),
                                      K.listCard("By system", res.by_os || [], (v) => v),
                                      K.listCard("By build", res.by_build || [], (v) => BUILD[v] || v));
-    problems();
-    words();
+    filtersBar();
+    spanBar();
+    lists();
     if (refill) {
       refill = false;
       const a = open && open.fbArgs;
@@ -265,6 +338,69 @@
         if (!a.group || g) { load(open, a.id, a.key, g, false); }
       }
     }
+    if (!open) { blank(); }
+    openWanted();
+  }
+  // The filters over the page, each with how many it holds.
+  function filtersBar() {
+    $("ib-filters").replaceChildren(...VIEWS.map(([v, name]) => {
+      const n = viewCount(v);
+      const b = mk("button", "chip-btn", name);
+      b.type = "button";
+      b.setAttribute("aria-pressed", v === view ? "true" : "false");
+      if (n || v === "todo") { b.append(mk("span", "c", num.format(n))); }
+      b.addEventListener("click", () => {
+        if (view === v) { return; }
+        view = v;
+        topic = "";
+        filtersBar();
+        lists();
+      });
+      return b;
+    }));
+  }
+  // How far back the Inbox reaches, over the list.
+  function spanBar() {
+    const sel = mk("select", "fb-select");
+    sel.setAttribute("aria-label", "How far back");
+    SPANS.forEach(([v, t]) => { const o = mk("option", "", t); o.value = String(v); o.selected = span === v; sel.append(o); });
+    sel.addEventListener("change", () => { span = Number(sel.value) || 0; show(); });
+    $("ib-tools").replaceChildren(sel, buildSelect());
+  }
+  // The lists the filter shows - what was written first, then the
+  // problems - and a word when neither holds anything.
+  function lists() {
+    const a = words(), b = problems();
+    const none = $("ib-none");
+    none.hidden = a || b;
+    if (!none.hidden) {
+      none.replaceChildren(mk("strong", "", view === "todo" ? "Nothing waits for you" : "Nothing here"),
+        document.createTextNode(view === "todo" ? "Everything is read and answered." :
+          build ? "Nothing from this build " + (span ? "in " + spanText() : "kept") + "." :
+          "Nothing like this " + (span ? "in " + spanText() : "kept") + "."));
+    }
+  }
+  // A list as a section of the Inbox: its name, how many, and behind a
+  // link its sorting and filtering and the boxes to pick several.
+  function section(box, p, title, n, controlsBar, ...rest) {
+    const sec = mk("div", "ib-sec" + (tools[p] ? " tools" : ""));
+    const head = mk("div", "ib-sec-head");
+    const h = mk("h3", "", title);
+    h.append(mk("span", "c", num.format(n)));
+    const more = mk("button", "link", tools[p] ? "Done" : "Select and sort");
+    more.type = "button";
+    more.setAttribute("aria-expanded", tools[p] ? "true" : "false");
+    more.addEventListener("click", () => {
+      tools[p] = !tools[p];
+      if (p === "g") { problems(); } else { words(); }
+      const again = box.querySelector(".ib-sec-head .link");
+      if (again) { again.focus(); }
+    });
+    head.append(h, more);
+    controlsBar.hidden = !tools[p];
+    sec.append(head, controlsBar, ...rest);
+    box.replaceChildren(sec);
+    box.hidden = false;
   }
 
   // A bar a day, errors and crashes on feedback.
@@ -312,20 +448,25 @@
   // A row of a list: its key on it (the scroll is kept by it), lit up when
   // it is new since the last look.
   function row(rk, state) {
-    const li = mk("li", "fb-row st-" + state + (fresh.has(rk) ? " fresh" : ""));
+    const li = mk("li", "fb-row st-" + state + (fresh.has(rk) ? " fresh" : "") + (openKey === rk ? " sel" : ""));
     li.dataset.key = rk;
     return li;
   }
-  // The body below a row: the one open stays open, with what is typed in
-  // it; *list* says it found its row again.
+  // A row's conversation, in the pane beside the list: the one open stays
+  // open, with what is typed in it; *list* says it found its row again.
   function bodyFor(rk, list) {
     if (open && openKey === rk) { list.kept = true; return open; }
     const body = mk("div", "fb-body");
     body.hidden = true;
     return body;
   }
+  // The one open whose row a filter leaves out stays open (an answer just
+  // sent moves it to Answered); gone from the service, it closes.
   function letGo(prefix, list) {
-    if (openKey.charAt(0) === prefix && !list.kept) { open = null; openKey = ""; }
+    if (openKey.charAt(0) !== prefix || list.kept || !res) { return; }
+    const id = openKey.slice(2);
+    const there = prefix === "g" ? (res.groups || []).some((g) => g.key === id) : (res.items || []).some((i) => i.id === id);
+    if (!there) { open = null; openKey = ""; blank(); }
   }
 
   // -- picking several ---------------------------------------------------------
@@ -427,7 +568,7 @@
     bar.append(all);
     if (!n) { return bar; }
     const ids = chosen.map((x) => (p === "g" ? x.key : x.id));
-    const inArchive = p === "g" ? only === "archived" : archived;
+    const inArchive = view === "archived" || (p === "g" && view === "crashes" && only === "archived");
     const act = (label, cls, title, run) => {
       const b = mk("button", "btn btn-small quiet" + (cls ? " " + cls : ""), label);
       b.type = "button";
@@ -454,7 +595,7 @@
       b.disabled = true;
       post("/admin/feedback-delete", p === "g" ? { groups: ids } : { keys: ids }).catch(() => false).then((ok) => {
         if (!ok) { b.disabled = false; b.textContent = "Could not delete them"; return; }
-        if (open && chosen.some((x) => keyOf(p, x) === openKey)) { open.hidden = true; open = null; openKey = ""; }
+        if (open && chosen.some((x) => keyOf(p, x) === openKey)) { open.hidden = true; open = null; openKey = ""; blank(); }
         chosen.forEach((x) => copies.delete(p === "g" ? x.latest : x.id));
         set.clear();
         show();
@@ -475,15 +616,18 @@
       chips.append(b);
     });
     const which = mk("select", "fb-select");
+    which.setAttribute("aria-label", "Which problems");
     [["open", "Not fixed"], ["all", "All"], ["fixed", "Fixed"], ["archived", "Archived"]].forEach(([v, t]) => {
       const o = mk("option", "", t); o.value = v; o.selected = only === v; which.append(o);
     });
-    which.addEventListener("change", () => { only = which.value; problems(); });
+    which.addEventListener("change", () => { only = which.value; filtersBar(); lists(); });
+    which.hidden = view !== "crashes";
     const ver = mk("select", "fb-select");
+    ver.setAttribute("aria-label", "Version");
     const all = mk("option", "", "Every version"); all.value = ""; ver.append(all);
     (res.by_version || []).forEach(([v]) => { const o = mk("option", "", v); o.value = v; o.selected = version === v; ver.append(o); });
     ver.addEventListener("change", () => { version = ver.value; problems(); });
-    bar.append(chips, which, ver, buildSelect());
+    bar.append(chips, which, ver);
     if (shown.length) {
       bar.append(copyAll("problems", shown, shown.map((g) => g.latest),
                          (g, c) => groupHead(g) + (c.get(g.latest) || "(not found)\n")));
@@ -493,13 +637,20 @@
 
   // The problems: one row per kind of error (the same error from many
   // people is one row), ordered as chosen - most reported first to begin
-  // with, so what hits the most people is at the top. Archived ones only
-  // under Archived.
+  // with, so what hits the most people is at the top. Under To answer the
+  // ones nobody has looked at, under Crashes as chosen (not fixed to begin
+  // with), and those answered or archived under theirs. How many it shows.
   function problems() {
     const box = $("fb-problems");
-    let groups = (res.groups || []).filter((g) => (only === "archived") === !!g.archived);
-    if (only === "open") { groups = groups.filter((g) => g.state !== "fixed"); }
-    if (only === "fixed") { groups = groups.filter((g) => g.state === "fixed"); }
+    let groups = res.groups || [];
+    if (view === "todo") { groups = groups.filter(newProblem); }
+    else if (view === "answered") { groups = groups.filter((g) => !g.archived && g.replies); }
+    else if (view === "archived") { groups = groups.filter((g) => g.archived); }
+    else if (view === "crashes") {
+      groups = groups.filter((g) => (only === "archived") === !!g.archived);
+      if (only === "open") { groups = groups.filter((g) => g.state !== "fixed"); }
+      if (only === "fixed") { groups = groups.filter((g) => g.state === "fixed"); }
+    } else { groups = []; }
     if (version) { groups = groups.filter((g) => g.versions.indexOf(version) >= 0); }
     if (build) { groups = groups.filter((g) => (g.builds || {})[build]); }
     const by = {
@@ -511,12 +662,14 @@
     groups.sort(by);
     prune("g", groups);
     const list = { kept: false };
+    const title = view === "todo" ? "New problems" : view === "crashes" ? "Problems" :
+      view === "answered" ? "Problems answered" : "Problems archived";
     if (!groups.length) {
       letGo("g", list);
-      box.replaceChildren(controls([]), mk("p", "empty", only === "archived" ? "Nothing archived in this period."
-        : (res.groups || []).length ? "Nothing matches - try All" + (build ? " and Every build." : ".")
-        : "No errors or crashes reported in this period."));
-      return;
+      if (view !== "crashes" || !(res.groups || []).length) { box.replaceChildren(); box.hidden = true; return 0; }
+      section(box, "g", title, 0, controls([]), mk("p", "empty", only === "archived" ? "Nothing archived " +
+        (span ? "in " + spanText() : "") + "." : "Nothing matches - try All" + (build || version ? " and Every build and version." : ".")));
+      return 1;
     }
     const ul = mk("ul", "fb-list");
     groups.forEach((g) => {
@@ -524,102 +677,117 @@
       const li = row(rk, g.state);
       const btn = mk("button", "fb-head");
       btn.type = "button";
-      btn.append(mk("span", "chip kind-" + g.kind, KIND[g.kind]), mk("span", "sig", g.sig || "(no message)"),
-                 mk("span", "count", "×" + num.format(g.count)), stateChip(g.state));
-      if (g.replies) { btn.append(mk("span", "chip answered", "Answered")); }
-      if (g.archived) { btn.append(chip("archived", "Archived")); }
-      if ((g.builds || {}).source) { btn.insertBefore(sourceChip(g.builds.source, g.count), btn.children[1]); }
-      const meta = metaLine("Versions " + g.versions.join(", ") + " · " + g.systems.join(", ") +
-                            " · last " + when.format(new Date(g.last * 1000)),
-                            copyButton("Copy", "fb-copy", groupCopy(g)));
+      const who = mk("span", "who");
+      who.append(mk("span", "what", (KIND[g.kind] || "Report") + " · " + plural(g.count, "report", "reports")),
+                 chip("red", g.versions[g.versions.length - 1] || "?", "Versions " + g.versions.join(", ")));
+      if ((g.builds || {}).source) { who.append(sourceChip(g.builds.source, g.count)); }
+      if (g.state === "fixed") { who.append(stateChip(g.state)); }
+      if (g.replies) { who.append(mk("span", "chip answered", "Answered")); }
+      if (g.archived) { who.append(chip("archived", "Archived")); }
+      who.append(mk("span", "when", K.since(g.last)));
+      const t = mk("span", "t");
+      t.append(who, mk("span", "pv sig", g.sig || "(no message)"));
+      btn.append(mk("span", "dot " + (g.state === "new" ? "err" : "read")), t);
+      btn.title = g.systems.join(", ") + " · first " + when.format(new Date(g.first * 1000)) +
+        " · last " + when.format(new Date(g.last * 1000));
       const body = bodyFor(rk, list);
       btn.addEventListener("click", () => toggle(body, rk, g.latest, g.key, g));
-      li.append(pickLine("g", rk, li, btn, g.sig || "(no message)"), meta, body);
+      const line = pickLine("g", rk, li, btn, g.sig || "(no message)");
+      line.append(copyButton("Copy", "fb-copy", groupCopy(g)));
+      li.append(line);
       ul.append(li);
     });
     letGo("g", list);
-    box.replaceChildren(controls(groups), pickBar("g", groups), ul);
+    section(box, "g", title, groups.length, controls(groups), pickBar("g", groups), ul);
+    return groups.length;
   }
 
-  // What people wrote, the latest first (a reply to an answer brings its
-  // report up) - all of it, one topic, or the archive.
-  function topicChips(live, shown) {
+  // What people wrote, in the order picked (the latest first to begin
+  // with: a reply to an answer brings its report up). Feedback by what it
+  // is about too.
+  function topicChips(shown) {
     const t = res.topics || {};
-    const bar = mk("div", "fb-controls");
-    const chips = mk("div", "fb-chips");
-    [["", "All", live.length]].concat(Object.keys(TOPIC).map((k) => [k, TOPIC[k], t[k] || 0]))
-      .forEach(([key, label, n]) => {
+    const chips = mk("div", "fb-chips ib-topics");
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", "About");
+    const live = (res.items || []).filter((i) => written(i) && !i.archived && !isQuestion(i));
+    [["", "All", live.length]].concat(Object.keys(TOPIC).filter((k) => k !== "question").map((k) => [k, TOPIC[k], t[k] || 0]))
+      .forEach(([key, name, n]) => {
         if (key && !n) { return; }
-        const on = !archived && topic === key;
-        const b = mk("button", "chip-f" + (on ? " on" : ""), label + " " + num.format(n));
+        const on = topic === key;
+        const b = mk("button", "chip-f" + (on ? " on" : ""), name + " " + num.format(n));
         b.type = "button";
         b.setAttribute("aria-pressed", on ? "true" : "false");
-        b.addEventListener("click", () => { topic = key; archived = false; words(); });
+        b.addEventListener("click", () => { topic = key; words(); });
         chips.append(b);
       });
-    if (res.archived || archived) {
-      const b = mk("button", "chip-f" + (archived ? " on" : ""), "Archived " + num.format(res.archived || 0));
-      b.type = "button";
-      b.title = "What was archived - out of the list and the unread count until it is unarchived or they reply";
-      b.setAttribute("aria-pressed", archived ? "true" : "false");
-      b.addEventListener("click", () => { archived = !archived; topic = ""; words(); });
-      chips.append(b);
-    }
+    return chips;
+  }
+  function wordControls(shown) {
+    const bar = mk("div", "fb-controls");
     const order = mk("select", "fb-select");
     order.setAttribute("aria-label", "Order");
     WORD_SORTS.forEach(([v, t]) => { const o = mk("option", "", t); o.value = v; o.selected = wordSort === v; order.append(o); });
     order.addEventListener("change", () => { wordSort = order.value; words(); });
-    bar.append(chips, order, buildSelect());
+    bar.append(order);
     if (shown.length) { bar.append(copyAll("feedback", shown, shown.map((i) => i.id), (i, c) => c.get(i.id) || "(not found)\n")); }
     return bar;
   }
 
   function words() {
     const box = $("fb-words");
-    const every = (res.items || []).filter((i) => i.kind === "feedback");
-    const live = every.filter((i) => !i.archived);
+    const every = (res.items || []).filter(written);
     const list = { kept: false };
-    if (!every.length) { letGo("i", list); box.replaceChildren(mk("p", "empty", "No feedback in this period.")); return; }
-    // The latest first.
+    const pick = {
+      todo: waitsForMe,
+      questions: (i) => !i.archived && isQuestion(i),
+      feedback: (i) => !i.archived && !isQuestion(i) && (!topic || i.topic === topic),
+      answered: (i) => !i.archived && i.replies && !i.waiting,
+      archived: (i) => i.archived,
+    }[view];
+    if (!pick) { letGo("i", list); box.replaceChildren(); box.hidden = true; return 0; }
     const unread = (i) => (i.state === "new" ? 1 : 0);
     const by = {
       recent: (a, b) => b.last - a.last,
       oldest: (a, b) => a.t - b.t,
       unread: (a, b) => unread(b) - unread(a) || b.last - a.last,
     }[wordSort] || ((a, b) => b.last - a.last);
-    const items = (archived ? every.filter((i) => i.archived) : live)
-      .filter((i) => (!topic || i.topic === topic) && (!build || i.build === build))
-      .sort(by);
+    const items = every.filter(pick).filter((i) => !build || i.build === build).sort(by);
     prune("i", items);
+    const title = { todo: "Written to you", questions: "Questions", feedback: "Feedback",
+                    answered: "Answered", archived: "Archived" }[view];
+    if (!items.length && (view !== "feedback" || !topic)) { letGo("i", list); box.replaceChildren(); box.hidden = true; return 0; }
     const ul = mk("ul", "fb-list");
     items.forEach((it) => {
       const rk = "i:" + it.id;
       const li = row(rk, it.state);
       const btn = mk("button", "fb-head");
       btn.type = "button";
-      if (it.topic) { btn.append(mk("span", "chip t-" + it.topic, TOPIC[it.topic] || it.topic)); }
-      if (it.from === "site") { btn.append(mk("span", "chip from-site", "Website")); }
-      if (it.build === "source") { btn.append(sourceChip()); }
-      btn.append(mk("span", "sig words", it.preview || "(empty)"), stateChip(it.state));
-      if (it.waiting) { btn.append(chip("reply-waiting", "Replied", "They replied to your answer - your turn")); }
-      else if (it.open) { btn.append(chip("can", "Can reply", "Your answer lets them reply - they have not yet")); }
-      else if (it.replies) { btn.append(mk("span", "chip answered", "Answered")); }
-      if (it.archived) { btn.append(chip("archived", "Archived")); }
-      const where = [it.area && AREA[it.area], it.often && OFTEN[it.often]].filter(Boolean).join(", ");
-      const origin = it.from === "site" ? "from the website" : it.version + " · " + it.os;
-      const talk = it.thread ? " · " + plural(it.thread, "reply", "replies") + ", the last " +
-        when.format(new Date(it.last * 1000)) : "";
-      const meta = metaLine(when.format(new Date(it.t * 1000)) + " · " + origin + (where ? " · " + where : "") + talk,
-                            copyButton("Copy", "fb-copy", itemCopy(it)));
+      const who = mk("span", "who");
+      who.append(mk("span", "what", label(it)),
+                 chip(it.from === "site" ? "blue" : "", origin(it), it.from === "site" ? "Asked on the website" : "Sent from the app"));
+      if (it.build === "source") { who.append(sourceChip()); }
+      if (it.open && !it.waiting) { who.append(chip("can", "Can reply", "Your answer lets them reply - they have not yet")); }
+      else if (it.replies && !it.waiting) { who.append(mk("span", "chip answered", "Answered")); }
+      if (it.archived) { who.append(chip("archived", "Archived")); }
+      who.append(mk("span", "when", K.since(it.last)));
+      const t = mk("span", "t");
+      t.append(who, mk("span", "pv", it.preview || "(empty)"));
+      btn.append(mk("span", "dot" + (it.state === "new" || it.waiting ? "" : " read")), t);
+      btn.title = when.format(new Date(it.t * 1000)) + (it.thread ? " · " + plural(it.thread, "reply", "replies") : "");
       const body = bodyFor(rk, list);
       btn.addEventListener("click", () => toggle(body, rk, it.id, it.id));
-      li.append(pickLine("i", rk, li, btn, it.preview || "(empty)"), meta, body);
+      const line = pickLine("i", rk, li, btn, it.preview || "(empty)");
+      line.append(copyButton("Copy", "fb-copy", itemCopy(it)));
+      li.append(line);
       ul.append(li);
     });
     letGo("i", list);
-    box.replaceChildren(topicChips(live, items), ...(items.length ? [pickBar("i", items), ul] : [
-      mk("p", "empty", archived ? "Nothing archived " + (topic || build ? "like this " : "") + "in this period."
-        : build ? "Nothing from this build on this topic in this period." : "Nothing on this topic in this period.")]));
+    const rest = items.length ? [pickBar("i", items), ul] : [mk("p", "empty", build ? "Nothing from this build on this topic."
+      : "Nothing on this topic " + (span ? "in " + spanText() : "kept") + ".")];
+    if (view === "feedback") { rest.unshift(topicChips(items)); }
+    section(box, "i", title, items.length, wordControls(items), ...rest);
+    return 1;
   }
 
   // Answering: one report, or a group (everyone who reported that problem,
@@ -633,8 +801,11 @@
     const head = mk("p", "fb-answer-head");
     const headText = () => {
       if (one) {
-        if (!r.answerable) { return "This person did not ask for answers in the app."; }
-        return group ? "Answer only the person behind the report below - shown in their app, in their language."
+        if (!r.answerable) {
+          return r.from === "site" ? "Asked on the website, with no way to answer it there - nothing can be sent back."
+                                   : "This person did not ask for answers in the app.";
+        }
+        return group ? "Answer only the person behind the latest report - shown in their app, in their language."
                      : "Answer - shown in their app, in their language (your own words as written).";
       }
       const can = group.answerable;
@@ -688,7 +859,7 @@
     const words = mk("textarea", "fb-words-in");
     Object.assign(words, { rows: 3, maxLength: 1500,
                            placeholder: "Your own words - shown as written (after the answer picked above, if any)" });
-    const send = mk("button", "btn", one ? "Send answer" : "Send to all of them");
+    const send = mk("button", "btn fb-send", one ? "Send answer" : "Send to all of them");
     send.type = "button";
     const said = mk("span", "muted");
     send.addEventListener("click", () => {
@@ -705,8 +876,8 @@
       });
     });
     const line = mk("div", "fb-actions");
-    line.append(send, said);
-    // A problem whose report below asked for answers: everyone with it, or
+    line.append(said, send);
+    // A problem whose latest report asked for answers: everyone with it, or
     // that one person - who may then reply.
     let who = null;
     if (group && r.answerable) {
@@ -715,7 +886,7 @@
       who.setAttribute("aria-label", "Who the answer goes to");
       who.append(mk("span", "fb-who-to", "To:"));
       const whoBtns = [];
-      [[false, "Everyone with this problem"], [true, "Only the sender of the report below"]].forEach(([v, label]) => {
+      [[false, "Everyone with this problem"], [true, "Only the sender of the latest report"]].forEach(([v, label]) => {
         const b = mk("button", "chip-f" + (v === one ? " on" : ""), label);
         b.type = "button";
         b.setAttribute("aria-pressed", v === one ? "true" : "false");
@@ -751,8 +922,9 @@
       box.append(el);
       return el;
     };
-    entry("report", (KIND[r.kind] || "Report") + " · " + when.format(new Date(r.t * 1000)))
-      .append(mk("pre", "fb-text", r.text));
+    entry("report", (r.from === "site" ? "Asked on the website" : (KIND[r.kind] || "Report")) + " · " +
+          when.format(new Date(r.t * 1000)))
+      .append(mk("pre", "fb-text" + (r.kind === "feedback" ? " words" : ""), r.text));
     (r.conversation || []).forEach((e) => {
       const at = when.format(new Date(e.t * 1000));
       if (e.who === "reply") {
@@ -826,26 +998,85 @@
     return bar;
   }
 
-  // A report in full: its conversation, a copy to paste where it gets
-  // fixed, the marks, the archive, and the answer box; a problem: its
-  // latest report under the answer to all of them.
+  // The pane beside the list with nothing open.
+  function blank() {
+    const pane = $("ib-conv");
+    if (!pane) { return; }
+    const box = mk("div", "ib-empty");
+    box.append(mk("strong", "", "Nothing open"), document.createTextNode("Pick a message to read it and answer."));
+    pane.replaceChildren(box);
+    const inbox = $("inbox");
+    if (inbox) { inbox.classList.remove("reading"); }
+  }
+  // What the one open is: its name, where it came from, its facts.
+  function headOf(r, group) {
+    const head = mk("div", "ib-head");
+    const back = mk("button", "link ib-back", "\u2039 All messages");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      $("inbox").classList.remove("reading");
+      const li = [].slice.call(document.querySelectorAll("#tab-feedback .fb-row")).find((x) => x.dataset.key === openKey);
+      if (li) { li.scrollIntoView({ block: "center" }); const b = li.querySelector(".fb-head"); if (b) { b.focus(); } }
+    });
+    const words = mk("div");
+    const at = when.format(new Date((group ? group.last : r.t) * 1000));
+    if (group) {
+      words.append(mk("h2", "", (KIND[group.kind] || "Report") + " · " + plural(group.count, "report", "reports")),
+                   mk("div", "sub", "First " + when.format(new Date(group.first * 1000)) + " · the latest " + at));
+    } else {
+      const it = (res && (res.items || []).find((i) => i.id === r.id)) || r;
+      words.append(mk("h2", "", label(it) + (r.from === "site" ? " from the website" : " from the app")),
+                   mk("div", "sub", (r.from === "site" ? (r.lang ? langName(r.lang) + " · " : "") : "") + at));
+    }
+    head.append(back, words);
+    const facts = mk("div", "ib-facts");
+    if (group) {
+      facts.append(chip("red", "Versions " + group.versions.join(", ")), chip("", group.systems.join(", ")),
+                   stateChip(group.state));
+      if ((group.builds || {}).source) { facts.append(sourceChip(group.builds.source, group.count)); }
+      facts.append(chip("", plural(group.answerable || 0, "asked for answers", "asked for answers")));
+      if (group.archived) { facts.append(chip("archived", "Archived")); }
+    } else {
+      if (r.from === "site") { facts.append(chip("blue", "From the website")); }
+      else {
+        facts.append(chip("", "App " + (r.version || "?")), chip("", r.os || "?"));
+        if (r.build === "source") { facts.append(sourceChip()); }
+      }
+      const it = (res && (res.items || []).find((i) => i.id === r.id)) || {};
+      if (it.area && AREA[it.area]) { facts.append(chip("", AREA[it.area])); }
+      if (it.often && OFTEN[it.often]) { facts.append(chip("", "Happens " + OFTEN[it.often])); }
+      if (it.archived) { facts.append(chip("archived", "Archived")); }
+    }
+    return [head, facts];
+  }
+  // A report in full: its conversation, the answer box under it, and the
+  // marks, the archive, the copies at the foot; a problem: the answer to
+  // all of them over its latest report.
   function fill(body, r, key, group, first) {
     if (r.copy) { copies.set(r.id, r.copy); }
     const bar = actions(r, key, group);
+    const [head, facts] = headOf(r, group);
     if (group) {
       // The answer being written - to everyone or to one - stays as it is
       // when the problem is drawn again, as one report's does.
       const kept = !first && body.fbForm && body.fbForm.fbFor === r.id ? body.fbForm : null;
       const form = kept || answerBox(r, key, group);
-      form.fbFor = r.id;                        // a newer report below: a fresh box
+      form.fbFor = r.id;                        // a newer latest report: a fresh box
       body.fbForm = form;
-      body.replaceChildren(bar, form, mk("pre", "fb-text", r.text));
+      const latest = mk("div", "fb-entry report");
+      const top = mk("div", "fb-entry-head");
+      top.append(mk("span", "fb-entry-who", "The latest report · " + when.format(new Date(r.t * 1000)) + " · " +
+                    r.version + " · " + r.os));
+      latest.append(top, mk("pre", "fb-text", r.text));
+      const talk = mk("div", "fb-thread");
+      talk.append(latest);
+      body.replaceChildren(head, facts, talk, form, bar);
     } else {
       // The answer being written stays as it is when the conversation is
       // drawn again (a reply came, a mark changed).
       const form = (!first && body.fbForm) || answerBox(r, key, null);
       body.fbForm = form;
-      body.replaceChildren(bar, thread(r), form);
+      body.replaceChildren(head, facts, thread(r), form, bar);
     }
     if (r.state === "new" && key === r.id) { post("/admin/feedback-mark", { key: r.id, state: "seen" }); }
     // Its replies read now too.
@@ -859,16 +1090,57 @@
       if (first && open === body) { body.replaceChildren(mk("p", "error", "Could not load it: " + e.message)); }
     });
   }
+  // A row picked: its conversation in the pane beside the list (on a
+  // narrow screen in the list's place, with the way back over it). Picked
+  // again, it stays.
   function toggle(body, rk, id, key, group) {
-    if (!body.hidden) { body.hidden = true; open = null; openKey = ""; return; }
+    const inbox = $("inbox"), pane = $("ib-conv");
+    inbox.classList.add("reading");
+    if (open === body && openKey === rk && !body.hidden) { return; }
     if (open && open !== body) { open.hidden = true; }
     open = body;
     openKey = rk;
+    document.querySelectorAll("#tab-feedback .fb-row").forEach((li) => li.classList.toggle("sel", li.dataset.key === rk));
     body.fbArgs = { id: id, key: key, group: !!group };
     body.fbForm = null;
     body.hidden = false;
     body.replaceChildren(mk("p", "muted", "Loading…"));
+    pane.replaceChildren(body);
+    pane.scrollTop = 0;
+    if (window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) {
+      const y = inbox.getBoundingClientRect().top;
+      if (y < 0) { window.scrollBy(0, y - 12); }
+    }
     load(body, id, key, group, true);
+  }
+  // Opened from elsewhere (Home): the filter that holds it, its row, its
+  // conversation.
+  let wanted = "";
+  function openWanted() {
+    if (!wanted || !res) { return; }
+    const rk = wanted, id = rk.slice(2), isGroup = rk.charAt(0) === "g";
+    const x = isGroup ? (res.groups || []).find((g) => g.key === id) : (res.items || []).find((i) => i.id === id);
+    if (!x) {
+      if (span) { span = 0; show(); return; }       // further back than the list reaches
+      wanted = "";
+      return;
+    }
+    wanted = "";
+    const shows = (v) => {
+      view = v;
+      if (v === "crashes") { only = x.archived ? "archived" : "all"; }
+      lists();
+      return [].slice.call(document.querySelectorAll("#tab-feedback .fb-row")).find((li) => li.dataset.key === rk);
+    };
+    const order = isGroup ? [view, "todo", "crashes", "answered", "archived"]
+                          : [view, "todo", isQuestion(x) ? "questions" : "feedback", "answered", "archived"];
+    let li = null;
+    for (const v of order) { topic = ""; li = shows(v); if (li) { break; } }
+    filtersBar();
+    if (!li) { return; }
+    li.scrollIntoView({ block: "nearest" });
+    const b = li.querySelector(".fb-head");
+    if (b) { b.click(); }
   }
 
   // -- what comes in by itself ---------------------------------------------------
@@ -877,7 +1149,7 @@
   // tab's count - and told "same" when nothing changed. Signed out: no more
   // asking (and on the tab, the sign-in page, as everywhere).
   const EVERY = 45000;
-  let timer = 0, asking = false, stopped = false, badgeRev = "", waiting = null;
+  let timer = 0, asking = false, stopped = false, badgeRev = "", waiting = null, allRes = null;
   function onTab() { const t = $("tab-feedback"); return !!t && !t.hidden; }
   // An answer being typed or a list being chosen from on the tab: a redraw
   // now would take it away - it waits until the field is left.
@@ -896,7 +1168,7 @@
     if (stopped || document.visibilityState !== "visible") { return; }
     if (asking || loading) { later(); return; }
     const here = onTab() && !!res;
-    const days = here ? K.days() : 0;
+    const days = here ? span : 0;
     asking = true;
     fetch("/admin/feedback?days=" + days + "&rev=" + encodeURIComponent((here ? res.rev : badgeRev) || ""),
           { credentials: "same-origin", cache: "no-store" })
@@ -909,9 +1181,11 @@
         return r.ok ? r.json() : null;
       })
       .then((r) => {
+        if (r) { reviewsSaid(r); }
         if (!r || r.same) { return; }
-        if (!here) { badgeRev = r.rev; count(r.new); return; }
-        if (onTab() && res && !loading && K.days() === days) { update(r); }
+        if (!here) { badgeRev = r.rev; allRes = r; count(toAnswer(r)); K.home(); return; }
+        if (!days) { allRes = r; badgeRev = r.rev; }
+        if (onTab() && res && !loading && span === days) { update(r); }
       })
       .catch(() => { /* asked again at the next tick */ })
       .then(() => { asking = false; later(); });
@@ -932,7 +1206,7 @@
   // open stays open (its conversation again when a reply came, the answer
   // being typed kept), the filters and the scroll stay.
   function update(r) {
-    count(r.new);
+    count(toAnswer(r));
     if (busy()) { waiting = r; return; }
     waiting = null;
     const items = new Map((res.items || []).map((i) => [i.id, i]));
@@ -965,7 +1239,7 @@
     if (waiting && !busy() && onTab()) { update(waiting); }
   }, 0));
 
-  // The tab says how many are not read yet, from the start.
+  // Inbox says how many wait for you, from the start.
   function count(n) {
     const c = $("fb-count");
     if (!c) { return; }
@@ -973,15 +1247,197 @@
     c.textContent = n > 99 ? "99+" : String(n || "");
   }
   const draw0 = draw;
-  draw = function () { draw0(); count(res.new); };
-  // The bar over what is picked stays under the page's top, whatever its height.
-  function topHeight() {
-    const t = document.querySelector(".top");
-    if (t) { document.documentElement.style.setProperty("--fb-top", t.offsetHeight + "px"); }
-  }
-  window.addEventListener("resize", topHeight);
-  topHeight();
+  draw = function () { draw0(); count(toAnswer(res)); };
+  // The bar over what is picked stays at the window's top: nothing is held
+  // over the page any more (the places are beside it, or under it on a
+  // phone).
+  document.documentElement.style.setProperty("--fb-top", "0px");
   setTimeout(tick, 1200);
 
-  window.AdminFeedback = { show: show, badge: () => (res ? res.new : 0) };
+  // For Home: everything kept (the Inbox's own when it reaches that far),
+  // asked once and then kept fresh by the ticks.
+  function latest() {
+    if (res && !span) { return Promise.resolve(res); }
+    if (allRes) { return Promise.resolve(allRes); }
+    return get("/admin/feedback?days=0").then((r) => {
+      allRes = r;
+      badgeRev = r.rev;
+      count(toAnswer(r));
+      reviewsSaid(r);
+      return r;
+    });
+  }
+  window.AdminFeedback = {
+    show: show,
+    badge: () => (res ? toAnswer(res) : 0),
+    latest: latest,
+    // What waits for an answer, the latest first.
+    waiting: (r) => (r.items || []).filter(waitsForMe).sort((a, b) => b.last - a.last),
+    label: label,
+    origin: origin,
+    open: (rk) => { wanted = rk; if (res && !loading) { openWanted(); } },
+  };
+
+  // -- Reviews -------------------------------------------------------------------
+  // Waiting until approved, on the site, or hidden; the rating over all of
+  // them. A service without the reviews (404) is said quietly, on the page
+  // and on Home, and not asked again until the page is loaded anew.
+  const RV_STATES = [["waiting", "Waiting"], ["shown", "On the site"], ["hidden", "Hidden"]];
+  let rvRes = null, rvAsk = null, rvAt = 0, rvOff = false, rvState = "waiting", rvInSummary = false;
+  const rvSaid = new Map();                      // a review's word after a click that failed
+  function rvBadge(n) {
+    const c = $("rv-count");
+    if (!c) { return; }
+    c.hidden = !n;
+    c.textContent = n > 99 ? "99+" : String(n || "");
+  }
+  // The feedback summary says how many reviews wait, once the service
+  // counts them: the reviews themselves need not be asked for then.
+  function reviewsSaid(r) {
+    if (r.reviews_waiting !== undefined && r.reviews_waiting !== null) {
+      rvInSummary = true;
+      rvBadge(Number(r.reviews_waiting) || 0);
+    } else if (!rvInSummary && !rvOff) {
+      rvLatest();
+    }
+  }
+  function rvLatest(force) {
+    if (rvOff) { return Promise.resolve({ off: true }); }
+    if (rvAsk && !force && Date.now() - rvAt < 20000) { return rvAsk; }
+    rvAt = Date.now();
+    rvAsk = fetch("/admin/reviews", { credentials: "same-origin", cache: "no-store" }).then((r) => {
+      if (!r.ok) { r.text().catch(() => ""); }          // read, so the connection is let go
+      if (r.status === 401) { location.replace("/admin/login?next=" + encodeURIComponent("/admin/#reviews")); return { error: "signed out" }; }
+      if (r.status === 404) { rvOff = true; return { off: true }; }
+      if (!r.ok) { throw new Error("the service answered " + r.status); }
+      return r.json();
+    }).then((r) => {
+      if (!r.off && !r.error) {
+        rvRes = r;
+        rvBadge((r.counts || {}).waiting || 0);
+      }
+      return r;
+    }, (e) => { rvAsk = null; return { error: e.message }; });
+    return rvAsk;
+  }
+  function rvPost(url, body) {
+    return post(url, body).catch(() => false).then((ok) => {
+      if (!ok) { throw new Error("not saved"); }
+      return true;
+    });
+  }
+  const rvStars = (n) => (K.stars ? K.stars(n) : mk("span", "stars", "\u2605".repeat(Math.round(n))));
+  // Who wrote it and from where: the app (its system and version) or the
+  // website (the page's language) - nothing more is kept.
+  function byLine(r, short) {
+    const where = r.from === "site" ? "from the site" + (r.lang ? " · " + langName(r.lang) : "")
+      : "from the app" + (r.os ? " · " + r.os : "") + (r.version ? " · " + r.version : "");
+    return (r.name || "No name") + " · " + where + " · " + (short ? K.since(r.t) : when.format(new Date(r.t * 1000)));
+  }
+  function rvFilters() {
+    const c = (rvRes && rvRes.counts) || {};
+    $("rv-filters").replaceChildren(...RV_STATES.map(([v, name]) => {
+      const b = mk("button", "chip-btn", name);
+      b.type = "button";
+      b.setAttribute("aria-pressed", v === rvState ? "true" : "false");
+      b.append(mk("span", "c", num.format(c[v] || 0)));
+      b.addEventListener("click", () => { rvState = v; rvFilters(); rvList(); });
+      return b;
+    }));
+  }
+  function rvAct(r, label, cls, run, ask) {
+    const b = mk("button", "pill-btn" + (cls ? " " + cls : ""), label);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      if (ask && !ask()) { return; }
+      b.closest(".acts").querySelectorAll("button").forEach((x) => { x.disabled = true; });
+      run().then(() => { rvSaid.delete(r.id); return rvLatest(true); }, () => {
+        rvSaid.set(r.id, "Not saved - try again.");
+        return rvRes;
+      }).then(() => { rvDraw(rvRes || {}); K.home(); });
+    });
+    return b;
+  }
+  function rvList() {
+    const box = $("rv-list");
+    const all = (rvRes.reviews || []).filter((r) => r.state === rvState).sort((a, b) => b.t - a.t);
+    if (!all.length) {
+      box.replaceChildren(mk("p", "quiet-note rv-off", {
+        waiting: "Nothing waits for approval.", shown: "No review shows on the site yet.", hidden: "Nothing hidden." }[rvState]));
+      return;
+    }
+    box.replaceChildren(...all.map((r) => {
+      const el = mk("article", "rv");
+      const top = mk("div", "rv-top");
+      top.append(rvStars(r.stars));
+      const acts = mk("div", "acts");
+      const mark = (state) => () => rvPost("/admin/review-mark", { id: r.id, state: state });
+      if (r.state !== "shown") { acts.append(rvAct(r, "Show on site", r.state === "waiting" ? "primary" : "", mark("shown"))); }
+      if (r.state !== "hidden") { acts.append(rvAct(r, "Hide", "", mark("hidden"))); }
+      acts.append(rvAct(r, "Delete…", "danger", () => rvPost("/admin/review-delete", { id: r.id }),
+                        () => window.confirm("Delete this review for good? It leaves the list and the rating, and " +
+                                             "cannot be brought back - for spam. To keep it off the site, Hide is enough.")));
+      el.append(top, mk("p", "txt" + (r.text ? "" : " none"), r.text || "No words - stars only."),
+                mk("div", "by", byLine(r)), acts);
+      const said = rvSaid.get(r.id);
+      if (said) { el.append(mk("p", "said", said)); }
+      return el;
+    }));
+  }
+  function rvRating() {
+    const g = rvRes.rating || {}, box = $("rv-rating");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "Rating"), mk("span", "sub", "all reviews, also not shown"));
+    if (!g.n) { box.replaceChildren(head, mk("p", "quiet-note", "No reviews yet.")); return; }
+    const sum = mk("div", "summary-rating");
+    const left = mk("div");
+    left.append(mk("div", "big-n", (g.avg || 0).toFixed(1)), rvStars(g.avg || 0),
+                mk("div", "sub", plural(g.n, "review", "reviews")));
+    const dist = mk("div", "dist");
+    const by = g.by_star || {}, top = Math.max(1, ...[1, 2, 3, 4, 5].map((s) => by[s] || 0));
+    [5, 4, 3, 2, 1].forEach((s) => {
+      const row = mk("div", "hbar"), track = mk("span", "track"), fill = mk("i");
+      fill.style.width = ((by[s] || 0) / top * 100) + "%";
+      track.append(fill);
+      row.title = plural(by[s] || 0, "review", "reviews") + " with " + plural(s, "star", "stars");
+      row.append(mk("span", "k", String(s)), track, mk("span", "v", num.format(by[s] || 0)));
+      dist.append(row);
+    });
+    sum.append(left, dist);
+    box.replaceChildren(head, sum);
+  }
+  function rvDraw(r) {
+    $("rv-status").textContent = "";
+    const reviews = $("reviews");
+    if (r.off) {
+      $("rv-filters").replaceChildren();
+      $("rv-rating").hidden = true;
+      const box = mk("div", "rv-off");
+      box.append(mk("p", "quiet-note", "Reviews aren't switched on yet."),
+                 mk("p", "muted", "Once the site takes them, each waits here until you show it - nothing appears on its own."));
+      $("rv-list").replaceChildren(box);
+      reviews.classList.add("off");
+      return;
+    }
+    if (r.error || !rvRes) {
+      $("rv-status").textContent = "Could not load the reviews" + (r.error ? ": " + r.error : "") + ".";
+      return;
+    }
+    reviews.classList.remove("off");
+    $("rv-rating").hidden = false;
+    rvFilters();
+    rvList();
+    rvRating();
+  }
+  function rvShow() {
+    if (!rvRes && !rvOff) { $("rv-status").textContent = "Loading…"; }
+    rvLatest(true).then(rvDraw);
+  }
+  window.AdminReviews = {
+    show: rvShow,
+    latest: (force) => rvLatest(force),
+    mark: (id, state) => rvPost("/admin/review-mark", { id: id, state: state }),
+    del: (id) => rvPost("/admin/review-delete", { id: id }),
+    byLine: byLine,
+  };
 }());
