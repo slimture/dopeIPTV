@@ -2122,3 +2122,26 @@ the code:
 
 No finding showed a login of the person's reaching dopeiptv.org, a way in
 for a web page, or a played title leaving the app while viewing privately.
+
+## December 2026 - CodeQL after 2.0.1 (main at 899a0657)
+
+GitHub's default setup and the repository's own CodeQL workflow had both
+been on, so the workflow's results were refused and its check showed red on
+2.0.1's commit. With the default setup off, the workflow's analysis left 41
+open alerts in the app's code. Each was checked against the code:
+
+| Kind | Where | Done |
+|------|-------|------|
+| Logging a password (10) | `main_window`, `embedded`, `players`, `dvr_pool`, `mw_home_cast`, `server_autostart` | False positive: an address goes through `url_for_log` or `address_scheme`, a title through `for_log`; the rest are a device's name, a path or a reason word |
+| Logging and storing a password (2) | `ctl.py` `show_login` | By design: `dopeiptv ctl` prints the login the person asked it for, to their own terminal |
+| Path injection (10) | `server_rec.serve_file`, `server_transcode.wait_for`, `server_lineup`'s logo cache | False positive: a play's file name matches `NAMES` before it is used, in the play's own folder, links refused; a logo's id is one the server made itself (HMAC, `_LOGO_ID`, looked up in its own map), so its path stays in the logo cache |
+| Sockets on every interface (10) | SSDP, mDNS, HDHomeRun, multicast, the cast receiver, the home server, NAT-PMP | By design: discovery and the home server listen on the network; who asks is checked on every request (AGENTS.md, rule 7) |
+| Weak hashing (5) | `music_lists.song_id`, `server_devices.token_hash`, `home_gate.hashed_token`, Schedules Direct, NextPVR | A file's id is no secret; SHA-256 of a random 256-bit token needs no slow hash; Schedules Direct's API takes SHA-1 and NextPVR's login MD5 |
+| Wide regex ranges (3) | `server_subtitles`, `server_subsonic`, `boxes` | False positive: control characters and what XML 1.0 cannot hold, on purpose |
+| XML bomb (1) | `safe_xml.fromstring` | False positive: `refuse_dtd` refuses every DTD before the parse, so no entity can grow |
+
+All 41 were dismissed with their reasons. The five kinds that only ever
+found what the app does by design - this round and the two before it -
+are no longer looked for (`.github/codeql/codeql-config.yml`,
+`tests/test_codeql_workflow.py`); path injection, XML, command lines,
+requests to addresses from outside and every other query still run.

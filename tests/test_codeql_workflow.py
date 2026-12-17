@@ -11,11 +11,33 @@ FLOW = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
 CONFIG = (ROOT / ".github/codeql/codeql-config.yml").read_text(encoding="utf-8")
 
 
+#: The kinds of finding not looked for: in three rounds each one was by
+#: design or a false positive (docs/SECURITY_REVIEWS.md).
+EXCLUDED = {
+    "py/clear-text-logging-sensitive-data",
+    "py/clear-text-storage-sensitive-data",
+    "py/weak-sensitive-data-hashing",
+    "py/bind-socket-all-network-interfaces",
+    "py/overly-large-range",
+}
+
+
 def test_the_tests_are_left_out_and_nothing_else():
     assert "config-file: ./.github/codeql/codeql-config.yml" in FLOW
-    ignored = re.findall(r"^  - (\S+)$", CONFIG.split("paths-ignore:", 1)[1], re.M)
-    assert ignored == ["tests"]
-    assert "paths:" not in CONFIG.replace("paths-ignore:", "") and "queries" not in CONFIG
+    paths = CONFIG.split("paths-ignore:", 1)[1].split("query-filters:", 1)[0]
+    assert re.findall(r"^  - (\S+)$", paths, re.M) == ["tests"]
+    assert "paths:" not in CONFIG.replace("paths-ignore:", "") and "queries:" not in CONFIG
+
+
+def test_only_the_kinds_answered_as_by_design_are_left_out():
+    filters = CONFIG.split("query-filters:", 1)[1]
+    excluded = re.findall(r"^  - exclude:\n      id: (\S+)$", filters, re.M)
+    assert sorted(excluded) == sorted(EXCLUDED)
+    assert filters.count("exclude:") == len(EXCLUDED) and "include:" not in filters
+    # Where a fault in the home server would show stays looked for.
+    for kept in ("py/path-injection", "py/xml-bomb", "py/command-line-injection",
+                 "py/full-ssrf", "py/insecure-protocol"):
+        assert kept not in CONFIG
 
 
 def test_every_action_is_pinned_by_its_commit():
