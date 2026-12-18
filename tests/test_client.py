@@ -148,6 +148,30 @@ def test_only_a_portal_s_own_address_is_taken_for_one():
         assert detect_provider_link(url) is None, url
 
 
+def test_with_a_mac_beside_it_a_bare_address_is_a_portal():
+    # Issue #79 again: many providers send "Portal: http://host:8080" and the
+    # MAC, no path - and some a portal under a folder of its own. Only a box's
+    # portal comes with a MAC, so with one in the paste those are portals.
+    mac = "00:1a:79:12:34:56"
+    for link in ("http://portal.example.com:8080", "http://portal.example.com:8080/",
+                 "http://portal.example.com/portal/c/", "http://portal.example.com/ministra/c",
+                 "http://portal.example.com/iptv/c/index.html",
+                 "http://portal.example.com/mw/portal.php",
+                 "http://portal.example.com/x/stalker_portal/server/load.php"):
+        for paste in (f"{link} {mac}", f"Portal URL: {link}\nMAC: {mac}",
+                      f"MAC: {mac.replace(':', '-')}\r\nPortal: {link}\r\n"):
+            assert detect_provider_link(paste) == ("stalker", link, "", ""), paste
+        # Without one, a bare address may be any server's: left alone.
+        if link.rstrip("/").count("/") == 2 or "/portal/" in link or "/ministra/" in link:
+            assert detect_provider_link(link) is None, link
+    # A MAC does not make a portal of what is plainly something else.
+    for paste in (f"http://h.example/web/c/stuff {mac}", f"http://h.example/get.php {mac}",
+                  f"http://h.example/list.m3u\n{mac}", f"http://h.example/live/u/p/1.ts {mac}"):
+        assert (detect_provider_link(paste) or ("",))[0] != "stalker", paste
+    assert detect_provider_link(
+        f"http://h.example:8080/c/?username=u&password=p {mac}")[0] == "xtream"
+
+
 def test_the_mac_pasted_with_a_portal_is_read():
     assert mac_in("Portal: http://p.example/c/ MAC: 00:1a:79:12:34:56") == "00:1A:79:12:34:56"
     assert mac_in("mac 00-1a-79-ab-cd-ef.") == "00:1A:79:AB:CD:EF"

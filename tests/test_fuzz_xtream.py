@@ -183,7 +183,9 @@ LINKS = ("http://host.example:8080/get.php?username=U&password=P&type=m3u_plus",
          "https://host.example/U/P/123", "http://host.example:9191/output/m3u", "http://old.hosthttp://new.host/get.php?username=a&password=b",
          "host.example", "http://[::1]:80/live/a/b/1.ts",
          "Portal: http://portal.example:8080/c/\nMAC: 00:1A:79:12:34:56",
-         "http://h.example/stalker_portal/server/load.php", "mac 00-1a-79-ab-cd-ef")
+         "http://h.example/stalker_portal/server/load.php", "mac 00-1a-79-ab-cd-ef",
+         "Portal: http://portal.example:8080 MAC: 00:1A:79:12:34:56",
+         "http://portal.example/iptv/c/ 00-1a-79-12-34-56")
 
 
 def test_fuzz_pasted_links():
@@ -201,8 +203,11 @@ def test_fuzz_pasted_links():
 
 
 def test_a_pasted_portal_is_read_in_linear_time():
-    for piece in ("http://", "http://h/c/ ", "/c", "00:", "0-", "a", "http://h/c/."):
+    for piece in ("http://", "http://h/c/ ", "/c", "00:", "0-", "a", "http://h/c/.", "/x",
+                  "http://h ", "00:1A:79:12:34:56 "):
         fz.linear(xc.detect_provider_link, lambda n, p=piece: "http://h.example/c/ " + p * n, 2000)
+        fz.linear(xc.detect_provider_link,
+                  lambda n, p=piece: "00:1A:79:12:34:56 http://h.example" + p * n, 2000)
         fz.linear(xc.mac_in, lambda n, p=piece: p * n, 2000)
 
 

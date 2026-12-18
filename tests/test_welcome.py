@@ -200,6 +200,14 @@ def test_a_portal_pasted_with_its_mac_turns_the_form_into_a_portal_s(app):
     assert ov._conn_kind.currentData() == "stalker"
     assert ov._server.text() == "http://portal.example.com:8080/c/"
     assert ov._mac.text() == "00:1A:79:12:34:56"
+    # The server's bare address with the MAC beside it is a portal's too.
+    ov._set_kind("xtream")
+    ov._server.clear()
+    ov._mac.clear()
+    ov._server.insert("Portal URL: http://bare.example.com:8080\nMAC: 00:1a:79:ab:cd:ef")
+    assert ov._conn_kind.currentData() == "stalker"
+    assert ov._server.text() == "http://bare.example.com:8080"
+    assert ov._mac.text() == "00:1A:79:AB:CD:EF"
     assert ov._c_hint.text() == tr("onb_tip_stalker") and _shown(ov, ov._c_hint)
 
 LINKS = [

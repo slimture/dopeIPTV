@@ -2498,8 +2498,9 @@ def detect_provider_link(text: str) -> tuple[str, str, str, str] | None:
     * ``"stalker"`` — a Stalker / Ministra portal's address (``/c/``,
       ``/stalker_portal/...``, ``portal.php``, ``server/load.php``, from the
       server's root), also within a paste that says more ("Portal: ... MAC:
-      ..."); the MAC that came with it is ``mac_in``'s to find.
-      ``username``/``password`` are empty.
+      ..."); with a MAC in the paste, the server's bare address too, or a
+      folder of its own before those (``/portal/c/``). The MAC that came
+      with it is ``mac_in``'s to find. ``username``/``password`` are empty.
 
     Returns ``None`` when *text* isn't a recognisable link (a bare hostname or
     half-typed value), so manually typed server/username/password entry is
@@ -2578,14 +2579,23 @@ _PORTAL_PATH = re.compile(
     r"|/stalker_portal/?", re.IGNORECASE)
 _MAC_RUN = re.compile(
     r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
+# With a MAC written beside it an address is a portal's from any folder:
+# only a box's portal comes with one. The server's bare address too - what
+# many providers send ("Portal: http://host:8080  MAC: 00:1A:79:...").
+_PORTAL_TAILS = ("/c", "/c/index.html", "/c/index.htm", "/portal.php",
+                 "/server/load.php", "/stalker_portal")
 
 
 def _portal_link(text: str) -> str:
     """The last Stalker portal address in *text* (a whole paste: "Portal:
-    http://host:8080/c/ MAC: 00:1A:79:..."), else "". An address with a
-    login in its query is Xtream's, never a portal's."""
+    http://host:8080/c/ MAC: 00:1A:79:..."), else "". With a MAC in *text*
+    the server's bare address is one too, and a portal's under a folder of
+    its own (``_PORTAL_TAILS``); without, only from the server's root
+    (``_PORTAL_PATH``) - a bare address may be any server's. An address with
+    a login in its query is Xtream's, never a portal's."""
     from urllib.parse import parse_qs, urlparse
 
+    with_mac = bool(mac_in(text))
     found = ""
     for run in _LINK_RUN.finditer(text[:PASTE_MAX]):
         link = run.group()
@@ -2597,13 +2607,24 @@ def _portal_link(text: str) -> str:
             u = urlparse(link)
         except ValueError:
             continue
-        if not (u.netloc and _sane_link_netloc(link) and _PORTAL_PATH.fullmatch(u.path)):
+        if not (u.netloc and _sane_link_netloc(link) and _portal_path(u.path, with_mac)):
             continue
         q = parse_qs(u.query)
         if q.get("username") or q.get("password"):
             continue
         found = link
     return found
+
+
+def _portal_path(path: str, with_mac: bool) -> bool:
+    """Whether *path* is a portal's: from the server's root, or - a MAC
+    beside the address - the server's bare address or any folder's."""
+    if _PORTAL_PATH.fullmatch(path):
+        return True
+    if not with_mac:
+        return False
+    tail = path.rstrip("/").lower()
+    return not tail or tail.endswith(_PORTAL_TAILS)
 
 
 def mac_in(text: str) -> str:

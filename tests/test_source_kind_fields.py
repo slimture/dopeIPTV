@@ -201,6 +201,14 @@ def test_a_portal_pasted_with_its_mac_fills_in_a_portal(app):
     assert dlg.mac.text() == "00:1A:79:12:34:56"
     assert dlg.paste_hint.isVisibleTo(dlg)
     assert dlg.paste_hint.text() == tr("playlist_paste_hint_portal")
+    # The server's bare address with the MAC beside it: a portal too.
+    _pick(dlg.kind, "xtream")
+    dlg.server.clear()
+    dlg.mac.clear()
+    dlg.server.insert("Portal: http://bare.invalid:8080 MAC: 00:1a:79:ab:cd:ef")
+    assert dlg.kind.currentData() == "stalker"
+    assert dlg.server.text() == "http://bare.invalid:8080"
+    assert dlg.mac.text() == "00:1A:79:AB:CD:EF"
     # A portal chosen keeps its address whatever it looks like.
     dlg.server.clear()
     dlg.server.insert("http://xt.invalid:8000/get.php?username=bob&password=s3")
