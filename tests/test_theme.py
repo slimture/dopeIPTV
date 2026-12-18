@@ -246,3 +246,53 @@ def test_the_scrollbar_is_wide_enough_to_grab():
     block = qss[qss.index("QScrollBar:vertical {"):qss.index("QScrollBar::add-line")]
     assert "width: 12px; margin: 2px" in block
     assert ":pressed" in block and theme.ACCENT in block
+
+
+def test_the_settings_sidebar_and_the_palette_scroll_with_the_themed_handle():
+    """The settings' sidebar and the command palette drew a handle of their
+    own - the border's or the scroll shade's colour, 6 px: on the dark
+    themes it was not there to see (on Nord darker than the sidebar), and on
+    a Mac nothing said the list went on. They take the app's themed one,
+    as the pages beside them do; only the guide's board keeps its own, in
+    the accent."""
+    from dopeiptv.ui import command_palette, settings_ui
+    for qss in (settings_ui.settings_style(), command_palette.CommandPalette._style()):
+        assert "QScrollBar" not in qss
+
+
+@pytest.mark.parametrize("key", ["graphite", "nord", "oled"])
+def test_the_settings_sidebar_s_handle_is_painted_where_it_shows(key):
+    """Painted: the sidebar's handle is the app's themed one, and it reads
+    against the sidebar on dark themes, the faintest of them included."""
+    from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout
+
+    from dopeiptv.ui import settings_ui, theme
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    app = QApplication.instance() or QApplication([])
+    try:
+        theme.apply_theme(_Settings(theme=key))
+        app.setStyleSheet(theme.build_style())
+        from PyQt6.QtGui import QPixmap
+        dlg = QDialog()
+        dlg.setStyleSheet(settings_ui.settings_style())
+        shell = SettingsShell("Search", "none")
+        QVBoxLayout(dlg).addWidget(shell)
+        for i in range(30):
+            shell.add_page(SettingsPage(f"p{i}", f"Page {i}", ""),
+                           page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+        dlg.resize(700, 300)
+        dlg.show()
+        app.processEvents()
+        bar = shell.nav.verticalScrollBar()
+        assert bar.maximum() > 0 and bar.isVisible(), "the sidebar scrolls"
+        img = bar.grab().toImage()
+        side = theme.THEMES[key]["side"]
+        rest, _hover = theme.scrollbar_colours(theme.P)
+        seen = {img.pixelColor(x, y).name() for x in range(img.width())
+                for y in range(img.height())}
+        assert rest.lower() in seen, (key, rest, "the app's themed handle")
+        assert theme.contrast(rest, side) >= 2.0, (key, rest, side)
+        dlg.hide()
+    finally:
+        app.setStyleSheet("")
+        theme.apply_theme(_Settings())

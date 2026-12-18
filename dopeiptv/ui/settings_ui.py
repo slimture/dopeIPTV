@@ -1276,15 +1276,6 @@ QListWidget#SettingsNav::item {{
     border-radius: 8px; padding: 0 10px; margin: 1px 0; color: {p['text2']};
 }}
 QListWidget#SettingsNav::item:hover {{ background: {p['hover']}; }}
-QListWidget#SettingsNav QScrollBar:vertical {{
-    width: 6px; background: transparent; margin: 0;
-}}
-QListWidget#SettingsNav QScrollBar::handle:vertical {{
-    background: {p['border']}; border-radius: 3px; min-height: 30px;
-}}
-QListWidget#SettingsNav QScrollBar::add-line, QListWidget#SettingsNav QScrollBar::sub-line {{
-    height: 0;
-}}
 QListWidget#SettingsNav::item:disabled,
 QListWidget#SettingsNav::item:disabled:hover {{
     background: transparent; color: {p['muted']}; padding: 0 10px 2px 10px;

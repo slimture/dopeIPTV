@@ -316,11 +316,6 @@ QLineEdit#PaletteField {{ background: transparent; border: none; padding: 2px 0;
     color: {p['text']}; font-size: 16px; font-weight: 500; }}
 QListWidget#PaletteList {{ background: transparent; border: none; outline: none; }}
 QListWidget#PaletteList::item {{ background: transparent; border: none; }}
-QListWidget#PaletteList QScrollBar:vertical {{ width: 6px; background: transparent; margin: 0; }}
-QListWidget#PaletteList QScrollBar::handle:vertical {{
-    background: {p['scroll']}; border-radius: 3px; min-height: 30px; }}
-QListWidget#PaletteList QScrollBar::add-line, QListWidget#PaletteList QScrollBar::sub-line {{
-    height: 0; }}
 QLabel#PaletteKbd {{ background: {p['btn']}; color: {p['text2']}; border-radius: 5px;
     padding: 1px 6px; font-size: 11px; font-weight: 600; }}
 QLabel#PaletteHint, QLabel#PaletteNone {{ color: {p['muted']}; font-size: 12px; }}
