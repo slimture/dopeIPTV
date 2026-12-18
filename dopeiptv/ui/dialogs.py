@@ -80,6 +80,19 @@ class KindOwnFields:
         self._by_kind.clear()
 
 
+#: The kinds a whole pasted link is read for: a provider's. A box's or a
+#: media server's address is never taken for one.
+PASTE_KINDS = ("xtream", "m3u", "stalker")
+
+
+def paste_hint(kind: str) -> str:
+    """The line under the address saying a whole link can be pasted there -
+    a portal's with its MAC - or "" for a kind that reads none."""
+    if kind not in PASTE_KINDS:
+        return ""
+    return tr("playlist_paste_hint_portal" if kind == "stalker" else "playlist_paste_hint")
+
+
 def stalker_available() -> bool:
     """Whether this build has the Stalker / Ministra portal client: the
     choice is offered only then."""
@@ -399,20 +412,34 @@ class SourceFields:
 
     def _maybe_autodetect_link(self) -> None:
         """Recognise a pasted provider link and configure the form: Xtream
-        (split into server/username/password, preferred) or M3U (a plain
-        playlist URL). A bare host is left alone so manual entry keeps working."""
-        from ..providers.client import detect_provider_link
-        detected = detect_provider_link(self.server.text())
+        (split into server/username/password, preferred), a Stalker portal
+        (its address, and the MAC pasted with it) or M3U (a plain playlist
+        URL). A bare host is left alone so manual entry keeps working; a
+        box's or a media server's address is never read as one, and a portal
+        chosen keeps its address whatever it looks like."""
+        current = self.kind.currentData()
+        if current not in PASTE_KINDS:
+            return
+        from ..providers.client import detect_provider_link, mac_in
+        pasted = self.server.text()
+        detected = detect_provider_link(pasted)
         if not detected:
             return
         kind, server, user, pw = detected
+        if current == "stalker" and kind != "stalker":
+            return
         idx = self.kind.findData(kind)
-        if idx >= 0:
-            self.kind.setCurrentIndex(idx)   # fires the kind's update
+        if idx < 0:
+            return                  # a portal, where this build has no client for one
+        self.kind.setCurrentIndex(idx)   # fires the kind's update
         self.server.setText(server)
         if kind == "xtream":
             self.user.setText(user)
             self.pw.setText(pw)
+        elif kind == "stalker":
+            mac = mac_in(pasted)
+            if mac:
+                self.mac.setText(mac)
 
     @staticmethod
     def normal_mac(text: str) -> str | None:
@@ -584,6 +611,13 @@ class PlaylistDialog(SourceFields, QDialog):
             self.presets = PresetButton(self._preset_picked, self)
             form.addRow("", self.presets)
         form.addRow(self._server_lbl, self.server)
+        # A whole link can be pasted here: said, since nothing else does.
+        self.paste_hint = QLabel()
+        self.paste_hint.setWordWrap(True)
+        self.paste_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.paste_hint.setStyleSheet(f"color:{P['muted']}; font-size:12px;")
+        self.paste_hint.setAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignTop)
+        form.addRow("", self.paste_hint)
         form.addRow("", self.http_note)
         for field in (self.server, self.user, self.pw):     # a box's login typed too
             field.textChanged.connect(lambda _t: self.http_note.setVisible(
@@ -626,6 +660,9 @@ class PlaylistDialog(SourceFields, QDialog):
         for w in (self._server_lbl, self.server):
             w.setVisible(shown["server"])
         self.http_note.setVisible(shown["server"] and self.plain_http())
+        hint = paste_hint(self.kind.currentData())
+        self.paste_hint.setText(hint)
+        self.paste_hint.setVisible(shown["server"] and bool(hint))
         for w in (self._user_lbl, self.user):
             w.setVisible(shown["login"] and shown["user"])
         for w in (self._pw_lbl, self.pw):

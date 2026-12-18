@@ -5,7 +5,7 @@ import time
 import pytest
 
 from dopeiptv.providers.client import (
-    b64, detect_provider_link, parse_xtream_url,
+    b64, detect_provider_link, mac_in, parse_xtream_url,
 )
 
 
@@ -117,6 +117,46 @@ def test_detect_provider_link_rescues_paste_into_prefilled_field():
     assert detect_provider_link(
         "mina uppgifter: http://h.tv:8080/get.php?username=u&password=p"
     ) == ("xtream", "http://h.tv:8080", "u", "p")
+
+
+def test_a_pasted_portal_address_is_a_stalker_portal():
+    # Issue #79: a provider hands out a Stalker portal as its address and a
+    # MAC; pasted into the address field, the form becomes a portal's.
+    for path in ("/c/", "/c", "/c/index.html", "/stalker_portal/c/", "/stalker_portal",
+                 "/stalker_portal/", "/stalker_portal/server/load.php", "/portal.php"):
+        url = "http://portal.example.com:8080" + path
+        assert detect_provider_link(url) == ("stalker", url, "", ""), url
+    # The provider's message pasted whole: the address found in it, a
+    # sentence's full stop not the address's.
+    paste = "Portal: http://portal.example.com:8080/c/\r\nMAC: 00:1a:79:12:34:56\r\n"
+    assert detect_provider_link(paste) == (
+        "stalker", "http://portal.example.com:8080/c/", "", "")
+    assert detect_provider_link("Your portal is http://portal.example.com/c/.") == (
+        "stalker", "http://portal.example.com/c/", "", "")
+    # Pasted onto what the field held.
+    assert detect_provider_link("http://old.example:1234http://portal.example.com/c/") == (
+        "stalker", "http://portal.example.com/c/", "", "")
+
+
+def test_only_a_portal_s_own_address_is_taken_for_one():
+    # A login in its query is Xtream's, whatever the path.
+    assert detect_provider_link(
+        "http://h.example:8080/c/?username=u&password=p")[0] == "xtream"
+    for url in ("http://portal.example.com/stalker_portal/misc/x.ts",
+                "http://h.example/web/c/stuff", "http://h.example/cc/",
+                "http://portal.example.com", "portal.example.com/c/"):
+        assert detect_provider_link(url) is None, url
+
+
+def test_the_mac_pasted_with_a_portal_is_read():
+    assert mac_in("Portal: http://p.example/c/ MAC: 00:1a:79:12:34:56") == "00:1A:79:12:34:56"
+    assert mac_in("mac 00-1a-79-ab-cd-ef.") == "00:1A:79:AB:CD:EF"
+    assert mac_in("first 00:1A:79:00:00:01, then 00:1A:79:00:00:02") == "00:1A:79:00:00:01"
+    # Bare hex is a token as often as a MAC; an IPv6 address or seven pairs
+    # are none.
+    for text in ("", "001a79123456", "fe80::1a:79:12:34:56",
+                 "00:1a:79:12:34:56:78", "00:1a:79:12:34", "http://h.example:8080/c/"):
+        assert mac_in(text) == "", text
 
 
 def test_detect_provider_link_embedded_url_in_query_stays_whole():

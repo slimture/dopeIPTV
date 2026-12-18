@@ -17,8 +17,9 @@ pytest.importorskip("PyQt6.QtWidgets")
 from PyQt6.QtCore import QSettings  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
+from dopeiptv.i18n import tr  # noqa: E402
 from dopeiptv.providers import mediaserver  # noqa: E402
-from dopeiptv.ui.dialogs import PlaylistDialog  # noqa: E402
+from dopeiptv.ui.dialogs import PlaylistDialog, stalker_available  # noqa: E402
 from dopeiptv.ui.source_page import SourcePage  # noqa: E402
 from dopeiptv.ui.welcome import WelcomeOverlay  # noqa: E402
 
@@ -183,6 +184,42 @@ def test_the_add_form_keeps_what_each_kind_was_given(app):
     dlg._maybe_autodetect_link()
     assert dlg.kind.currentData() == "xtream"
     assert _login(dlg) == ("http://other.invalid:8000", "bob", "s3")
+
+
+def test_a_portal_pasted_with_its_mac_fills_in_a_portal(app):
+    # Issue #79: the provider's message pasted whole into the address.
+    if not stalker_available():
+        pytest.skip("no Stalker client in this build")
+    dlg = PlaylistDialog()
+    _pick(dlg.kind, "xtream")
+    assert dlg.paste_hint.isVisibleTo(dlg)
+    assert dlg.paste_hint.text() == tr("playlist_paste_hint")
+    dlg.server.clear()
+    dlg.server.insert("Portal: http://portal.invalid:8080/c/\nMAC: 00-1a-79-12-34-56")
+    assert dlg.kind.currentData() == "stalker"
+    assert dlg.server.text() == "http://portal.invalid:8080/c/"
+    assert dlg.mac.text() == "00:1A:79:12:34:56"
+    assert dlg.paste_hint.isVisibleTo(dlg)
+    assert dlg.paste_hint.text() == tr("playlist_paste_hint_portal")
+    # A portal chosen keeps its address whatever it looks like.
+    dlg.server.clear()
+    dlg.server.insert("http://xt.invalid:8000/get.php?username=bob&password=s3")
+    assert dlg.kind.currentData() == "stalker"
+    assert dlg.server.text() == "http://xt.invalid:8000/get.php?username=bob&password=s3"
+
+
+def test_a_box_s_address_is_never_read_as_a_link_and_has_no_hint(app):
+    dlg = PlaylistDialog()
+    _pick(dlg.kind, "m3u")
+    assert dlg.paste_hint.isVisibleTo(dlg)
+    _pick(dlg.kind, "enigma2")
+    assert not dlg.paste_hint.isVisibleTo(dlg)
+    dlg.server.clear()
+    dlg.server.insert("http://192.168.1.20/c/")
+    assert dlg.kind.currentData() == "enigma2"
+    dlg.server.clear()
+    dlg.server.insert("http://192.168.1.20/get.php?username=a&password=b")
+    assert dlg.kind.currentData() == "enigma2"
 
 
 def test_the_welcome_keeps_an_xtream_login_to_xtream(app, tmp_path):

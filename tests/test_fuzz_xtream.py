@@ -181,18 +181,29 @@ def test_fuzz_list_rows_and_epg_helpers():
 LINKS = ("http://host.example:8080/get.php?username=U&password=P&type=m3u_plus",
          "http://host.example/player_api.php?username=U&password=P", "http://host.example:80/live/U/P/1.ts",
          "https://host.example/U/P/123", "http://host.example:9191/output/m3u", "http://old.hosthttp://new.host/get.php?username=a&password=b",
-         "host.example", "http://[::1]:80/live/a/b/1.ts")
+         "host.example", "http://[::1]:80/live/a/b/1.ts",
+         "Portal: http://portal.example:8080/c/\nMAC: 00:1A:79:12:34:56",
+         "http://h.example/stalker_portal/server/load.php", "mac 00-1a-79-ab-cd-ef")
 
 
 def test_fuzz_pasted_links():
     def target(text: str) -> object:
         got = xc.detect_provider_link(text)
-        assert got is None or (len(got) == 4 and got[0] in ("xtream", "m3u"))
+        assert got is None or (len(got) == 4 and got[0] in ("xtream", "m3u", "stalker"))
+        mac = xc.mac_in(text)
+        assert mac == "" or (len(mac) == 17 and mac == mac.upper())
         xc.parse_xtream_url(text)
         xc.dropped_playlist([text, text + ".m3u"])
         return got
     fz.fuzz("provider-link", target, lambda rng: fz.mutate_text(rng, rng.choice(LINKS), tokens=(
-        "://", "http://", "?", "&", "=", "/", "@", ":", "[", "]", "%", "username=", "password=")), seeds=LINKS)
+        "://", "http://", "?", "&", "=", "/", "@", ":", "[", "]", "%", "username=", "password=",
+        "/c/", "/stalker_portal", "00:1A:", "-", "\n")), seeds=LINKS)
+
+
+def test_a_pasted_portal_is_read_in_linear_time():
+    for piece in ("http://", "http://h/c/ ", "/c", "00:", "0-", "a", "http://h/c/."):
+        fz.linear(xc.detect_provider_link, lambda n, p=piece: "http://h.example/c/ " + p * n, 2000)
+        fz.linear(xc.mac_in, lambda n, p=piece: p * n, 2000)
 
 
 def test_episode_titles_take_linear_time():

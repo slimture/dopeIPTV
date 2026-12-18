@@ -2495,6 +2495,11 @@ def detect_provider_link(text: str) -> tuple[str, str, str, str] | None:
     * ``"m3u"`` — a plain playlist URL with no credentials (path ends in
       ``.m3u``/``.m3u8`` or a ``type=m3u`` query). ``username``/``password``
       are empty.
+    * ``"stalker"`` — a Stalker / Ministra portal's address (``/c/``,
+      ``/stalker_portal/...``, ``portal.php``, ``server/load.php``, from the
+      server's root), also within a paste that says more ("Portal: ... MAC:
+      ..."); the MAC that came with it is ``mac_in``'s to find.
+      ``username``/``password`` are empty.
 
     Returns ``None`` when *text* isn't a recognisable link (a bare hostname or
     half-typed value), so manually typed server/username/password entry is
@@ -2509,6 +2514,9 @@ def detect_provider_link(text: str) -> tuple[str, str, str, str] | None:
     got = _detect_provider_link_once(s)
     if got is not None and _sane_link_netloc(got[1]):
         return got
+    portal = _portal_link(s)
+    if portal:
+        return "stalker", portal, "", ""
     # Pasting a link into a server field that already held text concatenates
     # the old content and the link ("http://old-hosthttp://real-host/get.php?
     # ...", or "my creds: http://real-host/..."), which either "parses" into a
@@ -2555,6 +2563,59 @@ def _detect_provider_link_once(s: str) -> tuple[str, str, str, str] | None:
             or "type=m3u" in u.query.lower()):
         return "m3u", s, "", ""
     return None
+
+
+#: How much of a paste the link and MAC are looked for in: a provider's
+#: message, not a book.
+PASTE_MAX = 4096
+_LINK_RUN = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
+_LINK_START = re.compile(r"https?://", re.IGNORECASE)
+# A portal's address as a box opens it (/c/, /c/index.html), its root under
+# /stalker_portal or the API's own endpoint - providers hand out each. From
+# the server's root alone: any address may end in "/c".
+_PORTAL_PATH = re.compile(
+    r"(?:/stalker_portal)?(?:/c(?:/index\.html?)?|/portal\.php|/server/load\.php)/?"
+    r"|/stalker_portal/?", re.IGNORECASE)
+_MAC_RUN = re.compile(
+    r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
+
+
+def _portal_link(text: str) -> str:
+    """The last Stalker portal address in *text* (a whole paste: "Portal:
+    http://host:8080/c/ MAC: 00:1A:79:..."), else "". An address with a
+    login in its query is Xtream's, never a portal's."""
+    from urllib.parse import parse_qs, urlparse
+
+    found = ""
+    for run in _LINK_RUN.finditer(text[:PASTE_MAX]):
+        link = run.group()
+        # Pasted onto what the field held ("http://oldhttp://portal/c/"):
+        # the last address in the run is the one meant.
+        starts = [m.start() for m in _LINK_START.finditer(link)]
+        link = link[starts[-1]:].rstrip(".,;:!?)]}")
+        try:
+            u = urlparse(link)
+        except ValueError:
+            continue
+        if not (u.netloc and _sane_link_netloc(link) and _PORTAL_PATH.fullmatch(u.path)):
+            continue
+        q = parse_qs(u.query)
+        if q.get("username") or q.get("password"):
+            continue
+        found = link
+    return found
+
+
+def mac_in(text: str) -> str:
+    """The first MAC address written in *text* - six pairs of hex digits
+    between colons or dashes, as a provider sends a portal's - as
+    00:1A:79:12:34:56, else "". A run of bare hex is no MAC here: a token
+    looks the same."""
+    m = _MAC_RUN.search((text or "")[:PASTE_MAX])
+    if not m:
+        return ""
+    digits = re.sub(r"[^0-9A-Fa-f]", "", m.group())
+    return ":".join(digits[i:i + 2] for i in range(0, 12, 2)).upper()
 
 
 def _sane_link_netloc(url: str) -> bool:

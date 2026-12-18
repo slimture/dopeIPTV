@@ -186,6 +186,22 @@ def test_a_portal_takes_its_address_and_a_mac(app):
     assert ov._conn_kind.currentData() == "stalker"
 
 
+
+def test_a_portal_pasted_with_its_mac_turns_the_form_into_a_portal_s(app):
+    # Issue #79: chosen Xtream, the provider's portal message pasted whole.
+    from dopeiptv.ui.dialogs import stalker_available
+    if not stalker_available():
+        pytest.skip("no Stalker client in this build")
+    ov, _got = _overlay()
+    _form(ov, IPTV)
+    ov._set_kind("xtream")
+    ov._server.clear()
+    ov._server.insert("Portal: http://portal.example.com:8080/c/\nMAC: 00:1a:79:12:34:56")
+    assert ov._conn_kind.currentData() == "stalker"
+    assert ov._server.text() == "http://portal.example.com:8080/c/"
+    assert ov._mac.text() == "00:1A:79:12:34:56"
+    assert ov._c_hint.text() == tr("onb_tip_stalker") and _shown(ov, ov._c_hint)
+
 LINKS = [
     ("http://prov.tv:8080/get.php?username=joe&password=secret&type=m3u_plus&output=ts",
      "http://prov.tv:8080"),

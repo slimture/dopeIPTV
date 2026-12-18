@@ -55,7 +55,7 @@ from .box_finder import (
     BOX_KINDS, LOGIN_KINDS, MEDIA_KINDS, PIN_KINDS, PLACEHOLDERS, SHORT_NAMES, TUNER_KIND,
     FindOnNetwork, KIND_LABELS,
 )
-from .dialogs import KindOwnFields, PlaylistDialog, stalker_available
+from .dialogs import PASTE_KINDS, KindOwnFields, PlaylistDialog, stalker_available
 from .media_signin import MediaSignIn
 from .theme import P
 from .widgets import as_label
@@ -885,6 +885,8 @@ class WelcomeOverlay(QWidget):
             return tr("onb_tip_xtream")
         if kind == "m3u":
             return tr("onb_tip_m3u")
+        if kind == "stalker":
+            return tr("onb_tip_stalker")
         if kind in BOX_KINDS:
             return tr("onb_tip_box")
         return ""
@@ -1043,21 +1045,33 @@ class WelcomeOverlay(QWidget):
     def _maybe_autodetect_link(self) -> None:
         """Recognise a pasted provider link in the address field and set
         the form up for it: Xtream (split into server/username/password,
-        preferred) or M3U (a playlist's address or file). A bare host with no
-        link shape is left alone so manual entry keeps working. A portal's,
-        a box's or a media server's address is never taken for one."""
-        if self._conn_kind.currentData() not in ("xtream", "m3u"):
+        preferred), a Stalker portal (its address, and the MAC pasted with
+        it) or M3U (a playlist's address or file). A bare host with no link
+        shape is left alone so manual entry keeps working. A box's or a media
+        server's address is never taken for one, and a portal chosen keeps
+        its address whatever it looks like."""
+        current = self._conn_kind.currentData()
+        if current not in PASTE_KINDS:
             return
-        from ..providers.client import detect_provider_link
-        detected = detect_provider_link(self._server.text())
+        from ..providers.client import detect_provider_link, mac_in
+        pasted = self._server.text()
+        detected = detect_provider_link(pasted)
         if not detected:
             return
         kind, server, user, pw = detected
+        if current == "stalker" and kind != "stalker":
+            return
+        if not family_of(kind):
+            return                  # a portal, where this build has no client for one
         self._set_kind(kind)
         self._server.setText(server)
         if kind == "xtream":
             self._user.setText(user)
             self._pw.setText(pw)
+        elif kind == "stalker":
+            mac = mac_in(pasted)
+            if mac:
+                self._mac.setText(mac)
 
     def _do_connect(self) -> None:
         if self._trying or self._stack.currentIndex() != PAGE_FORM:
