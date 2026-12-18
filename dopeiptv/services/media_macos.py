@@ -18,7 +18,7 @@ from typing import Any
 
 from ..core.log import log
 from .media_session import (SKIP_BACK_S, SKIP_FWD_S, MediaHost, PolledSession,
-                            local_art)
+                            framed_art, local_art)
 
 # MPRemoteCommandHandlerStatus
 _SUCCESS = 0
@@ -57,7 +57,7 @@ def check() -> None:
                   "MPMediaItemArtwork", "MPMediaItemPropertyTitle",
                   "MPNowPlayingInfoPropertyElapsedPlaybackTime")),
             (ak, ("NSImage",)),
-            (fd, ("NSMutableDictionary", "NSNumber", "NSString", "NSArray"))):
+            (fd, ("NSMutableDictionary", "NSNumber", "NSString", "NSArray", "NSData"))):
         for name in names:
             getattr(module, name)
 
@@ -198,7 +198,9 @@ class NowPlayingSession(PolledSession):
 
     def _artwork_for(self, art: str) -> Any:
         """The logo or cover as an MPMediaItemArtwork, made once per picture;
-        None for none, or for one that is not on this computer."""
+        None for none, or for one that is not on this computer. A logo with
+        see-through parts on a tile of its own (``framed_art``): Now Playing
+        drew those parts white."""
         if art == self._art_for:
             return self._artwork
         self._art_for = art
@@ -206,7 +208,12 @@ class NowPlayingSession(PolledSession):
         path = local_art(art)
         if path is None:
             return None
-        image = self._ak.NSImage.alloc().initWithContentsOfFile_(path)
+        framed = framed_art(path)
+        if framed is not None:
+            data = self._fd.NSData.dataWithBytes_length_(framed, len(framed))
+            image = self._ak.NSImage.alloc().initWithData_(data)
+        else:
+            image = self._ak.NSImage.alloc().initWithContentsOfFile_(path)
         if image is None:
             return None
         size = image.size()

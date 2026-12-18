@@ -46,6 +46,18 @@ SKIP_BACK_S = 10.0
 SKIP_FWD_S = 30.0
 # A picture larger than this is not handed to the system as artwork.
 ART_MAX_BYTES = 8 * 1024 * 1024
+#: A logo with see-through parts goes to the system on a square tile of its
+#: own (``framed_art``): macOS's Now Playing drew those parts white, and a
+#: white logo - SVT's - was a white box. The tiles are the system's own
+#: grouped backgrounds, dark and light (not the app's theme: the picture is
+#: shown in the system's menus); the logo picks the one it reads on.
+ART_TILE_DARK = "#1c1c1e"
+ART_TILE_LIGHT = "#f2f2f7"
+#: The tile's side in pixels, and how much of it the logo may take.
+ART_TILE_SIDE = 512
+ART_TILE_FILL = 0.78
+#: Below this share of see-through pixels a picture is taken as opaque.
+_SEE_THROUGH_LEAST = 0.02
 
 # What the session shows changes with these ("meta"), with the status, and
 # with what may be asked ("caps").
@@ -147,6 +159,76 @@ def local_art(art: str) -> str | None:
     except (OSError, ValueError):
         return None
     return path if 0 < size <= ART_MAX_BYTES else None
+
+
+def framed_art(path: str) -> bytes | None:
+    """*path* - a picture from the app's own folders (``local_art``) - as PNG
+    bytes on a square tile when it has see-through parts, as a channel's
+    logo does: a mostly light logo on ART_TILE_DARK, any other on
+    ART_TILE_LIGHT, at most ART_TILE_FILL of the side. None for a picture
+    with nothing see-through (a poster, a cover: handed over as it is) and
+    for one that cannot be read. Decoded as a picture from outside is
+    (core/workers.decode_image), once per picture."""
+    from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF
+    from PyQt6.QtGui import QColor, QImage, QPainter
+
+    from ..core.workers import decode_image
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(ART_MAX_BYTES + 1)
+    except OSError:
+        return None
+    if not data or len(data) > ART_MAX_BYTES:
+        return None
+    img = decode_image(data, fit=ART_TILE_SIDE)
+    if img is None or img.isNull() or not img.hasAlphaChannel():
+        return None
+    light = _mostly_light(img.convertToFormat(QImage.Format.Format_ARGB32))
+    if light is None:
+        return None
+    side = ART_TILE_SIDE
+    tile = QImage(side, side, QImage.Format.Format_ARGB32)
+    tile.fill(QColor(ART_TILE_DARK if light else ART_TILE_LIGHT))
+    room = side * ART_TILE_FILL
+    scale = min(room / img.width(), room / img.height())
+    w, h = img.width() * scale, img.height() * scale
+    p = QPainter(tile)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawImage(QRectF((side - w) / 2, (side - h) / 2, w, h), img)
+    p.end()
+    out = QByteArray()
+    buf = QBuffer(out)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    ok = tile.save(buf, "PNG")
+    buf.close()
+    return bytes(out.data()) if ok else None
+
+
+def _mostly_light(img: Any) -> bool | None:
+    """Whether what *img* (ARGB32) shows is mostly light - its visible
+    pixels' brightness weighed by how opaque each is -; None when nearly
+    nothing of it is see-through (or nothing is visible)."""
+    from PyQt6.QtCore import Qt
+    small = img.scaled(48, 48, Qt.AspectRatioMode.KeepAspectRatio,
+                       Qt.TransformationMode.SmoothTransformation)
+    w, h = small.width(), small.height()
+    if w <= 0 or h <= 0:
+        return None
+    through = 0
+    weight = light = 0.0
+    for y in range(h):
+        for x in range(w):
+            argb = small.pixel(x, y)
+            a = (argb >> 24) & 0xFF
+            if a < 250:
+                through += 1
+            if a:
+                r, g, b = (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF
+                weight += a
+                light += a * (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+    if through < _SEE_THROUGH_LEAST * w * h or weight <= 0:
+        return None
+    return light / weight > 0.55
 
 
 def carries_login(url: str) -> bool:

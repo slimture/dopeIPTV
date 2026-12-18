@@ -333,6 +333,10 @@ def _fake_macos(monkeypatch, missing_keys=()):
             self.path = path
             return self if os.path.isfile(path) else None
 
+        def initWithData_(self, data):
+            self.path, self.data = None, data
+            return self
+
         def size(self):
             return Size()
 
@@ -369,7 +373,8 @@ def _fake_macos(monkeypatch, missing_keys=()):
             numberWithDouble_=float, numberWithBool_=bool,
             numberWithUnsignedInteger_=int),
         NSString=types.SimpleNamespace(stringWithString_=str),
-        NSArray=types.SimpleNamespace(arrayWithObject_=lambda x: [x]))
+        NSArray=types.SimpleNamespace(arrayWithObject_=lambda x: [x]),
+        NSData=types.SimpleNamespace(dataWithBytes_length_=lambda b, n: bytes(b[:n])))
     for mod in (mp, ak, fd):
         monkeypatch.setitem(sys.modules, mod.__name__, mod)
     return info_center, commands
@@ -1010,3 +1015,65 @@ def test_the_session_looks_less_often_while_nothing_plays():
     assert ms.poll_ms({"status": "Stopped"}) == ms.IDLE_POLL_MS > ms.POLL_MS
     assert ms.poll_ms({"status": "Playing"}) == ms.POLL_MS
     assert ms.poll_ms({"status": "Paused"}) == ms.POLL_MS
+
+
+def _logo(tmp_path, name, colour, see_through=True):
+    """A logo as the image cache keeps one: letters of *colour* on a
+    see-through ground (or an opaque one)."""
+    from PyQt6.QtCore import QRect, QUrl
+    from PyQt6.QtGui import QColor, QImage, QPainter
+
+    from dopeiptv.core import picture_files
+    img = QImage(160, 90, QImage.Format.Format_ARGB32)
+    img.fill(QColor(0, 0, 0, 0) if see_through else QColor("#335577"))
+    p = QPainter(img)
+    p.fillRect(QRect(20, 25, 120, 40), QColor(colour))
+    p.end()
+    path = tmp_path / name
+    assert img.save(str(path), "PNG")
+    picture_files.trust_also("cache", str(tmp_path))
+    return QUrl.fromLocalFile(str(path)).toString(), str(path)
+
+
+def _tile(data):
+    from PyQt6.QtGui import QImage
+    img = QImage.fromData(data, "PNG")
+    assert not img.isNull() and img.width() == img.height()
+    corner = img.pixelColor(2, 2).name()
+    middle = img.pixelColor(img.width() // 2, img.height() // 2).name()
+    return corner, middle
+
+
+def test_a_see_through_logo_gets_a_tile_it_reads_on(qapp, tmp_path):
+    """SVT's logo is white on nothing: Now Playing on macOS drew the
+    nothing white too, a white box. On a tile it reads on, it shows."""
+    from dopeiptv.services import media_session as ms
+    _url, white = _logo(tmp_path, "white.png", "#ffffff")
+    corner, middle = _tile(ms.framed_art(white))
+    assert corner == ms.ART_TILE_DARK and middle == "#ffffff"
+    _url, black = _logo(tmp_path, "black.png", "#101010")
+    corner, middle = _tile(ms.framed_art(black))
+    assert corner == ms.ART_TILE_LIGHT and middle == "#101010"
+    # A poster or a cover - nothing see-through - is handed over as it is.
+    _url, opaque = _logo(tmp_path, "cover.png", "#ffffff", see_through=False)
+    assert ms.framed_art(opaque) is None
+    bad = tmp_path / "bad.png"
+    bad.write_bytes(b"not a picture")
+    assert ms.framed_art(str(bad)) is None
+    assert ms.framed_art(str(tmp_path / "gone.png")) is None
+
+
+def test_macos_now_playing_shows_a_white_logo_on_its_tile(qapp, monkeypatch, tmp_path):
+    from dopeiptv.services import media_session as ms
+    from dopeiptv.services.media_macos import NowPlayingSession
+    center, _commands = _fake_macos(monkeypatch)
+    host = _Host()
+    svc = NowPlayingSession(host)
+    assert svc.start()
+    url, _path = _logo(tmp_path, "svt1.png", "#ffffff")
+    host.snap = dict(_LIVE, art=url)
+    svc.refresh()
+    made = center.info["item.Artwork"].handler((10, 10))
+    assert made.path is None, "made from the tile, not the file"
+    assert _tile(made.data)[0] == ms.ART_TILE_DARK
+    svc.stop()
