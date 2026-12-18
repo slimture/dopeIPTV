@@ -47,7 +47,7 @@ LEAST_AHEAD_S = 2 * 60.0
 #: A wake moved by less than this is left where it is.
 SLACK_S = 60.0
 #: Why there is no wake here at all (``available``).
-MACOS, FLATPAK, OTHER = "macos", "flatpak", "other"
+MACOS, FLATPAK, SNAP, OTHER = "macos", "flatpak", "snap", "other"
 #: What is read, at most.
 TEXT_MAX = 64 * 1024
 _TIME_MOST = 1e11
@@ -70,11 +70,14 @@ def enabled(settings: Any) -> bool:
 
 
 def available(platform: str | None = None, env: Mapping[str, str] | None = None) -> str:
-    """"" where a wake can be tried; MACOS, FLATPAK or OTHER where not."""
+    """"" where a wake can be tried; MACOS, FLATPAK, SNAP or OTHER where not."""
     platform = platform or sys.platform
     env = os.environ if env is None else env
     if env.get("FLATPAK_ID"):
         return FLATPAK
+    from . import snap
+    if snap.in_snap(env):
+        return SNAP
     if platform == "darwin":
         return MACOS
     if platform == "win32" or platform.startswith("linux"):

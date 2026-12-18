@@ -2074,9 +2074,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Pick a video off the disk and play it. A mounted SMB/NFS share (or
         a Windows UNC path) is an ordinary path here, so network files come
         along for free - no in-app SMB client needed."""
+        from ..core.snap import real_home
         from . import file_pick
         start = (self.settings.value("local_open_dir", "")
-                 or os.path.expanduser("~"))
+                 or real_home())
         pattern = " ".join("*" + e for e in self.MEDIA_EXTS)
         path = file_pick.open_file(
             self, tr("open_video_title"), start,

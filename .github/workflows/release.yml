@@ -2642,6 +2642,169 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+  # ------------------------------------------------------------ Snap -------
+  # dopeIPTV for the Snap Store, made of the .deb this run built
+  # (packaging/snap/snapcraft.yaml): the same signed files, so the app knows
+  # it for an official build. Each architecture is packed, installed,
+  # checked and started on a machine of its own and handed on as a file; it
+  # is never attached to a release. Only snap-store may upload it.
+  snap:
+    needs: linux-bundle
+    name: Snap (${{ matrix.arch }})
+    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    permissions:
+      contents: read       # packs and tests; uploads nothing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runs_on: ubuntu-24.04
+          - arch: aarch64
+            runs_on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs_on }}
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: This run's .deb
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: linux-bundle-${{ matrix.arch }}
+          path: handed
+      - name: Lay the snap's project out
+        run: |
+          set -e
+          debs=(handed/*.deb)
+          if [ "${#debs[@]}" -ne 1 ] || [ ! -f "${debs[0]}" ]; then
+            echo "::error::expected one .deb from linux-bundle-${{ matrix.arch }}, found: ${debs[*]}"
+            exit 1
+          fi
+          V=$(dpkg-deb -f "${debs[0]}" Version)
+          if ! printf '%s' "$V" | grep -Eq '^[0-9][A-Za-z0-9.+~-]{0,30}[A-Za-z0-9+~]$'; then
+            echo "::error::'$V' is no version a snap may have"
+            exit 1
+          fi
+          p=snap-project
+          mkdir -p "$p/snap/gui"
+          dpkg-deb -x "${debs[0]}" "$p/bundle"
+          test -x "$p/bundle/opt/dopeiptv/dopeiptv"
+          sed "s/^version: .*/version: \"$V\"/" packaging/snap/snapcraft.yaml \
+            > "$p/snap/snapcraft.yaml"
+          grep -qx "version: \"$V\"" "$p/snap/snapcraft.yaml"
+          cp "$p/bundle/usr/share/icons/hicolor/256x256/apps/dopeiptv.png" "$p/snap/gui/icon.png"
+          sed 's#^Icon=.*#Icon=${SNAP}/meta/gui/icon.png#' dopeiptv.desktop \
+            > "$p/snap/gui/dopeiptv.desktop"
+          grep -qx 'Icon=${SNAP}/meta/gui/icon.png' "$p/snap/gui/dopeiptv.desktop"
+      - name: Snapcraft (the 8.x track)
+        run: sudo snap install snapcraft --classic --channel=8.x/stable
+      - name: Pack it
+        working-directory: snap-project
+        run: |
+          set -e
+          sudo snapcraft pack --destructive-mode
+          sudo chown "$(id -u):$(id -g)" ./*.snap
+          mv ./*.snap ..
+      - name: It installs, checks itself and starts
+        run: |
+          set -e
+          s=(dopeiptv_*.snap)
+          [ "${#s[@]}" -eq 1 ] && [ -f "${s[0]}" ] || { echo "::error::no one snap: ${s[*]}"; exit 1; }
+          ls -l "${s[0]}"
+          sudo snap install --dangerous "${s[0]}"
+          # A snap installed from a file is no publisher's, so the platform
+          # it names (gnome, the GPU's Mesa) is not connected by itself:
+          # each content plug to the snap its meta names.
+          awk '
+            /^plugs:/ { p = 1; next }
+            /^[^ ]/ { p = 0 }
+            p && /^  [A-Za-z0-9-]+:/ { name = $1; sub(/:$/, "", name) }
+            p && /^    default-provider:/ { v = $2; sub(/:.*/, "", v); print name, v }
+          ' /snap/dopeiptv/current/meta/snap.yaml > providers.txt
+          cat providers.txt
+          while read -r plug provider; do
+            snap list "$provider" >/dev/null 2>&1 || sudo snap install "$provider"
+            sudo snap connect "dopeiptv:$plug" "$provider:$plug" \
+              || sudo snap connect "dopeiptv:$plug" "$provider"
+          done < providers.txt
+          snap connections dopeiptv
+          dopeiptv --self-check
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth >/dev/null
+          xvfb-run -a -f "$HOME/snap-xauth" -s "-screen 0 1280x800x24" \
+            dopeiptv >launch.log 2>&1 &
+          pid=$!
+          for _ in $(seq 60); do
+            grep -q "Embedded playback: enabled" launch.log && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          if ! kill -0 "$pid" 2>/dev/null; then
+            cat launch.log
+            echo "::error::the snap ended by itself instead of showing a window"
+            exit 1
+          fi
+          if ! grep -q "Embedded playback: enabled" launch.log; then
+            cat launch.log
+            echo "::error::the snap runs, but in-app video is off"
+            exit 1
+          fi
+          grep -i "build:" launch.log || true
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          echo "the snap started, in-app video enabled"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: snap-${{ matrix.arch }}
+          path: dopeiptv_*.snap
+          retention-days: 3
+
+  # A test build's snap to the edge channel, a release's to stable - once
+  # the release's checksum list is signed (checksums), so nothing reaches
+  # the store before the person who releases has said so. The store's
+  # login lives in the environment snap-store alone (docs/MAINTAINING.md);
+  # without it nothing is uploaded and the run says so.
+  snap-store:
+    name: Upload the Snap
+    needs: [snap, checksums]
+    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success') || (inputs.nightly_version || '') != '') }}
+    runs-on: ubuntu-24.04
+    environment: snap-store
+    # A store that refuses a test build's snap never marks the test build red.
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    permissions:
+      contents: read
+    env:
+      NIGHTLY: ${{ inputs.nightly_version || '' }}
+    steps:
+      - name: The snaps the snap jobs made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: snap-*
+          merge-multiple: true
+          path: snaps
+      - name: To the Snap Store
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -e
+          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "::notice::no Snap Store login in the snap-store environment - nothing uploaded"
+            exit 0
+          fi
+          if [ -n "$NIGHTLY" ]; then CHANNEL=edge; else CHANNEL=stable; fi
+          shopt -s nullglob
+          snaps=(snaps/*.snap)
+          if [ "${#snaps[@]}" -eq 0 ]; then
+            if [ -n "$NIGHTLY" ]; then echo "::warning::no snap in this test build"; exit 0; fi
+            echo "::error::no snap for a release"; exit 1
+          fi
+          sudo snap install snapcraft --classic --channel=8.x/stable
+          for s in "${snaps[@]}"; do
+            echo "uploading $(basename "$s") to $CHANNEL"
+            snapcraft upload --release="$CHANNEL" "$s"
+          done
+
   publish:
     name: Attach to the release
     needs: [python-dist, linux-bundle, macos-dmg, windows-zip, flatpak]

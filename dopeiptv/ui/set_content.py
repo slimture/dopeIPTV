@@ -12,7 +12,6 @@ open_settings' commit. *ctx* is the Settings window's SettingsContext
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -359,8 +358,9 @@ def build_local(ctx: SettingsContext) -> None:
         return True
 
     def loc_add_dir():
+        from ..core.snap import real_home
         start = (win.settings.value("local_open_dir", "")
-                 or os.path.expanduser("~"))
+                 or real_home())
         loc_take(file_pick.folder(d, tr("local_add_folder_title"), start))
 
     def loc_add_share():

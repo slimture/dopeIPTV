@@ -61,12 +61,13 @@ TOTAL_S = 1.8
 #: with core/music_lists, ui/mw_music_server, ui/mw_music_viewer,
 #: ui/mw_home_controls, ui/mw_home_activity), 406 once the crash file's note
 #: of what plays came (ui/mw_crash_note; its words, core/crash_note, are read
-#: at its first look, off the start), so a little room over that; the
-#: whole count above is what keeps a library chain out - 645, as Python 3.14
-#: and 3.15 import more of their own than 3.12 and 3.13 (616 in all on 3.13
-#: and 632 on 3.15 with those 395).
-MODULES = 645
-OWN_MODULES = 410
+#: at its first look, off the start), 411 once the Snap was told from the
+#: other packages (core/snap), so a little room over that; the whole count
+#: above is what keeps a library chain out - 660, as Python 3.14 and 3.15
+#: import more of their own than 3.12 and 3.13 (635 in all on 3.13 and 648
+#: on 3.15 with those 411; 645 was too tight for 3.15 from 410 on).
+MODULES = 660
+OWN_MODULES = 420
 
 _CHILD = r"""
 import os, sys, time

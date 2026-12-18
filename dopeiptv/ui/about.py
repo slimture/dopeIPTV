@@ -269,10 +269,15 @@ def show_about(win: Any, *, parent: QWidget | None = None) -> None:
                   lambda: fetch_update(GITHUB_REPO, channel), done, fail)
 
     recheck.clicked.connect(check)
-    if build == _build.MODIFIED:
-        # Nothing is asked; the line above says why - and no room is
-        # kept for release notes that never come.
-        status.hide()
+    from ..core import snap as _snap
+    if build == _build.MODIFIED or _snap.in_snap():
+        # Nothing is asked; the line above says why (a snap: the store
+        # updates it, core/snap.py) - and no room is kept for release
+        # notes that never come.
+        if _snap.in_snap() and build != _build.MODIFIED:
+            status.setText(tr("set_updates_snap"))
+        else:
+            status.hide()
         recheck.hide()
         keep.setRetainSizeWhenHidden(False)
         notes.setSizePolicy(keep)

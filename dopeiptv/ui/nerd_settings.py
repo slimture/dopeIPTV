@@ -1233,7 +1233,8 @@ def _build_diag(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         os.makedirs(log_dir(), exist_ok=True)
         open_folder(log_dir())
     open_logs.clicked.connect(open_log_folder)
-    home = os.path.expanduser("~")
+    from ..core.snap import real_home
+    home = real_home()
     shown_dir = "~" + log_dir()[len(home):] if log_dir().startswith(home) else log_dir()
     c.row(tr("nerd_log_folder"), open_logs, shown_dir, search="log logs folder")
     info_btn = QPushButton(tr("nerd_show_diag"))

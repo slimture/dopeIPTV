@@ -178,8 +178,9 @@ def recordings() -> str:
     d = demo()
     if d is not None:
         return str(d.recordings)
+    from . import snap
     from .recording import env_folder
-    return env_folder() or os.path.join(os.path.expanduser("~"), "Videos", "dopeIPTV")
+    return env_folder() or os.path.join(snap.real_home(), "Videos", "dopeIPTV")
 
 
 def say_once(key: str, message: str, *args: Any) -> None:

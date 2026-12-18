@@ -80,17 +80,24 @@ def build_general(ctx: SettingsContext) -> None:
                                 tr("set_start_channel_hint"), badge=ctx.own())
     c = general.card(tr("set_card_updates"))
     from ..core import build_check as _build
-    if not _build.allowed():
-        # A modified build checks for none: said once, above its rows.
-        c.note(_build.notice("updates"))
-    updates_box = c.toggle(tr("setting_check_updates"),
-                           is_on("check_updates", "true"))
-    channel_box = win._combo(
-        [("stable", tr("option_channel_stable")),
-         ("nightly", tr("option_channel_nightly"))],
-        win._update_channel())
-    c.row(tr("setting_update_channel"), channel_box,
-          tr("setting_update_channel_hint"))
+    from ..core import snap as _snap
+    updates_box = channel_box = None
+    if _snap.in_snap():
+        # The Snap Store updates the snap by itself (core/snap.py): no
+        # check of the app's own, no channel of its own to pick.
+        c.note(tr("set_updates_snap"))
+    else:
+        if not _build.allowed():
+            # A modified build checks for none: said once, above its rows.
+            c.note(_build.notice("updates"))
+        updates_box = c.toggle(tr("setting_check_updates"),
+                               is_on("check_updates", "true"))
+        channel_box = win._combo(
+            [("stable", tr("option_channel_stable")),
+             ("nightly", tr("option_channel_nightly"))],
+            win._update_channel())
+        c.row(tr("setting_update_channel"), channel_box,
+              tr("setting_update_channel_hint"))
     # This computer: the app in the desktop's menu (Linux; only where an
     # entry is actually missing: a .deb or a Flatpak has one already, and
     # offering to add a second would be nonsense) or a portable Windows
@@ -190,7 +197,8 @@ def build_general(ctx: SettingsContext) -> None:
                f"{tr('set_card_updates')} {tr('about_check_updates')}")
 
     def commit_general(put, changed: set, final: bool) -> None:
-        put("check_updates", flag(updates_box))
+        if updates_box is not None:
+            put("check_updates", flag(updates_box))
         # Written once chosen ("last" is the default).
         if start_box.currentData() != _places.start_choice(win.settings):
             put(_places.START_KEY, start_box.currentData())
@@ -201,7 +209,7 @@ def build_general(ctx: SettingsContext) -> None:
         if ask_box.isChecked() != donate_rhythm.asking(win.settings):
             put(donate_rhythm.K_ASK, flag(ask_box))
             win._donate_heart_refresh()
-        if channel_box.currentData() != win._update_channel():
+        if channel_box is not None and channel_box.currentData() != win._update_channel():
             put("update_channel", channel_box.currentData())
             # Look again now, on the channel just chosen.
             win.settings.setValue("update_check_ts", "0")

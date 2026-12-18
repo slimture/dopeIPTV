@@ -41,7 +41,7 @@ import tempfile
 from pathlib import Path
 
 from .. import APP_NAME
-from . import standby
+from . import snap, standby
 from .log import log
 
 ENTRY_NAME = "dopeiptv.desktop"
@@ -118,6 +118,9 @@ def launch_choice(env: dict[str, str] | None = None) -> tuple[str | None, str]:
     if not sys.platform.startswith("linux") or _in_flatpak():
         return None, "default"
     env = os.environ if env is None else env
+    # The snap's own entry, which snapd installs (core/snap.py).
+    if snap.in_snap(env):
+        return snap.desktop_id(env), "snap"
     raw = env.get("GIO_LAUNCHED_DESKTOP_FILE") or ""
     path = Path(raw)
     if raw and path.suffix == ".desktop" and path.parent.name == "applications":
@@ -207,6 +210,11 @@ def _in_flatpak() -> bool:
     return Path("/.flatpak-info").exists()
 
 
+def _sandboxed() -> bool:
+    """The Flatpak or the Snap: each has its own entry, installed with it."""
+    return _in_flatpak() or snap.in_snap()
+
+
 def system_entry_exists() -> bool:
     """Whether a package (.deb, .rpm) already installed an entry
     system-wide. Then there is nothing missing and nothing to offer."""
@@ -238,7 +246,7 @@ def exec_command() -> str | None:
 def can_offer() -> bool:
     """Whether installing an entry would actually fix anything here."""
     return (sys.platform.startswith("linux")
-            and not _in_flatpak()
+            and not _sandboxed()
             and not system_entry_exists()
             and not entry_path().exists()
             and exec_command() is not None)

@@ -1,0 +1,83 @@
+# dopeIPTV for the Snap Store: the .deb a release run built, repacked as a
+# strict snap - the same signed files, so the app knows it for an official
+# build (core/build_check.py) and says what its sandbox leaves out
+# (core/snap.py). release.yml's snap job lays the project out before it
+# packs: the .deb unpacked into bundle/, this file as snap/snapcraft.yaml
+# with the .deb's version put in, and snap/gui/ with the icon and the
+# desktop entry (its Icon= the snap's own). Nothing here is built.
+name: dopeiptv
+title: dopeIPTV
+version: "0"
+summary: IPTV player for providers, TV boxes and media servers
+description: |
+  dopeIPTV plays live TV, films and series from IPTV providers (Xtream
+  Codes, M3U playlists, Stalker portals), TV boxes and media servers on
+  your home network - with a TV guide, recordings, catch-up, casting to a
+  TV and a remote on your phone.
+
+  This Snap is the same build as dopeIPTV's own packages from
+  dopeiptv.org. Its sandbox leaves out a few things the other packages
+  have: closing into standby, powering the computer off or waking it for a
+  recording, and starting the home server with the computer. The Snap
+  Store keeps it up to date.
+license: GPL-3.0-or-later
+website: https://dopeiptv.org/
+source-code: https://github.com/slimture/dopeIPTV
+issues: https://github.com/slimture/dopeIPTV/issues
+icon: snap/gui/icon.png
+base: core24
+grade: stable
+confinement: strict
+compression: lzo
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  dopeiptv:
+    command: opt/dopeiptv/dopeiptv
+    common-id: io.github.slimture.dopeIPTV
+    extensions: [gnome]
+    environment:
+      # Guides, pictures and the rewind buffer in the snap's common folder,
+      # never copied with every revision as $SNAP_USER_DATA is.
+      XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+      # The X11 libraries staged below, for the bundle's libmpv and Qt's
+      # X11 plugin (both architectures named: a folder not there is passed
+      # over). The gnome extension adds its own and the GPU's after it.
+      LD_LIBRARY_PATH: $SNAP/usr/lib/x86_64-linux-gnu:$SNAP/usr/lib/aarch64-linux-gnu
+    plugs:
+      - network
+      - network-bind              # the phone remote, the home server, sign-in pages
+      - network-observe           # this computer's networks: who is at home
+      - network-manager-observe   # offline mode: the system's word on the network
+      - home                      # recordings, downloads, Local files
+      - removable-media           # Local files on drives under /media and /mnt
+      - audio-playback
+      - screen-inhibit-control    # no screensaver while something plays
+      - joystick                  # TV mode's game controllers
+      - mount-observe             # Local files' shares, private viewing's memory
+    slots:
+      - mpris
+
+slots:
+  mpris:
+    interface: mpris
+    name: dopeiptv
+
+parts:
+  dopeiptv:
+    plugin: dump
+    source: bundle
+    # What the .deb leaves to the host and the gnome platform does not
+    # bring (release.yml's self-test installs the same on a bare distro).
+    stage-packages:
+      - libxcb-cursor0
+      - libxss1
+      - libxv1
+    prime:
+      - opt/dopeiptv
+      - usr/lib
+      - usr/share/icons
+      - usr/share/metainfo

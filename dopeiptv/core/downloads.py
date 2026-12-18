@@ -303,8 +303,10 @@ def default_folder(platform: str = sys.platform) -> str:
     """Where downloads go unless the person chose a folder: one of the
     app's own in the platform's usual videos folder - ~/Movies on a Mac,
     the desktop's videos folder on Linux, ~/Videos elsewhere. Beside the
-    recordings' folder (~/Videos/dopeIPTV), never inside it."""
-    home = os.path.expanduser("~")
+    recordings' folder (~/Videos/dopeIPTV), never inside it. In the Snap
+    the person's own home, never the snap's (core/snap.py)."""
+    from . import snap
+    home = snap.real_home()
     if platform == "darwin":
         base = os.path.join(home, "Movies")
     elif platform.startswith("linux"):

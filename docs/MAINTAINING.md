@@ -142,6 +142,14 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   its version and `nightly`) by **docker-publish**, the one job with
   `packages: write`, which signs its provenance (docs/DOCKER.md). The
   package is made public once, by hand, in its settings on GitHub.
+  And the Snap, made of that run's .deb for x86_64 and arm64 too (the
+  **snap** jobs: packed with snapcraft from `packaging/snap/snapcraft.yaml`,
+  installed, `--self-check`ed and started on a virtual screen, with read
+  rights alone), never attached to a release: **snap-store** uploads it to
+  the Snap Store - a test build's to `edge`, a release's to `stable` once
+  its checksum list is signed - with the store's login, which lives in the
+  environment `snap-store` alone (below). Without that login it uploads
+  nothing and says so.
   Each build job builds, tests and hands its own files on with read
   rights alone; the **publish** job - which builds, installs and starts
   nothing - attaches what came (`contents: write`), so a tampered build
@@ -318,6 +326,8 @@ Only names here - the values are with the owner.
 | GitHub Actions secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD` | the Developer ID Application certificate with its private key (base64 of the exported .p12) and the export password | as above |
 | GitHub Actions secrets `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | an App Store Connect API team key (Developer access) for `notarytool` | a release fails at notarising - the certificate alone signs but is not enough |
 | GitHub Actions secret `DOPEIPTV_UPDATE_KEY` | dopeIPTV's release signing key (Ed25519, base64): release.yml's `checksums` job and nightly.yml sign each release's `SHA256SUMS` with it (`tools/sign_sums.py`) - only there, never in a build job; its public half is in `dopeiptv/core/update_keys.py` (`UPDATE_KEYS`). Made once with `tools/make_update_key.py`; the only backup is the owner's password manager - see "The release key" below | a release fails at signing; a test build goes out unsigned and the app will not install it |
+| Snap Store account (Ubuntu One, the publisher's) and the name `dopeiptv` | the Snap: registered once at snapcraft.io/register-snap; the store's own dashboard shows its installs (a Snap makes no update check, so dopeiptv.org does not count it) | no Snap in the store; every other package is unaffected |
+| Environment secret `SNAPCRAFT_STORE_CREDENTIALS` (environment `snap-store`) | release.yml's **snap-store** job alone: a login made with `snapcraft export-login --snaps=dopeiptv --channels=edge,stable --acls=package_access,package_push,package_update,package_release` (a year at most, `--expires`), its file's whole text as the secret, the file deleted after. Environment `snap-store`: deployment branches `main` and `testing` and the tag pattern `v*`, no required reviewer (every test build uploads to edge) | nothing uploaded; the run says so |
 | GitHub Actions secret `DOPEIPTV_BUILD_KEY` | the build manifest's own key (Ed25519, base64): every build job signs its list of the app's files with it (`tools/build_manifest.py`, "Official builds" below); its public half is in `BUILD_KEYS` in `dopeiptv/core/update_keys.py`. It signs nothing else - an update needs the update key | every build calls itself modified (its online services off), and a tag's build stops (`--require-key`) |
 
 A source checkout works without any of these. For local testing, set

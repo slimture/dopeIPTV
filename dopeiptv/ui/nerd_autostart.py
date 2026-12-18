@@ -42,6 +42,7 @@ from .theme import P
 WHY = {
     sa.NO_SYSTEMD: "srv_autostart_no_systemd",
     sa.NO_WAY: "srv_autostart_no_way",
+    sa.NO_SNAP: "srv_autostart_no_snap",
     sa.NO_PROGRAM: "srv_autostart_no_program",
     sa.TRANSLOCATED: "srv_autostart_translocated",
     sa.NOT_TRUSTED: "srv_autostart_untrusted",

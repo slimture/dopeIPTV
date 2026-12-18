@@ -179,6 +179,7 @@ files = [
     "dopeiptv/core/rec_claims.py",
     "dopeiptv/core/rec_close.py",
     "dopeiptv/core/standby.py",
+    "dopeiptv/core/snap.py",
     "dopeiptv/core/server_autostart.py",
     "dopeiptv/core/power_off.py",
     "dopeiptv/core/start_channel.py",

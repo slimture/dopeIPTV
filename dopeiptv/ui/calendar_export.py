@@ -20,8 +20,10 @@ from .theme import P
 
 
 def default_path() -> str:
+    from ..core.snap import real_home
+    home = real_home()
     for sub in ("Documents", ""):
-        d = os.path.join(os.path.expanduser("~"), sub) if sub else os.path.expanduser("~")
+        d = os.path.join(home, sub) if sub else home
         if os.path.isdir(d):
             return os.path.join(d, "dopeIPTV.ics")
     return "dopeIPTV.ics"

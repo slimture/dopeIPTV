@@ -49,9 +49,12 @@ _CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 def available(env: Mapping[str, str] | None = None) -> bool:
     """Whether standby can be offered: never inside the Flatpak, whose
-    sandbox ends every program it started as the window's ends."""
+    sandbox ends every program it started as the window's ends, nor the
+    Snap (core/snap.py), whose server could not be told from the window's
+    own run of it."""
     env = os.environ if env is None else env
-    return not env.get("FLATPAK_ID")
+    from . import snap
+    return not env.get("FLATPAK_ID") and not snap.in_snap(env)
 
 
 def own_appimage(env: Mapping[str, str], frozen: bool, executable: str) -> str:

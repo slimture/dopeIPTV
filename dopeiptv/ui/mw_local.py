@@ -208,9 +208,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._local_add_folder()
 
     def _local_add_folder(self) -> None:
+        from ..core.snap import real_home
         from . import file_pick
         start = (self.settings.value("local_open_dir", "")
-                 or os.path.expanduser("~"))
+                 or real_home())
         path = file_pick.folder(self, tr("local_add_folder_title"), start)
         self._local_add_path(path)
         self._local_reload_roots()

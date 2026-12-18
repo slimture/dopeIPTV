@@ -669,10 +669,14 @@ def launch_command() -> str:
     of the app runs."""
     import os
 
-    from ..core import standby
+    from ..core import snap, standby
     appimage = standby.this_appimage()
     if appimage:
         return f'"{appimage}" --server'
+    # The Snap's command is snapd's own (/snap/bin/dopeiptv): the file in
+    # the snap is of one revision, and outside its sandbox.
+    if snap.in_snap():
+        return f"{snap.NAME} --server"
     # In the Flatpak, "dopeiptv" is the sandbox's own command, not one the
     # computer's shell or a systemd service has.
     flatpak = os.environ.get("FLATPAK_ID", "")
@@ -715,7 +719,7 @@ def ctl_command(rest: str) -> str:
     import os
     import shutil
 
-    from ..core import demo_folder, standby
+    from ..core import demo_folder, snap, standby
     page = rest.split(" ", 1)[0] in ("page", "web")
     if demo_folder.ACTIVE is not None:
         rest = f"--demo-folder {demo_folder.shown(demo_folder.ACTIVE)} {rest}"
@@ -723,10 +727,10 @@ def ctl_command(rest: str) -> str:
         # page and web ask y/N in the terminal: -it gives it one.
         it = "-it " if page else ""
         return f"docker exec {it}dopeiptv dopeiptvctl {rest}"
-    # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
-    # computer's shell: the app's own with --ctl there.
+    # An AppImage's, the Flatpak's or the Snap's own dopeiptvctl is no
+    # command of the computer's shell: the app's own with --ctl there.
     if not standby.this_appimage() and not os.environ.get("FLATPAK_ID") \
-            and shutil.which("dopeiptvctl"):
+            and not snap.in_snap() and shutil.which("dopeiptvctl"):
         return f"dopeiptvctl {rest}"
     return launch_command().rsplit(" --server", 1)[0] + " --ctl " + rest
 

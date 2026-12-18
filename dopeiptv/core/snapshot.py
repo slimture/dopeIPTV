@@ -55,8 +55,10 @@ def _xdg_pictures(home: str, env: dict) -> str:
 
 def pictures_base(platform: str = sys.platform, home: str | None = None,
                   known: str = "", env: dict | None = None) -> str:
-    """The platform's pictures folder (see the module's words)."""
-    home = home or os.path.expanduser("~")
+    """The platform's pictures folder (see the module's words) - in the
+    Snap under the person's own home (core/snap.py)."""
+    from . import snap
+    home = home or snap.real_home()
     if platform.startswith("linux"):
         found = _xdg_pictures(home, dict(os.environ) if env is None else env)
         return found or os.path.join(home, "Pictures")

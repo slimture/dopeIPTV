@@ -336,8 +336,9 @@ def card(ctx: SettingsContext, page: Any,
     rows.changed.connect(changed)
 
     def add_folder() -> None:
+        from ..core.snap import real_home
         start = (rows.folders[-1].path if rows.folders
-                 else settings.value("local_open_dir", "") or os.path.expanduser("~"))
+                 else settings.value("local_open_dir", "") or real_home())
         picked = file_pick.folder(ctx.dialog, tr("srv_lib_add_title"), str(start))
         if not picked:
             return

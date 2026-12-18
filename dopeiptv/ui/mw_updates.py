@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import VERSION
-from ..core import build_check, macupdate, offline, selfupdate, usage_count, winupdate
+from ..core import build_check, macupdate, offline, selfupdate, snap, usage_count, winupdate
 from ..core.log import log
 from ..core.updates import GITHUB_REPO, fetch_update, is_nightly, leave_nightly, offered
 from ..core.xdg import link_ok, open_url
@@ -144,6 +144,11 @@ class _UpdatesMixin:
         GitHub every launch and works offline (fails silently). Opt-out via the
         'check for updates' setting."""
         if self.settings.value("check_updates", "true") != "true":
+            return
+        if snap.in_snap():
+            # The Snap Store updates the snap by itself (core/snap.py):
+            # nothing to ask, and no banner an earlier copy left.
+            self._apply_update_state("")
             return
         if offline.on():
             return                      # offline mode: nothing asked (core/offline.py)

@@ -566,7 +566,8 @@ def _wake_card(win, d, c):
 
     def words() -> str:
         if nowhere:
-            return tr("rec_wake_no_macos" if nowhere == rec_wake.MACOS else "rec_wake_no_flatpak")
+            return tr({rec_wake.MACOS: "rec_wake_no_macos",
+                       rec_wake.SNAP: "rec_wake_no_snap"}.get(nowhere, "rec_wake_no_flatpak"))
         check = seen[0]
         if check is None:
             return tr("rec_wake_checking")

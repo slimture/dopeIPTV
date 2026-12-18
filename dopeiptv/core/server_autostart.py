@@ -107,6 +107,7 @@ SYSTEMD, LAUNCHD, RUN_KEY, PORTAL = "systemd", "launchd", "run-key", "portal"
 #: Why it is not offered, or why a change did not happen.
 NO_SYSTEMD = "no-systemd"           # Linux without systemd
 NO_WAY = "no-way"                   # another system
+NO_SNAP = "no-snap"                 # the Snap: its sandbox has no way (core/snap.py)
 NO_PROGRAM = "no-program"           # nothing of this copy's own to start
 TRANSLOCATED = "translocated"       # macOS runs it from where it moved it aside
 NOT_TRUSTED = "not-trusted"         # another account could change what starts
@@ -239,10 +240,15 @@ def has_systemd() -> bool:
 
 def way(platform: str | None = None, env: Mapping[str, str] | None = None,
         systemd: bool | None = None) -> str:
-    """The way here: SYSTEMD, LAUNCHD, RUN_KEY or PORTAL, "" for none."""
+    """The way here: SYSTEMD, LAUNCHD, RUN_KEY or PORTAL, "" for none - in
+    the Snap none: a systemd unit it wrote would be in its own folder, and
+    the sandbox may not ask systemd to start it."""
     platform = platform or sys.platform
     if in_flatpak(env):
         return PORTAL
+    from . import snap
+    if snap.in_snap(env):
+        return ""
     if platform == "darwin":
         return LAUNCHD
     if platform == "win32":
@@ -250,6 +256,14 @@ def way(platform: str | None = None, env: Mapping[str, str] | None = None,
     if platform.startswith("linux"):
         return SYSTEMD if (has_systemd() if systemd is None else systemd) else ""
     return ""
+
+
+def _none_why(platform: str, env: Mapping[str, str] | None) -> str:
+    """Why there is no way here (``way`` said none)."""
+    from . import snap
+    if snap.in_snap(env):
+        return NO_SNAP
+    return NO_SYSTEMD if platform.startswith("linux") else NO_WAY
 
 
 def unit_dir(env: Mapping[str, str] | None = None) -> Path:
@@ -974,7 +988,7 @@ def look(platform: str | None = None, env: Mapping[str, str] | None = None,
     if w == PORTAL:
         return Look(PORTAL)
     if not w:
-        return Look("", why=NO_SYSTEMD if platform.startswith("linux") else NO_WAY)
+        return Look("", why=_none_why(platform, env))
     found = entry(w, env, registry)
     when = AT_BOOT if w == SYSTEMD and lingers() else AT_LOGIN
     if found.state == NOT_OURS:
@@ -1001,7 +1015,7 @@ def enable(platform: str | None = None, env: Mapping[str, str] | None = None,
     platform = platform or sys.platform
     w = way(platform, env, systemd)
     if w not in (SYSTEMD, LAUNCHD, RUN_KEY):
-        return Done(False, NO_SYSTEMD if platform.startswith("linux") else NO_WAY)
+        return Done(False, _none_why(platform, env))
     argv = argv if argv is not None else command(env, platform=platform)
     why, path = _offer(w, argv, platform)
     if why:

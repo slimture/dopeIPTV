@@ -60,9 +60,12 @@ _MAC_ASK = 'tell application "System Events" to get version'
 
 
 def available(env: Mapping[str, str] | None = None) -> bool:
-    """Whether the power off can be offered: never inside the Flatpak."""
+    """Whether the power off can be offered: never inside the Flatpak nor
+    the Snap (core/snap.py) - neither sandbox lets it power the computer
+    off."""
     env = os.environ if env is None else env
-    return not env.get("FLATPAK_ID")
+    from . import snap
+    return not env.get("FLATPAK_ID") and not snap.in_snap(env)
 
 
 def last_end(jobs: Iterable[Any], now: float) -> float:
