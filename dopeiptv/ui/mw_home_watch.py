@@ -438,14 +438,23 @@ class _HomeWatchMixin:
             from ..core import connections
             def local_play() -> None:
                 self._hs_local_once = (self._hsw_stamp(), url, key, kind)
+                if reconnect:
+                    self._reconnect_key = key   # still the app's reconnect, second time round
                 try:
                     again()
                 finally:
                     self._hs_local_once = None
 
-            can_start = not (join or quiet or reconnect or catchup or self._hsw_guarded)
+            # No way to the server (switched off, out of reach from away):
+            # played here, as before there was a server - a channel picked,
+            # the app's own reconnect, the archive, the list's preview alike;
+            # never a join, which is the server's own stream.
+            can_start = not (join or self._hsw_guarded)
             if (connections.is_network(url) and self._hsw_quiet_ok(url, kind, item, key, to_cast)
-                    and self._hs_check_account(self._hs_paired(), again, local_play if can_start else None)):
+                    and self._hs_check_account(self._hs_paired(), again,
+                                               local_play if can_start else None,
+                                               title=None if quiet else title,
+                                               reconnect=reconnect)):
                 return True
         try:
             plan = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
@@ -2672,11 +2681,16 @@ class _HomeWatchMixin:
     def _hsw_wait_show(self, plan: _Plan, reconnect: bool, stamp: tuple | None = None) -> None:
         """The loading indicator while the server opens the channel - the
         ask *stamp*'s."""
+        self._hsw_wait_title(plan.title, reconnect, stamp)
+
+    def _hsw_wait_title(self, title: str, reconnect: bool, stamp: tuple | None = None) -> None:
+        """The loading indicator under *title* while the server is asked -
+        the ask *stamp*'s (``_hsw_wait_hide``)."""
         p = getattr(self, "player", None)
         if p is not None:
             self._hsw_waiting = stamp
             try:
-                p.show_waiting(plan.title, reconnect)
+                p.show_waiting(title, reconnect)
             except Exception as e:  # noqa: BLE001 - only a picture
                 log.debug("home server: no loading indicator: %s", e)
 

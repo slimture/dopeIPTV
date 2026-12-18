@@ -277,6 +277,7 @@ def reset():
     answer[0] = None
     w._hsw_asking = 0           # the gate's asks reset() threw away unanswered
     w._hsw_held = None
+    w._hs_unmade_at = None      # no way to the server found by a scene before
 
 
 def opened(n, replaced=""):
@@ -1473,6 +1474,79 @@ sl.activity=lost
 start(1)
 run_jobs()
 assert not plays and not launched and not calls,state()
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
+def test_a_server_no_way_reaches_is_not_waited_for_at_every_channel(tmp_path_factory):
+    """Paired, the server switched off or out of reach from away (mobile
+    data): the first channel waits for the account check with the loading
+    indicator up; the next ones play here at once, the server asked behind
+    them; the app's own reconnect and the archive play here too, never "the
+    home server's channel could not be played here". Past UNMADE_S a channel
+    waits ACCOUNT_QUICK_MS at most; a server that answers is asked first."""
+    result = _child(_SERVER_SELECTION + r"""
+from dopeiptv.ui import mw_home_activity as ha
+w.playlist_store.add(dict(id="p1",server="http://provider.invalid",username="test"))
+asked=[]
+def unavailable(*args):
+    asked.append(1)
+    raise sl.LinkError(sl.UNREACHABLE,detail=sl.UNMADE)
+sl.match_live_account=unavailable
+sl.activity=unavailable
+waits=[]
+real_wait=player.show_waiting
+player.show_waiting=lambda title, reconnect=False: (waits.append([title,reconnect]),
+                                                    real_wait(title, reconnect))[1]
+reset()
+start(2)
+assert not plays and waits==[["C2",False]] and player._ld_waiting and len(jobs)==1,state()
+run_jobs()
+assert len(plays)==1 and not plays[0]["source"] and not player._ld_waiting,state()
+for n in (3,4):
+    reset()
+    w._hs_unmade_at=time.monotonic()
+    start(n)
+    assert len(plays)==1 and not plays[0]["source"] and len(waits)==1,state()
+    before=len(asked)
+    run_jobs()
+    assert len(asked)==before+1 and len(plays)==1 and not said["toast"],state()
+reset()
+w._hs_unmade_at=time.monotonic()
+w._reconnect_key=4
+start(4)
+run_jobs()
+assert len(plays)==1 and not said["toast"] and not said["error"],state()
+reset()
+w._hs_unmade_at=time.monotonic()
+start(5,catchup=True)
+run_jobs()
+assert len(plays)==1 and not said["toast"] and not said["error"],state()
+# Long since the server was last asked: a moment at most, then here.
+ha.ACCOUNT_QUICK_MS=50
+reset()
+w._hs_unmade_at=time.monotonic()-ha.UNMADE_S-1
+waits.clear()
+start(6)
+assert not plays and waits==[["C6",False]],state()
+wait_for(lambda: bool(plays),5)
+assert len(plays)==1 and not plays[0]["source"],state()
+run_jobs()
+assert len(plays)==1 and not said["toast"],state()
+# The server answers: asked first, as ever - nothing plays before its answer.
+sl.match_live_account=lambda *a:(asked.append(1),({"p1"},{"p1"}))[1]
+reset()
+start(1)
+assert not plays and jobs,state()
+run_jobs()
+assert w._hs_unmade_at is None
+# The activity poll finding no way to it says so too.
+w._hs_reached(sl.LinkError(sl.UNREACHABLE,detail=sl.UNMADE))
+assert w._hs_unmade_fresh()
+w._hs_reached(sl.LinkError(sl.UNREACHABLE))
+assert w._hs_unmade_at is None, "a lost reply is no server out of reach"
 print("RESULT"+json.dumps(True),flush=True)
 os._exit(0)
 """, tmp_path_factory)

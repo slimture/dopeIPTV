@@ -37,6 +37,16 @@ SEEK_SHORT_S = 3.0
 #: provider sent the server none) is joined again by itself no sooner than
 #: this after the try - the server's own Retry-After.
 DOWN_RETRY_S = 10.0
+#: The paired server reached by no way at all - nothing connected, a server
+#: switched off or out of reach from away: for so long after, a play here
+#: does not wait for it again - it starts at once and the server is asked
+#: behind it (``_hs_check_account``). Each such ask, and the activity poll,
+#: says it again; any answer forgets it.
+UNMADE_S = 120.0
+#: Past UNMADE_S, while no way reached the server the last time it was
+#: asked: a play waits this long for its answer at most, then plays here as
+#: the answer "no way" would have had it - the ask going on behind it.
+ACCOUNT_QUICK_MS = 3000
 
 
 def _same_title(a: Any, b: Any) -> bool:
@@ -93,6 +103,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_own_said = 0.0          # when this computer's own change there was last said
     _hs_accounts: tuple | None = None
     _hs_account_pending: tuple | None = None
+    #: When the last ask of the paired server found no way to it at all (the
+    #: account check's, the activity poll's), on time.monotonic(); None once
+    #: it answered (``_hs_reached``).
+    _hs_unmade_at: float | None = None
     _hs_activity_context: tuple = ()
     _hs_hidden_player = False
     _hs_changing_player = False
@@ -124,10 +138,36 @@ class _HomeActivityMixin(_HomeControlsMixin):
         tag = connections.account_tag(store.get(local), p.token)
         return (p, self._hsw_stamp()[1:], local, tag) if tag else None
 
+    def _hs_reached(self, err: Any = None) -> None:
+        """What an ask of the paired server found of the way to it: no way
+        at all (*err* a LinkError UNREACHABLE whose connection was never
+        made) remembered for UNMADE_S; an answer (*err* None) or anything
+        it said back forgets it. Any other failure leaves it as it was."""
+        from ..core import server_link as sl
+        if err is None:
+            self._hs_unmade_at = None
+        elif isinstance(err, sl.LinkError):
+            if err.code == sl.UNREACHABLE and err.detail == sl.UNMADE:
+                self._hs_unmade_at = time.monotonic()
+            elif err.detail != sl.UNMADE:
+                self._hs_unmade_at = None
+
+    def _hs_unmade_fresh(self) -> bool:
+        at = self._hs_unmade_at
+        return at is not None and time.monotonic() - at <= UNMADE_S
+
     def _hs_check_account(self, p: Any, resume: Callable[[], None] | None = None,
-                          unavailable: Callable[[], None] | None = None) -> bool:
+                          unavailable: Callable[[], None] | None = None,
+                          title: str | None = None, reconnect: bool = False) -> bool:
         """Resolve separately added playlists before treating a matching
-        channel as a shared account. A late reply cannot change another play."""
+        channel as a shared account. A late reply cannot change another play.
+        A play waiting for the answer (*resume*) shows the loading indicator
+        meanwhile under *title* (None: the list's preview, nothing shown).
+        *unavailable* plays here where no way reaches the server: at once
+        while it did not answer of late (UNMADE_S), after ACCOUNT_QUICK_MS
+        at most while it did not answer the last time - a server switched
+        off, or one out of reach from away, is not waited for at every
+        channel."""
         from ..core import server_link as sl
         local = self._conn_source()
         key = self._hs_account_key(p, local)
@@ -136,6 +176,17 @@ class _HomeActivityMixin(_HomeControlsMixin):
             return False
         if not resume and key == self._hs_account_pending:
             return False
+        unmade = sl.LinkError(sl.UNREACHABLE, detail=sl.UNMADE)
+        if (resume and unavailable and self._hs_unmade_fresh()
+                and self._hs_can_play_off_server(p, unmade)):
+            # No way reached the server a moment ago: played here at once, as
+            # its answer would have had it - and asked again behind it, so a
+            # server that is back is known by the next play.
+            log.info("home server: no way to it of late - played here at once, asked behind it")
+            self._hs_check_account(p)
+            unavailable()
+            return True
+        quick = bool(resume and unavailable and self._hs_unmade_at is not None)
         if resume:
             menu = self._hs_menu_play
             active = menu and menu[:2] == (p, self._hsw_stamp())
@@ -148,31 +199,60 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 self._hs_movie_follow = (p, self._hsw_stamp(), *self._hs_movie_follow[2:])
         self._hs_account_pending = key
         stamp = self._hsw_stamp()
+        shown = bool(resume and title is not None)
+        if shown:
+            self._hsw_wait_title(str(title), reconnect, stamp)
+        over = [False]          # the play went on without the answer
 
         def done(result: Any, err: Any = None) -> None:
+            self._hs_reached(None if result is not None else err)
             if self._hs_account_pending is key:
                 self._hs_account_pending = None
-            if (not self._hsw_same(stamp) or self._conn_source() != local
-                    or self._hs_account_key(self._hs_paired(), local) != key):
-                return
-            if result is None:
-                if unavailable and self._hs_can_play_off_server(p, err):
-                    unavailable()
-                elif resume:
-                    self._hsw_say(tr("hsw_not_played"), False)
-                return
-            self._hs_accounts = (key, time.monotonic() + 60, *result)
-            if self._hs_activity_context:
-                self._hs_activity_draw()
-            if resume:
-                resume()
+            try:
+                if over[0]:
+                    return              # played here already: only the way to it noted
+                over[0] = True
+                if (not self._hsw_same(stamp) or self._conn_source() != local
+                        or self._hs_account_key(self._hs_paired(), local) != key):
+                    return
+                if result is None:
+                    if unavailable and self._hs_can_play_off_server(p, err):
+                        unavailable()
+                    elif resume:
+                        self._hsw_say(tr("hsw_not_played"), False)
+                    return
+                self._hs_accounts = (key, time.monotonic() + 60, *result)
+                if self._hs_activity_context:
+                    self._hs_activity_draw()
+                if resume:
+                    resume()
+            finally:
+                if shown:
+                    # Nothing took the indicator over (a play, another wait): gone.
+                    self._hsw_wait_hide(stamp)
 
+        if quick and unavailable is not None:
+            go_here = unavailable
+
+            def no_answer() -> None:
+                if over[0] or not self._hsw_same(stamp) or self._conn_source() != local:
+                    return
+                if not self._hs_can_play_off_server(p, unmade):
+                    return              # its answer waited for, as ever
+                over[0] = True
+                log.info("home server: no answer within %d ms, none the last time either - "
+                         "played here, asked on behind it", ACCOUNT_QUICK_MS)
+                go_here()
+
+            QTimer.singleShot(ACCOUNT_QUICK_MS, no_answer)
         self._hsw_job(lambda: sl.match_live_account(p, key[-1]), done, lambda e: done(None, e))
         return True
 
     def _hs_can_play_off_server(self, p: Any, err: Any) -> bool:
-        """Only for a fresh local selection when no route connected.
-        A lost reply, an active stream or a denied request cannot qualify."""
+        """Only when no route connected and nothing of the server's plays
+        or is on its way here - a channel picked, the app's own reconnect of
+        what played here, the archive, the list's preview. A lost reply, an
+        active stream of the server's or a denied request cannot qualify."""
         from ..core import server_link as sl
         return bool(isinstance(err, sl.LinkError) and err.code == sl.UNREACHABLE
                     and err.detail == sl.UNMADE and self._hs_activity_allowed(p)
@@ -606,6 +686,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
         def done(st: Any) -> None:
             self._hs_activity_busy = False
+            if st is not None:
+                self._hs_reached()
             if context is not self._hs_activity_context:
                 return
             if (self._hs_paired() != p or context[1] != self._hsw_stamp()[1:]
@@ -631,8 +713,12 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 self._hs_check_account(p)
             self._hs_activity_draw()
 
+        def failed(err: Any) -> None:
+            self._hs_reached(err)       # no way to it: a play does not wait for it
+            done(None)
+
         self._hs_activity_busy = True
-        self._hsw_job(lambda: sl.activity(p), done, lambda _e: done(None))
+        self._hsw_job(lambda: sl.activity(p), done, failed)
 
     def _hs_player_visible(self, visible: bool) -> None:
         """Our own Show/Hide events are not the start or end of playback."""
