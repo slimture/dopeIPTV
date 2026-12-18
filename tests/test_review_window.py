@@ -366,3 +366,26 @@ def test_enter_in_the_name_sends_once_a_star_is_picked(app):
     assert sent == [(3, "", "Kim")]
     dlg.close()
     dlg.deleteLater()
+
+
+def test_the_card_asks_in_words_two_lines_hold_in_every_language(app):
+    """The card at the sidebar's foot shows two lines at most (the rest cut
+    with "…"): its question fits them whole in every language, with room to
+    spare for another system's font."""
+    import json
+    from pathlib import Path
+
+    from PyQt6.QtGui import QFont
+
+    from dopeiptv import i18n
+    from dopeiptv.ui import notice_widgets as nw
+
+    font = nw._font(13, QFont.Weight.Medium)
+    room = int(140 * 0.88)      # the card's room on the sidebar as it opens, less a margin
+    texts = {"en": i18n._STRINGS["review_ask"]["en"]}
+    for f in sorted((Path(i18n.__file__).parent / "locale").glob("*.json")):
+        texts[f.stem] = json.loads(f.read_text(encoding="utf-8"))["review_ask"]
+    assert len(texts) == 27
+    for lang, text in texts.items():
+        shown = nw.two_lines(text, font, room)
+        assert " ".join(shown.split()) == " ".join(text.split()), (lang, shown)

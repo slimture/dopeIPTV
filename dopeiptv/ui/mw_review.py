@@ -3,8 +3,8 @@
 (ui/review_dialog.py) and the send on a worker (core/review.py), and the
 card that asks now and then (core/review_ask.py decides when).
 
-The card - "Enjoying dopeIPTV? A few stars help others find it." with
-Rate dopeIPTV… - comes at most twice, ever, on this computer: the first
+The card - "Enjoying dopeIPTV?", short enough for the sidebar in every
+language, with Rate dopeIPTV… - comes at most twice, ever, on this computer: the first
 time ``review_ask.ASK_AFTER_S`` into a session once the copy was first
 started two days before, the second a month after the first if no review
 went. A light look every ``LOOK_MS`` from then: never while the first-run

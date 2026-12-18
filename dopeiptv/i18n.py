@@ -2143,7 +2143,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "review_err_tomorrow": {"en": "Enough reviews were sent from here today. Please try again tomorrow."},
     "review_err_later": {"en": "The review could not be sent right now. Please try again later."},
     "review_again": {"en": "Try again"},
-    "review_ask": {"en": "Enjoying dopeIPTV? A few stars help others find it."},
+    "review_ask": {"en": "Enjoying dopeIPTV?"},
     "nerd_remote_drop_token": {"en": "Remove"},
     "nerd_remote_drop_token_tip": {"en": "Remove the token: remote control and sharing turn off, and nobody can reach the app. Turning one on again makes a new token."},
     "nerd_part_no_boxes": {"en": "None added yet"},
