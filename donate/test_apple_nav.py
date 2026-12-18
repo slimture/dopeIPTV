@@ -154,3 +154,21 @@ def test_the_sites_other_pages_keep_their_links(release, tmp_path, page):
     if page in ("privacy", "terms"):
         tabs = _part(html, '<nav class="legal-tabs"', "</nav>")
         assert _links(tabs) == ["/privacy/", "/transparency/", "/terms/", "/payments/", "/about/"]
+
+
+def test_on_a_phone_the_contents_button_says_what_it_is():
+    """In the tabs' bar on a phone the contents are a button with its word,
+    "Contents" and a caret, at the page's edge - never an icon of lines under
+    the site's menu button, which read as a second menu."""
+    css = open(os.path.join(ROOT, "public", "style.css"), encoding="utf-8").read()
+    phone = css[css.index("@media (max-width: 760px) {\n  .legal-tabbar, .legal-main"):]
+    phone = phone[:phone.index("\n}\n")]
+    sel = ".legal-tabbar .wrap > .legal-tocbox > summary"
+    assert f"{sel}::before {{ display: none; }}" in phone
+    assert "--i-list" not in phone
+    hidden = re.search(re.escape(sel) + r" > ([^{]+)\{ position: absolute; width: 1px", phone).group(1)
+    assert ".legal-now" in hidden and ".legal-toc-label" not in hidden
+    assert 'content: "\\25BE"' in phone
+    # Its edge the page's: 24px, 18px from 720px down, as .wrap's.
+    assert "margin-inline: 6px 24px" in phone
+    assert ".legal-tabbar .wrap > .legal-tocbox { margin-inline-end: 18px; }" in css
