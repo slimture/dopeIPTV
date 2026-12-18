@@ -867,6 +867,7 @@
     "apple_need_h": "Det här behöver du",
     "apple_need_p": "dopeIPTV tillhandahåller inga kanaler, strömmar eller abonnemang. Du behöver en tjänst från en leverantör du själv väljer, och rätt att se det den sänder.",
     "apple_support_link": "Support för appen",
+    "apple_ffmpeg_link": "Källkod för FFmpeg",
     "apple_computer_q": "Letar du efter appen för datorn?",
     "apple_computer_a": "Ladda ner den för Linux, macOS eller Windows – gratis.",
     "apple_store_btn": "Visa i App Store",

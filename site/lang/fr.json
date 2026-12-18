@@ -856,6 +856,7 @@
     "apple_need_h": "Ce qu’il te faut",
     "apple_need_p": "dopeIPTV ne fournit et ne contient aucune chaîne, aucun flux ni aucun abonnement. Il te faut un service d’un fournisseur de ton choix, et le droit de regarder ce qu’il diffuse.",
     "apple_support_link": "Assistance de l’app",
+    "apple_ffmpeg_link": "Code source de FFmpeg",
     "apple_computer_q": "Tu cherches l’app pour ordinateur ?",
     "apple_computer_a": "Télécharge-la pour Linux, macOS ou Windows – c’est gratuit.",
     "apple_store_btn": "Voir sur l’App Store",

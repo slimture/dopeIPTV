@@ -75,7 +75,11 @@ def test_it_renders_at_its_own_address_with_its_own_day(tmp_path):
         assert 'href="https://dopeiptv.org/apple/privacy/' in html
         assert f'<time datetime="{day}">' in html
         assert legal["page"]["apple-privacy"][written]["title"] in html
-        assert 'aria-current="page"' not in html.split('class="legal-tabs"')[1].split("</nav>")[0]
+        # Its tabs are the Apple app's own: it, marked, and FFmpeg's source
+        # (test_apple_nav.py) - none of the site's rules.
+        tabs = html.split('class="legal-tabs"')[1].split("</nav>")[0]
+        assert re.findall(r'href="([^"]*)"', tabs) == ["/apple/privacy/", "/apple/source/"]
+        assert 'href="/apple/privacy/" aria-current="page"' in tabs
         if lang == "ar":
             assert 'class="legal-note"' in html            # its own words: the text is English
     # The legal set's own pages keep the set's day.

@@ -124,7 +124,7 @@ def test_the_page_says_it_and_shows_each_files_checksum(release, tmp_path):
     assert "12.6 MB" in page and "FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8" in page
     assert 'href="https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"' in page
     # The menu marks the Apple app's row, the language picker stays here.
-    assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/"[^>]*>', page).group(0)
     assert 'href="/apple/source/?lang=sv"' in page
     # Nothing that follows what a visitor does: no page events, nothing from elsewhere.
     assert "events.js" not in page

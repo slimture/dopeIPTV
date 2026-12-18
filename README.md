@@ -259,7 +259,12 @@ content (`foot_nocontent`).
   address of its own, `/apple/privacy/` - the address App Store Connect is
   given: `apps` and `paths` in `site/legal.json`, its own date there
   (`page.apple-privacy.updated` and its `sv`/`en` `updated`), nginx's
-  `location = /apple/privacy/` in the server's configuration.
+  `location = /apple/privacy/` in the server's configuration. The app
+  opens it and its support, so every Apple page keeps its visitor in the
+  Apple part: the logo leads to `/apple/`, the menu, the language picker,
+  this page's tabs and the footer only to the app, its help, its privacy
+  policy, FFmpeg's source and its App Store page (render.jq `nav`,
+  `apple_foot_cols`, `page_legal`; `donate/test_apple_nav.py`).
 - What the privacy policy says is what the code does: the statistics
   (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
   waiting list (`donate/waitlist.py`), sync,

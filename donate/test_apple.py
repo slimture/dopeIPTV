@@ -353,4 +353,7 @@ def test_the_apple_pages_ask_for_nothing(release, tmp_path):
         assert "<footer>" in page
         for word in asks:
             assert word not in page, word
-        assert 'href="/privacy/"' in page and 'href="/terms/"' in page
+        # Its footer the Apple app's own (test_apple_nav.py).
+        foot = page[page.index("<footer>"):]
+        assert 'href="/apple/privacy/"' in foot and 'href="/apple/source/"' in foot
+        assert 'href="/privacy/"' not in foot and 'href="/terms/"' not in foot

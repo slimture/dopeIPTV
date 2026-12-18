@@ -856,6 +856,7 @@
     "apple_need_h": "必要なもの",
     "apple_need_p": "dopeIPTV はチャンネル、ストリーム、サブスクリプションを提供せず、含んでもいません。ご自身で選んだプロバイダーのサービスと、その配信内容を視聴する権利が必要です。",
     "apple_support_link": "アプリのサポート",
+    "apple_ffmpeg_link": "FFmpeg のソースコード",
     "apple_computer_q": "パソコン向けのアプリをお探しですか？",
     "apple_computer_a": "Linux、macOS、Windows 向けにダウンロードできます – 無料です。",
     "apple_store_btn": "App Store で見る",
