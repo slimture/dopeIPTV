@@ -485,13 +485,17 @@ class LoadingMixin:
         self._ld_clear()
 
     @quiet
-    def show_waiting(self, title: str, reconnect: bool = False) -> None:
+    def show_waiting(self, title: str, reconnect: bool = False,
+                     pixmap: QPixmap | None = None) -> None:
         """The window asks something before play() opens the stream (the
         home server opening a channel, up to half a minute): the indicator
         for that stream from LOADING_SHOW_MS on, whatever the stream before
-        still plays, until play() takes it over or hide_loading."""
+        still plays, until play() takes it over or hide_loading - with the
+        logo or poster *pixmap* the window holds already, as play() shows
+        it (None: the name alone)."""
         self._ld_clear(keep_shown=self.loading_shown())
-        self._ld_pixmap, self._ld_reconnect = None, bool(reconnect)
+        pm = pixmap if isinstance(pixmap, QPixmap) and not pixmap.isNull() else None
+        self._ld_pixmap, self._ld_reconnect = pm, bool(reconnect)
         self._ld_title = title or ""
         self._ld_phase = "start"
         self._ld_waiting = True

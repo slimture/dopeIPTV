@@ -3422,21 +3422,26 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Right before player.play(): nothing here may keep a stream from
         # playing - an icon that is no address (a provider's odd JSON) is
         # the name alone.
-        pm = None
-        if icon_url and isinstance(icon_url, str):
-            try:
-                for loader in (getattr(self, "logos", None), getattr(self, "poster_art", None)):
-                    hit = getattr(loader, "cache", {}).get(icon_url)
-                    if hit is not None and not hit.isNull():
-                        pm = hit
-                        break
-            except Exception as e:
-                log.debug("loading indicator: no picture: %s", e)
-                pm = None
         try:
-            self.player.set_loading_art(pm, reconnect=reconnect)
+            self.player.set_loading_art(self._loading_picture(icon_url), reconnect=reconnect)
         except Exception as e:
             log.debug("loading indicator not armed: %s", e)
+
+    def _loading_picture(self, icon_url) -> QPixmap | None:
+        """The logo or poster at *icon_url* when the window holds it in
+        memory already - never a download for it -, else None (the name
+        alone): the loading indicator's, before a play or while the home
+        server is asked."""
+        if not icon_url or not isinstance(icon_url, str):
+            return None
+        try:
+            for loader in (getattr(self, "logos", None), getattr(self, "poster_art", None)):
+                hit = getattr(loader, "cache", {}).get(icon_url)
+                if hit is not None and not hit.isNull():
+                    return hit
+        except Exception as e:
+            log.debug("loading indicator: no picture: %s", e)
+        return None
 
     def _apply_seek_mode(self, item, kind: str) -> None:
         """Pick one seek UI per stream so there's never a second, useless bar:

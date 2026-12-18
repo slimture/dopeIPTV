@@ -154,6 +154,17 @@ def _relay_ingest(url: str, store: Any) -> Any:
     return Ingest(url, store, opener=_relay_open)
 
 
+def _picture_url_of(item: Any) -> str:
+    """The logo or poster address a row names, for the loading indicator."""
+    if not isinstance(item, dict):
+        return ""
+    for k in ("stream_icon", "cover", "logo", "icon"):
+        v = item.get(k)
+        if isinstance(v, str) and v:
+            return v
+    return ""
+
+
 @dataclass
 class _Plan:
     """What the gate makes of a play of a served source."""
@@ -175,6 +186,7 @@ class _Plan:
     series_id: str = ""
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
     again: Any = field(default=None, compare=False, repr=False)    # the path once more
+    icon: str = field(default="", compare=False, repr=False)       # its logo or poster's address
 
     @property
     def ident(self) -> tuple:
@@ -454,7 +466,7 @@ class _HomeWatchMixin:
                     and self._hs_check_account(self._hs_paired(), again,
                                                local_play if can_start else None,
                                                title=None if quiet else title,
-                                               reconnect=reconnect)):
+                                               reconnect=reconnect, icon=_picture_url_of(item))):
                 return True
         try:
             plan = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
@@ -510,6 +522,7 @@ class _HomeWatchMixin:
             # its guards (``_hsw_external``, from main_window._play_may_start).
             return False
         plan.quiet, plan.again = bool(quiet), again
+        plan.icon = _picture_url_of(item)
         plan.window_idle = self._hs_window_idle
         asked: list[_Guard] = []
 
@@ -2681,16 +2694,19 @@ class _HomeWatchMixin:
     def _hsw_wait_show(self, plan: _Plan, reconnect: bool, stamp: tuple | None = None) -> None:
         """The loading indicator while the server opens the channel - the
         ask *stamp*'s."""
-        self._hsw_wait_title(plan.title, reconnect, stamp)
+        self._hsw_wait_title(plan.title, reconnect, stamp, plan.icon)
 
-    def _hsw_wait_title(self, title: str, reconnect: bool, stamp: tuple | None = None) -> None:
+    def _hsw_wait_title(self, title: str, reconnect: bool, stamp: tuple | None = None,
+                        icon: str = "") -> None:
         """The loading indicator under *title* while the server is asked -
-        the ask *stamp*'s (``_hsw_wait_hide``)."""
+        the ask *stamp*'s (``_hsw_wait_hide``) -, with the logo or poster
+        at *icon* where the window holds it already, as a play shows it
+        (main_window._loading_picture)."""
         p = getattr(self, "player", None)
         if p is not None:
             self._hsw_waiting = stamp
             try:
-                p.show_waiting(title, reconnect)
+                p.show_waiting(title, reconnect, self._loading_picture(icon))
             except Exception as e:  # noqa: BLE001 - only a picture
                 log.debug("home server: no loading indicator: %s", e)
 

@@ -47,6 +47,10 @@ UNMADE_S = 120.0
 #: asked: a play waits this long for its answer at most, then plays here as
 #: the answer "no way" would have had it - the ask going on behind it.
 ACCOUNT_QUICK_MS = 3000
+#: The server's window changed to what this computer picked: its loading
+#: indicator left to the join or play that comes next, which takes it over
+#: or puts up its own - gone after this long if neither did.
+SWITCH_WAIT_MS = 8000
 
 
 def _same_title(a: Any, b: Any) -> bool:
@@ -158,11 +162,13 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
     def _hs_check_account(self, p: Any, resume: Callable[[], None] | None = None,
                           unavailable: Callable[[], None] | None = None,
-                          title: str | None = None, reconnect: bool = False) -> bool:
+                          title: str | None = None, reconnect: bool = False,
+                          icon: str = "") -> bool:
         """Resolve separately added playlists before treating a matching
         channel as a shared account. A late reply cannot change another play.
         A play waiting for the answer (*resume*) shows the loading indicator
-        meanwhile under *title* (None: the list's preview, nothing shown).
+        meanwhile under *title* with the picture at *icon* (None: the list's
+        preview, nothing shown).
         *unavailable* plays here where no way reaches the server: at once
         while it did not answer of late (UNMADE_S), after ACCOUNT_QUICK_MS
         at most while it did not answer the last time - a server switched
@@ -201,7 +207,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         stamp = self._hsw_stamp()
         shown = bool(resume and title is not None)
         if shown:
-            self._hsw_wait_title(str(title), reconnect, stamp)
+            self._hsw_wait_title(str(title), reconnect, stamp, icon)
         over = [False]          # the play went on without the answer
 
         def done(result: Any, err: Any = None) -> None:
@@ -367,6 +373,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if not self._hs_match_live(p, ch, rows):
                 if automatic:
                     self._hs_follow_stop()
+                self._hsw_wait_hide()
                 self._show_toast(tr("hsw_not_played"), 5000)
                 return
             self._hs_live_link = (p, self._hsw_stamp()[1:], self._conn_source(), ch.source)
@@ -1163,6 +1170,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
             # Supersede in-flight follow reads but keep following the
             # original movie if the change is cancelled or refused.
             self._hs_movie_follow = (p, stamp, movie[2], origin)
+        # The loading indicator while the window changes - as a channel
+        # opened here shows it, with its logo where the window holds it.
+        def wait() -> None:
+            self._hsw_wait_title(plan.title, False, stamp, plan.icon)
+        wait()
 
         def current() -> bool:
             return bool(self._hsw_same(stamp) and self._hs_paired() == p
@@ -1171,9 +1183,17 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         and (not controls or sl.watch_here(self.settings))
                         and not privacy.playback_private(plan.kind, plan.key))
 
-        def finish() -> None:
+        def finish(going_on: bool = False) -> None:
+            """The switch over - its indicator gone, or with *going_on*
+            left to what plays it next (a join, a play here: each takes it
+            over or puts up its own), gone after SWITCH_WAIT_MS at most
+            if nothing did."""
             if self._hs_switch_stamp == stamp:
                 self._hs_switch_stamp = None
+            if going_on:
+                QTimer.singleShot(SWITCH_WAIT_MS, lambda: self._hsw_wait_hide(stamp))
+            else:
+                self._hsw_wait_hide(stamp)
 
         def failed(_err: Any = None) -> None:
             finish()
@@ -1187,12 +1207,12 @@ class _HomeActivityMixin(_HomeControlsMixin):
             if ch and not ch.private and self._hs_can_join(p, ch):
                 if (plan.live and ch.follow == "host" and ch.source == plan.source
                         and ch.stream == plan.stream):
-                    finish()
+                    finish(going_on=True)
                     self._hs_join_channel(p, ch, current, after_join="control")
                     return
                 if (plan.file_id and ch.media_source == plan.source and ch.media_id == plan.file_id
                         and ch.series_id == plan.series_id and ch.media == target_kind):
-                    finish()
+                    finish(going_on=True)
                     self._hs_play_media(p, ch)
                     return
             if not remaining:
@@ -1242,7 +1262,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_change_host(p, plan.source, target, current, changed, idle=host is None,
                                  media=target_kind, series=plan.series_id,
                                  version=host.version if host else 0, cancelled=finish,
-                                 elsewhere=elsewhere if host is None and not menu else None)
+                                 elsewhere=elsewhere if host is None and not menu else None,
+                                 waiting=wait)
 
         def checked(host: Any, remaining: int = 8) -> None:
             if not current():
@@ -1337,7 +1358,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
         gave_up: list = [None]  # what the player read of a session ended for the window's start
 
         def independent(window_idle: bool = False) -> None:
-            finish()
+            # A channel's gate puts up its own indicator at once; a film's
+            # may ask first, so its indicator goes now.
+            finish(going_on=bool(plan.live))
             if gave_up[0] and self.player is not None and self.player.current_url == gave_up[0]:
                 # Its own session was ended for a start the window then did
                 # not take: what the player still reads of it is at its end.
@@ -1426,7 +1449,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hsw_gate_job(lambda: sl.host_playback(p), verify, failed)
         else:
             def unavailable(err: Any) -> None:
-                finish()
+                finish(going_on=True)
                 if current() and self._hs_can_play_off_server(p, err) and self._hsw_room(plan) is not False:
                     self._hsw_play_here(plan, normal)
                 else:
@@ -1723,14 +1746,17 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         changed: Callable[[Any], None], previous: Any = None, *, idle: bool = False,
                         media: str = "", series: str = "", version: int = 0,
                         cancelled: Callable[[], None] | None = None,
-                        elsewhere: Callable[[str], None] | None = None) -> None:
+                        elsewhere: Callable[[str], None] | None = None,
+                        waiting: Callable[[], None] | None = None) -> None:
         """Send a confirmed command, relaying any further questions the
         host asks. A stale prompt cannot change a different broadcast.
         *elsewhere*: for an idle start the window would not take - it is
         not idle after all (``conflict``), or its lists show another source
         (``other_source``) - handed the API's code in place of *cancelled*
         and the words; any other refusal is said in the app's own words,
-        the window's own only where it gave them (``refused``)."""
+        the window's own only where it gave them (``refused``). A question
+        is never asked under a loading indicator: it goes first, *waiting*
+        puts it back once the answer goes ahead."""
         from ..core import server_link as sl
 
         def send(answers: list[dict]) -> None:
@@ -1754,8 +1780,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
                             isinstance(c, dict) and sl.text(c.get("label")) for c in choices):
                         opts = [(sl.text(c["label"], 100), "danger" if c.get("kind") == "danger"
                                  else "normal") for c in choices]
+                        self._hsw_wait_hide()
                         i = self._choice_dialog(sl.text(q.get("title")), sl.text(q.get("text"), 1000), opts)
                         if i is not None and 0 <= i < len(opts):
+                            if waiting is not None and valid():
+                                waiting()
                             send([*answers, {"q": q["q"], "i": i}])
                         elif cancelled:
                             cancelled()

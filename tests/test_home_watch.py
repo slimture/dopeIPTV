@@ -1498,8 +1498,8 @@ sl.match_live_account=unavailable
 sl.activity=unavailable
 waits=[]
 real_wait=player.show_waiting
-player.show_waiting=lambda title, reconnect=False: (waits.append([title,reconnect]),
-                                                    real_wait(title, reconnect))[1]
+player.show_waiting=lambda title, reconnect=False, pixmap=None: (
+    waits.append([title,reconnect]), real_wait(title, reconnect, pixmap))[1]
 reset()
 start(2)
 assert not plays and waits==[["C2",False]] and player._ld_waiting and len(jobs)==1,state()
@@ -1736,6 +1736,120 @@ os._exit(0)
 """, tmp_path_factory)
     assert result
 
+
+def test_the_window_changed_shows_the_loading_indicator_with_the_logo(tmp_path_factory):
+    result = _child(_SERVER_SELECTION + r"""
+from PyQt6.QtGui import QPixmap
+from dopeiptv.ui import mw_home_activity as ha
+ha.SWITCH_WAIT_MS = 60
+logo = QPixmap(8, 8)
+logo.fill()
+ROW[2]["stream_icon"] = "http://logo.invalid/c2.png"
+w.logos.cache["http://logo.invalid/c2.png"] = logo
+waits = []
+real_wait = player.show_waiting
+def show_waiting(title, reconnect=False, pixmap=None):
+    waits.append([title, reconnect, bool(pixmap is not None and not pixmap.isNull())])
+    real_wait(title, reconnect, pixmap)
+player.show_waiting = show_waiting
+real_play = player.play
+def taking(*a, **k):
+    player._ld_clear(keep_shown=True)       # play() takes the indicator over
+    return real_play(*a, **k)
+player.play = taking
+asks = []
+def change(p, source, stream, answers, **kw):
+    global host
+    calls.append(["change", stream])
+    if fail[0]:
+        raise sl.LinkError(sl.BAD_ANSWER)
+    if ask[0] and not answers:
+        raise sl.LinkError(sl.CONFLICT, 409, error={"code": "question", "question": {
+            "q": "0123456789abcdef", "title": "Recording", "text": "Change it?",
+            "choices": [{"label": "Change"}, {"label": "Cancel"}]}})
+    host = replace(live, stream=stream, name="C" + stream, version=host.version + 1)
+    return host
+fail, ask = [False], [False]
+sl.play_on_host = change
+def under(*a, **k):
+    asks.append(bool(player._ld_waiting))
+    return choice(*a, **k)
+w._choice_dialog = under
+def settle(secs=0.2):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        run_jobs()
+        app.processEvents()
+        time.sleep(0.01)
+def back_to_the_film():
+    global host
+    w._hsw_moot()
+    player.current_url = None
+    host = movie
+    w._hs_play_media(paired, host)
+    run_jobs()
+    reset()
+    waits.clear()
+    asks.clear()
+r = {}
+back_to_the_film()
+# The window plays the film: picking a channel changes the window, the
+# indicator up at once, with the channel's logo - before anything is asked.
+start(2)
+r["at_once"] = [waits[:], player._ld_waiting, bool(jobs)]
+settle()
+r["played"] = [len(plays), player.current_url == URL[2], [c[1] for c in calls if c[0] == "change"]]
+r["after"] = [player._ld_waiting, waits[-1][2]]
+# Its rows never come: the indicator goes by itself.
+back_to_the_film()
+real_shown = w._hsw_shown
+looks = []
+def only_once(source, cb):
+    looks.append(1)
+    if len(looks) == 1:
+        real_shown(source, cb)          # the switch's own look; the join's never comes
+w._hsw_shown = only_once
+start(2)
+settle(0.01)
+r["going_on"] = player._ld_waiting
+settle()
+r["gone"] = [player._ld_waiting, len(plays)]
+# A newer ask's indicator stays: only the switch's own goes.
+back_to_the_film()
+looks.clear()
+start(2)
+settle(0.01)
+w._hsw_wait_title("Other", False, ("newer",))
+settle()
+r["newer_kept"] = player._ld_waiting
+w._hsw_wait_hide()
+w._hsw_shown = real_shown
+# The window refuses: gone, and said.
+back_to_the_film()
+fail[0] = True
+start(2)
+settle()
+r["refused"] = [player._ld_waiting, bool(said["toast"]), len(plays)]
+fail[0] = False
+# The window's own question is never asked under it; it is back after.
+back_to_the_film()
+ask[0] = True
+answer[0] = 0
+start(2)
+settle()
+r["asked"] = [asks, len(waits), len(plays), player.current_url == URL[2]]
+ask[0] = False
+print("RESULT" + json.dumps(r), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result["at_once"] == [[["C2", False, True]], True, True], result
+    assert result["played"] == [1, True, ["2"]], result
+    assert result["after"] == [False, True], result
+    assert result["going_on"] is True and result["gone"] == [False, 0], result
+    assert result["newer_kept"] is True, result
+    assert result["refused"] == [False, True, 0], result
+    asked, shown, played, on = result["asked"]
+    assert asked == [False] and shown >= 2 and played == 1 and on, result
 
 def test_server_movie_holder_and_client_file_handover(tmp_path_factory):
     result = _child(_SERVER_SELECTION + r"""

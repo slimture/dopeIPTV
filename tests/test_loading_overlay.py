@@ -745,6 +745,7 @@ def test_the_window_hands_over_only_an_image_it_holds(app):
         logos=Loader({}), poster_art=Loader({"http://img/poster.jpg": poster}),
         player=SimpleNamespace(set_loading_art=lambda pm, reconnect=False:
                                armed.append((pm, reconnect))))
+    h._loading_picture = lambda url: MainWindow._loading_picture(h, url)
     MainWindow._arm_loading(h, "http://img/poster.jpg", True)
     MainWindow._arm_loading(h, "http://img/elsewhere.png")
     MainWindow._arm_loading(h, None)
@@ -761,6 +762,23 @@ def test_the_window_hands_over_only_an_image_it_holds(app):
     h.player = SimpleNamespace()
     MainWindow._arm_loading(h, "http://img/poster.jpg")
 
+
+
+def test_the_home_servers_wait_shows_the_picture_the_window_holds(app):
+    # The home server opening, changing or checking a channel: the same
+    # logo or poster play() would show, from the window's memory alone.
+    p = _bare_player()
+    try:
+        logo = _logo(64, 64)
+        p.show_waiting("C2", False, logo)
+        assert p._ld_waiting and p._ld_pixmap is logo and p._ld_title == "C2"
+        p.show_waiting("C3", True, QPixmap())          # an empty one: the name alone
+        assert p._ld_pixmap is None and p._ld_reconnect
+        p.show_waiting("C4")
+        assert p._ld_pixmap is None and p._ld_title == "C4"
+    finally:
+        p._ld_clear()
+        p.close()
 
 def test_the_apps_reconnect_is_said_and_every_start_arms_it():
     import inspect
