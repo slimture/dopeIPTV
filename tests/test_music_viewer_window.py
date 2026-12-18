@@ -21,7 +21,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _CHILD = r"""
-import hashlib, json, os, sys, tempfile, time
+import hashlib, json, os, re, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 tmp = tempfile.mkdtemp()
 os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "cache")
@@ -285,6 +285,9 @@ w._hs_relay = relay
 w._hs_hold_relay = lambda: None
 w._apply_sidebar_chrome(False)
 KEY = "home_server_viewer"
+# A PIN kept would stand alone as a value; within a token or a time of the
+# settings' own ("...17975043210") its digits are chance, not a PIN.
+kept_alone = lambda pin, text: re.search(rf"(?<![0-9A-Za-z]){pin}(?![0-9A-Za-z])", text) is not None
 
 w._show_place("music")
 page, libs, side = w._mu_page, w._mu_side_libs, w._mu_side_lists
@@ -343,8 +346,8 @@ w.settings.sync()
 with open(os.path.join(tmp, "s.ini"), encoding="utf-8", errors="replace") as fh:
     kept_file = fh.read()
 out["chosen"] = [len(shown), list(pins_asked), warnings[1:], home.chosen, w.settings.value(KEY, ""),
-                 calls(), w._mu_who_words(), w._mu_who_known(), "4321" in kept_file,
-                 "0000" in kept_file]
+                 calls(), w._mu_who_words(), w._mu_who_known(), kept_alone("4321", kept_file),
+                 kept_alone("0000", kept_file)]
 
 # What is hers shows: her playlists (the old phones' "Star" is her stars), the avatar.
 out["hers"] = [cards(), rows(), w._mu_side_who.isVisible(), w._mu_side_who.accessibleName(),
