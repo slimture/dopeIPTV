@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -109,6 +110,7 @@ class FakeBroker:
         self.publishes: list[tuple[str, bytes, bool, int]] = []  # topic, payload, retain, connection
         self.pings = self.disconnects = 0
         self.conns: list[socket.socket] = []
+        self._done: list[threading.Event] = []    # each connection's reader at its end
         self._subs: dict[int, list[str]] = {}
         self._lock = threading.Lock()
         self._open = True
@@ -122,12 +124,31 @@ class FakeBroker:
                 return
             with self._lock:
                 self.conns.append(conn)
+                self._done.append(threading.Event())
                 n = len(self.conns) - 1
             threading.Thread(target=self._serve, args=(conn, n), daemon=True).start()
+
+    def _earlier_first(self, n: int) -> None:
+        """As a broker reads its connections in the order their bytes came:
+        what an earlier connection still has waiting - a client's last words
+        before it left - read before this one's first packet. Each connection
+        has a reader of its own here, which a broker has not."""
+        for m in range(n):
+            conn, done = self.conns[m], self._done[m]
+            end = time.monotonic() + 2.0
+            while not done.is_set() and time.monotonic() < end:
+                try:
+                    waiting, _w, _x = select.select([conn], [], [], 0)
+                except (OSError, ValueError):
+                    break                       # closed here: read to its end
+                if not waiting:
+                    break                       # open and quiet
+                time.sleep(0.005)
 
     def _serve(self, conn: socket.socket, n: int):
         buf = b""
         try:
+            self._earlier_first(n)
             while True:
                 chunk = conn.recv(65536)
                 if not chunk:
@@ -146,6 +167,8 @@ class FakeBroker:
                         return
         except OSError:
             return
+        finally:
+            self._done[n].set()
 
     def _packet(self, conn, n, ptype, flags, body) -> bool:
         if ptype == 1:
