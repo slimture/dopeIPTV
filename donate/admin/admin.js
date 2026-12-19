@@ -2332,7 +2332,18 @@
     drawLog();
   });
   // What analysis.js and logtools.js build on.
+  // A red count beside a place - how many wait for you there - on the
+  // side's row and the phone's: none hides it.
+  function navCount(ids, n) {
+    ids.forEach((id) => {
+      const c = $(id);
+      if (!c) { return; }
+      c.hidden = !n;
+      c.textContent = n > 99 ? "99+" : String(n || "");
+    });
+  }
   window.AdminKit = {
+    navCount: navCount,
     $: $, mk: mk, svg: svg, num: num, dayFmt: dayFmt, flag: flag, countryName: countryName, duration: duration,
     showTip: showTip, hideTip: hideTip, tipRow: tipRow, PAGE_NAMES: PAGE_NAMES, langNames: langNames,
     helpName: helpName, writeHash: writeHash, step: navStep, listCard: listCard, rankList: rankList,

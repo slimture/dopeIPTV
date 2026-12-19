@@ -639,6 +639,65 @@ def test_the_admin_page_is_for_a_signed_in_admin_from_the_sites_own_page():
         srv.shutdown()
 
 
+def _summary(srv) -> dict:
+    s, _, body = _call(srv, "GET", "/admin/feedback?days=30", headers={"X-Admin-User": "tester"})
+    assert s == 200
+    return json.loads(body)
+
+
+def _mark(srv, ids, invited=True) -> None:
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    conn.request("POST", "/admin/waitlist-mark", body=json.dumps({"ids": ids, "invited": invited}).encode(),
+                 headers={"X-Admin-User": "tester", "Content-Type": "application/json", "Origin": ORIGIN})
+    assert conn.getresponse().status == 200
+    conn.close()
+
+
+def test_the_admins_count_says_how_many_wait_for_an_invitation():
+    # The red count beside Waiting list: those not yet marked invited, in the
+    # summary every tab asks for, and a change to the list a new revision so
+    # the count is drawn again.
+    if not _have_jq():
+        return
+    root = _site()
+    srv, stats, donate = _service(root)
+    mx.takes_mail = lambda d, *a, **k: True
+    try:
+        first = _summary(srv)
+        assert first["waitlist_waiting"] == 0
+        _join(srv, "one@example.org", ("iphone",), ip="192.0.2.61")
+        _join(srv, "two@example.org", ("ipad",), ip="192.0.2.62")
+        joined = _summary(srv)
+        assert joined["waitlist_waiting"] == 2 and joined["rev"] != first["rev"]
+        _, _, body = _call(srv, "GET", "/admin/waitlist", headers={"X-Admin-User": "tester"})
+        ids = [e["id"] for e in json.loads(body)["entries"]]
+        _mark(srv, ids[:1])
+        marked = _summary(srv)
+        assert marked["waitlist_waiting"] == 1 and marked["rev"] != joined["rev"]
+        _mark(srv, ids[:1], invited=False)
+        assert _summary(srv)["waitlist_waiting"] == 2
+        assert "one@example.org" not in json.dumps(marked)                  # a count, never an address
+    finally:
+        srv.shutdown()
+
+
+def test_what_waits_for_the_admins_is_counted_in_red_on_every_place_it_shows():
+    # Inbox, Reviews and Waiting list each have a red count, and a phone's
+    # bar - where Waiting list is not - gives it to Home.
+    admin = os.path.join(ROOT, "donate", "admin")
+    page = open(os.path.join(admin, "index.html"), encoding="utf-8").read()
+    css = open(os.path.join(admin, "admin.css"), encoding="utf-8").read()
+    for cid in ("fb-count", "rv-count", "wl-count", "wl-count-more", "wl-count-home"):
+        assert re.search(r'<span class="n[^"]*" id="%s" hidden></span>' % cid, page), cid
+    assert re.search(r'<a href="#home"[^>]*>.*id="wl-count-home"', page)
+    assert re.search(r"--badge:\s*#d93025", css)
+    assert re.search(r"\.nav a \.n, \.phone-more a \.n \{[^}]*background: var\(--badge\)", css)
+    assert ".nav a .n.phone-only { display: none; }" in css
+    for script in ("feedback.js", "waitlist.js"):
+        js = open(os.path.join(admin, script), encoding="utf-8").read()
+        assert '["wl-count", "wl-count-more", "wl-count-home"]' in js, script
+
+
 def test_nothing_of_the_list_is_in_git():
     out = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split()
     assert not [f for f in out if os.path.basename(f) == waitlist.FILE]

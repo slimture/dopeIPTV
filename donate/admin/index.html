@@ -30,7 +30,7 @@
     <span class="name">dopeIPTV</span><span class="sub">Admin</span>
   </div>
   <nav class="nav" aria-label="Admin">
-    <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg><span class="l">Home</span></a>
+    <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg><span class="l">Home</span><span class="n phone-only" id="wl-count-home" hidden></span></a>
     <a href="#inbox" data-tab="feedback"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 13.5 6.2 6a1.5 1.5 0 0 1 1.4-1h8.8a1.5 1.5 0 0 1 1.4 1L20 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13.5h4.5l1.2 2h4.6l1.2-2H20"/></svg><span class="l">Inbox</span><span class="n" id="fb-count" hidden></span></a>
     <a href="#reviews" data-tab="reviews"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 4.5 2.3 4.7 5.2.8-3.8 3.6.9 5.2L12 16.4l-4.6 2.4.9-5.2-3.8-3.6 5.2-.8z"/></svg><span class="l">Reviews</span><span class="n" id="rv-count" hidden></span></a>
     <div class="group" aria-hidden="true">Numbers</div>
@@ -38,7 +38,7 @@
     <a href="#tips" data-tab="tips" class="side-only"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.1c0 5.1-7 9.4-7 9.4z"/></svg><span class="l">Tips</span></a>
     <div class="group" aria-hidden="true">App</div>
     <a href="#builds" data-tab="builds"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5 19.5 7.7v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="m4.8 7.9 7.2 4.1 7.2-4.1M12 12v8.3"/></svg><span class="l">Builds</span></a>
-    <a href="#waitlist" data-tab="waitlist" class="side-only"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg><span class="l">Waiting list</span></a>
+    <a href="#waitlist" data-tab="waitlist" class="side-only"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg><span class="l">Waiting list</span><span class="n" id="wl-count" hidden></span></a>
     <a href="#account" data-tab="account" class="side-only"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg><span class="l">Account</span></a>
   </nav>
   <div class="me" id="me">Signed in</div>
@@ -89,7 +89,7 @@
     </div>
     <nav class="card phone-more" aria-label="More">
       <a href="#tips" data-tab="tips"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.1c0 5.1-7 9.4-7 9.4z"/></svg><span>Tips</span><span class="go" aria-hidden="true">›</span></a>
-      <a href="#waitlist" data-tab="waitlist"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg><span>Waiting list</span><span class="go" aria-hidden="true">›</span></a>
+      <a href="#waitlist" data-tab="waitlist"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg><span>Waiting list</span><span class="n" id="wl-count-more" hidden></span><span class="go" aria-hidden="true">›</span></a>
       <a href="#account" data-tab="account"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg><span>Account</span><span class="go" aria-hidden="true">›</span></a>
     </nav>
   </div>

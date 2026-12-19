@@ -1295,6 +1295,10 @@
   // The feedback summary says how many reviews wait, once the service
   // counts them: the reviews themselves need not be asked for then.
   function reviewsSaid(r) {
+    // The waiting list's addresses not yet invited, from the same summary.
+    if (r.waitlist_waiting !== undefined && r.waitlist_waiting !== null && K.navCount) {
+      K.navCount(["wl-count", "wl-count-more", "wl-count-home"], Number(r.waitlist_waiting) || 0);
+    }
     if (r.reviews_waiting !== undefined && r.reviews_waiting !== null) {
       rvInSummary = true;
       rvBadge(Number(r.reviews_waiting) || 0);

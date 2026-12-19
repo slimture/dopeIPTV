@@ -1548,14 +1548,23 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 fb_days = 30
             import reviews
+            import waitlist
             # The page asks again now and then with the revision it has:
             # nothing changed, nothing read. A review coming in or marked
-            # changes it too: the summary says how many wait.
-            rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir)).encode()).hexdigest()[:16]
+            # changes it too, and so does the waiting list: the summary says
+            # how many wait for an admin's word, and how many for an
+            # invitation (the red counts beside Reviews and Waiting list).
+            wl_rev = _waitlist().revision()
+            rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir) + wl_rev)
+                               .encode()).hexdigest()[:16]
             if query.get("rev") == rev:
                 return self._send(200, {"rev": rev, "same": True})
             body = feedback.summary(fb_dir, fb_days)
-            body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir))
+            try:
+                wl_waiting: int | None = _waitlist().waiting()
+            except waitlist.Broken:
+                wl_waiting = None
+            body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir), waitlist_waiting=wl_waiting)
             return self._send(200, body)
         if path == ADMIN_REVIEWS:
             import reviews

@@ -273,6 +273,22 @@ class WaitList:
         return {"entries": rows, "totals": totals, "released": released,
                 "deleted_on": _day(start + KEEP_AFTER_RELEASE) if start is not None else None}
 
+    def waiting(self) -> int:
+        """How many on the list wait for an invitation - not yet marked
+        invited: the red count beside the admin page's Waiting list."""
+        with self._lock:
+            data = self._read()
+        return sum(1 for e in data["entries"] if not isinstance(e.get("invited"), str))
+
+    def revision(self) -> str:
+        """A word that changes whenever the list does (it is written whole,
+        a new file in its place)."""
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return "-"
+        return f"{st.st_mtime_ns}:{st.st_size}"
+
     def mark(self, ids: object, invited: bool, now: float) -> int:
         """The addresses *ids* marked invited (today) or not; how many."""
         wanted = _ids(ids)

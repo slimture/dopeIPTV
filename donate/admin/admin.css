@@ -8,6 +8,7 @@
   --s1: #2a78d6; --s2: #eb6834; --s3: #2f9e6e; --accent: #0066cc; --heart: #e8204e;
   --up: #1e8e4e; --down: #c4321a; --star: #d99a00; --warn: #b26a00;
   --raise: #f6f6f4; --on-accent: #fff;
+  --badge: #d93025; --on-badge: #fff;          /* 4.6:1, light and dark alike */
   --shadow: 0 1px 2px rgba(0, 0, 0, .05);
 }
 @media (prefers-color-scheme: dark) {
@@ -48,8 +49,14 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .nav a svg, .phone-more svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
 .nav a[aria-current] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
-.nav a .n { margin-inline-start: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent);
-  color: var(--on-accent); font-size: 12px; font-weight: 700; text-align: center; line-height: 20px; }
+/* What waits for you - questions to answer, reviews to approve, addresses to
+   invite: a red count, as a phone's apps have one. */
+.nav a .n, .phone-more a .n { margin-inline-start: auto; min-width: 22px; padding: 0 7px; border-radius: 999px;
+  background: var(--badge); color: var(--on-badge); font-size: 12px; font-weight: 700; text-align: center;
+  line-height: 20px; font-variant-numeric: tabular-nums; }
+.phone-more a .n + .go { margin-inline-start: 0; }
+/* Home's count on a phone's bar: what waits on the places only Home leads to. */
+.nav a .n.phone-only { display: none; }
 .nav .group { margin: 14px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em;
   text-transform: uppercase; }
 .nav a:focus-visible, .subtabs a:focus-visible, .range button:focus-visible, .nav-back:focus-visible,
@@ -1018,6 +1025,7 @@ div.item { cursor: default; }
   .nav a { flex-direction: column; gap: 2px; font-size: 11px; font-weight: 600; padding: 6px 4px; min-width: 56px; }
   .nav a svg { width: 22px; height: 22px; }
   .nav a[aria-current] { background: none; box-shadow: none; color: var(--accent); }
+  .nav a .n.phone-only:not([hidden]) { display: block; }
   .nav a .n { position: absolute; top: 1px; left: calc(50% + 4px); margin: 0; min-width: 18px; line-height: 16px;
     font-size: 10.5px; padding: 0 5px; }
   .app > main { padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
