@@ -461,3 +461,46 @@ def test_every_ffmpeg_that_reads_a_recording_reads_files_alone(tmp_path):
     rec_view.probe("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), run=run)
     rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), 5.0, run=run)
     assert len(ran) >= 3 and all(files_only(argv) for argv in ran)
+
+
+def test_a_ts_that_could_not_be_removed_keeps_its_own_metadata(tmp_path, monkeypatch):
+    src = _ts(tmp_path)
+    remove = os.remove
+
+    def occupied(path):
+        if path == src:
+            raise PermissionError("open")
+        remove(path)
+
+    monkeypatch.setattr(os, "remove", occupied)
+    res = rec_mp4.remux(src, "ffmpeg", FakeRun(), free=_room)
+    assert res.ok and os.path.exists(src)
+    assert (tmp_path / "Show.mp4.info.json").read_bytes() == (
+        tmp_path / "Show.ts.info.json").read_bytes()
+
+
+def test_resuming_never_deletes_the_other_recorders_part(tmp_path, manager):
+    from dopeiptv.core import rec_claims as claims
+    settings, make, _app = manager
+    rm = make()
+    folder = str(tmp_path / "claims")
+    rm.claims = claims.Claims(folder, claims.WINDOW)
+    server = claims.Claims(folder, claims.SERVER)
+    src = _ts(tmp_path / "rec")
+    part = tmp_path / "rec" / "Show.mp4.part"
+    part.write_bytes(b"in progress")
+    rec_mp4.Journal(settings).add(src, "News")
+    got, _ = server.take("mp4:" + src, {"path": src}, claims.HELD)
+    assert got == claims.TAKEN
+    rm._resume_remuxes()
+    assert part.read_bytes() == b"in progress" and not rm._remuxing
+
+
+def test_remux_never_replaces_a_file_that_is_still_being_written(tmp_path, manager, monkeypatch):
+    from types import SimpleNamespace
+    _settings, make, _app = manager
+    rm = make()
+    src = _ts(tmp_path / "rec")
+    monkeypatch.setattr(rec_mp4, "remux", lambda *a, **k: pytest.fail("writer still running"))
+    rm._remux_work(src, "ffmpeg", SimpleNamespace(join=lambda _: None, alive=True))
+    assert os.path.exists(src)

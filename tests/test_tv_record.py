@@ -94,7 +94,7 @@ class _Rec:
     def directory(self):
         return "/rec"
 
-    def build_path(self, title, folder="", channel=""):
+    def reserve_path(self, title, folder="", channel=""):
         return f"/rec/{title}.ts"
 
     def add_inplayer_job(self, title, path, stop_ts, url="", icon=None, recorder=None, channel="",

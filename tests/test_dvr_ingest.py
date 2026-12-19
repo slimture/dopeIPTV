@@ -410,3 +410,141 @@ def test_a_provider_that_answers_late_is_still_joined(tmp_path):
     ing.stop(wait=5)
     assert ing.merged == 1 and len(s.runs()) == 1
     assert _payloads(stored(s)) == _payloads(b"".join(pkts))
+
+
+class _Response:
+    def __init__(self, chunks):
+        self.chunks = chunks
+        self.closed = False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, n):
+        yield from self.chunks
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("packets", [20, 2000])
+def test_local_write_failure_ends_ingest_without_retrying(tmp_path, packets):
+    s = SegmentStore(tmp_path / "s", 60, 10**9, min_free=0)
+    writes = []
+
+    def fail(data):
+        writes.append(data)
+        raise OSError("the disk is gone")
+
+    s.append = fail
+    resp = _Response([packet(2) * packets])
+    ing = Ingest("http://x/live.ts", s, opener=lambda **kw: resp)
+    ing._run()
+    assert ing.state == "failed" and resp.closed and isinstance(ing.last_error, OSError)
+    assert len(writes) == ing.connections == 1
+    assert s.failed and s.ended and not s.wait_for_data(0)
+    s.new_run()
+    assert not s.failed and not s.ended
+
+
+def test_reset_after_data_keeps_partial_recording_and_reports_failure(tmp_path):
+    from dopeiptv.core.dvr_record import BufferRecorder
+
+    data = bytes(300 * 1024)
+
+    def broken():
+        yield data
+        raise ConnectionResetError("interrupted")
+
+    store = SegmentStore(tmp_path / "s", 60, 10**9, min_free=0)
+    reply = _Response(broken())
+    ingest = Ingest("http://x/live.ts", store, opener=lambda **kw: reply, reconnects=False)
+    try:
+        ingest._run()
+        assert reply.closed and ingest.connections == 1
+        assert isinstance(ingest.last_error, ConnectionResetError)
+        path = tmp_path / "partial.ts"
+        recorder = BufferRecorder(store, path, store.first_from(0)).start()
+        try:
+            recorder.join(3.0)
+            assert not recorder.alive and path.read_bytes() == data
+            assert recorder.error and store.failed and ingest.state == "failed"
+        finally:
+            recorder.stop(2)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("reconnects", [True, False])
+def test_recording_drains_and_ends_after_the_last_attempt(tmp_path, reconnects):
+    from dopeiptv.core.dvr_record import BufferRecorder
+    s = SegmentStore(tmp_path / "s", 60, 10**9, min_free=0)
+    data = bytes(300 * 1024)
+    replies = iter([_Response([data])] + [_Response([]) for _ in range(Ingest.MAX_FAILURES)])
+    ing = Ingest("http://x/live.ts", s, opener=lambda **kw: next(replies), reconnects=reconnects)
+    ing.BACKOFF = 0
+    ing._run()
+    assert ing.state == ("failed" if reconnects else "stopped")
+    path = tmp_path / "recorded.ts"
+    rec = BufferRecorder(s, path, s.first_from(0)).start()
+    try:
+        rec.join(3.0)
+        assert not rec.alive and bool(rec.error) == reconnects
+        assert path.read_bytes() == data
+    finally:
+        rec.stop(2)
+        s.close()
+
+
+def test_a_rapid_return_waits_for_the_old_connection_off_the_window_thread(tmp_path):
+    from dopeiptv.core.dvr_session import DvrSession
+
+    allow_close = threading.Event()
+    incoming = []
+
+    class Slow:
+        def __init__(self, url, store):
+            self.connections = 0
+            self.alive = False
+            self.state = "connecting"
+            incoming.append(self)
+
+        def start(self):
+            self.alive = True
+            self.connections += 1
+            self.state = "streaming"
+
+        def stop(self, wait=0):
+            if allow_close.wait(wait):
+                self.alive = False
+
+        def join(self, wait):
+            self.stop(wait)
+
+    s = DvrSession("http://x/live.ts", tmp_path, 120, 10**8, ingest_factory=Slow, min_free=0)
+    try:
+        s.store.append(packet(7))
+        s.freeze()
+        returned = threading.Event()
+
+        def resume():
+            s.resume()
+            returned.set()
+
+        threading.Thread(target=resume, daemon=True).start()
+        assert returned.wait(2)
+        assert incoming[0].alive and not incoming[1].alive
+        s.store.append(packet(8))
+        assert not s.store.wait_for_data(0)
+        s.freeze()
+        s.resume()
+        assert not incoming[2].alive
+        allow_close.set()
+        assert wait_until(lambda: incoming[2].alive, 3)
+        assert not incoming[0].alive and not incoming[1].connections
+        s.store.append(packet(9))
+        assert s.store.wait_for_data(0) and stored(s.store) == packet(7) + packet(9)
+    finally:
+        allow_close.set()
+        s.close()
+        s.join(2)

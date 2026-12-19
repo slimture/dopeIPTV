@@ -361,6 +361,8 @@ def test_tv_search_lets_its_index_go_and_reads_it_back():
 
 
 class _Prof:
+    needs_setup = False
+
     def __init__(self, pid, name, pin=""):
         self.id, self.name, self._pin, self.kids = pid, name, pin, False
 

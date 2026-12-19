@@ -46,6 +46,7 @@ class SideMusic(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._core: Any = None
+        self._device = sound_output.AUTO
         self.url = ""
 
     # -- the core ------------------------------------------------------------------------
@@ -111,14 +112,18 @@ class SideMusic(QObject):
         mpv would not take it."""
         if self._core is None:
             self._core = self._make()
+            self._device = sound_output.AUTO
             if self._core is None:
                 return False
         core = self._core
         from . import open_guard
         try:
-            if device != sound_output.AUTO and sound_output.present(
+            if device != sound_output.AUTO and not sound_output.present(
                     device, core.audio_device_list):
+                device = sound_output.AUTO
+            if device != getattr(self, "_device", sound_output.AUTO):
                 core["audio-device"] = device
+                self._device = device
             if volume is not None:
                 core["volume"] = max(0.0, min(130.0, float(volume)))
             core["start"] = f"{float(start):.3f}" if start > 0 else "none"

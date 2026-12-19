@@ -179,8 +179,7 @@ class _FavoritesMixin:
                 return
         if section in _PLAIN:
             store = self._fav_store(section)
-            for it in items:
-                store.add(group, it)
+            store.add_all({group: items})
         else:
             for it in items:
                 self._toggle_media_fav(it, section, True, group=group)
@@ -198,8 +197,7 @@ class _FavoritesMixin:
         # it stops being a favorite altogether.
         store = self._fav_store(section)
         group = self._fav_view_group(section) if self.mode == "fav" else None
-        for it in items:
-            store.remove(it.get(store.id_key), group)
+        store.remove_all((it.get(store.id_key) for it in items), group)
         if self.mode == "fav":
             self._load_categories()
         else:

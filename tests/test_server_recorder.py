@@ -97,6 +97,16 @@ class _ProviderHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         srv = self.server
+        if self.path.partition("?")[0] == "/player_api.php":
+            # The headless server checks its account's limit at startup.
+            # Serve that locally too, separately from the TS connections.
+            data = b'{"user_info":{"auth":1,"max_connections":"1"}}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         with srv.lock:
             srv.connections[self.path] = srv.connections.get(self.path, 0) + 1
             srv.open_now += 1
@@ -1024,6 +1034,8 @@ def watch():
         if state in rc.FINAL:
             break
         time.sleep(0.2)
+    if got is not None and state == "failed":
+        sys.stdout.write("REASON %s\n" % got.info.get("error"))
     bad = [m for m in ("PyQt6.QtWidgets", "PyQt6.QtGui", "mpv") if m in sys.modules]
     sys.stdout.write("STATE %s LOADED %r\n" % (state, bad))
     sys.stdout.flush()
@@ -1050,7 +1062,7 @@ def test_dopeiptv_server_records_with_no_window_and_no_widget(tmp_path, provider
            "start": now - 1, "stop": now + 6, "status": "scheduled", "folder": "",
            "source": "p1", "source_kind": "xtream", "stream_key": "1", "channel": "One",
            "stream_icon": "", "path": "", "error": ""}
-    s.setValue("playlists", json.dumps([PL]))
+    s.setValue("playlists", json.dumps([dict(PL, server=provider.base)]))
     s.setValue("active_playlist", "p1")
     s.setValue("recordings_dir", str(tmp_path / "rec"))
     s.setValue("recording_jobs", json.dumps([job]))
@@ -1063,6 +1075,8 @@ def test_dopeiptv_server_records_with_no_window_and_no_widget(tmp_path, provider
     files = [f for f in (tmp_path / "rec").iterdir() if f.suffix == ".ts"]
     assert len(files) == 1 and files[0].name.startswith("Night news")
     assert files[0].stat().st_size > 188 * 100
+    with files[0].open("rb") as stream:
+        assert stream.read(len(TS_START)) == TS_START
     assert provider.connections == {"/live/u/p/1.ts": 1}
     assert "server: recording what is scheduled" in r.stderr
     assert re.search(r"record: Night news - read into the server's buffer", r.stderr)
@@ -1176,9 +1190,61 @@ def test_x3_a_recording_whose_connection_gave_up_holds_no_connection(tmp_path):
     try:
         s = pool.acquire("http://p.invalid/live/u/p/1.ts", "srv:p1:1", "rec:7", source="p1")
         me = SimpleNamespace(rec=SimpleNamespace(jobs=[]), _pool=lambda: pool,
+                             server=SimpleNamespace(account_sources=lambda pid: {pid}),
                              _ends_with=lambda v, s: False)
         assert ServerRecorder.connections(me, "p1") == (1, [s.url])
         s.ingest.state = "failed"
         assert ServerRecorder.connections(me, "p1") == (0, [])
     finally:
         pool.close_all(wait=2.0)
+
+
+def test_aliases_count_pending_recordings_and_held_connections(served, monkeypatch):
+    rec, srv = served.rec, served.srv
+    sources = [PL, dict(PL, id="copy"), dict(PL, id="other", username="two")]
+    monkeypatch.setattr(served.host, "sources", lambda: sources)
+    srv.config.sources = {p["id"]: [] for p in sources}
+    job = {"source": "copy", "status": "scheduled", "url": "http://x.invalid/live"}
+    pending = dict(job, source="p1", _opening=True)
+    monkeypatch.setattr(rec.rec, "jobs", [pending, job])
+    assert rec._may_open(job) == RecordingManager.HOLD and "_opening" not in job
+    pending["source"] = "other"
+    assert rec._may_open(job) == RecordingManager.OPEN
+    job.pop("_opening")
+    held = srv.restream.hold_direct("p1", "phone", "tv", "device", if_room=True)
+    try:
+        assert rec._may_open(job) == RecordingManager.HOLD
+    finally:
+        srv.restream.let_go_of(held)
+
+    def failed(source):
+        raise TimeoutError
+
+    monkeypatch.setattr(rec, "connections", failed)
+    assert rec._may_open(job) == RecordingManager.HOLD and "_opening" not in job
+    assert rec._may_open(dict(job, url="/files/mine.ts")) == RecordingManager.OPEN
+
+
+def test_server_releases_an_empty_recording_reservation_when_the_buffer_fails(served, monkeypatch):
+    rec = served.rec
+    job = {"source": "p1", "id": "test", "url": "http://x.invalid/live/u/p/1.ts",
+           "title": "Seven", "stream_key": "1"}
+    reserved = served.tmp / "title.ts"
+
+    def reserve(*args):
+        reserved.touch(exist_ok=False)
+        return str(reserved)
+
+    def fail(*args, **kwargs):
+        assert reserved.exists()
+        raise OSError("buffer unavailable")
+
+    monkeypatch.setattr(rec.rec, "reserve_path", reserve)
+    monkeypatch.setattr(served.pool, "acquire", fail)
+    with pytest.raises(OSError):
+        rec._open_shared(job)
+    assert not reserved.exists()
+    buffer = SimpleNamespace(streaming=True, span=lambda: (), record=fail)
+    monkeypatch.setattr(served.srv.restream, "session_of", lambda pid, sid: buffer)
+    assert not rec._ride(job, "p1", "1")
+    assert not reserved.exists()

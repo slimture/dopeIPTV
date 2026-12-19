@@ -55,7 +55,11 @@ disagree, the code is what runs and the sentence is a bug: report it.
   (`ui/mw_timeshift._ts_held`).
 - **The household's settings and its sync copy.** On disk the settings
   files are this user's alone. The sync copy on dopeiptv.org is encrypted
-  on the computer with a key the site never sees (`core/sync.py`). A
+  on the computer with a key the site never sees (`core/sync.py`). Anyone
+  with the sync code can read the entire copy. The desktop reads it in
+  memory to merge changes. Its local sync file omits known categories
+  switched off here, including when it next loads an older file.
+  Playlists and history already in the app remain there. A
   backup shows what it holds before anything of it is put back
   (`core/backup.py`, `ui/backup_dialogs.py`), and with a password it is
   encrypted ([A backup's password](#a-backups-password)).
@@ -388,6 +392,12 @@ is.
   exactly as the person saw them before Send: the window scrubs its boxes
   with the person's own values on Send and shows anything more it hid
   before it sends (`ui/feedback_dialogs._ShownIsSent`, `core/report.py`).
+  On failure the person can retry, copy the text or cancel. Only Copy
+  puts it on the clipboard. Reading the local feedback list at startup
+  also removes expired conversations from settings. This computer checks
+  for answers for 30 days after the sender's last message. It keeps an
+  answered thread until the first read at least 90 days after that
+  message (`core/report.tickets`, `ui/mw_report`).
 - Read a review the person sends - stars, their words and the name they
   give, scrubbed the same way on Send (`ui/review_dialog.py`,
   `core/review.py`), with the app's language, version and system - and
@@ -2597,8 +2607,14 @@ the app starts asks it too, with the kind it plays - the lists' Open
 externally, a recording, a file, a station, Mine's titles, a series page's
 episodes, a web page, before yt-dlp's offer -, held by
 tests/test_kids_external.py), and is left for a grown-up's
-profile and opens Settings only with a grown-up's PIN. A new one is made
-only once a grown-up's PIN exists; one made before 1.6.9, in a household
+profile and opens Settings only with a grown-up's PIN. A new one made
+on this computer requires a grown-up's PIN. A kids profile added by sync
+starts with no approved categories and waits for a grown-up to edit and
+save it here before it can be selected on the desktop or its remote.
+PINs, the list of approved categories and this setup step are local
+(`core/profiles.ProfileStore.merge_public`, `ui/mw_profiles`,
+`ui/profiles_ui`, tests/test_kids_allowed.py). Existing profiles keep
+their local choices. A profile made before 1.6.9, in a household
 with no grown-up's PIN, is left freely so nobody is locked in, until a
 grown-up sets one. A provider that files a channel for adults under an
 ordinary category, unmarked, is not seen - unless the kids profile sees

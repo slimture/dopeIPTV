@@ -624,6 +624,9 @@ def test_settings_sync_carries_every_profile(tmp_path):
     b_reg.reload()
     lisa = b_reg.get(kid.id)
     assert lisa is not None and lisa.name == "Lisa" and lisa.kids and not lisa.has_pin
+    assert lisa.needs_setup and lisa.allowed_for("a", "live") == frozenset()
+    assert profiles.K_LIST in applied.settings
+    assert json.loads(sync.collect(ctx_b, cats).values["settings"][f"profile/{kid.id}"]) == meta
     assert profiles.pinned(b[0], kid.id).value("theme") == "light"
     assert FavoriteStore(profiles.pinned(b[0], kid.id), "favorites_a").is_favorite(9)
     assert FavoriteStore(profiles.pinned(b[0], MAIN_ID), "favorites_a").is_favorite(1)

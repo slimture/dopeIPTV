@@ -170,11 +170,13 @@ class _SyncMixin:
         self._sync_seen_at = time.monotonic()
         self._sync_sent: str | None = None
         self._sync_unwritten = False
+        self._sync_write_id = 0
         self._sync_held_said = False
         #: A joining computer's answer to "use this old copy anyway?" (yes),
         #: and when the copy it joined was last saved (core/sync.saved_at).
         self._sync_stale_ok = False
         self._sync_joined_saved = 0
+        self._sync_available: set[str] = set()
         #: Which pair code's answer is still wanted (_sync_join_pair).
         self._sync_pair_gen = 0
         self._sync_timer = QTimer(self)
@@ -229,10 +231,12 @@ class _SyncMixin:
             return Path(self._sync_state_file)
         return state_path()
 
-    def _sync_state_for(self, slot: str) -> sync.State:
+    def _sync_state_for(self, slot: str, closing: bool = False) -> sync.State:
         st = self._sync_state
         if st is None or st.slot != slot:
             st = self._sync_state = sync.State.load(self._sync_path(), slot)
+            if st.limit_to(sync.chosen(self.settings)):
+                self._sync_write_state(st, wait=closing)
         return st
 
     def _sync_state_now(self) -> sync.State | None:
@@ -250,6 +254,7 @@ class _SyncMixin:
 
     def _sync_write_state(self, state: sync.State, wait: bool = False) -> None:
         text, path = state.dump(), state.path
+        self._sync_write_id += 1
         if wait:
             sync.write_private(path, text)
             self._sync_unwritten = False
@@ -257,11 +262,13 @@ class _SyncMixin:
             # Until it is on disk: closing takes a queued write off the pool
             # and has to make it itself then (_sync_on_close).
             self._sync_unwritten = True
-            run_async(self._sync_pool, sync.write_private, self._sync_written,
+            run_async(self._sync_pool, sync.write_private, partial(self._sync_written, self._sync_write_id),
                       self._sync_write_failed, path, text)
 
-    def _sync_written(self, _result: object = None) -> None:
-        self._sync_unwritten = False
+    def _sync_written(self, write_id: int, _result: object = None) -> None:
+        # A newer write may have removed categories in the meantime.
+        if write_id == self._sync_write_id:
+            self._sync_unwritten = False
 
     @staticmethod
     def _sync_write_failed(msg: str) -> None:
@@ -366,7 +373,7 @@ class _SyncMixin:
             # one's result is dropped; a new code's first round follows.
             if self._sync_on():
                 self._sync_soon(1)
-            self._sync_set_status(self._sync_status[0])
+            self._sync_set_status("idle" if self._sync_status[0] == "running" else self._sync_status[0])
             return
         _gen, snap, cats, state = job
         if isinstance(result, sync.SyncError) and result.kind == "stale" and state.fresh:
@@ -384,6 +391,11 @@ class _SyncMixin:
         if not isinstance(result, sync.RoundResult):
             self._sync_failed(sync.SyncError("fail"))
             return
+        if getattr(self, "_wsync_pending", False):
+            # The Bring step follows categories the other computer shares.
+            # Keep their names until its next step, never their contents.
+            from .mw_onboarding import shared_there
+            self._sync_available = shared_there(result.merged)
         ctx = self._sync_ctx(state)
         try:
             here = sync.collect(ctx, cats)
@@ -399,6 +411,7 @@ class _SyncMixin:
         if result.uploaded:
             state.bound = True          # written with the credential: bound there
         state.seen |= sync.seen_after(cats, applied)
+        state.limit_to(cats)
         self._sync_write_state(state)
         self.settings.setValue(sync.K_LAST, int(time.time()))
         self._sync_fails = 0
@@ -497,6 +510,10 @@ class _SyncMixin:
         if applied.sources and hasattr(self, "_update_playlist_btn"):
             self._update_playlist_btn()
         from ..core import places, profiles
+        if profiles.K_LIST in applied.settings and any(p.needs_setup for p in self.profiles.profiles()):
+            hub_of(self).post(tr("sync_kids_setup"), level="warning", key="sync_kids_setup",
+                              action=lambda: self.open_settings(at_page="profiles"),
+                              action_label=tr("profile_manage"), decide=True)
         # What changed for the profile in use (another one's waits for it).
         mine = seen_by(applied.settings, profiles.active_id() if isinstance(
             self.settings, profiles.ProfileSettings) else None)
@@ -753,14 +770,22 @@ class _SyncMixin:
         time now (no network), so the next round knows when it was."""
         try:
             self._sync_pool.clear()         # a queued write of an older copy goes
-            if self._sync_busy or not self._sync_on():
+            if not self._sync_on():
+                return
+            if self._sync_busy:
+                # The round reads its own snapshot. A category turned off
+                # since it started may still have a local write queued.
+                if self._sync_unwritten and self._sync_state is not None:
+                    self._sync_write_state(self._sync_state, wait=True)
                 return
             self._sync_pool.waitForDone(1000)   # one already writing finishes first
             raw = sync.code_of(self.settings)
             if raw is None:
                 return
-            state = self._sync_state_for(sync.derive(raw)[0])
+            state = self._sync_state_for(sync.derive(raw)[0], closing=True)
             if state.fresh:
+                if self._sync_unwritten:
+                    self._sync_write_state(state, wait=True)
                 return          # joined, never synced: its first round decides
             # A category not synced here yet waits for its first round,
             # which knows whether the others have it already.
@@ -940,7 +965,8 @@ class _SyncCard(QObject):
         self.refresh()
 
     def join(self) -> None:
-        text, ok = message_box.get_text(self.dlg, tr("sync_join_title"), tr("sync_join_prompt"))
+        text, ok = message_box.get_text(self.dlg, tr("sync_join_title"),
+                                        tr("sync_scope") + "\n\n" + tr("sync_join_prompt"))
         if not ok or not text.strip():
             return
         if sync_pair.code_kind(text) == "pair":
@@ -971,9 +997,17 @@ class _SyncCard(QObject):
         PairDialog(self.dlg, raw, self.win._sync_pair_endpoint()).exec()
 
     def cats_changed(self, _on: bool = False) -> None:
-        sync.set_chosen(self.win.settings,
-                        [cat for cat, chip in self.chips.items() if chip.isChecked()])
+        cats = [cat for cat, chip in self.chips.items() if chip.isChecked()]
+        sync.set_chosen(self.win.settings, cats)
         if self.win._sync_on():
+            # Never apply the old selection if a round finishes after
+            # this change. Drop the local copy even while offline.
+            self.win._sync_gen += 1
+            state = self.win._sync_state_now()
+            if state is not None and state.limit_to(cats):
+                self.win._sync_write_state(state)
+                self.win._sync_tell_held(state)
+                self.refresh()
             self.win._sync_soon()
 
     def toggle_reveal(self) -> None:

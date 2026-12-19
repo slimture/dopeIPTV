@@ -1535,13 +1535,22 @@ class StalkerClient(Mirrored, ListCache):
         *start* (pick_programme): {"start", "stop", "row"}, or None when
         the guide has none then."""
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        for day in self._days_around(start):
+        current, previous, following = self._days_around(start)
+        for day in (current, previous, following):
             if day > today:
                 break
             found = pick_programme(
                 _archive_rows(self._day_rows(stream_id, day)), start, stop)
-            if found is not None:
-                return found
+            if found is None:
+                continue
+            # A guide a minute early may only catch the last minute of the
+            # previous programme on this page. Compare across midnight.
+            if (stop is not None and stop > (start // 86400 + 1) * 86400
+                    and day != following and following <= today
+                    and (found["start"] > start or found["stop"] < stop)):
+                later = _archive_rows(self._day_rows(stream_id, following))
+                return pick_programme([found, *later], start, stop)
+            return found
         return None
 
     def archive_link(self, stream_id: int | str, start: float,

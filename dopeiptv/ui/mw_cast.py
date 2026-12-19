@@ -991,11 +991,16 @@ class _CastMixin(_CastMomentMixin):
         native."""
         if self._cast_plays_as_is(device):
             return None, None
+        from .mw_subtitles import title_preference
         prefs = self._track_prefs()
-        pref = prefs.get(f"{kind}:{key}")
+        source = self._cast_source_of()
+        pref = title_preference(self, prefs, kind, key, source)
+        if not isinstance(pref, dict) and kind == "episode":
+            sid = (self.series_ctx or {}).get("series_id")
+            if sid is not None:
+                pref = title_preference(self, prefs, "series", sid, source)
         if not isinstance(pref, dict):
-            pref = next((prefs[k] for k in self._series_pref_keys(kind)
-                         if isinstance(prefs.get(k), dict)), None) or {}
+            pref = {}
         aid, sid = pref.get("aid"), pref.get("sid")
         audio = ({"index": int(aid) - 1}
                  if isinstance(aid, int) and int(aid) > 1 else None)

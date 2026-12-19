@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -70,6 +71,9 @@ class SegmentStore:
         self._segs: list[Segment] = []
         self._by_seq: dict[int, Segment] = {}
         self._run = 0
+        self._ended = False
+        self._paused = False
+        self._failed = False
         self._run_bytes = 0
         self._next_seq = 0
         self._cur: Segment | None = None
@@ -86,7 +90,7 @@ class SegmentStore:
         if not data:
             return
         with self._cond:
-            if self._closed:
+            if self._closed or self._paused:
                 return
             now = self._clock()
             view = memoryview(data)
@@ -143,9 +147,40 @@ class SegmentStore:
         """The provider connection ended: what follows is a run of its own."""
         with self._cond:
             self._close_current()
+            self._ended = self._failed = False
             self._run += 1
             self._run_bytes = 0
             self._cond.notify_all()
+
+    def pause_input(self) -> None:
+        """Freeze history. A late write by the outgoing connection cannot
+        count as the first bytes of a new live run."""
+        with self._cond:
+            self._paused = True
+            self.new_run()
+
+    def resume_input(self) -> None:
+        with self._cond:
+            self._paused = False
+
+    def end_input(self, *, failed: bool) -> None:
+        """No reconnect follows. Readers may drain the remaining bytes."""
+        with self._cond:
+            if self._paused:
+                return
+            self._close_current()
+            self._ended, self._failed = True, failed
+            self._cond.notify_all()
+
+    @property
+    def ended(self) -> bool:
+        with self._cond:
+            return self._ended
+
+    @property
+    def failed(self) -> bool:
+        with self._cond:
+            return self._failed
 
     def _check_disk(self) -> None:
         try:
@@ -281,11 +316,11 @@ class SegmentStore:
                     return s
             return None
 
-    def live_segment(self, lead: float) -> Segment | None:
+    def live_segment(self, lead: float, *, current: bool = False) -> Segment | None:
         """Where to join live: the segment *lead* seconds behind the newest
         byte, within the newest run, so mpv has something to start from."""
         with self._cond:
-            if not self._segs:
+            if not self._segs or (current and not self._live_data()):
                 return None
             newest = self._segs[-1]
             best = newest
@@ -319,7 +354,7 @@ class SegmentStore:
         """Wait until the current run has bytes (or the store closes)."""
         deadline = time.monotonic() + timeout
         with self._cond:
-            while not self._live_data() and not self._closed:
+            while not self._live_data() and not self._closed and not self._ended:
                 left = deadline - time.monotonic()
                 if left <= 0:
                     return False
@@ -393,7 +428,7 @@ class SegmentStore:
                 while nxt is None and not self._closed:
                     # The next segment of this run not started yet, or the
                     # run has ended.
-                    if self._run != run or seg.seq + 1 < self._next_seq:
+                    if self._ended or self._run != run or seg.seq + 1 < self._next_seq:
                         return
                     if stop is not None and stop():
                         return
@@ -477,23 +512,35 @@ def _pid_of(entry: Path) -> int:
 
 
 def _gone(pid: int) -> bool:
-    """Whether the process that made a folder has ended - known for sure
-    only where asking is harmless (not Windows, where os.kill ends it)."""
-    if pid <= 0 or os.name == "nt":
+    """Only remove another process's buffer if its owner is known gone."""
+    if pid <= 0 or pid == os.getpid():
         return False
+    if sys.platform == "win32":
+        # os.kill(pid, 0) is not a harmless probe on Windows.
+        try:
+            import _winapi
+            handle = _winapi.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+            try:
+                return _winapi.WaitForSingleObject(handle, 0) == 0
+            finally:
+                _winapi.CloseHandle(handle)
+        except OSError as e:
+            return e.winerror == 87     # ERROR_INVALID_PARAMETER: no such PID
+        except (ImportError, AttributeError, OverflowError):
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
-    except OSError:
+    except (OSError, OverflowError):
         return False
     return False
 
 
 def sweep_abandoned(base: Path, older_than: float = 600.0) -> int:
     """Remove session folders nobody writes to any more - left by a crash
-    or a killed app. A running session writes a segment every two seconds,
-    so a folder untouched for ten minutes is no one's. One watched
+    or a killed app. A frozen channel may stay untouched for hours in
+    another copy of the app, so check the owner too. One watched
     privately (PRIVATE_MARK) whose process has ended goes whatever its
     age: a private channel's buffer is never for a later session."""
     removed = 0
@@ -504,12 +551,10 @@ def sweep_abandoned(base: Path, older_than: float = 600.0) -> int:
     now = time.time()
     for entry in entries:
         try:
-            if not entry.is_dir():
+            if not entry.is_dir() or entry.is_symlink():
                 continue
-            left_private = ((entry / PRIVATE_MARK).exists()
-                            and _pid_of(entry) != os.getpid()
-                            and _gone(_pid_of(entry)))
-            if left_private or now - entry.stat().st_mtime > older_than:
+            expired = now - entry.stat().st_mtime > older_than
+            if (expired or (entry / PRIVATE_MARK).exists()) and _gone(_pid_of(entry)):
                 shutil.rmtree(entry, ignore_errors=True)
                 removed += 1
         except OSError:

@@ -88,6 +88,7 @@ lists' row of it - what offline mode will show.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -582,6 +583,10 @@ class Job:
     #: This session only: the person said it may run beside what else of
     #: the app's uses the account (one more connection, asked first).
     go_ahead: bool = field(default=False, compare=False)
+    # A provider tag is opaque. Persist its fingerprint only, never replay a
+    # header from disk, including on a queue restored from another session.
+    etag: str = field(default="", compare=False, repr=False)
+    tag_id: str = ""
 
     @property
     def ident(self) -> tuple[str, str, str]:
@@ -599,7 +604,7 @@ class Job:
                 "ext": self.ext, "meta": dict(self.meta), "poster": self.poster,
                 "series_poster": self.series_poster, "state": self.state, "why": self.why,
                 "detail": self.detail, "done": int(self.done), "total": int(self.total),
-                "part": self.part, "added": float(self.added)}
+                "part": self.part, "added": float(self.added), "tag_id": self.tag_id}
 
     @classmethod
     def from_dict(cls, d: Any) -> Job | None:
@@ -631,7 +636,8 @@ class Job:
                    meta=clean_meta(d.get("meta") if isinstance(d.get("meta"), dict) else {}),
                    poster=text("poster", 4096), series_poster=text("series_poster", 4096),
                    state=state, why=text("why", 40), detail=text("detail", 200),
-                   done=num("done"), total=num("total"), part=text("part", 4096), added=added)
+                   done=num("done"), total=num("total"), part=text("part", 4096), added=added,
+                   tag_id=text("tag_id", 64))
 
 
 @dataclass(frozen=True)
@@ -1394,6 +1400,8 @@ class Downloads:
         # (under the lock) The running job told to stop; its connection
         # closed at once - a read blocked on it never holds the account's
         # one connection until the timeout.
+        if self._halt == "cancel" or (self._halt == "pause" and reason != "cancel"):
+            return
         self._halt = reason
         self._halted.set()
         resp = self._resp
@@ -1468,7 +1476,7 @@ class Downloads:
         except _Stopped as s:
             part = ""
             with self._lock:
-                if s.reason == "cancel":
+                if self._halt == "cancel" or s.reason == "cancel":
                     if job in self._jobs:
                         self._jobs.remove(job)
                     part = job.part
@@ -1564,7 +1572,8 @@ class Downloads:
         root = self._folder
         old = job.part
         if old and old.endswith(PART) and os.path.isdir(os.path.dirname(old)) \
-                and _stays_inside(root, os.path.dirname(old)) and not os.path.islink(old):
+                and _stays_inside(root, os.path.dirname(old)) and not os.path.islink(old) \
+                and not self._part_taken(old, job):
             return old
         if old and old.endswith(PART) and _size(old) and not _inside(root, old):
             self._drop_part(old)            # the folder was changed meanwhile
@@ -1707,6 +1716,8 @@ class Downloads:
             headers = {"User-Agent": agent_fallback.agent(url, USER_AGENT)}
             if have:
                 headers["Range"] = f"bytes={have}-"
+                if job.etag:
+                    headers["If-Range"] = job.etag
             self._got = 0
             try:
                 resp = open_(src, url, stream=True, timeout=TIMEOUT, headers=headers)
@@ -1764,6 +1775,19 @@ class Downloads:
                 length = None
         except ValueError:
             length = None
+        tag = str(hdrs.get("ETag") or "").strip()
+        if not re.fullmatch(r'"[!#-~]{0,512}"', tag):
+            tag = ""
+        tag_id = hashlib.sha256(tag.encode("ascii")).hexdigest() if tag else ""
+        if have and status in (206, 416):
+            _, whole = _content_range(hdrs.get("Content-Range"))
+            if ((whole is not None and job.total and whole != job.total)
+                    or (job.tag_id and job.tag_id != tag_id)):
+                restarts[0] += 1
+                if restarts[0] > MAX_RESTARTS:
+                    raise _Failed(WHY_RESUME)
+                self._truncate(part)
+                raise _Again()
         if status == 416 and have:
             _start, whole = _content_range(hdrs.get("Content-Range"))
             if whole is not None and whole == have:
@@ -1803,6 +1827,8 @@ class Downloads:
                 have = 0
                 self._truncate(part)
             total = length
+        if not have:
+            job.etag, job.tag_id = tag, tag_id
         return self._write(job, resp, part, folder, have, total, ctype)
 
     def _truncate(self, part: str) -> None:
@@ -1870,6 +1896,7 @@ class Downloads:
                     self._room(0, folder)
                 if total is not None and done > total:
                     raise _Failed(WHY_NOT_VIDEO, "longer than it said")
+        self._room(0, folder)
         if total is not None:
             return done >= total
         return True
@@ -1882,7 +1909,8 @@ class Downloads:
         from .restream import ffmpeg_opener
         part = self._part_for(job)
         folder = os.path.dirname(part)
-        ts_part = part[:-len(PART)] + ".ts" + PART
+        # The queue already reserved this name. Adding ".ts" here both
+        # bypassed its quota and could truncate a different paused job.
         self._room(0, folder)
         try:
             resp = ffmpeg_opener(ff, src)(url)
@@ -1897,7 +1925,7 @@ class Downloads:
         since = 0
         pace = self._pace_for(job, None)
         try:
-            fd = os.open(ts_part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _nofollow(), 0o644)
+            fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _nofollow(), 0o644)
             with os.fdopen(fd, "wb") as fh:
                 for chunk in resp.iter_content(CHUNK):
                     self._check()
@@ -1916,36 +1944,44 @@ class Downloads:
                         fh.flush()
                         self._room(0, folder)
             self._check()
+            self._room(0, folder)
             proc = getattr(resp, "proc", None)
             code = proc.wait(HLS_END_S) if proc is not None else 0
         except (_Stopped, _Failed):
             self._close(resp)
-            _drop(ts_part)              # an HLS film starts again: nothing to carry on
+            _drop(part)              # an HLS film starts again: nothing to carry on
             with self._lock:
                 job.done = 0
             raise
         except OSError as e:
             self._close(resp)
-            _drop(ts_part)
+            _drop(part)
             raise _Failed(WHY_FOLDER, type(e).__name__) from e
         except Exception as e:
             self._close(resp)
-            _drop(ts_part)
+            _drop(part)
             raise _Failed(WHY_CONVERT, type(e).__name__) from e
         self._close(resp)
         if code != 0 or not done:
-            _drop(ts_part)
+            _drop(part)
             raise _Failed(WHY_CONVERT, f"ffmpeg {code}")
         stem = part[:-len(PART)]
         ts, n = stem + ".ts", 2
         while os.path.lexists(ts):
             ts = f"{stem} ({n}).ts"
             n += 1
-        os.replace(ts_part, ts)
+        os.replace(part, ts)
         from . import rec_mp4
         result = rec_mp4.remux(ts, ff)
         if not result.ok:
             log.info("downloads: %s kept as .ts (%s)", for_log(job.title), result.why)
+        try:
+            self._room(0, folder)
+            if self._cap and self.used_bytes() + _size(result.path) > self._cap:
+                raise _Failed(WHY_CAP)
+        except _Failed:
+            _drop(result.path)
+            raise
         return result.path
 
     # -- once whole ------------------------------------------------------------------

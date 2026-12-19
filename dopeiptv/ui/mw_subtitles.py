@@ -23,6 +23,34 @@ _REMEMBER_MAX = 300
 _SETTINGS_KEY = "subtitle_files"
 
 
+def title_preference_key(window: Any, kind: str, key: Any, source: str | None = None) -> str:
+    """Track and subtitle ids are local to the playing catalogue."""
+    if source is None:
+        src = getattr(window, "_playing_src", None)
+        source = src[0] if src else ""
+    if source and kind in ("movie", "episode", "series"):
+        return f"source:{source}:{kind}:{key}"
+    return f"{kind}:{key}"
+
+
+def title_preference(window: Any, prefs: dict, kind: str, key: Any,
+                     source: str | None = None) -> Any:
+    ident = title_preference_key(window, kind, key, source)
+    if ident in prefs:
+        return prefs[ident]
+    # Older versions stored no source. Reuse an old entry only when its
+    # catalogue is unambiguous. Never assign one provider's subtitle to another.
+    legacy = f"{kind}:{key}"
+    if legacy in prefs:
+        store = getattr(window, "playlist_store", None)
+        lists = getattr(store, "playlists", None)
+        if callable(lists):
+            sources = lists()
+            if len(sources) == 1 and ident == f"source:{sources[0].get('id')}:{legacy}":
+                return prefs[legacy]
+    return None
+
+
 def _int(value: Any) -> int | None:
     try:
         return int(value)
@@ -110,13 +138,14 @@ class _SubtitlesMixin:
         if privacy.playback_private(kind, key):
             return      # shown for this playback; nothing filed under the title
         memory = self._subtitle_memory()
-        memory.pop(f"{kind}:{key}", None)
-        memory[f"{kind}:{key}"] = path      # re-insert = newest
+        ident = title_preference_key(self, kind, key)
+        memory.pop(ident, None)
+        memory[ident] = path      # re-insert = newest
         while len(memory) > _REMEMBER_MAX:
             memory.pop(next(iter(memory)))
         self.settings.setValue(_SETTINGS_KEY, json.dumps(memory))
         log.info("subtitles: remembered %s for %s:%s", for_log(path), kind, for_log(key))
 
     def _remembered_subtitles(self, kind: str, key: Any) -> list[str]:
-        path = self._subtitle_memory().get(f"{kind}:{key}")
+        path = title_preference(self, self._subtitle_memory(), kind, key)
         return [path] if path and os.path.isfile(path) else []

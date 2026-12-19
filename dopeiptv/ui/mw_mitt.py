@@ -71,7 +71,6 @@ from ..core.stores import (
 )
 from ..core.workers import run_async
 from ..i18n import tr
-from . import message_box
 from ..media.players import launch_player
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
@@ -1823,7 +1822,12 @@ class _MittMixin:
             self._track_queue = [item]
             self._queue_explicit = False
         if how == mitt.CONTINUE:
-            self._start_at_once(path, "local")
+            # A local card plays here, even when its newest position came
+            # from a different playlist's store.
+            if e.stores and e.stores[0] != self._mitt_active() and e.pos > 0:
+                self._sp_start_once = (path, e.pos)
+            else:
+                self._start_at_once(path, "local")
         elif how == mitt.AGAIN:
             self._sp_start_once = (path, 0.0)
         try:
@@ -1988,10 +1992,13 @@ class _MittMixin:
         key, kind = e.row.get("_key"), e.row.get("_kind")
         if key is None or not kind:
             return
-        if self._mitt_is_active(e) and (not e.source or e.source == self._mitt_active()):
-            self.history.remove(key, kind)
-        else:
-            HistoryStore(self._own(self.settings), f"history_{e.source}").remove(key, kind)
+        active = self._mitt_active()
+        for pid in e.stores or (e.source or active,):
+            if pid == active:
+                self.history.remove(key, kind)
+            else:
+                name = f"history_{pid}" if pid else "history"
+                HistoryStore(self._own(self.settings), name).remove(key, kind)
         data = self._mitt_data
         if data is not None:
             data.history = [x for x in data.history if x.key != e.key]
@@ -2186,7 +2193,12 @@ class _MittMixin:
         m.addAction(tr("ctx_copy_stream_url"), partial(self._mitt_copy, e))
 
     def _mitt_forget_local(self, e: mitt.Entry) -> None:
-        self.resume.clear("local", e.ident)
+        from ..services.resume import ResumeStore
+        active = self._mitt_active()
+        for pid in e.stores or (active,):
+            store = self.resume if pid == active else ResumeStore(
+                self._own(self._resume_settings), pid or None)
+            store.clear("local", e.ident)
         self._mitt_refresh_soon()
 
     def _mitt_fav_row(self, e: mitt.Entry) -> dict:
@@ -2635,28 +2647,6 @@ class _MittMixin:
         m.exec(pos)
         m.deleteLater()
 
-    def _mitt_folder_rename(self, name: str) -> None:
-        """Renamed in every source that holds it - its titles, its lock and
-        its colour with it."""
-        new, ok = message_box.get_text(self, tr("ctx_rename_folder"), tr("prompt_folder_name"),
-                                       text=name)
-        new = (new or "").strip()
-        if not ok or not new or new in (name, FAV_DEFAULT_GROUP):
-            return
-        every = _Stores(self).every()
-        steps: list = [(st, partial(_renamed, name, new)) for _src, _sec, st in every
-                       if name in st.groups]
-        # A lock kept by a source's channels for a folder they do not hold
-        # (its films do) goes with the name too.
-        steps += [(st, partial(_move_lock, name, new)) for _src, _sec, st in every
-                  if name in st.locked_groups()]
-        if not self._mitt_change(steps):
-            return
-        self._mitt_orders_edit(lambda o: mitt.order_renamed(o, name, new))
-        if self._mitt_folder == name:
-            self._mitt_folder = new
-        self._mitt_after_folders()
-
     def _mitt_folder_remove(self, name: str) -> None:
         """Removed from every source that holds it (its titles stay
         favourites elsewhere); a locked one asks for the PIN."""
@@ -2673,39 +2663,6 @@ class _MittMixin:
         if self._mitt_folder == name:
             self._mitt_folder = LOOSE
         self._mitt_after_folders()
-
-    def _mitt_folder_lock(self, name: str, locked: bool) -> None:
-        """Locked - or opened - in every source that holds it, the PIN
-        asked as the lists ask it (mw_fav_folders._edit_fav_folder)."""
-        if locked and not self._ensure_pin_configured():
-            return
-        if not locked and not self._request_unlock():
-            return
-        stores = _Stores(self)
-        every = stores.every()
-        steps: list = []
-        if locked:
-            owners: list = []
-            for src, sec, st in every:
-                owner = stores.owner(src, sec) if name in st.groups else None
-                if owner is not None and all(o is not owner for o in owners):
-                    owners.append(owner)
-            steps = [(o, partial(_lock_on, name)) for o in owners]
-        else:
-            steps = [(st, partial(_lock_off, name)) for _src, _sec, st in every
-                     if name in st.locked_groups()]
-        if not self._mitt_change(steps):
-            return
-        if locked:
-            self.parental.lock_session()
-        self._mitt_after_folders()
-
-    def _mitt_folder_colour(self, name: str, colour: str) -> None:
-        every = _Stores(self).every()
-        steps = [(st, partial(_coloured, name, colour)) for _src, _sec, st in every
-                 if name in st.groups]
-        if self._mitt_change(steps):
-            self._mitt_after_folders()
 
     def _mitt_folder_target(self, folder: Any) -> str:
         if isinstance(folder, Card):
@@ -3009,10 +2966,6 @@ def _renamed(old: str, new: str, store: Any) -> None:
 
 def _removed(name: str, store: Any) -> None:
     store.remove_group(name)
-
-
-def _coloured(name: str, colour: str, store: Any) -> None:
-    store.set_group_color(name, bgcolor=colour)
 
 
 def _lock_on(name: str, store: Any) -> None:

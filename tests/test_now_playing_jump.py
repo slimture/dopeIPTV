@@ -77,6 +77,19 @@ def list_row():
     return (it or {}).get("_key")
 
 settle(lambda: w.list_model.rowCount() > 0, what="first list")
+# -- the film with the same id as the channel on screen -------------------------------
+w._show_place("tv")
+settle(lambda: w.mode == "live" and w.list_model.rowCount() > 0, what="channels")
+film = w.client.vod_streams()[0]
+sid = film["stream_id"]
+channel = next(row for row in w.list_model.items() if row.get("stream_id") is not None)
+channel["stream_id"] = sid
+playing("movie", "vod", sid, film)
+w._jump_to_now_playing()
+settle(lambda: w.mode == "vod" and w._pf_view is not None
+       and w._pf_view.currentIndex().isValid()
+       and w._pf_view.items()[w._pf_view.currentIndex().row()].key == str(sid),
+       what="the film, not the channel of the same number")
 # -- a recording, from TV and from Mine ----------------------------------------------
 assert w._show_place("rec") is True
 settle(lambda: any(r.get("_kind") == "recording" for r in w.list_model.items()), what="recordings")

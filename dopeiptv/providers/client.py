@@ -13,6 +13,7 @@ import weakref
 from datetime import datetime, timezone
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from ..core._lazy_requests import requests
 
@@ -962,17 +963,25 @@ class XtreamClient(Mirrored, ListCache):
                   self.server, len(r.content), (time.monotonic() - t0) * 1000)
         return r.content
 
+    def _stream_base(self, kind: str) -> str:
+        # Imported path components are decoded by parse_xtream_url.
+        user = quote(self.username, safe="", errors="replace")
+        password = quote(self.password, safe="", errors="replace")
+        return f"{self.server}/{kind}/{user}/{password}"
+
+    def _stream_url(self, kind: str, stream_id: int | str, ext: str) -> str:
+        name = quote(f"{stream_id}.{ext}", safe="", errors="replace")
+        return f"{self._stream_base(kind)}/{name}"
+
     def live_url(self, stream_id: int | str, fmt: str = "ts") -> str:
         ext = "m3u8" if fmt == "m3u8" else "ts"
-        return f"{self.server}/live/{self.username}/{self.password}/{stream_id}.{ext}"
+        return self._stream_url("live", stream_id, ext)
 
     def vod_url(self, stream_id: int | str, ext: str | None = None) -> str:
-        ext = ext or "mp4"
-        return f"{self.server}/movie/{self.username}/{self.password}/{stream_id}.{ext}"
+        return self._stream_url("movie", stream_id, ext or "mp4")
 
     def episode_url(self, episode_id: int | str, ext: str | None = None) -> str:
-        ext = ext or "mp4"
-        return f"{self.server}/series/{self.username}/{self.password}/{episode_id}.{ext}"
+        return self._stream_url("series", episode_id, ext or "mp4")
 
     def timeshift_urls(self, stream_id: int | str, start_dt: datetime,
                        duration_min: int) -> list[str]:
@@ -989,22 +998,24 @@ class XtreamClient(Mirrored, ListCache):
         stamp = start_dt.strftime("%Y-%m-%d:%H-%M")
         stamp_utc = datetime.fromtimestamp(start, timezone.utc).strftime(
             "%Y-%m-%d:%H-%M")
-        base = f"{self.server}/timeshift/{self.username}/{self.password}"
+        base = self._stream_base("timeshift")
+        quoted_stream_id = quote(str(stream_id), safe="", errors="replace")
 
-        def php(s):
-            return (f"{self.server}/streaming/timeshift.php?"
-                    f"username={self.username}&password={self.password}"
-                    f"&stream={stream_id}&start={s}&duration={dur}")
+        def php(s: str) -> str:
+            query = urlencode({"username": self.username, "password": self.password,
+                               "stream": stream_id, "start": s, "duration": dur},
+                              errors="replace")
+            return f"{self.server}/streaming/timeshift.php?{query}"
 
         # Archive-specific endpoints only. The utc/lutc-on-the-live-URL forms
         # were dropped: many panels ignore those params and just serve live,
         # which is worse than a clean "not available" - and the background probe
         # can't tell that apart, so we don't offer them for Xtream.
-        out = [f"{base}/{dur}/{stamp}/{stream_id}.ts",
-               f"{base}/{dur}/{stamp}/{stream_id}.m3u8"]
+        out = [f"{base}/{dur}/{stamp}/{quoted_stream_id}.ts",
+               f"{base}/{dur}/{stamp}/{quoted_stream_id}.m3u8"]
         if stamp_utc != stamp:
-            out += [f"{base}/{dur}/{stamp_utc}/{stream_id}.ts",
-                    f"{base}/{dur}/{stamp_utc}/{stream_id}.m3u8"]
+            out += [f"{base}/{dur}/{stamp_utc}/{quoted_stream_id}.ts",
+                    f"{base}/{dur}/{stamp_utc}/{quoted_stream_id}.m3u8"]
         out += [php(stamp)]
         if stamp_utc != stamp:
             out += [php(stamp_utc)]
@@ -1369,8 +1380,7 @@ class M3UClient(OfflineClient):
                 channels.append(pending)
                 extras.append(got)
                 pending = None
-        if guides:
-            self.epg_url = " ".join(guides)
+        self.epg_url = " ".join(guides)
         stable = m3u_ids.stable_ids(
             m3u_ids.channel_key(c["epg_channel_id"], c["name"]) for c in channels)
         if self.stable:
@@ -1659,7 +1669,14 @@ class M3UClient(OfflineClient):
         if src:
             s = subst(src)
             if s.startswith(("?", "&")):
-                cands.append(base.split("?")[0] + s)
+                if ch.get("catchup") == "append" or s.startswith("&"):
+                    from ..core.catchup import template_for
+                    url, sep, fragment = base.partition("#")
+                    joined = template_for(url, s, "append")
+                    if joined:
+                        cands.append(joined + sep + fragment)
+                else:
+                    cands.append(base.split("?")[0] + s)
             elif "://" in s:
                 cands.append(s)
             else:

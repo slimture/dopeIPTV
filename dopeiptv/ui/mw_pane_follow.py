@@ -431,10 +431,16 @@ class _PaneFollowMixin:
             self._pane_leave_pages()
             if self.mode == target:
                 self._place_entered(places.place_of_mode(target))
-        # A channel can have the same numeric id as the joined film.
+        # A film joined on the server belongs in Movies for its account.
         elsewhere = group == "vod" and self.mode != "vod" and getattr(self, "_hs_media_context", ())
-        if not elsewhere and (not covered or self.mode == target) and self._try_select_key(key):
-            return
+        if not elsewhere and (not covered or self.mode == target):
+            # A channel and a film can share an id, even in one mixed
+            # list. Use the same row-kind check as automatic pane following.
+            if group in ("live", "vod"):
+                if self._pane_shows(now.kind, str(key), {"item": playing}):
+                    return
+            elif self._try_select_key(key):
+                return
         # A recording of the paired server's: its library in Recordings.
         if getattr(self, "_rec_srv_reveal", lambda _k: False)(key):
             return

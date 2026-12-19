@@ -18,6 +18,62 @@ from dopeiptv.core.profiles import Profile
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_synced_kids_profile_needs_local_setup_only_once(tmp_path, monkeypatch):
+    import pytest
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.core import sync
+    from dopeiptv.ui import message_box
+    from dopeiptv.ui.mw_profiles import _ProfilesMixin
+    from dopeiptv.ui.mw_sync import _SyncMixin
+    from dopeiptv.ui.notices import NoticeHub
+    from dopeiptv.ui.profiles_ui import ProfileDialog
+
+    class Win(_ProfilesMixin, _SyncMixin, QWidget):
+        def open_settings(self, at_page):
+            self.page = at_page
+
+    app = QApplication.instance() or QApplication([])
+    w = Win()
+    cfg = w.settings = QSettings(str(tmp_path / "profiles.ini"), QSettings.Format.IniFormat)
+    w.notices = NoticeHub(w)
+    store = w.profiles = profiles.ProfileStore(cfg)
+    adult = store.add("Adult")
+    old = store.add("Existing", kids=True)
+    row = {"id": "new", "name": "New", "kids": True, "allowed": {"p": {"live": ["1"]}}}
+    assert store.merge_public([old.public(), row])
+    store.reload()
+    kid = store.get("new")
+    assert kid.needs_setup and kid.allowed_for("p", "live") == frozenset()
+    assert "needs_setup" not in kid.public()
+    assert not store.get(old.id).needs_setup and not store.get(old.id).allow_only
+    w._sync_show_applied(sync.Applied(settings={profiles.K_LIST}))
+    notice, = w.notices.decisions()
+    assert notice.key == "sync_kids_setup"
+    w.notices.activate(notice.id)
+    app.processEvents()
+    assert w.page == "profiles"
+    notices = []
+    monkeypatch.setattr(message_box, "information", lambda *args: notices.append(args))
+    assert not w._profile_pick(kid.id) and notices
+    assert not w.switch_profile(kid.id)
+    with pytest.raises(ValueError, match="grown-up"):
+        w._profile_switch_remote({"id": kid.id})
+    assert store.active_id == adult.id
+    dialog = ProfileDialog(None, store, kid)
+    dialog._save()
+    assert kid.needs_setup and not dialog.result()
+    store.set_pin(adult.id, "123456")
+    dialog.allowed = {"p": {"live": ["2"]}}
+    dialog._save()
+    assert dialog.result()
+    store.reload()
+    store.merge_public([dict(row, name="Renamed")])
+    assert not store.get("new").needs_setup
+    assert store.get("new").allowed_for("p", "live") == {"2"}
+
+
 def test_the_mode_is_off_unless_chosen_and_kept_clean():
     old = Profile.from_dict({"id": "k", "name": "Kid", "kids": True})
     assert not old.only_allowed and not old.allow_only and old.allowed == {}

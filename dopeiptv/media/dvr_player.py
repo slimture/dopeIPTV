@@ -230,8 +230,12 @@ class DvrPlayerMixin:
             if self._dvr_pool is None:
                 self._dvr_pool = self._dvr_new_pool(minutes * 60)
             self._dvr_pool.configure(self._dvr_keep(minutes), self._dvr_space_bytes())
+            settings = getattr(self, "_settings", None)
+            reconnect = (is_tuner(url) or settings is None
+                         or settings.value("auto_reconnect_live", "true") == "true")
             session = self._dvr_pool.open(url, key, source=self._dvr_source(),
-                                          private=self._dvr_playing_private())
+                                          private=self._dvr_playing_private(),
+                                          reconnects=reconnect)
         except Exception as e:
             from ..core.dvr_ingest import NotAStream
             from ..core.dvr_pool import NoPrivateBuffer
@@ -515,6 +519,8 @@ class DvrPlayerMixin:
             log.debug("DVR: the open guard not told: %s", e)
         try:
             from .embedded import buffer_options, load_with_options
+            from .players import begin_load
+            begin_load(self.video)
             options = buffer_options(url)
             if options:
                 if not load_with_options(m, url, options, plain=False):

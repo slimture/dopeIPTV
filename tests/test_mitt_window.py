@@ -377,6 +377,35 @@ assert [c.title for c in items("history") if not c.key.startswith("head:")] == [
 print(f"MITT_TIMES gui={gui*1000:.0f}ms build={w._mitt_built_at*1000:.0f}ms "
       f"filter={render*1000:.0f}ms", flush=True)
 assert gui < 1.0 and render < 0.5, (gui, render)
+
+# Files have one card across playlists. It still knows which stores the
+# newest position came from and which older copies a removal must forget.
+from dopeiptv.services.resume import ResumeStore
+from dopeiptv.core.stores import HistoryStore
+from dopeiptv.ui.mw_mitt import _build
+away = ResumeStore(w._own(w._resume_settings), "pb")
+away_history = HistoryStore(own, "history_pb")
+path = os.path.join(_tmp, "Another.mkv")
+open(path, "wb").write(b"x")
+away.record("local", path, 145, 340)
+away_history.add(path, "Another", None, path, "local")
+data = _build(w._mitt_snapshot())
+entry = next(e for e in data.cont if e.ident == path)
+assert entry.source == "" and entry.stores == ("pb",) and entry.pos == 145
+offsets = []
+w._start_playback = lambda *a, **k: offsets.append(w._sp_start_once)
+w._mitt_play_local(entry, mitt.CONTINUE)
+assert offsets == [(path, 145)] and store.active_id == "pa"
+w.resume.record("local", path, 95, 340)
+w.history.add(path, "Another", None, path, "local")
+data = _build(w._mitt_snapshot())
+entry = next(e for e in data.cont if e.ident == path)
+assert set(entry.stores) == {"pa", "pb"}
+w._mitt_forget_local(entry)
+w._mitt_forget_history(next(e for e in data.history if e.ident == path), render=False)
+data = _build(w._mitt_snapshot())
+assert not any(e.ident == path for e in data.cont + data.history)
+assert not away.saved_position(path, "local") and not w.resume.saved_position(path, "local")
 print("MITT_WINDOW_OK", flush=True)
 os._exit(0)
 """

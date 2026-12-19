@@ -456,7 +456,7 @@ class _ProfilesMixin:
         cannot be (no such profile, or a window without profiles)."""
         store = self.profiles
         target = store.get(pid)
-        if target is None:
+        if target is None or target.needs_setup:
             return False
         if not self._profiles_on():
             log.warning("profiles: this window keeps no profiles; not switched")
@@ -468,6 +468,7 @@ class _ProfilesMixin:
         self._stats_save()
         self._stats_log = None
         self._profile_gen += 1
+        getattr(self, "_mu_profile_changed", lambda: None)()
         store.set_active(pid)
         profiles.activate(pid)
         # The household's lock opened by one person is not open for the next.
@@ -522,7 +523,9 @@ class _ProfilesMixin:
         if not (callable(casting) and casting()):
             self._last_playback = None
         self._prev_live_item = None
+        self._playing_resume = None
         self._reconnect_off = True
+        getattr(self, "_invalidate_play_jobs", lambda: None)()
 
     def _profile_refresh(self) -> None:
         """Everything that shows the profile's own, shown again."""
@@ -566,6 +569,9 @@ class _ProfilesMixin:
         profile in use edited - what a grown-up allows it, say -: what it
         may see is shown again at once."""
         self.profiles.reload()
+        if not any(p.needs_setup for p in self.profiles.profiles()):
+            from .notices import hub_of
+            hub_of(self).dismiss_key("sync_kids_setup")
         self._update_playlist_btn()
         self._events_profile()
         if self._profile_kids():
@@ -668,6 +674,9 @@ class _ProfilesMixin:
         asked, then switched to; the picker goes once it is done."""
         p = self.profiles.get(pid)
         if p is None:
+            return False
+        if p.needs_setup:
+            message_box.information(self, tr("profile_manage"), tr("sync_kids_setup"))
             return False
         at_start = self._profile_picker is not None or tv
         if (pid != profiles.active_id() or at_start) and not self._profile_unlock(p):
@@ -890,6 +899,8 @@ class _ProfilesMixin:
             (x for x in store.profiles() if x.name.casefold() == want.casefold()), None)
         if p is None:
             raise ValueError("no such profile")
+        if p.needs_setup:
+            raise ValueError("a grown-up must set up this profile in the app first")
         # "Who's watching?" waiting for the PIN at start: the profile in use
         # is not open yet either - its PIN is asked as the picker asks it.
         at_start = bool(self._profile_must_pick)

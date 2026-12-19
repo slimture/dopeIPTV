@@ -643,3 +643,22 @@ def test_the_wait_for_the_home_server_s_word_is_never_stored():
     saved = RecordingManager._saved({"title": "News", "_win_shared_at": 12.5,
                                      "_win_unknown": True})
     assert saved == {"title": "News"}
+
+
+@pytest.mark.parametrize("where", ["callback", "count"])
+def test_a_counting_error_holds_the_job_until_a_successful_check(app, tmp_path, monkeypatch, where):
+    w, rec, spawned = _setup(tmp_path)
+    job = _due(rec, "News", A7, 7)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("count unavailable")
+
+    with monkeypatch.context() as m:
+        if where == "callback":
+            m.setattr(rec, "may_open", fail)
+        else:
+            m.setattr(w, "_conn_uses", fail)
+        _start_now(rec, job)
+        assert not spawned and job["status"] == "scheduled" and job["_held"]
+    rec.tick()
+    assert spawned == ["News"]

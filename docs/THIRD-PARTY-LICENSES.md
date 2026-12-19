@@ -1,7 +1,7 @@
 # Third-Party Licenses and Licensing Rationale
 
 dopeIPTV is licensed under the **GNU General Public License, version 3 or
-later (GPL-3.0-or-later)**. See the [`LICENSE`](LICENSE) file for the full
+later (GPL-3.0-or-later)**. See the [`LICENSE`](../LICENSE) file for the full
 text.
 
 ## Why GPLv3?

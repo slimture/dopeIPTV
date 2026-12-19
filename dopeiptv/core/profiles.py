@@ -459,6 +459,8 @@ class Profile:
     only_allowed: bool = False
     #: {source id: {"live" | "vod" | "series": [category ids]}} (clean_allowed).
     allowed: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    #: A child newly added by sync needs a grown-up's local choices first.
+    needs_setup: bool = False
 
     @property
     def has_pin(self) -> bool:
@@ -505,7 +507,8 @@ class Profile:
                    pin_hash=str(d.get("pin_hash") or ""),
                    pin_salt=str(d.get("pin_salt") or ""),
                    only_allowed=d.get("only_allowed") is True,
-                   allowed=clean_allowed(d.get("allowed")))
+                   allowed=clean_allowed(d.get("allowed")),
+                   needs_setup=bool(d.get("kids")) and d.get("needs_setup") is True)
 
 
 @dataclass
@@ -611,6 +614,8 @@ class ProfileStore:
             p.only_allowed = bool(fields["only_allowed"])
         if "allowed" in fields:
             p.allowed = clean_allowed(fields["allowed"])
+        if not p.kids or fields.get("needs_setup") is False:
+            p.needs_setup = False
         self._save()
 
     def set_pin(self, pid: str, pin: str) -> None:
@@ -701,12 +706,18 @@ class ProfileStore:
                 n = 2
                 while self.name_taken(name):
                     name, n = clean_name(f"{p.name} {n}"), n + 1
-                self.items.append(Profile(p.id, name, p.colour, p.emoji, p.kids))
+                # PINs and allowed categories are local to each computer.
+                # Start with no allowed categories while the grown-up
+                # reviews this computer's choices.
+                self.items.append(Profile(p.id, name, p.colour, p.emoji, p.kids,
+                                          only_allowed=p.kids, needs_setup=p.kids))
                 changed = True
             elif (mine.name, mine.colour, mine.emoji, mine.kids) != (p.name, p.colour, p.emoji, p.kids):
                 if not self.name_taken(p.name, but=mine.id):
                     mine.name = p.name
                 mine.colour, mine.emoji, mine.kids = p.colour, p.emoji, p.kids
+                if not p.kids:
+                    mine.needs_setup = False
                 changed = True
         if changed:
             self._save()

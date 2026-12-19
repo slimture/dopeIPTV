@@ -37,7 +37,7 @@ import heapq
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -113,6 +113,9 @@ class Entry:
     dur: float = 0.0
     extra: str = ""
     text: str = ""
+    # Files, stations and web streams share one card across playlists,
+    # but their history and file positions still live in playlist stores.
+    stores: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -241,7 +244,8 @@ def history_entries(rows: Iterable[Any], source: str) -> list[Entry]:
         if kind == SERIES:
             continue                    # History keeps what played: never a whole series
         out.append(Entry(kind, str(ident), str(r.get("name") or r.get("title") or ""), r,
-                         "" if kind in SOURCELESS else source, when_of(r)))
+                         "" if kind in SOURCELESS else source, when_of(r),
+                         stores=(source,) if kind in SOURCELESS else ()))
     return out
 
 
@@ -260,7 +264,8 @@ def continue_entries(rows: Iterable[Any], source: str) -> list[Entry]:
             continue
         out.append(Entry(kind, str(ident), str(r.get("name") or r.get("title") or ""), r,
                          "" if kind == LOCAL else source, _num(r.get("_ts")),
-                         _num(r.get("_resume_pos")), _num(r.get("_resume_dur"))))
+                         _num(r.get("_resume_pos")), _num(r.get("_resume_dur")),
+                         stores=(source,) if kind == LOCAL else ()))
     return out
 
 
@@ -310,7 +315,11 @@ def merged(*lists: Iterable[Entry], newest_first: bool = True) -> list[Entry]:
     for lst in lists:
         for e in lst:
             had = best.get(e.key)
-            if had is None or e.when > had.when:
+            if had is not None and (had.stores or e.stores):
+                newest, other = (e, had) if e.when > had.when else (had, e)
+                stores = tuple(dict.fromkeys(newest.stores + other.stores))
+                best[e.key] = replace(newest, stores=stores)
+            elif had is None or e.when > had.when:
                 best[e.key] = e
     return sorted(best.values(), key=lambda e: e.when, reverse=newest_first)
 

@@ -232,7 +232,7 @@ def test_a_watched_sync_running_at_a_switch_does_not_hold_the_next_profile_back(
 
     class Store:
         def get(self, pid):
-            return SimpleNamespace(id=pid, name=pid.upper()) if pid in ("a", "b") else None
+            return SimpleNamespace(id=pid, name=pid.upper(), needs_setup=False) if pid in ("a", "b") else None
 
         def set_active(self, pid):
             pass

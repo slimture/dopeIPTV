@@ -381,6 +381,7 @@ class TracksMixin:
         except Exception as e:
             log.warning("sub-add %s failed: %s", for_log(path), e)
             return False
+        self._sub_rule = None
         # Loaded: from here on it is only about showing it, which must not
         # turn a loaded subtitle into a failure.
         _set_forced_only(m, False)
@@ -495,6 +496,7 @@ class TracksMixin:
         ask the provider again (_sub_defaults), so it happens only when the
         track asked for is another one."""
         if prop == "sid":
+            self._sub_rule = None
             self._ttx_forget()
         if prop != "sid":
             self._set_mpv(prop, tid)

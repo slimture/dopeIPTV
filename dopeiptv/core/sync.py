@@ -2024,6 +2024,13 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
         settle_held(ctx.playlists, ctx.held)
     if ctx.household:
         _household_keep(keep, result.stamped, cats)
+    else:
+        # A round merges the whole household copy for the site. Its local
+        # baseline only needs the selected categories. Keep unknown ones
+        # and the copy's counter for compatibility.
+        for cat in CATEGORIES:
+            if cat not in cats:
+                keep["c"].pop(cat, None)
     return out, keep
 
 
@@ -2089,6 +2096,23 @@ class State:
         #: has them, None for one it has not (hold_back). They wait for the
         #: person; nothing uses them meanwhile.
         self.held: dict[str, dict[str, Any]] = {}
+
+    def limit_to(self, cats: Collection[str]) -> bool:
+        """Forget disabled categories in a desktop's working copy only.
+        Leave the user's stores alone. On rejoining a category, take its
+        current baseline from the site before considering local changes."""
+        off = set(CATEGORIES) - set(cats)
+        discard = off | ({SEEN_SHORTCUTS} if "settings" in off else set())
+        changed = bool(self.seen & discard)
+        self.seen.difference_update(discard)
+        if "sources" in off and self.held:
+            self.held.clear()
+            changed = True
+        if off.intersection(self.doc["c"]):
+            # A worker may still be reading the old snapshot.
+            self.doc = {"v": FORMAT, "c": {k: v for k, v in self.doc["c"].items() if k not in off}}
+            changed = True
+        return changed
 
     @classmethod
     def load(cls, path: Path, slot: str) -> State:

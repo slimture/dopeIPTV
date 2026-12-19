@@ -514,7 +514,7 @@ def _target_of(win: QWindow | None, shown: bool) -> _Target:
     return _Target(win, w, h, exposed, bool(exposed and _WAYLAND[0] and not win.isExposed()))
 
 
-def _picture_window(owner: QWidget, changed: Callable[[], None], going: Callable[[Any], None],
+def _picture_window(owner: QWidget, changed: Callable[[], None], going: Callable[[Any], bool | None],
                     failed: Callable[[str], None]) -> tuple[Any, QWidget, "_Placement | None"]:
     """(what the picture is drawn into, the box holding its place in
     *owner*, the placement keeping it there or None). Linux and Windows: a
@@ -577,7 +577,7 @@ class _Placement(QObject):
     is told before the window's native view goes, *failed* of an error."""
 
     def __init__(self, box: QWidget, view: Any, changed: Callable[[], None],
-                 going: Callable[[Any], None], failed: Callable[[str], None]) -> None:
+                 going: Callable[[Any], bool | None], failed: Callable[[str], None]) -> None:
         super().__init__(box)
         self._box = box
         self.view = view
@@ -658,7 +658,8 @@ class _Placement(QObject):
         and the render thread let go of the picture's view, which leaves it
         - placed again once the window is back."""
         try:
-            self._going(self.view)
+            if self._going(self.view) is False:
+                return
         except Exception as e:
             log.debug("video: letting go of the picture's view: %s", e)
         self.view.unhost()
@@ -943,11 +944,13 @@ class _Renderer(QThread):
             if self._target.window is window:
                 self._target = _Target(None, 0, 0, False)
 
-    def finish(self, *_args) -> None:
+    def finish(self, *_args) -> bool:
         """Stop and wait: before what it draws into or with goes."""
         self.stop()
         if self.isRunning() and not self.wait(5000):
             log.error("video thread: %s did not stop", self.objectName())
+            return False
+        return True
 
     # -- this thread --------------------------------------------------------------
     def _get_proc_address(self, _ctx, name: bytes) -> int:
@@ -1564,6 +1567,9 @@ class _Overlays(QObject):
 # -- the surface --------------------------------------------------------------------
 
 
+_WAITING: set[_Ending] = set()
+
+
 class _Ending:
     """What a surface leaves running - its render thread, its GL context,
     its mpv core - ended if the surface is destroyed without shutdown() (its
@@ -1576,17 +1582,50 @@ class _Ending:
         self.gl: Any = None
         self.view: Any = None            # macOS: the picture's own view
         self.core: Any = None
+        self.offscreen: Any = None
+        self.after: Callable[[], None] | None = None
+        self.mirrors: list[Any] = []
+
+    def remove_mirrors(self) -> None:
+        for view in self.mirrors:
+            try:
+                view.remove()
+            except Exception as e:
+                log.debug("video: the pop-out's view: %s", e)
+        self.mirrors.clear()
+
+    def defer(self) -> None:
+        # Keep the thread and everything it can touch together even after
+        # the widget is gone. Never block the GUI for a second timeout.
+        if self not in _WAITING:
+            _WAITING.add(self)
+            QTimer.singleShot(250, self._check)
+
+    def _check(self) -> None:
+        if self.renderer is not None and self.renderer.isRunning():
+            QTimer.singleShot(250, self._check)
+            return
+        _WAITING.discard(self)
+        self.renderer = None
+        self.end()
+        after, self.after = self.after, None
+        if after is not None:
+            after()
 
     def end(self, *_args) -> None:
-        r, self.renderer = self.renderer, None
-        if r is not None:
-            r.finish()
+        if self in _WAITING:
+            return
+        if self.renderer is not None and self.renderer.finish() is False:
+            self.defer()
+            return
+        self.renderer = None
         g, self.gl = self.gl, None
         if g is not None:
             try:
                 g.close()
             except Exception as e:
                 log.warning("video thread: the GL context did not close: %s", e)
+        self.remove_mirrors()
         v, self.view = self.view, None
         if v is not None:
             try:
@@ -1599,6 +1638,9 @@ class _Ending:
                 m.terminate()
             except Exception:
                 pass
+        off, self.offscreen = self.offscreen, None
+        if off is not None:
+            off.destroy()
 
 
 _LIVE: "weakref.WeakSet[ThreadedVideoSurface]" = weakref.WeakSet()
@@ -1686,6 +1728,7 @@ class ThreadedVideoSurface(QWidget):
         self._mirror: ThreadedMirror | None = None
         self._overlays = _Overlays(self)
         self._starting = False
+        self._shutting_down = False
         self._watchdog = QTimer(self)
         self._watchdog.setInterval(1000)
         self._watchdog.timeout.connect(self._check_stuck)
@@ -1750,7 +1793,7 @@ class ThreadedVideoSurface(QWidget):
 
     def _start(self) -> None:
         self._starting = False
-        if self.mpv is not None or self._failed:
+        if self.mpv is not None or self._failed or self._shutting_down:
             return
         why = can_start()
         if why:
@@ -1783,11 +1826,11 @@ class ThreadedVideoSurface(QWidget):
         r.start()
         if not r.ready.wait(START_TIMEOUT_S) or r.error:
             reason = r.error or "the render thread did not start"
-            self._stop_renderer()
-            self._kill_core()
+            if self._stop_renderer():
+                self._kill_core()
             self._give_up(reason)
             return
-        _register_error_callback(self.mpv, self.playback_error, self.eof_event)
+        _register_error_callback(self.mpv, self)
         told = self._told
 
         def on_vo(_name, value) -> None:            # mpv's event thread
@@ -1830,7 +1873,7 @@ class ThreadedVideoSurface(QWidget):
         off.create()
         if not off.isValid():
             return None, "no offscreen GL surface"
-        self._offscreen = off
+        self._offscreen = self._ending.offscreen = off
         return _QtGL(off, fmt), ""
 
     @property
@@ -1859,11 +1902,17 @@ class ThreadedVideoSurface(QWidget):
             except Exception:
                 pass
 
-    def _stop_renderer(self) -> None:
-        self._ending.renderer = None
+    def _stop_renderer(self) -> bool:
         r, self._renderer = self._renderer, None
-        if r is not None:
-            r.finish()
+        if r is not None and r.finish() is False:
+            self._ending.renderer = r
+            self._ending.gl, self._gl = self._gl, None
+            self._ending.core, self.mpv = self.mpv, None
+            self._ending.offscreen, self._offscreen = self._offscreen, None
+            self._place = None
+            self._ending.defer()
+            return False
+        self._ending.renderer = None
         # Once its thread has ended: macOS's context off its view, here.
         self._ending.gl = None
         gl, self._gl = self._gl, None
@@ -1872,6 +1921,9 @@ class ThreadedVideoSurface(QWidget):
                 gl.close()
             except Exception as e:
                 log.warning("video thread: the GL context did not close: %s", e)
+
+        self._ending.remove_mirrors()
+        return True
 
     # -- the picture: where it goes, whether it shows ---------------------------------
     def _live_mirror(self) -> "ThreadedMirror | None":
@@ -1964,13 +2016,17 @@ class ThreadedVideoSurface(QWidget):
         if self._fail_why:
             self._render_failed(self._fail_why)
 
-    def _let_go(self, win: QWindow) -> None:
+    def _let_go(self, win: QWindow) -> bool:
         """*win*'s native window is going: the render thread lets go of it,
         then (macOS) the context is taken off its view, on this thread."""
         self._sent = None                # handed over again when it is back
+        if self._ending in _WAITING:
+            return False
         r = self._renderer
-        if r is not None:
-            r.release(win)
+        if r is not None and r.release(win) is False:
+            r.stop()
+            self._fail_soon("the render thread did not release its window")
+            return False
         gl = self._gl
         if gl is not None:
             try:
@@ -1978,14 +2034,18 @@ class ThreadedVideoSurface(QWidget):
             except Exception as e:
                 log.warning("video thread: the GL context did not let go of its window: %s", e)
 
-    def _window_going(self, win: QWindow) -> None:
+        return True
+
+    def _window_going(self, win: QWindow) -> bool:
         if not _alive(self):
             # This surface is being destroyed (its window goes with it):
             # its thread and core end here, before the window does.
             self._ending.end()
-            return
-        self._let_go(win)
+            return self._ending not in _WAITING
+        if not self._let_go(win):
+            return False
         QTimer.singleShot(0, self._window_changed)
+        return True
 
     def overlays_changed(self) -> None:
         """What floats over the picture changed in a way its paint may not
@@ -2022,14 +2082,19 @@ class ThreadedVideoSurface(QWidget):
             self._render_failed("no frame could be shown")
 
     def _render_failed(self, reason: str) -> None:
-        if self._failed:
+        if self._failed or self._shutting_down:
             return
         log.error("video thread: %s", reason)
         self._watchdog.stop()
         if self._attach_timer is not None:
             self._attach_timer.stop()
         self._overlays.stop()
-        self._stop_renderer()
+        if not self._stop_renderer():
+            # A replacement must not open another stream while this core
+            # still owns the provider connection.
+            self._failed = reason
+            self._ending.after = lambda: self._give_up(reason) if _alive(self) else None
+            return
         self._kill_core()
         self._give_up(reason)
 
@@ -2104,14 +2169,18 @@ class ThreadedVideoSurface(QWidget):
 
     # -- end ------------------------------------------------------------------------
     def shutdown(self) -> None:
+        self._shutting_down = True
         self._watchdog.stop()
         if self._attach_timer is not None:
             self._attach_timer.stop()
         self._overlays.uninstall()
-        self._stop_renderer()
+        self._ending.after = None
+        if self._ending in _WAITING or not self._stop_renderer():
+            return
         if self._place is not None:
             self._place.close()           # after the context let go of it
         self._kill_core()
+        self._ending.offscreen = None
         off, self._offscreen = self._offscreen, None
         if off is not None:
             off.destroy()
@@ -2122,8 +2191,9 @@ def _mirror_gone(owner_ref: Any, view: Any, *_args) -> None:
     let go of its view (if its owner is still there), then the view goes."""
     o = owner_ref()
     try:
-        if o is not None and _alive(o):
-            o._let_go(view)
+        if o is not None and _alive(o) and not o._let_go(view):
+            o._ending.mirrors.append(view)
+            return
     except Exception as e:
         log.debug("video: the pop-out's view: %s", e)
     view.remove()
@@ -2164,10 +2234,9 @@ class ThreadedMirror(QWidget):
         if o is not None:
             o._window_changed()
 
-    def _going(self, win: Any) -> None:
+    def _going(self, win: Any) -> bool:
         o = self._owner
-        if o is not None:
-            o._window_going(win)
+        return o is None or o._window_going(win)
 
     def _failed(self, reason: str) -> None:
         o = self._owner

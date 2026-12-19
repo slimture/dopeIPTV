@@ -57,7 +57,7 @@ class SoundOutputMixin:
             want = sound_output.chosen(self._settings)
             core = self._dev_core() if self._dev_core is not None else None
             given = self._dev_given if core is m else sound_output.AUTO
-            if want != sound_output.AUTO and want != given \
+            if want != sound_output.AUTO \
                     and not sound_output.present(want, m.audio_device_list):
                 if want not in self._dev_gone_told:
                     self._dev_gone_told.add(want)

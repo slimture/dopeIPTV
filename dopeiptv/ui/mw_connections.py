@@ -245,7 +245,7 @@ class _ConnectionsMixin:
             if callable(through) and through():
                 pass
             elif (dvr is not None and dvr.streaming
-                    and not (dead and getattr(dvr, "state", "") == "failed")):
+                    and not (dead and getattr(dvr, "state", "") in ("failed", "stopped"))):
                 if not free_player or dvr.recording:
                     uses.append(Use("buffer", src, str(getattr(dvr, "url", "") or "")))
             elif (p is not None and getattr(p, "current_url", None)

@@ -1318,3 +1318,36 @@ def test_the_backup_s_door_mark_is_neither_synced_nor_backed_up():
     key = "nerd_server_open_restored"
     assert backup.left_out(key) and not backup.covered("main", key)
     assert key in sync.SETTINGS_DENY and not sync.syncable(key)
+
+
+@pytest.mark.parametrize("failed", backup.STORES)
+def test_restore_refuses_partial_success_and_rolls_back_other_files(tmp_path, failed):
+    src = _stores(tmp_path, "src")
+    _fill(src)
+    b = backup.parse(backup.collect(src, "2.0.2"))
+    dst = _stores(tmp_path, "dst")
+    dst["main"].setValue("theme", "oled")
+    dst["main"].sync()
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("test")
+    dst[failed] = _ini(blocker / "failed.ini")
+    before = _on_disk(dst)
+    pending = backup.stage(b, str(tmp_path / backup.PENDING_NAME))
+    assert backup.apply_pending(dst, pending) is False
+    assert _on_disk(dst) == before
+    assert not (blocker / "failed.ini").exists()
+
+
+def test_restore_never_removes_excluded_descendants_of_a_changed_key(tmp_path):
+    src = _stores(tmp_path, "src")
+    _fill(src)
+    dst = _stores(tmp_path, "dst")
+    key = "profiles/child/_local"
+    assert not backup.covered("main", key)
+    dst["main"].setValue("profiles", "old")
+    dst["main"].setValue(key, "kept")
+    dst["main"].sync()
+    b = backup.parse(backup.collect(src, "2.0.2"))
+    backup.restore(b, dst)
+    assert dst["main"].value("profiles") is None
+    assert dst["main"].value(key) == "kept"

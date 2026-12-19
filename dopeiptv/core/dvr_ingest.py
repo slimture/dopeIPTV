@@ -246,6 +246,10 @@ def _needs_hls_hint(head: bytes, content_type: str) -> bool:
         for line in lines[1:]))
 
 
+class _WriteFailed(Exception):
+    """The local writer failed. Retrying the stream cannot fix it."""
+
+
 class Ingest:
     CHUNK = 64 * 1024
     MAX_FAILURES = 5            # in a row, without a run that streamed between
@@ -384,7 +388,10 @@ class Ingest:
         self._thread.start()
 
     def _append(self, data: bytes) -> None:
-        self.store.append(data)
+        try:
+            self.store.append(data)
+        except (OSError, ValueError) as e:
+            raise _WriteFailed from e
         self._tail = (self._tail + data)[-self.NEEDLE:]
 
     def _overlap_end(self, head: bytearray, start: int) -> int | None:
@@ -454,10 +461,23 @@ class Ingest:
         yield from chunks
 
     def _run(self) -> None:
+        try:
+            self._read()
+        except _WriteFailed as e:
+            self.last_error = e.__cause__ if isinstance(e.__cause__, Exception) else e
+            self.state = "stopped" if self._stop.is_set() else "failed"
+            if self.state == "failed":
+                log.warning("DVR ingest: writing failed (%s)", type(self.last_error).__name__)
+        finally:
+            if isinstance(self.store, SegmentStore) and not self._stop.is_set():
+                self.store.end_input(failed=self.state == "failed")
+
+    def _read(self) -> None:
         failures = 0
         resume = False      # the run before ended; this one may carry it on
         while not self._stop.is_set():
             got = 0
+            interrupted = False
             began = time.monotonic()
             # When the provider answered: how long it streamed is counted
             # from there, not from a slow connect (bytes come in CHUNKs, so
@@ -535,6 +555,8 @@ class Ingest:
                     log.info("DVR ingest: the provider ended the stream "
                              "after %.0f s and %.1f MB",
                              time.monotonic() - began, got / 1e6)
+            except _WriteFailed:
+                raise
             except NotAStream as e:
                 if self._stop.is_set():
                     pass
@@ -553,6 +575,7 @@ class Ingest:
                              "stream - given up, not asked again", e,
                              self._content_type(resp) or "no type")
             except Exception as e:
+                interrupted = True
                 self.last_error = e
                 if not self._stop.is_set():
                     detail = "" if self.private else str(e).strip().replace("\n", " ")[:160]
@@ -587,7 +610,10 @@ class Ingest:
                 resume = False
                 self._append(bytes(head))
             if not self.reconnects:
-                self.state = "stopped" if got else "failed"
+                # Preserve bytes already read, but only a clean EOF can
+                # complete a recorder successfully. An explicit stop was
+                # handled above. A previous agent fallback is irrelevant.
+                self.state = "stopped" if got and not interrupted else "failed"
                 return
             streamed = got >= self.GOOD_BYTES or (
                 got > 0 and answered is not None

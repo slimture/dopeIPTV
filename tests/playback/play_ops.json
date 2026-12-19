@@ -2322,21 +2322,6 @@
    ],
    [
     "set",
-    "sid",
-    "auto"
-   ],
-   [
-    "set",
-    "sub-forced-events-only",
-    false
-   ],
-   [
-    "set",
-    "sub-visibility",
-    true
-   ],
-   [
-    "set",
     "volume",
     70.0
    ],

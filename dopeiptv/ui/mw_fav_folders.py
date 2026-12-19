@@ -115,17 +115,6 @@ class _FavFoldersMixin:
 
     # -- a folder's look ---------------------------------------------------------------
 
-    def _fav_folder_look(self, name: str) -> Look:
-        """Folder *name*'s look: each part the first store's that gives it
-        (the source in use's first)."""
-        try:
-            from .mw_mitt import _Stores
-            every = _Stores(self).every()
-        except Exception:
-            every = []
-        return fav_look.first_look(st.group_color(name) for _src, _sec, st in every
-                                   if name in st.groups)
-
     def _fav_folder_looks(self, store: Any, names: Sequence[str]) -> dict[str, Look]:
         """The looks of a store's folders, each as every source has it (one
         read of the stores for all of them)."""
@@ -639,6 +628,12 @@ class _FavFoldersMixin:
                 self._mitt_folder = new
         if want_locked and not locked:
             self.parental.lock_session()
+            # Refreshing Favorites must not immediately ask to unlock
+            # the very folder just locked from Home.
+            last = getattr(self, "_last_cat", {})
+            picked = last.get("fav")
+            if isinstance(picked, tuple) and len(picked) == 2 and picked[1] in (name, target):
+                last.pop("fav", None)
         log.info("favourites: a folder edited%s", " (renamed)" if renaming else "")
         self._fav_folders_changed()
 

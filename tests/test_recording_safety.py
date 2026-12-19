@@ -157,6 +157,8 @@ def test_a_link_inside_the_recordings_folder_never_sends_a_recording_out(tmp_pat
 @pytest.mark.parametrize("times", [
     {"stop": float("inf")},             # JSON's Infinity, or 1e999
     {"stop": 1e300},
+    {"stop": 10**400},
+    {"start": 10**400},
     {"start": float("-inf")},
     {"start": -1e300},
 ])
@@ -210,3 +212,114 @@ def test_a_job_with_a_time_no_clock_has_never_stops_the_recorders_tick(tmp_path,
     finally:
         rm.shutdown()
         s.clear()
+
+
+def test_simultaneous_recordings_reserve_names_before_the_writers_start(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from dopeiptv.core import recording
+
+    rm, _s = _rm(tmp_path, "same-title")
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(rm, "recorder", lambda: ("ffmpeg", "fake"))
+    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
+    spawn = Mock()
+    spawn.return_value.poll.return_value = None
+    monkeypatch.setattr(recording.subprocess, "Popen", spawn)
+    jobs = [rm.add_job(f"http://p.invalid/{n}.ts", "News", now - 1, now + 400,
+                       channel=f"Channel {n}", extra={"source": str(n)}) for n in (1, 2)]
+    paths = [call.args[0][-1] for call in spawn.call_args_list]
+    assert len(set(paths)) == 2 and paths == [j["path"] for j in jobs]
+    assert all(os.path.getsize(path) == 0 for path in paths)
+    assert [rm.read_info(path)["channel"] for path in paths] == ["Channel 1", "Channel 2"]
+
+
+def test_a_failed_start_releases_its_empty_reservation(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from dopeiptv.core import recording
+
+    rm, _s = _rm(tmp_path, "failed-start")
+    monkeypatch.setattr(rm, "recorder", lambda: ("ffmpeg", "fake"))
+    monkeypatch.setattr(recording.subprocess, "Popen", Mock(side_effect=OSError("cannot start")))
+    j = rm.add_job("http://p.invalid/2.ts", "News", time.time() - 1, time.time() + 400)
+    assert j["status"] == "failed"
+    assert not list((tmp_path / "rec").glob("*.ts"))
+
+
+@pytest.mark.parametrize("value", ["1e300", "Infinity", "NaN"])
+def test_a_damaged_size_limit_does_not_stop_the_tick(tmp_path, value):
+    rm, s = _rm(tmp_path, "damaged-cap")
+    s.setValue("rec_max_value", value)
+    s.setValue("rec_total_value", value)
+    rm.tick()
+    assert rm._max_bytes() == rm.total_cap_bytes() == 0
+
+
+@pytest.mark.parametrize("rc, data", [(1, b""), (1, b"partial"), (0, b"")])
+def test_failure_at_the_stop_time_never_triggers_retention(tmp_path, monkeypatch, rc, data):
+    from types import SimpleNamespace
+    rm, _s = _rm(tmp_path, "failed-end")
+    path = tmp_path / "partial.ts"
+    path.write_bytes(data)
+    j = {"id": "p", "title": "News", "status": "recording", "path": str(path),
+         "proc": SimpleNamespace(poll=lambda: rc), "start": 0, "stop": time.time() - 1}
+    rm.jobs = [j]
+    monkeypatch.setattr(rm, "_after", lambda j: pytest.fail("postprocessing a failed recording"))
+    rm.tick()
+    assert j["status"] == "failed" and j["error"]
+    assert path.exists() == bool(data)
+
+
+@pytest.mark.parametrize("inplayer", [False, True])
+def test_partial_buffer_recording_with_a_write_error_is_failed(tmp_path, monkeypatch, inplayer):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from dopeiptv.core import recording
+    rm, _s = _rm(tmp_path, "partial-buffer")
+    path = tmp_path / "partial.ts"
+    path.write_bytes(b"partial")
+    j = {"id": "p", "title": "News", "status": "recording", "path": str(path),
+         "inplayer": inplayer, "start": 0, "recorder": SimpleNamespace(
+             alive=False, stop=lambda: None, error="disk write failed")}
+    rm.jobs = [j]
+    monkeypatch.setattr(rm, "_after", lambda j: pytest.fail("postprocessing a failed recording"))
+    timer = Mock()
+    timer.singleShot.side_effect = lambda ms, cb: cb()
+    monkeypatch.setattr(recording, "QTimer", timer)
+    rm.tick()
+    assert j["status"] == "failed" and j["error"] == "disk write failed"
+    assert path.read_bytes() == b"partial"
+
+
+def test_a_slow_process_keeps_its_claim_until_the_writer_is_finished(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from dopeiptv.core import recording
+
+    rm, _s = _rm(tmp_path, "slow-writer")
+    path = tmp_path / "slow.ts"
+    path.write_bytes(b"partial")
+    callbacks = []
+    after = []
+    finished = False
+
+    def wait(timeout):
+        assert timeout == 0
+        if not finished:
+            raise recording.subprocess.TimeoutExpired("recorder", timeout)
+        return 0
+
+    proc = SimpleNamespace(poll=lambda: None, terminate=Mock(), wait=wait)
+    j = {"id": "p", "title": "News", "status": "recording", "path": str(path),
+         "proc": proc, "start": 0, "stop": time.time() - 1}
+    rm.jobs = [j]
+    monkeypatch.setattr(rm, "_after", after.append)
+    timer = Mock(wraps=recording.QTimer)
+    timer.singleShot.side_effect = lambda ms, cb: callbacks.append(cb)
+    monkeypatch.setattr(recording, "QTimer", timer)
+    rm.tick()
+    rm.tick()
+    assert proc.terminate.call_count == 1 and j["status"] == "recording" and not after
+    finished = True
+    callbacks.pop()()
+    assert j["status"] == "done" and after == [j]

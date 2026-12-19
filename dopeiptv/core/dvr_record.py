@@ -211,6 +211,10 @@ class BufferRecorder:
                         if nxt is not None:
                             seq = nxt.seq
                             break
+                        if self.store.ended:
+                            if self.store.failed:
+                                self.error = "the buffer ended unexpectedly"
+                            break
                         if self._stop.is_set():
                             break
                         self._stop.wait(self.POLL)

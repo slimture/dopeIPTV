@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import math
 import re
 import os
 import shutil
@@ -24,6 +23,7 @@ from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import agent_fallback, rec_mp4
 from .log import log
+from .num import number
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
                           find_player_executable, find_program, handed_privately, mac_program,
@@ -354,7 +354,6 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     person's Keep (``keep``: true alone) and the airing it is of or a part
     of (``airing``: its programme's start)."""
     from . import safe_json
-    from .num import number
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                      | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
@@ -511,6 +510,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
+              "_stopping", "_validating",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
               "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown")
 #: What a later edit of a scheduled job changes (``edited`` says when).
@@ -526,15 +526,12 @@ def _a_time(value: object) -> bool:
     """Whether *value* is a time a job may start or stop at: a number a
     clock has (JSON's Infinity, 1e999 or 1e300 - from a backup put back, a
     hand edit - raised in the tick and where the time is shown)."""
-    return (isinstance(value, (int, float)) and math.isfinite(value)
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and 0 <= value < _TIME_MOST)
 
 
 def _stamp_of(j: dict) -> float:
-    try:
-        return float(j.get("edited") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
+    return number(j.get("edited"), 0.0, lo=0, hi=_TIME_MOST)
 
 
 def _clock(ts: float) -> str:
@@ -903,7 +900,6 @@ class RecordingManager(QObject):
     def _airing_of(j: dict) -> float:
         """The airing job *j* records: its programme's start, else its own -
         the same in every part of it."""
-        from .num import number
         for key in ("prog_start", "start"):
             at = number(j.get(key), None, lo=1, hi=_INFO_START_MAX)
             if at is not None:
@@ -1436,7 +1432,7 @@ class RecordingManager(QObject):
             if j.get("_elsewhere") or "_claim_state" not in j:
                 continue
             status = str(j.get("status") or "")
-            if status == "recording":
+            if status == "recording" or (j.get("_validating") and not self._shut):
                 j.setdefault("_since", time.time())
                 want = rec_claims.RECORDING
             elif status == "scheduled":
@@ -1609,20 +1605,8 @@ class RecordingManager(QObject):
                     self.stop_inplayer_cb()
                 except Exception:
                     pass
-            j["status"] = "done"
-            self.recording_stopped.emit(j["title"], reason or "stopped")
+            self._finish_player_file(j, reason or "stopped")
             self.jobs_changed.emit()
-
-            def validate(j=j, reason=reason):
-                if (j.get("path") and os.path.exists(j["path"])
-                        and os.path.getsize(j["path"]) > 0):
-                    self._after(j)
-                    return
-                j["status"] = "failed"
-                j["error"] = reason or "no data captured"
-                self.jobs_changed.emit()
-
-            QTimer.singleShot(1500, validate)
             return
 
     def keep_in_background(self, job_id: str) -> bool:
@@ -1644,17 +1628,35 @@ class RecordingManager(QObject):
 
     def _finish_buffer(self, j: dict, reason: str) -> None:
         j["recorder"].stop()
-        j["status"] = "done"
-        self.recording_stopped.emit(j["title"], reason)
+        self._finish_player_file(j, reason)
 
-        def validate(j=j, reason=reason):
-            if (j.get("path") and os.path.exists(j["path"])
-                    and os.path.getsize(j["path"]) > 0):
-                self._after(j)
+    def _finish_player_file(self, j: dict, reason: str) -> None:
+        """A writer can fail even after it has left a nonempty file. Keep
+        the partial recording, but never let it trigger retention."""
+        recorder = j.get("recorder")
+        error = getattr(recorder, "error", "")
+        j["status"] = "failed" if error else "done"
+        if error:
+            j["error"] = error
+        if recorder is not None and not error and not self._shut:
+            j["_validating"] = True
+        self.recording_stopped.emit(j["title"], error or reason)
+
+        def validate() -> None:
+            if getattr(recorder, "alive", False) is True:
+                if not self._shut:
+                    QTimer.singleShot(500, validate)
                 return
-            j["status"] = "failed"
-            j["error"] = j["recorder"].error or reason or "no data captured"
-            self.jobs_changed.emit()
+            j.pop("_validating", None)
+            error = getattr(recorder, "error", "")
+            if not error and self._has_data(j.get("path") or ""):
+                self._after(j)
+            else:
+                self._drop_empty(j.get("path"))
+                j["status"] = "failed"
+                j["error"] = error or "no data captured"
+                self.jobs_changed.emit()
+            self._claims_settle()
 
         QTimer.singleShot(1500, validate)
 
@@ -1836,16 +1838,30 @@ class RecordingManager(QObject):
         path = stem + ".ts"
         n = 1
         # lexists: a link left where the file goes is a name taken too.
-        while os.path.lexists(path):
+        while (os.path.lexists(path) or os.path.lexists(self.info_path(path))
+               or os.path.lexists(path + ".dl.json")):
             path = f"{stem} ({n}).ts"
             n += 1
         return path
+
+    def reserve_path(self, title: str, folder: str = "", channel: str = "") -> str:
+        """Claim a filename before handing it to a writer. Concurrent
+        recordings (including the other recorder) can share a title."""
+        while True:
+            path = self.build_path(title, folder, channel)
+            try:
+                with open(path, "xb"):
+                    return path
+            except FileExistsError:
+                continue
 
     def _after(self, j: dict) -> None:
         """A recording is done and has data - once: saved as MP4 when
         Settings > Recording says so, then the Nerd page's command for it
         (if there is one) with the file it is in the end."""
-        if j.get("_after_ran"):
+        recorder = j.get("recorder")
+        if (j.get("_after_ran") or getattr(recorder, "error", "")
+                or getattr(recorder, "alive", False) is True):
             return
         j["_after_ran"] = True
         path = j.get("path") or ""
@@ -2235,7 +2251,6 @@ class RecordingManager(QObject):
                                         "keeps not deleted: %s", rule_id, e.strerror or e)
                             continue
                         removed.append(path)
-                        self._drop_remux_source(root, path, held)
         except Exception:
             log.warning("record: series rule %s - what it no longer keeps not looked at",
                         rule_id, exc_info=True)
@@ -2244,27 +2259,6 @@ class RecordingManager(QObject):
                 self._retained.emit(rule_id, removed)
             except RuntimeError:        # the app closed meanwhile
                 pass
-
-    def _drop_remux_source(self, root: str, mp4: str, held: AbstractSet[str]) -> None:
-        """(the retention's thread) The .ts recording *mp4*, just deleted,
-        was saved from, where it could not be removed then (open elsewhere,
-        on Windows: rec_mp4.remux keeps both): gone with its MP4, whose
-        sidecar it was under - never by itself. Only the file of that very
-        name with no sidecar of its own, inside the folder, not busy nor
-        written to lately."""
-        stem, ext = os.path.splitext(mp4)
-        ts = stem + ".ts"
-        if ext.lower() != ".mp4" or rec_mp4.target(ts) != mp4:
-            return
-        try:
-            if (os.path.lexists(self.info_path(ts)) or _same_file(ts) in held
-                    or not _inside(root, ts)
-                    or abs(time.time() - os.path.getmtime(ts)) < RETAIN_FRESH_S):
-                return
-            os.remove(ts)
-            log.info("record: the .ts a deleted MP4 was saved from deleted with it")
-        except OSError as e:
-            log.debug("record: an MP4's .ts not deleted with it: %s", e.strerror or e)
 
     def _retained_in(self, rule_id: str, removed: list) -> None:
         """(window's thread) What the retention deleted, forgotten here: its
@@ -2312,6 +2306,8 @@ class RecordingManager(QObject):
         threading.Thread(target=self._remux_work, args=(path, ff, recorder, keep),
                          name="rec-mp4", daemon=True).start()
 
+    _WRITER_NOT_DONE = "recording did not finish writing"
+
     def _remux_work(self, path: str, ff: str, recorder: Any = None,
                     keep_subtitles: bool = False) -> None:
         """(a thread of its own) The remux, its outcome handed back. A
@@ -2319,7 +2315,10 @@ class RecordingManager(QObject):
         try:
             if recorder is not None:
                 recorder.join(30.0)
-            res = rec_mp4.remux(path, ff, keep_subtitles=keep_subtitles)
+            if getattr(recorder, "alive", False) or getattr(recorder, "error", ""):
+                res = rec_mp4.Result(False, path, self._WRITER_NOT_DONE)
+            else:
+                res = rec_mp4.remux(path, ff, keep_subtitles=keep_subtitles)
         except Exception as e:          # never lose the .ts over a bug here
             res = rec_mp4.Result(False, path, f"{type(e).__name__}: {e}")
         try:
@@ -2331,14 +2330,16 @@ class RecordingManager(QObject):
         """Whether this recorder saves *path* as MP4: the other recorder may
         do it already (a remux the last run left, which each one does at its
         start)."""
-        if self.claims is None or self._no_claims:
+        if self.claims is None:
             return True
+        if self._no_claims:
+            return False
         from . import rec_claims
         try:
             got, _c = self.claims.take("mp4:" + path, {"path": path}, rec_claims.HELD)
         except Exception as e:
             log.debug("record: the MP4's claim not taken: %s", e)
-            return True
+            return False
         if got != rec_claims.TAKEN:
             log.info("recording: the other recorder saves it as MP4")
             return False
@@ -2374,6 +2375,9 @@ class RecordingManager(QObject):
                 else:
                     j["path"] = final
         self.jobs_changed.emit()
+        if why == self._WRITER_NOT_DONE:
+            self._analyse_later.discard(src)
+            return
         self._post(final, str(entry.get("title") or ""),
                    str(entry.get("channel") or ""))
         if src in self._analyse_later:
@@ -2382,33 +2386,29 @@ class RecordingManager(QObject):
 
     def _resume_remuxes(self) -> None:
         """The remuxes the last run left: each whose .ts is still there done
-        now (a half MP4 of it removed first), the rest forgotten."""
+        now (remux removes the part after taking the claim), the rest forgotten."""
         journal = rec_mp4.Journal(self.settings)
         for e in journal.items():
             ts = e["ts"]
             if not os.path.isfile(ts):
                 journal.done(ts)
                 continue
-            try:
-                os.remove(rec_mp4.part_path(ts))
-            except OSError:
-                pass
             self._remux(ts, str(e.get("title") or ""), str(e.get("channel") or ""))
 
     def _way_in(self, j: dict) -> str:
         """How recording *j*, due now, starts (may_open): OPEN, RIDE or
-        HOLD - OPEN with no window to ask, or when asking failed (as
-        before: counting never stands in a recording's way)."""
+        HOLD. Without a window to ask, OPEN. If counting failed, wait
+        until the next tick to try again."""
         if self.may_open is None:
             return self.OPEN
         try:
             way = self.may_open(j)
         except Exception as e:
             log.debug("record: the account's connections not asked: %s", e)
-            return self.OPEN
+            return self.HOLD
         if way == self.RIDE and j.get("status") != "recording":
             return self.HOLD                # said so, but not made one: never a second
-        return way if way in (self.RIDE, self.HOLD) else self.OPEN
+        return way if way in (self.RIDE, self.OPEN) else self.HOLD
 
     @classmethod
     def address_later(cls, j: dict) -> bool:
@@ -2519,7 +2519,7 @@ class RecordingManager(QObject):
                 self._info_at_start(path, j, time.time())
                 return
         kind, exe = self.recorder()
-        if not exe:
+        if not kind or not exe:
             j["status"] = "failed"
             j["error"] = "neither ffmpeg nor mpv found"
             return
@@ -2617,8 +2617,8 @@ class RecordingManager(QObject):
             except Exception as e:
                 log.debug("record: before the connection: %s", e)
         try:
-            path = self.build_path(str(j.get("title") or ""), str(j.get("folder") or ""),
-                                   str(j.get("channel") or ""))
+            path = self.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
+                                     str(j.get("channel") or ""))
         except (OSError, ValueError) as e:
             # ValueError: a name no file system takes (a NUL in the folder a
             # damaged job names) - failed here, not raised out of the tick.
@@ -2695,7 +2695,8 @@ class RecordingManager(QObject):
             j["_own"] = connections_network(url)
             self._info_at_start(path, j, time.time())
         except Exception as e:
-            self._let_go(j)
+            self._stop_proc(j)
+            self._drop_empty(path)
             j["status"] = "failed"
             j["error"] = str(e)
 
@@ -2871,27 +2872,60 @@ class RecordingManager(QObject):
                 p.kill()
         RecordingManager._let_go(j)
 
+    def _stop_at_limit(self, j: dict, reason: str) -> None:
+        """End the job without waiting for a slow writer on the Qt thread.
+        Keep it claimed until the process has actually exited."""
+        proc = j["proc"]
+        feed = j.get("_feed")
+        if feed is not None:
+            feed.stop()
+        proc.terminate()
+        deadline = time.monotonic() + 5.0
+        j["_stopping"] = True
+
+        def check() -> None:
+            if self._shut or j.get("status") != "recording" or j.get("proc") is not proc:
+                return
+            try:
+                proc.wait(0)
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline and not j.get("error"):
+                    proc.kill()
+                    j["error"] = "the recorder did not stop in time"
+                QTimer.singleShot(100, check)
+                return
+            j.pop("_stopping", None)
+            j.pop("_feed", None)
+            self._let_go(j)
+            if getattr(getattr(feed, "ingest", None), "state", "") == "failed":
+                j["error"] = "the stream ended unexpectedly"
+            if not self._has_data(j.get("path") or ""):
+                j["error"] = j.get("error") or "no data captured"
+                self._drop_empty(j.get("path"))
+            j["status"] = "failed" if j.get("error") else "done"
+            if not j.get("error"):
+                self._after(j)
+            self.recording_stopped.emit(j["title"], j.get("error") or reason)
+            self._claims_settle()
+            self.jobs_changed.emit()
+
+        check()
+
     def _max_bytes(self) -> int:
         """Size cap for recordings (0 = no cap). Session override wins."""
         if self.session_cap is not None:
             return self.session_cap
-        try:
-            val = float(self.settings.value("rec_max_value", 0) or 0)
-        except (TypeError, ValueError):
-            return 0
+        val = number(self.settings.value("rec_max_value", 0), 0.0, lo=0, hi=1e9)
         mult = {"MB": 10**6, "GB": 10**9, "TB": 10**12}.get(
-            self.settings.value("rec_max_unit", "GB"), 10**9)
+            str(self.settings.value("rec_max_unit", "GB")), 10**9)
         return int(val * mult) if val > 0 else 0
 
     def total_cap_bytes(self) -> int:
         """User's total size limit for the whole recordings folder
         (0 = unlimited)."""
-        try:
-            val = float(self.settings.value("rec_total_value", 0) or 0)
-        except (TypeError, ValueError):
-            return 0
+        val = number(self.settings.value("rec_total_value", 0), 0.0, lo=0, hi=1e9)
         mult = {"MB": 10**6, "GB": 10**9, "TB": 10**12}.get(
-            self.settings.value("rec_total_unit", "GB"), 10**9)
+            str(self.settings.value("rec_total_unit", "GB")), 10**9)
         return int(val * mult) if val > 0 else 0
 
     def folder_used_bytes(self) -> int:
@@ -3033,7 +3067,9 @@ class RecordingManager(QObject):
                 changed = True
             elif j["status"] == "recording" and j.get("inplayer"):
                 why = self._limit_of(j, cap)
-                if j.get("stop") is not None and j["stop"] <= now:
+                if getattr(j.get("recorder"), "error", ""):
+                    self.finish_inplayer(j["id"], "the buffer ended")
+                elif j.get("stop") is not None and j["stop"] <= now:
                     self.finish_inplayer(j["id"], "finished")
                 elif why:
                     self.finish_inplayer(j["id"], why)
@@ -3047,7 +3083,7 @@ class RecordingManager(QObject):
                 elif why:
                     self._finish_buffer(j, why)
                     changed = True
-                elif not rec.alive and getattr(rec, "classic", "") and not j.get("_classic"):
+                elif not rec.alive and bool(getattr(rec, "classic", "")) and not j.get("_classic"):
                     # What the server's buffer could not read (an HLS
                     # playlist after all): the recorder reads it itself,
                     # through the app's bridge under an alias.
@@ -3063,14 +3099,13 @@ class RecordingManager(QObject):
                     self._finish_buffer(j, "the buffer ended")
                     changed = True
             elif j["status"] == "recording":
+                if j.get("_stopping"):
+                    continue
                 rc = j["proc"].poll() if j.get("proc") else 0
                 why = self._limit_of(j, cap)
-                if (j.get("stop") is not None and j["stop"] <= now) or why:
-                    self._stop_proc(j)
-                    j["status"] = "done"
-                    self.recording_stopped.emit(j["title"], why or "finished")
-                    self._after(j)
-                    changed = True
+                ended = j.get("stop") is not None and j["stop"] <= now
+                if rc is None and (ended or why):
+                    self._stop_at_limit(j, why or "finished")
                 elif rc is not None:
                     feed = j.get("_feed")
                     if feed is not None and feed.alive:
@@ -3078,7 +3113,8 @@ class RecordingManager(QObject):
                         continue        # its last word is still on its way
                     j.pop("_feed", None)
                     self._let_go(j)
-                    if feed is not None and feed.classic and not j.get("_classic"):
+                    if (not ended and not why and feed is not None and feed.classic
+                            and not j.get("_classic")):
                         # An HLS playlist after all, or a certificate the
                         # app cannot check: the recorder reads it itself,
                         # through the bridge under an alias.
@@ -3089,14 +3125,15 @@ class RecordingManager(QObject):
                         self._spawn(j)
                         changed = True
                         continue
-                    ok = (rc == 0 and j.get("path")
-                          and os.path.exists(j["path"])
-                          and os.path.getsize(j["path"]) > 0)
+                    failed = getattr(getattr(feed, "ingest", None), "state", "") == "failed"
+                    ok = rc == 0 and not failed and self._has_data(j.get("path") or "")
                     j["status"] = "done" if ok else "failed"
                     if ok:
                         self._after(j)
                     else:
-                        j["error"] = f"recorder exited early (code {rc})"
+                        self._drop_empty(j.get("path"))
+                        j["error"] = ("the stream ended unexpectedly" if failed
+                                      else f"recorder exited early (code {rc})")
                     self.recording_stopped.emit(
                         j["title"], "finished" if ok
                         else "recorder stopped unexpectedly")
@@ -3118,7 +3155,7 @@ class RecordingManager(QObject):
 
     def _victim_for(self, j: dict) -> dict | None:
         from . import rec_priority
-        return rec_priority.victim(self.jobs, j)
+        return rec_priority.victim([v for v in self.jobs if not v.get("_stopping")], j)
 
     def _held_why(self, j: dict) -> str:
         """Why held job *j* waits, beside room: a higher-priority recording
@@ -3173,7 +3210,7 @@ class RecordingManager(QObject):
             j.pop("_opening", None)     # asked, not opened: the next tick counts it
         if way == self.RIDE:
             return self.RIDE if j.get("status") == "recording" else self.HOLD
-        return self.HOLD if way == self.HOLD else self.OPEN
+        return self.OPEN if way == self.OPEN else self.HOLD
 
     #: Why a recording stopped to give its connection to one of a higher
     #: priority (recording_stopped's reason).
@@ -3362,7 +3399,6 @@ class RecordingManager(QObject):
         carry = j.get(cls.CARRY)
         if not isinstance(carry, dict):
             return None
-        from .num import number
         at = number(carry.get("at"))
         start, stop = number(j.get("start")), number(j.get("stop"))
         if at is None or start is None or at < start or (stop is not None and at > stop):
@@ -3376,7 +3412,6 @@ class RecordingManager(QObject):
         at = self.carried_from(j)
         if at is not None:
             return at
-        from .num import number
         start = number(j.get("start"))
         return float(start) if start else None
 

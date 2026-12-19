@@ -166,6 +166,16 @@ def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[
     return out
 
 
+def playback_stamp(state: dict[str, Any]) -> dict[str, Any]:
+    """The state which advances the host version, ignoring normal playback progress."""
+    playback = state.get("playing")
+    if playback and "position" in playback:
+        plain = dict(playback)
+        plain.pop("position")
+        return {**state, "playing": plain}
+    return state
+
+
 class HostWatch:
     """What the server's window plays, as last looked at, and a version that
     grows with each change - told on the event stream as ``host.changed``.
@@ -188,13 +198,7 @@ class HostWatch:
             state = read_window(self.api.home)
             # Position is useful to a new viewer. It must not invalidate a
             # control request or publish a change on every tick.
-            playback = state.get("playing")
-            if playback and "position" in playback:
-                plain = dict(playback)
-                plain.pop("position")
-                stamp = {**state, "playing": plain}
-            else:
-                stamp = state
+            stamp = playback_stamp(state)
             if self._state is not None and stamp != self._state:
                 self.version += 1
                 changed = True
@@ -347,6 +351,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         raise _api_error(409, "conflict", "another device is changing the channel")
     try:
         expected = ""
+        guard = None
         if rest == "seek":
             _seek(api, dev, watch, body)
         elif "if_version" in q or "if_idle" in q:
@@ -354,12 +359,14 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
             if (not state["window"] or ("if_version" in q and q["if_version"] != str(version))
                     or ("if_idle" in q and state["playing"] is not None)):
                 raise _api_error(409, "conflict", "the server player has changed")
+            if rest == "play":
+                guard = (watch, version, playback_stamp(state))
             if rest == "stop" and "if_version" in q:
                 expected = stop_target(state["playing"] or {})
                 if not expected:
                     raise _api_error(409, "conflict", "no shared playback to stop")
         if rest != "seek":
-            _command(api, dev, rest, body, expected)
+            _command(api, dev, rest, body, expected, guard)
         state, version = watch.now()
     finally:
         watch.command.release()
@@ -408,7 +415,16 @@ def _seek(api: Any, dev: sd.Device, watch: HostWatch, body: Any) -> None:
     log.info("server: a device moved the window's film")
 
 
-def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "") -> None:
+def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "",
+             guard: tuple[HostWatch, int, dict] | None = None) -> None:
+    def recheck() -> dict | None:
+        if guard is None:
+            return None
+        watch, version, stamp = guard
+        if watch.now()[1] != version:
+            raise _api_error(409, "conflict", "the server player has changed")
+        return stamp
+
     if rest == "stop":
         if expected:
             if not api.home.host_stop(expected):
@@ -430,7 +446,7 @@ def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "")
             current = api.store.get(dev.id)
             if not current or current.kids or not current.may(sd.CONTROL):
                 raise _api_error(403, "scope", "control is needed")
-            _played(api.home.host_title(title, body.get("answers")))
+            _played(api.home.host_title(title, body.get("answers"), recheck()))
             return
         if not (isinstance(source, str) and _ID.fullmatch(source)
                 and isinstance(stream, str) and _ID.fullmatch(stream)):
@@ -439,7 +455,7 @@ def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "")
         from .server_api import device_channel
         if device_channel(api.home, api.store, dev, source, stream) is None:
             raise _api_error(404, "not_found", "no such channel")
-        _played(api.home.host_play(source, stream, body.get("answers")))
+        _played(api.home.host_play(source, stream, body.get("answers"), recheck()))
         log.info("server: a device changed the window's channel")
 
 
@@ -452,6 +468,8 @@ def _played(got: Any) -> None:
         raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
     if not isinstance(got, dict):
         raise _api_error(409, "refused", "the window did not play it")
+    if got.get("changed"):
+        raise _api_error(409, "conflict", "the server player has changed")
     if got.get("other_source"):
         raise _api_error(409, "other_source", "the window's lists show another source: a "
                          "channel of that one alone")

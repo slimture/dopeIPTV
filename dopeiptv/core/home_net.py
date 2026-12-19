@@ -538,10 +538,6 @@ def _qt_addresses(qt: Any) -> list[OwnAddress]:
     return out
 
 
-def _qt_networks(qt: Any) -> list[Network]:
-    return [a.address.network for a in _qt_addresses(qt)]
-
-
 def _linux_addresses() -> list[OwnAddress]:
     """The same from Linux itself, without Qt: each interface's IPv4 address
     and netmask (ioctl), and /proc/net/if_inet6's IPv6 ones; a tunnel's
@@ -582,10 +578,6 @@ def _linux_addresses() -> list[OwnAddress]:
     return out
 
 
-def _linux_networks() -> list[Network]:
-    return [a.address.network for a in _linux_addresses()]
-
-
 def _routed_addresses() -> list[OwnAddress]:
     """The last resort: the address each route leaves from (nothing is
     sent), as its /24 or /64. It cannot tell a tunnel's address from the
@@ -605,14 +597,6 @@ def _routed_addresses() -> list[OwnAddress]:
             continue
         if got is not None and all(a.address != got for a in out):
             out.append(OwnAddress("", got))
-    return out
-
-
-def _routed_networks() -> list[Network]:
-    out: list[Network] = []
-    for a in _routed_addresses():
-        if a.address.network not in out:
-            out.append(a.address.network)
     return out
 
 

@@ -135,6 +135,7 @@ class _QueueMixin:
         hub_of(self).post(tr("queue_added", n=len(rows)), ms=4000)
 
     def queue_clear(self) -> None:
+        getattr(self, "_local_cancel_queue", _none)()
         self._track_queue = []
         self._track_index = -1
         self._queue_explicit = False

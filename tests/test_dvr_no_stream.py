@@ -328,3 +328,17 @@ def test_the_pool_plays_such_a_channel_without_the_buffer_for_a_while(tmp_path):
         assert again is not None and made.count("http://p.invalid/page") == 2
     finally:
         pool.close_all()
+
+
+def test_live_never_serves_history_when_the_next_run_failed(tmp_path):
+    s = _store(tmp_path)
+    s.append(b"old")
+    s.new_run()
+    s.end_input(failed=True)
+    srv = LocalServer(s, lambda: True)
+    try:
+        assert _get(srv.live_url()) == 404
+        assert s.first_from(0) is not None
+    finally:
+        srv.close()
+        s.close()

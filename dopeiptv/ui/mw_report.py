@@ -545,14 +545,40 @@ class _ReportMixin:
         if not payload.strip():
             return
         if copy_only:
-            from PyQt6.QtGui import QGuiApplication
             QGuiApplication.clipboard().setText(payload)
             self._show_toast(tr("build_report_copied"), 6000)
             log.info("report: %s copied, not sent (not an official build)", kind)
             return
 
+        profile = getattr(self, "_profile_gen", 0)
+
+        def send(values) -> None:
+            run_async(self.pool, partial(report.send, kind, payload, personal=values, extra=fields),
+                      done, lambda _e=None: done(False))
+
+        def options() -> None:
+            from . import message_box
+            # A different profile may now be watching. The failed
+            # report's text belongs to the person who wrote it.
+            if profile != getattr(self, "_profile_gen", 0):
+                return
+            title = tr("feedback_title") if kind == "feedback" else tr("report_title")
+            answer = message_box.choose(self, title, tr("report_not_sent"),
+                                        [(tr("sp_retry"), message_box.PRIMARY),
+                                         (tr("problem_copy"), message_box.NORMAL),
+                                         (tr("common_cancel"), message_box.NORMAL)],
+                                        default=2, escape=2)
+            if profile != getattr(self, "_profile_gen", 0):
+                return
+            if answer == 0:
+                send(self._personal_values())
+            elif answer == 1:
+                QGuiApplication.clipboard().setText(payload)
+                self._show_toast(tr("build_report_copied"), 6000)
+
         def done(ok) -> None:
             if ok:
+                log.info("report: %s sent by the person", kind)
                 if kind == "feedback" and settings is not None:
                     import time
                     now = time.time()
@@ -565,9 +591,11 @@ class _ReportMixin:
                         self._schedule_answers()        # two minutes from now
                 self._show_toast(tr("report_sent"), 5000)
                 return
-            from PyQt6.QtGui import QGuiApplication
-            QGuiApplication.clipboard().setText(payload)
-            self._show_toast(tr("report_not_sent"), 9000)
-        run_async(self.pool, lambda: report.send(kind, payload, personal=personal, extra=fields), done,
-                  lambda _e=None: done(False))
-        log.info("report: %s sent by the person", kind)
+            log.info("report: %s not sent", kind)
+            if profile != getattr(self, "_profile_gen", 0):
+                return
+            if self._report_would_interrupt():
+                self._show_action_toast(tr("report_not_sent"), 9000, options)
+            else:
+                options()
+        send(personal)

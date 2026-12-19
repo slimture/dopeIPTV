@@ -82,6 +82,43 @@ def test_reorder_ignores_unknown_and_repeated_ids():
     assert "Nope" not in fav.groups
 
 
+def test_text_and_integer_ids_match_during_edits_and_sync():
+    from dopeiptv.core import sync
+
+    fav = _store()
+    fav.add("News", {"stream_id": 42})
+    fav.add("News", {"stream_id": "42"})
+    assert fav.is_favorite("42") and fav.folders_of("42") == ["News"]
+    assert _ids(fav, "News") == [42]
+    assert fav.add_all({"News": [{"stream_id": "042"}, {"stream_id": "42"}]}) == 1
+    fav.reorder("News", ["042", "42"])
+    assert _ids(fav, "News") == ["042", 42]
+    fav.move([{"stream_id": "42"}], "Sports", "News")
+    assert _ids(fav, "News") == ["042"]
+    fav.add("News", {"stream_id": 42})
+    fav.rename_group("Sports", "News")
+    assert _ids(fav, "News") == ["042", 42]
+    data = {}
+    sync._collect_store(data, fav.settings, "fp", "chan", fav.key, fav.id_key)
+    assert data[sync._eid("fp", "chan", "o", "News")] == ["042", "42"]
+    fav.remove("42")
+    assert _ids(fav, "News") == ["042"]
+
+
+def test_bulk_channel_edits_save_once():
+    from dopeiptv.ui.mw_favorites import _FavoritesMixin
+
+    w = _FavoritesMixin()
+    w.favs = w.movie_favs = w.series_favs = w.radio_favs = w.web_favs = _store()
+    w.mode = "live"
+    w.list_model = MagicMock()
+    rows = [{"stream_id": n} for n in range(500)]
+    w._fav_add_many("chan", rows, "All")
+    assert w.favs.version == 1 and w.favs.items("All") == rows
+    w._fav_remove_many("chan", rows[:450])
+    assert w.favs.version == 2 and w.favs.items("All") == rows[450:]
+
+
 _CHILD = r"""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

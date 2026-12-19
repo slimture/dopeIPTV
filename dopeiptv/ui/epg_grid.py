@@ -251,6 +251,9 @@ class EpgGrid(QWidget):
         self.window = window
         self.category_name = category_name
         self.scope_key = None     # what the window keeps it for (mw_guide)
+        # A detached guide keeps its original source as the user browses.
+        src = getattr(window, "_active_source", lambda: None)()
+        self._guide_source = str((src or {}).get("id") or "")
         self._all_channels = list(channels)
         self.channels = self._all_channels
         self._selected = None
@@ -1781,7 +1784,11 @@ class EpgGrid(QWidget):
             key = w._item_key(ch)
         except Exception:
             return False
-        return key is not None and key == getattr(w, "_playing_key", None)
+        playing = getattr(w, "_playing_key", None)
+        if key is None or playing is None or str(key) != str(playing):
+            return False
+        source = getattr(w, "_playing_src", None)
+        return not source or not source[0] or not self._guide_source or source[0] == self._guide_source
 
     @staticmethod
     def _mix(a: QColor, b: QColor, t: float) -> QColor:

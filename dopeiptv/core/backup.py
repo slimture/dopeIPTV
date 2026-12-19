@@ -1934,13 +1934,45 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
         if door_back and str(incoming.get(_DOOR, "") or "").strip().lower() == "home":
             incoming[_DOOR_RESTORED] = "true"
         plan.append((s, gone, incoming))
-    for s, gone, incoming in plan:
-        for key in gone:
-            s.remove(key)
-        for key, value in incoming.items():
-            s.setValue(key, value)
-    for s, _gone, _incoming in plan:
-        s.sync()
+    # Qt reports a failed write through status(), often without raising.
+    # Preserve each store's own values (never system fallbacks) until all
+    # stores are on disk. A failure must also stop the subsequent sync rejoin.
+    undo: list[tuple[Settings, list[str], dict[str, Any]]] = []
+    try:
+        for s, gone, incoming in plan:
+            changed = list(dict.fromkeys([*gone, *incoming]))
+            touched = set(changed)
+            with _no_fallbacks(s):
+                # QSettings.remove also deletes *all* children of the key.
+                # This includes local-only keys, even during rollback.
+                previous = {}
+                for k in s.allKeys():
+                    if k in touched or any(k[:m.start()] in touched for m in re.finditer("/", k)):
+                        previous[k] = s.value(k)
+            undo.append((s, changed, previous))
+            for key in gone:
+                s.remove(key)
+            for key, value in previous.items():
+                if key not in touched:
+                    s.setValue(key, value)
+            for key, value in incoming.items():
+                s.setValue(key, value)
+            s.sync()
+            status = getattr(s, "status", lambda: 0)()
+            if getattr(status, "value", status) != 0:
+                raise OSError("the settings could not be saved")
+    except Exception:
+        for s, changed, previous in reversed(undo):
+            try:
+                for key in changed:
+                    if key not in previous:
+                        s.remove(key)
+                for key, value in previous.items():
+                    s.setValue(key, value)
+                s.sync()
+            except Exception:
+                log.error("restore: could not undo a settings change")
+        raise
     return left
 
 

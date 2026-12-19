@@ -156,7 +156,9 @@ def cat_row(data):
     raise AssertionError("no category %r" % (data,))
 
 def local_idle():
-    return getattr(w, "_local_listing", None) is None and w.list_model.rowCount() > 0
+    return (getattr(w, "_local_listing", None) is None
+            and not getattr(w, "_local_scan_active", False)
+            and w.list_model.rowCount() > 0)
 
 def stand_local(root):
     w._show_place("local")
@@ -165,7 +167,7 @@ def stand_local(root):
     w.cat_list.setCurrentRow(cat_row(root))
     while getattr(w, "_local_ctx", None) or getattr(w, "_local_series", None):
         w._local_up()
-    assert settle(local_idle), "the folder " + root
+    assert settle(lambda: w._current_cat == root and local_idle()), "the folder " + root
 
 def row_where(test, what):
     assert settle(lambda: any(r and not r.get("_header") and test(r) for r in w.list_model.items())), what
@@ -393,6 +395,22 @@ if not paired_on:
     stand_local(videos)
     row_where(lambda r: r.get("_key") == film, "the film in the library")
     w.play(); started("a film of the library")
+    # The first visit to Tunes: hold its first answer back until the
+    # click. No row left over from Videos may satisfy the jump.
+    from dopeiptv.ui import mw_local_library as ll
+    original = ll.run_async
+    held = []
+    ll.run_async = lambda pool, job, done, failed: held.append((pool, job, done, failed))
+    try:
+        w.cat_list.setCurrentRow(cat_row(tunes))
+        assert w._current_cat == tunes and w._local_scan_active and held
+        w._jump_to_now_playing()
+        assert w._current_cat == videos
+    finally:
+        ll.run_async = original
+    for pool, job, done, failed in held:
+        original(pool, job, done, failed)
+    assert settle(lambda: local_idle() and picked() == ("local", film, True))
     stand_local(tunes)
     w._jump_to_now_playing()
     # The library is read on the pool: a slow runner (four parts at once)

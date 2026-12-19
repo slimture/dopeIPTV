@@ -275,8 +275,28 @@ class FavoriteStore:
         # non-list groups or non-dict rows, and every lookup does
         # row.get(id_key) - one junk row would crash favorites at startup.
         self.groups: dict[str, list[dict]] = {
-            str(g): [x for x in items if isinstance(x, dict)]
+            str(g): self._unique(items)
             for g, items in raw.items() if isinstance(items, list)}
+
+    def _row_id(self, item: dict) -> str | None:
+        # A provider may return 42 or "42". Match sync's text identity
+        # without changing the saved row or conflating "042" with "42".
+        value = item.get(self.id_key)
+        return str(value) if value is not None else None
+
+    def _unique(self, rows: list) -> list[dict]:
+        seen: set[str] = set()
+        out = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            ident = self._row_id(row)
+            if ident is not None:
+                if ident in seen:
+                    continue
+                seen.add(ident)
+            out.append(row)
+        return out
 
     #: Told after every change (the window passes the list on to Home
     #: Assistant); never allowed to break the save.
@@ -329,8 +349,8 @@ class FavoriteStore:
 
     def add(self, group: str, item: dict) -> None:
         items = self.groups.setdefault(group, [])
-        ident = item.get(self.id_key)
-        if not any(x.get(self.id_key) == ident for x in items):
+        ident = self._row_id(item)
+        if not any(self._row_id(x) == ident for x in items):
             items.append(item)
         self._save()
 
@@ -340,9 +360,9 @@ class FavoriteStore:
         added = 0
         for group, rows in found.items():
             items = self.groups.setdefault(str(group), [])
-            have = {x.get(self.id_key) for x in items}
+            have = {self._row_id(x) for x in items}
             for item in rows:
-                ident = item.get(self.id_key) if isinstance(item, dict) else None
+                ident = self._row_id(item) if isinstance(item, dict) else None
                 if ident is None or ident in have:
                     continue
                 have.add(ident)
@@ -352,11 +372,16 @@ class FavoriteStore:
         return added
 
     def remove(self, ident: Any, group: str | None = None) -> None:
+        self.remove_all((ident,), group)
+
+    def remove_all(self, idents: Iterable[Any], group: str | None = None) -> None:
+        """One pass and one write for a selection of favourites."""
+        removed = {str(i) if i is not None else None for i in idents}
         for g in ([group] if group else list(self.groups)):
             if g not in self.groups:
                 continue        # never conjure an empty folder into being
             self.groups[g] = [x for x in self.groups[g]
-                              if x.get(self.id_key) != ident]
+                              if self._row_id(x) not in removed]
         self._save()
 
     def move(self, items: list[dict], target: str,
@@ -368,15 +393,19 @@ class FavoriteStore:
         if source == target:
             return
         dest = self.groups.setdefault(target, [])
+        have = {self._row_id(x) for x in dest}
+        moved: set[str] = set()
         for item in items:
-            ident = item.get(self.id_key)
+            ident = self._row_id(item)
             if ident is None:
                 continue
-            if source in self.groups:
-                self.groups[source] = [x for x in self.groups[source]
-                                       if x.get(self.id_key) != ident]
-            if not any(x.get(self.id_key) == ident for x in dest):
+            moved.add(ident)
+            if ident not in have:
+                have.add(ident)
                 dest.append(item)
+        if source in self.groups:
+            self.groups[source] = [x for x in self.groups[source]
+                                   if self._row_id(x) not in moved]
         self._save()
 
     def reorder(self, group: str, idents: list) -> None:
@@ -388,24 +417,19 @@ class FavoriteStore:
             return
         # One row per item. A folder renamed onto another used to hold some
         # items twice, and the second copy had no slot left in the queue.
-        seen: set = set()
-        unique: list[dict] = []
-        for x in rows:
-            if x.get(self.id_key) not in seen:
-                seen.add(x.get(self.id_key))
-                unique.append(x)
-        rows = unique
-        by_id = {x.get(self.id_key): x for x in rows}
-        wanted = [by_id[i] for i in dict.fromkeys(idents) if i in by_id]
-        moving = {x.get(self.id_key) for x in wanted}
+        rows = self._unique(rows)
+        by_id = {self._row_id(x): x for x in rows}
+        wanted = [by_id[i] for i in dict.fromkeys(map(str, idents)) if i in by_id]
+        moving = {self._row_id(x) for x in wanted}
         queue = iter(wanted)
-        self.groups[group] = [next(queue, x) if x.get(self.id_key) in moving
+        self.groups[group] = [next(queue, x) if self._row_id(x) in moving
                               else x for x in rows]
         self._save()
 
     def is_favorite(self, ident) -> bool:
+        key = str(ident) if ident is not None else None
         for items in self.groups.values():
-            if any(x.get(self.id_key) == ident for x in items):
+            if any(self._row_id(x) == key for x in items):
                 return True
         return False
 
@@ -449,10 +473,10 @@ class FavoriteStore:
         if old not in self.groups or not new or new == old:
             return
         dest = self.groups.setdefault(new, [])
-        have = {x.get(self.id_key) for x in dest}
+        have = {self._row_id(x) for x in dest}
         for item in self.groups.pop(old):
-            if item.get(self.id_key) not in have:
-                have.add(item.get(self.id_key))
+            if self._row_id(item) not in have:
+                have.add(self._row_id(item))
                 dest.append(item)
         if self.is_locked(old):
             self.set_group_locked(old, False)
@@ -575,7 +599,7 @@ class FavoriteStore:
             if g in exclude_groups:
                 continue
             for it in self.groups[g]:
-                ident = it.get(self.id_key)
+                ident = self._row_id(it)
                 if ident not in seen:
                     seen.add(ident)
                     result.append(it)

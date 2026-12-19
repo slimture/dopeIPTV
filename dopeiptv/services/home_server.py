@@ -856,7 +856,7 @@ class HomeServer:
                                    app_session=host.app_session,
                                    app_coming=getattr(host, "app_coming", None),
                                    ingest_for=self._ingest_for,
-                                   check=self._check)
+                                   check=self._check, account_sources=self.account_sources)
         #: The films and episodes a media server's .strm files ask for
         #: (services/vod_serve.py): what the served sources' lists show.
         from .vod_serve import Catalogue
@@ -1219,46 +1219,67 @@ class HomeServer:
         pl = self.source(pid)
         return self.share._client(pl) if pl is not None else None
 
-    def known_limit(self, pid: str) -> int | None:
+    def known_limit(self, pid: str, *, fallback: int | None = None) -> int | None:
         """What the person set on the source's own page (a number, or
         connections.NO_LIMIT), else what the account (or the box) says it
-        allows, when it says."""
+        allows, when it says. A smaller explicit limit on an alias still
+        caps the account even if that alias is not shared here."""
         pl = self.source(pid)
         own = connections.own_limit((pl or {}).get("options")) if pl is not None else None
-        if own:
-            return own
-        client = self._client_of(pid) if pid in self._authed else None
+        sources = self.host.sources() or []
+        accounts = connections.accounts(sources)
+        cap = connections.account_own_limit(sources, accounts, accounts.get(pid, pid))
+        client = self._client_of(pid) if not own and pid in self._authed else None
         n = getattr(client, "max_connections", None)
         if not n:
             n = (getattr(client, "box_info", None) or {}).get("tuners") if client is not None else None
         try:
-            return int(n) if n else None
+            known = int(n) if n else None
         except (TypeError, ValueError):
-            return None
+            known = None
+        # A limit on another alias must never raise an unknown allowance.
+        # When advertising tuners, apply the same conservative fallback
+        # for No limit before capping it with a different source's number.
+        limit = own or known or fallback
+        if fallback is not None and limit is not None and limit >= connections.NO_LIMIT:
+            limit = fallback
+        return min(limit, cap) if limit and cap else limit
 
-    def _tuner_limit(self, pid: str) -> int | None:
+    def _tuner_limit(self, pid: str, fallback: int = 1) -> int:
         """known_limit() as the tuners offered take it: the person's No limit
         is no number of tuners - devices on the network (Plex, Jellyfin,
         Channels DVR) schedule recordings by themselves, so it offers what
         an account that says nothing does, and more only from the server
         card's Tuners."""
-        n = self.known_limit(pid)
-        return None if n is not None and n >= connections.NO_LIMIT else n
+        return self.known_limit(pid, fallback=fallback) or fallback
+
+    def account_sources(self, pid: str) -> set[str]:
+        """Include unserved aliases too: a recording may use one."""
+        accounts = connections.accounts(self.host.sources() or [])
+        key = accounts.get(pid, pid)
+        return {p for p, account in accounts.items() if account == key} or {pid}
 
     def limit(self, pid: str) -> int:
-        if self.config.tuners:
-            return self.config.tuners
-        return self._tuner_limit(pid) or 1
+        # A manual tuner count limits the whole server. It can supply
+        # a missing account limit, but cannot lift one the source knows.
+        manual = self.config.tuners
+        group = self.account_sources(pid)
+        cap = min((self._tuner_limit(str(p["id"]), manual or 1) for p in self.served()
+                   if str(p["id"]) in group), default=manual or 1)
+        return min(cap, manual) if manual else cap
 
     def total(self) -> int:
         if self.config.tuners:
             return self.config.tuners
-        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self.limit(str(p["id"])))
-                                          for p in self.served())))
+        accounts = set(connections.accounts(self.served()).values())
+        return min(MAX_TUNERS, max(1, sum(self.limit(pid) for pid in accounts)))
 
     def auto_tuners(self) -> int:
-        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self._tuner_limit(str(p["id"])) or 1)
-                                          for p in self.served())))
+        limits: dict[str, int] = {}
+        for pid, account in connections.accounts(self.served()).items():
+            # Conflicting limits for the same login: respect the lower one.
+            limits[account] = min(limits.get(account, MAX_TUNERS), self._tuner_limit(pid))
+        return min(MAX_TUNERS, max(1, sum(limits.values())))
 
     def _learn_limits(self) -> None:
         """(a thread of its own) What each served account allows: Xtream says
@@ -1366,17 +1387,17 @@ class HomeServer:
         fn = getattr(self.host, "host_now", None)
         return fn() if callable(fn) else None
 
-    def host_title(self, title: Any, answers: Any) -> Any:
+    def host_title(self, title: Any, answers: Any, expected: dict | None = None) -> Any:
         fn = getattr(self.host, "host_title", None)
-        return fn(title, answers) if callable(fn) else None
+        return fn(title, answers, expected) if callable(fn) else None
 
-    def host_play(self, source: str, stream: str, answers: Any) -> Any:
+    def host_play(self, source: str, stream: str, answers: Any, expected: dict | None = None) -> Any:
         """Channel *stream* of *source* played in the window through its own
         path, with the app's *answers* to its questions: what the window
         said ({"ok", "ask"?, "note"?}, {"other_source": True}); None for a
         host without a window."""
         fn = getattr(self.host, "host_play", None)
-        return fn(source, stream, answers) if callable(fn) else None
+        return fn(source, stream, answers, expected) if callable(fn) else None
 
     def host_seek(self, ident: str, seconds: float) -> Any:
         """The film or episode the window plays from buffer *ident* moved to

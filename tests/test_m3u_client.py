@@ -257,3 +257,34 @@ def test_what_a_drop_on_the_window_adds_as_a_playlist():
     assert dropped_playlist(["https://example.com/page.html"]) is None
     assert dropped_playlist(["/home/u/notes.txt", ""]) is None
     assert dropped_playlist(["ftp://h/list.m3u"]) is None
+
+
+def test_catchup_append_retains_the_original_query_and_uses_one_separator():
+    from datetime import datetime, timezone
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for prefix in ("?", "&"):
+        for suffix in ("", "?lang=sv"):
+            c = M3UClient("https://panel.invalid/list.m3u")
+            c._fetch = lambda prefix=prefix, suffix=suffix: (
+                f'#EXTM3U\n#EXTINF:-1 catchup="append" catchup-source="{prefix}from={{utc}}",One\n'
+                f'https://panel.invalid/77.ts{suffix}\n')
+            c.authenticate()
+            url = c.timeshift_urls(1, when, 60)[0]
+            query = "lang=sv&" if suffix else ""
+            assert url == f"https://panel.invalid/77.ts?{query}from={int(when.timestamp())}"
+
+
+def test_a_successful_refresh_alone_can_clear_an_old_guide():
+    import pytest
+    from dopeiptv.i18n import LocalizedError
+
+    c = M3UClient("https://panel.invalid/list.m3u")
+    c._fetch = lambda: SAMPLE.replace("#EXTM3U", '#EXTM3U url-tvg="https://guide.invalid/old"')
+    c.authenticate()
+    c._fetch = lambda: "#EXTM3U\n"
+    with pytest.raises(LocalizedError):
+        c.authenticate()
+    assert c.epg_url == "https://guide.invalid/old"
+    c._fetch = lambda: SAMPLE
+    c.authenticate()
+    assert c.epg_url == ""

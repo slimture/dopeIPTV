@@ -7976,3 +7976,40 @@ def test_an_external_hold_whose_launch_is_never_reached_is_ended(seen_i):
     got = seen_i["raise_ext"]
     assert got["raised"] is True and got["launched"] == []
     assert "hold" in got["calls"] and "end" in got["calls"] and got["ext"] is False
+
+
+def test_viewer_switches_between_a_server_title_and_catchup_without_a_second_slot(tmp_path_factory):
+    assert _child(_PRE + r"""
+from dataclasses import replace
+paired = replace(paired, scopes=("watch",))
+w.playlist_store.add(dict(id="copy", server="http://provider.invalid", username="one"))
+w._conn_source=lambda:"copy"
+sl.match_live_account=lambda p,tag:({"p1"},{"p1"})
+w._hsw_counts=sw.Counts(time.monotonic(),(sw.SourceCount("p1",1,0,0),))
+relay.url = lambda sid,fmt: "http://127.0.0.1:9/"+sid+"."+fmt
+sw.open_title = lambda *a: (calls.append(["film", player.current_url]), opened(1).session)[1]
+sw.hold_direct = lambda *a, **kw: (calls.append(["archive",kw["if_room"]]), opened(2).session)[1]
+sl.activity = lambda p: sl.Status(channels=())
+def film():
+    w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+    run_jobs()
+reset()
+film()
+assert w._hsw_direct.file and relay.owns(player.current_url), state()
+reset()
+start(1, catchup=True)
+run_jobs()
+assert calls.index(["end",opened(1).session]) < calls.index(["archive",True]), state()
+assert not w._hsw_direct.file and player.current_url == URL[1], state()
+reset()
+w._resume_offset = lambda *a: None
+film()
+assert player.current_url == URL[1] and not stopped and not calls, state()
+w._resume_offset = lambda *a: 42.0
+film()
+assert calls.index(["end",opened(2).session]) < calls.index(["film",None]), state()
+assert stopped and w._hsw_direct.file and relay.owns(player.current_url), state()
+assert w._agent_began["start_at"] == 42.0
+print("RESULT"+json.dumps(True),flush=True)
+os._exit(0)
+""", tmp_path_factory)

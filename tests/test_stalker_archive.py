@@ -680,3 +680,17 @@ def test_the_window_plays_a_portal_archive_programme(tmp_path):
     if "MPV_SKIPPED" in out.stdout:
         pytest.skip("libmpv not available: the archive was asked for, not played")
     assert "MPV_PLAYED" in out.stdout
+
+
+def test_overlap_is_compared_across_utc_midnight():
+    midnight = NOW // 86400 * 86400 - 86400
+    c = StalkerClient("https://portal.invalid", MAC)
+    pages = {
+        day_of(midnight - 1): [{"id": "early", "start_timestamp": midnight - 3600,
+                                "stop_timestamp": midnight}],
+        day_of(midnight): [{"id": "wanted", "start_timestamp": midnight,
+                            "stop_timestamp": midnight + 3600}],
+    }
+    c._day_rows = lambda stream_id, day: pages.get(day, [])
+    found = c.archive_programme("12", midnight - 60, midnight + 3540)
+    assert found["row"]["id"] == "wanted"

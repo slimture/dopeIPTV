@@ -568,9 +568,8 @@ class _OnboardingMixin:
             return
         if kind in ("ok", "older"):
             self._wsync_joined = True
-            state = self._sync_state
             have = sync.chosen(self.settings)
-            there = shared_there(state.doc) if state is not None else set()
+            there, self._sync_available = self._sync_available, set()
             more = [c for c in _FOLLOWED if c in there and c not in have]
             if more:
                 # The other computer syncs its sources or history: this one

@@ -45,6 +45,7 @@ from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
 from .origin_pill import OriginPillMixin
+from .players import begin_load
 from .skip_intro import SkipIntroMixin
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
@@ -1724,6 +1725,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             web_file = self._web_file
 
             def again_here() -> None:
+                if self.current_url != url or self._play_args is not again or self._stopping:
+                    return
                 # A web page's sound and headers go with it again (one-shot).
                 self._web_armed = web_file
                 self.play(url, title, start, **kw)
@@ -2122,6 +2125,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._ao_arm(m, page)
             except Exception as e:
                 log.debug("play: the page's watches not armed: %s", e)
+            begin_load(self.video)
             self._own_file_options = load_with_options(m, page, WEB_FILE_OPTIONS)
         except Exception as e:
             log.debug("play: not tried through yt-dlp: %s", e)
@@ -2236,7 +2240,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._play_nerd(m, url, source, chan, buffer_key, live, web, outside)
             self._play_tracks(m, live)
             self._play_sound(m)
-            self._play_load(m, url, title, start, source, web, loading_art)
+            self._play_load(m, url, title, start, source, web, loading_art, live=live)
             return True
         except CertificateUnchecked as e:
             # The stream's certificate is to be checked and this core will
@@ -2358,6 +2362,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         shown."""
         # Fresh play cycle - drop the stop-in-progress flag so any real
         # error from this new stream (auth failed, 404, ...) is surfaced.
+        begin_load(self.video)
         self._stopping = False
         self._stall_since = 0.0
         self._eof_seen = False
@@ -2539,7 +2544,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             for path in sub_files:
                 m.command("change-list", "sub-files", "append",
                           _subtitle_to_load(path))
-            if sub_files:
+            if sub_files and pref_sid is None:
                 # Chosen for this title on purpose: shown, whatever the
                 # default subtitle mode says (mpv prefers an external
                 # track when it picks one).
@@ -2575,7 +2580,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def _play_load(self, m, url: str, title: str, start: float, source: str | None,
-                   web: bool, loading_art) -> None:
+                   web: bool, loading_art, *, live: bool = False) -> None:
         """Where it starts, what watches it (stream information, sound
         alone, the loading indicator), the load itself - a web page's and
         an RTSP stream's with their own options - and unpaused again."""
@@ -2640,6 +2645,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 m.command("stop")
                 raise RuntimeError("this libmpv takes no options for a file: a web page's "
                                    "picture is not played without its sound")
+        elif (live and not source and url.lower().startswith(("http://", "https://"))
+              and self._settings is not None
+              and self._settings.value("auto_reconnect_live", "true") != "true"):
+            # Override the core's HTTP reconnect flags for this file only.
+            options = {"demuxer-lavf-o": ""}
+            if self._dvr_hls_hint:
+                options["demuxer-lavf-format"] = "hls"
+            self._own_file_options = load_with_options(m, opened, options)
         elif self._dvr_hls_hint and not source:
             self._own_file_options = load_with_options(m, opened, {"demuxer-lavf-format": "hls"})
         elif rtsp_opts:
@@ -3732,6 +3745,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._blackout.raise_()
 
     def shutdown(self) -> None:
+        self._stopping = True
         self._ld_clear()
         self.stop_stream_record()
         self.dvr_shutdown()

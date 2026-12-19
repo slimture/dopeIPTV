@@ -182,6 +182,7 @@ class _Plan:
     window_idle: bool = False
     only_here: bool = False
     title_gate: bool = False
+    ask_start: Callable[[], bool] | None = field(default=None, compare=False, repr=False)
     file_id: str = ""
     series_id: str = ""
     quiet: bool = False     # the list's auto-preview: asks nothing, as a reconnect
@@ -404,6 +405,7 @@ class _HomeWatchMixin:
         gate's: asked of the server off the window's thread and started
         again through the path (*again*) once it may - or not at all.
         *quiet*: the list's auto-preview - no question, as a reconnect."""
+        start_once: tuple | None = None
         if kind == "episode":
             # The series page restores these as soon as the click returns.
             # Preserve the selected series and queue across both async asks.
@@ -423,6 +425,8 @@ class _HomeWatchMixin:
                 try:
                     for name, value in zip(fields, snapshot, strict=True):
                         setattr(self, name, value)
+                    if start_once is not None:
+                        self._sp_start_once = start_once
                     resume()
                 finally:
                     for name, value in zip(fields, previous, strict=True):
@@ -521,6 +525,16 @@ class _HomeWatchMixin:
             # told as each external player is - as the path opens it, past
             # its guards (``_hsw_external``, from main_window._play_may_start).
             return False
+
+        def ask_start() -> bool:
+            nonlocal start_once
+            pos = self._play_start_at(key, kind, item, catchup, 0.0)
+            if pos is None:
+                return False
+            start_once = (key, pos)
+            return True
+
+        plan.ask_start = ask_start
         plan.quiet, plan.again = bool(quiet), again
         plan.icon = _picture_url_of(item)
         plan.window_idle = self._hs_window_idle
@@ -535,7 +549,14 @@ class _HomeWatchMixin:
             self._hsw_guarded = asked[0] if asked else before
             try:
                 if not plan.live:
-                    again()
+                    if start_once is None or kind == "episode":
+                        again()
+                    else:
+                        self._sp_start_once = start_once
+                        try:
+                            again()
+                        finally:
+                            self._sp_start_once = None
                     return
                 # A channel made ready on the server: while the path runs
                 # again, the player's hook takes its session - or nothing at
@@ -619,6 +640,31 @@ class _HomeWatchMixin:
         """Reserve the connection before opening any bytes. Never use cached counts
         as permission, or retry a refused file at its provider address."""
         p, sw, sl = self._hs_paired(), _sw(), _sl()
+        old = self._hsw_direct
+        if (old and old.source == plan.source and old.file != bool(plan.file_id)
+                and not p.may("control")):
+            # The player's archive hold and a file session have different
+            # lifetimes. Release only this player's, after the resume
+            # question and after the archive connection really stopped.
+            if plan.quiet or reconnect:
+                return
+            if old.telling or self._hsw_cur or any(
+                    j.get("status") == "recording" and j.get("inplayer")
+                    for j in getattr(getattr(self, "rec", None), "jobs", ())):
+                self._hsw_say(tr("hsw_not_played"), reconnect)
+                return
+            if plan.file_id and plan.ask_start is not None:
+                stamp = self._hsw_stamp()
+                if not plan.ask_start() or not self._hsw_same(stamp) or self._hsw_direct is not old:
+                    return
+            self._hsw_direct = None
+            if not old.file and self.player.current_url:
+                self._hsw_stop_first(plan)
+                if self.player.current_url:
+                    self._hsw_direct = old
+                    self._hsw_say(tr("hsw_not_played"), reconnect)
+                    return
+            self._hsw_end_direct(old)
         self._hsw_gen += 1
         stamp = self._hsw_stamp()
         local = self._conn_source()

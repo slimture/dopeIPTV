@@ -185,6 +185,63 @@ def _library(tmp_path):
     return str(root)
 
 
+def test_folder_queue_reads_all_tracks_off_the_window_and_honours_cancel(tmp_path, monkeypatch, jobs):
+    for i in range(501):
+        (tmp_path / f"song{i:03d}.mp3").touch()
+    guard = _Guard(monkeypatch, str(tmp_path))
+    w = _Window()
+    queued, covers = [], []
+    w.queue_add = queued.extend
+    w._album_cover = lambda folder: covers.append(folder) or ""
+    w._local_queue_folder(str(tmp_path))
+    assert not queued and len(jobs) == 1
+    _drain(jobs, guard)
+    assert not guard.hits and covers == [str(tmp_path)]
+    assert len(queued) == 501 and queued[-1]["_path"].endswith("song500.mp3")
+    queued.clear()
+    w._local_queue_folder(str(tmp_path))
+    w._local_cancel_queue()
+    _drain(jobs, guard)
+    assert not queued and not guard.hits
+
+
+def test_folder_queue_order_partial_notice_and_late_reply(tmp_path, monkeypatch, jobs):
+    from types import SimpleNamespace
+
+    from dopeiptv.ui import notices
+
+    first, second = tmp_path / "Rock", tmp_path / "Jazz"
+    first.mkdir()
+    second.mkdir()
+    for folder, name in ((first, "01.mp3"), (first, "02.mp3"), (second, "03.mp3")):
+        (folder / name).touch()
+    monkeypatch.setattr(ml.library, "FILES_MAX", 1)
+    warnings = []
+    hub = SimpleNamespace(start=lambda *a, **k: 1, finish=lambda token: None,
+                          cancel=lambda token: None,
+                          post=lambda text, level: warnings.append((text, level)))
+    monkeypatch.setattr(notices, "hub_of", lambda _w: hub)
+    w, queued = _Window(), []
+    w.queue_add = queued.extend
+    w._local_queue_folder(str(first))
+    w._local_queue_folder(str(second))
+    assert len(jobs) == 1
+    _drain(jobs)
+    assert [os.path.basename(row["_path"]) for row in queued] == ["01.mp3", "03.mp3"]
+    assert warnings == [(ml.tr("queue_folder_partial"), "warning")]
+
+    queued.clear()
+    w._local_queue_folder(str(first))
+    _pool, work, done, _fail = jobs.pop()
+    old = work()
+    w._local_cancel_queue()        # a profile change before the reply
+    w._local_queue_folder(str(second))
+    done(old)
+    _drain(jobs)
+    assert [os.path.basename(row["_path"]) for row in queued] == ["03.mp3"]
+    assert len(warnings) == 1
+
+
 def test_a_search_reads_nothing_on_the_windows_thread(tmp_path, monkeypatch,
                                                       jobs):
     root = _library(tmp_path)

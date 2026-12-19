@@ -1255,3 +1255,65 @@ def test_three_tries_that_could_not_be_counted_are_never_a_full_account(tmp_path
         r.leave(a)
     finally:
         _close(r, pool)
+
+
+def test_stopping_while_a_viewer_waits_for_the_window_opens_nothing(tmp_path):
+    r, pool, _ = _restream(tmp_path, None)
+
+    def counting(source):
+        r.close()
+        return 0
+    r._others = counting
+    try:
+        with pytest.raises(rs.Busy) as error:
+            r.watch("p1", "1", URL.format(1), "TV")
+        assert error.value.reason == rs.STOPPING
+        assert not FakeIngest.instances and r.in_use() == 0
+    finally:
+        _close(r, pool)
+
+
+def test_two_box_queries_cannot_both_claim_the_last_free_tuner(tmp_path):
+    r, pool, _ = _restream(tmp_path, None)
+    asked = []
+
+    def check(source, stream, url, urls):
+        asked.append((stream, urls))
+        if len(asked) == 1:
+            r.watch("p1", "2", URL.format(2), "TV")
+        return rs.Busy(rs.BOX) if urls else None
+    r._check = check
+    try:
+        with pytest.raises(rs.Busy) as error:
+            r.watch("p1", "1", URL.format(1), "Phone")
+        assert error.value.reason == rs.BOX
+        assert asked[-1] == ("1", [URL.format(2)])
+        assert _open() == 1 and r.urls("p1") == [URL.format(2)]
+    finally:
+        _close(r, pool)
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_box_switch_can_release_its_tuner_unless_a_viewer_joins(tmp_path, joined):
+    r, pool, _ = _restream(tmp_path, None)
+    old = r.watch("p1", "1", URL.format(1), "TV")
+
+    def check(source, stream, url, urls):
+        if urls:
+            return rs.Busy(rs.BOX)
+        if joined:
+            r.watch("p1", "1", URL.format(1), "Phone")
+        return None
+    r._check = check
+    try:
+        if joined:
+            with pytest.raises(rs.Busy) as error:
+                r.watch("p1", "2", URL.format(2), "TV", replacing=old)
+            assert error.value.reason == rs.BOX
+            assert len(old.channel.viewers) == 2 and r.urls("p1") == [URL.format(1)]
+        else:
+            r.watch("p1", "2", URL.format(2), "TV", replacing=old)
+            assert r.urls("p1") == [URL.format(2)] and old.channel.closed
+        assert _open() == 1
+    finally:
+        _close(r, pool)

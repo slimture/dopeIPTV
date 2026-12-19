@@ -2219,3 +2219,50 @@ that selection. Restoring rows switches off this filter alone. No new
 requests or changes to playback, guide matching or parental restrictions.
 Tests cover time boundaries, headings, playing rows, text filtering and
 restoring rows on desktop and TV.
+
+## 19 December 2026 – desktop and home server review after 9afadc98
+
+Codex and six parallel reviewers inspected the app, its tests and public
+documentation. This was a targeted source review with local reproductions,
+including controlled delays and simultaneous requests. It did not cover
+every line, physical receivers, live subscriptions or the native Apple app.
+
+- **Local privacy (medium).** A desktop could keep credentials and history
+  from unselected categories in its sync file. Read and write now discard
+  those categories, including old baselines read offline. Merging still
+  needs the full household copy in memory. An upload already sent, the
+  household copy and older backups are unaffected. A new child profile
+  received by sync needs local setup before use. Existing profiles keep
+  their choices. Changing profiles clears the previous music queue and
+  pending lookups. Report failures require a choice before copying text.
+  Old local conversations expire on read.
+- **File integrity (medium).** Concurrent recordings could collide, and
+  retention could delete a different file of the same name. Reserve each
+  target exclusively, check ownership and wait for the writer before
+  conversion or retention. Downloads use their own partial file and check
+  size and any strong entity tag before appending. Only a digest of the tag
+  goes into settings. A provider with no validator can still replace content
+  without changing its size. Restore checks Qt write errors and attempts
+  rollback across stores while protecting excluded subkeys. A failing
+  device can prevent rollback.
+- **Session isolation (medium).** A second source for the same login could
+  obtain a second allowance. Count recognised accounts together while
+  keeping channel identity, permissions and rewind history source-specific.
+  Recheck conditional commands and reservations across asynchronous
+  boundaries. Stopping invalidates delayed playback work. Stream addresses
+  escape provider path components. The same account behind unrelated
+  provider addresses may still be indistinguishable from separate accounts.
+- **Availability (low).** Failed buffer writes, stale playback events,
+  failed recording jobs and a renderer that has not finished shutting down
+  require distinct handling. A stuck renderer can retain resources until
+  exit. Tests use synthetic inputs, local HTTP and offscreen Qt.
+- **Website (separate change).** Help search words are removed from new
+  analytics events and ignored on receipt. Inactive rooms get periodic
+  cleanup even without traffic. The proposed site changes have their own
+  tests and transparency excerpts. An app update cannot deploy them or
+  remove historical site data.
+
+Regression coverage includes backup and download integrity, profile and
+sync state, server sessions and recording, player lifetime, rewind and
+the project-wide security rules. No new network destination, dependency,
+update key or listening interface was introduced.

@@ -124,11 +124,12 @@ class _WindowHost:
         """What the window's player plays (server_host.clean reads it)."""
         return self.bridge.call("host_now", {})
 
-    def host_title(self, title: Any, answers: Any) -> dict:
+    def host_title(self, title: Any, answers: Any, expected: dict | None = None) -> dict:
         """Only server-resolved rows and their autoplay queue reach the window."""
-        return self.bridge.call("host_title", {"title": title, "answers": answers}, abandon=True)
+        return self.bridge.call("host_title", {"title": title, "answers": answers,
+                                              "expected": expected}, abandon=True)
 
-    def host_play(self, source: str, stream: str, answers: Any) -> dict:
+    def host_play(self, source: str, stream: str, answers: Any, expected: dict | None = None) -> dict:
         """(the API's thread) Channel *stream* of *source* played in the
         window as the phone remote plays one: only a channel of the source
         its lists show; the lists read here, off the window's thread."""
@@ -142,7 +143,8 @@ class _WindowHost:
                 if str(r.get("stream_id")) == stream]
         if not rows:
             return {"ok": False, "note": "the window's lists have no such channel"}
-        return self.bridge.call("host_play", {"row": rows[0], "answers": answers}, abandon=True)
+        return self.bridge.call("host_play", {"row": rows[0], "answers": answers,
+                                             "source": source, "expected": expected}, abandon=True)
 
     def host_stop(self, expected: str = "") -> bool:
         return self.bridge.call("host_stop", {"expected": expected} if expected else {},
@@ -192,6 +194,7 @@ class _WindowHost:
             own = (f"live:{w._item_key(item)}", "srv:" + channel_key(pid, sid))
             if (dvr is not None and dvr.streaming and str(item.get("stream_id")) == sid
                     and getattr(dvr, "key", None) in own
+                    and getattr(dvr, "source", "") in ("", pid)
                     and w._conn_player_source() == pid):
                 return dvr
         except Exception:
@@ -1047,6 +1050,10 @@ class _ServerMixin:
             return getattr(self, "client", None)
         if action == "host_kids":
             return getattr(self, "_kids_keep", lambda _m: None)("live")
+        if action in ("host_play", "host_title") and params.get("expected") is not None:
+            from ..services.server_host import clean, playback_stamp
+            if params["expected"] != playback_stamp(clean(self._server_host_now())):
+                return {"changed": True}
         if action == "host_title":
             title = params["title"]
             if title.source != self._conn_source():
@@ -1067,6 +1074,8 @@ class _ServerMixin:
             except ValueError:
                 return {"ok": False}
         if action == "host_play":
+            if "source" in params and params["source"] != self._conn_source():
+                return {"other_source": True}
             # The phone remote's own way: the lists' filters, the kids
             # profile's door, the connections - its questions the app's.
             # In place: a device zapping through the server leaves this
@@ -1318,9 +1327,10 @@ class _ServerMixin:
         s = srv.restream.session_of(pid, str(sid))
         if s is None or not getattr(s, "streaming", False):
             return False
+        path = ""
         try:
-            path = self.rec.build_path(str(j.get("title") or ""), str(j.get("folder") or ""),
-                                       str(j.get("channel") or ""))
+            path = self.rec.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
+                                         str(j.get("channel") or ""))
             span = s.span()
             lead = float(getattr(s, "KEY_LEAD", 0.0))
             carried = RecordingManager.carried_from(j)
@@ -1328,6 +1338,8 @@ class _ServerMixin:
             since = max(begin, float(span[0]) + lead) if span else None
             recorder = s.record(path, since)
         except Exception as e:
+            if path:
+                self.rec._drop_empty(path)
             log.info("record: %s not from the server's buffer (%s)", for_log(j.get("title")), e)
             return False
         self.rec.ride_player(j, path, recorder, player=False)

@@ -239,6 +239,7 @@ class Session:
     file: Any = None
     file_gen: int = 0
     file_live: int = 0
+    file_starting: bool = False
     file_resp: Any = field(default=None, repr=False)
     #: Held while a read opens the provider's answer: the next waits for
     #: it - and closes it - before it opens its own.
@@ -427,16 +428,34 @@ class Sessions:
 
     # -- on and off --------------------------------------------------------------------------
     def _started(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._tick, name="server-sessions",
-                                            daemon=True)
-            self._thread.start()
+        with self._lock:
+            if not self._stop.is_set() and (self._thread is None or not self._thread.is_alive()):
+                self._thread = threading.Thread(target=self._tick, name="server-sessions",
+                                                daemon=True)
+                self._thread.start()
 
     def close(self) -> None:
-        self._stop.set()
-        for s in self.all():
-            self.end(s, "the server stopped")
+        with self._lock:
+            self._stop.set()
+            sessions = list(self._by_id.values())
+        for s in sessions:
+            self.end(s, "the server stopped", at_once=True)
+
+    def _publish(self, s: Session, dev: sd.Device, asked: Asked) -> None:
+        """Register before the last host check so a later change sees us."""
+        with self._lock:
+            stopped = self._stop.is_set()
+            if not stopped:
+                self._by_id[s.id] = s
+        try:
+            if stopped:
+                raise _api_error(503, "unavailable", "the server is stopping")
+            self._check_host(dev, asked)
+            if s.ended or self._stop.is_set():
+                raise _api_error(503, "unavailable", "the session ended while opening")
+        except Exception:
+            self.end(s, "its opening was cancelled", at_once=True)
+            raise
 
     def _tick(self) -> None:
         while not self._stop.wait(TICK_S):
@@ -463,9 +482,11 @@ class Sessions:
         restream's lock (a channel change moves it)."""
         now = self._clock()
         r = self._restream()
-        sessions = self.all()
-        if self.host_changed.is_set() and sessions:
+        changed = self.host_changed.is_set()
+        if changed:
             self.host_changed.clear()
+        sessions = self.all()
+        if changed and sessions:
             self._check_viewers(sessions)
         for s in sessions:
             if s.ended:
@@ -489,6 +510,7 @@ class Sessions:
             if s.ended:
                 return
             s.ended = why
+            starting = s.file_starting
             self._by_id.pop(s.id, None)
             if s.cast_key:
                 self._casts_ended[s.cast_key] = None
@@ -497,7 +519,9 @@ class Sessions:
         r = self._restream()
         if s.file is not None:
             self._close_read(s)
-        if s.held is not None:
+        # A provider still sending its headers has no answer to close yet.
+        # Its opener releases the slot as soon as it has closed the answer.
+        if s.held is not None and not starting:
             r.let_go_of(s.held)
         if s.viewer is not None:
             if not s.viewer.why:
@@ -694,7 +718,7 @@ class Sessions:
             # A session of the same kind alone: a channel's, or a file's.
             if old.device_id != dev.id or old.direct or (old.file is not None) != playing_file:
                 raise _api_error(404, "not_found", "no such session", field="replaces")
-        if old is not None and unread is None and old.private == asked.private \
+        if old is not None and not follow and unread is None and old.private == asked.private \
                 and old.cast_receiver == asked.cast and (
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
@@ -837,8 +861,15 @@ class Sessions:
                     asked.private, key=key_digest(key), viewer=v, created=now, seen=now,
                     join_attempt=attempt, home_only=group)
         cast = self._cast_on(s, asked, who, "ts")
-        with self._lock:
-            self._by_id[s.id] = s
+        try:
+            self._publish(s, dev, asked)
+        except Exception as err:
+            if old is not None and old.viewer is not None and old.viewer.channel.closed:
+                # The host now needs the account. Do not reopen a displaced
+                # channel or leave its followers waiting for it.
+                self.end(old, "its channel was released", at_once=True)
+                self._old_ended(r, old, err)
+            raise
         if old is not None:
             self.end(old, "its device changed channel", at_once=True)
         self._started()
@@ -895,6 +926,17 @@ class Sessions:
         from the provider only as the device asks for its bytes. *old*:
         the device's own file session it takes the place of (the next
         episode) - its connection is the new one's, not one more."""
+        if old is not None and not old.file_opening.acquire(timeout=5.0):
+            raise _api_error(503, "unavailable", "the previous title is still opening",
+                             headers={"Retry-After": "1"})
+        try:
+            return self._reserve_file(dev, title, asked, old, who, host)
+        finally:
+            if old is not None:
+                old.file_opening.release()
+
+    def _reserve_file(self, dev: sd.Device, title: Any, asked: Asked, old: Session | None,
+                      who: str, host: str) -> tuple[int, dict[str, Any]]:
         r = self._restream()
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, title.source,
                     private=asked.private, file=title)
@@ -909,10 +951,12 @@ class Sessions:
         now = self._clock()
         s.key, s.held, s.created, s.seen = key_digest(key), held, now, now
         cast = self._cast_on(s, asked, who, title.ext if title.ext in _CAST_EXTS else "mp4")
-        with self._lock:
-            self._by_id[s.id] = s
-        if old is not None:
-            self.end(old, "its device played the next title", at_once=True)
+        # A concurrent listing can name this session before its POST
+        # returns. Do not serve its first read until the old one has closed.
+        with s.file_opening:
+            self._publish(s, dev, asked)
+            if old is not None:
+                self.end(old, "its device played the next title", at_once=True)
         self._started()
         log.info("server: %s plays %s through a session", dev.name,
                  "<private>" if asked.private else
@@ -1013,9 +1057,14 @@ class Sessions:
                 # replaces every older one of its own kind under the one
                 # lock. An external player on another account is held
                 # beside it.
-                self._by_id[s.id] = s
+                stopped = self._stop.is_set()
+                if not stopped:
+                    self._by_id[s.id] = s
                 before = [x for x in self._by_id.values()
                           if x is not s and self._same_hold(x, kind)]
+            if stopped:
+                self.end(s, "the server stopped")
+                raise _api_error(503, "unavailable", "the server is stopping")
             for old in before:
                 self.end(old, "replaced by its device")
             self._started()
@@ -1513,9 +1562,10 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
             if waited >= SLOW_S:
                 log.info("server: a title's read waited %.1f s for the one before it", waited)
             with sessions._lock:
-                newest = s.file_gen == gen and not s.ended
+                newest = s.file_gen == gen and not s.ended and not held.gone
                 if newest:
                     s.file_live = gen
+                    s.file_starting = True
                 before, s.file_resp = (s.file_resp, None) if newest else (None, s.file_resp)
             if before is not None:
                 _hard_close(before)
@@ -1536,7 +1586,16 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
                 newest = s.file_gen == gen and not s.ended and not held.gone
                 if newest:
                     s.file_resp = resp
+                    s.file_starting = False
+            if not newest:
+                _hard_close(resp)
+                resp = None
         finally:
+            with sessions._lock:
+                release = s.file_starting and bool(s.ended)
+                s.file_starting = False
+            if release:
+                sessions._restream().let_go_of(held)
             s.file_opening.release()
         if not newest:
             raise _api_error(409, "superseded", "a newer read of this session took its place")
@@ -1641,13 +1700,17 @@ def serve_cast(api: Any, h: Any, token: str, who: str, method: str,
     return None
 
 
+_creation = threading.Lock()
+
+
 def sessions_of(api: Any) -> Sessions:
-    have = getattr(api, "sessions", None)
-    if isinstance(have, Sessions):
-        return have
-    made = Sessions(api)
-    api.sessions = made
-    return made
+    with _creation:
+        have = getattr(api, "sessions", None)
+        if isinstance(have, Sessions):
+            return have
+        made = Sessions(api)
+        api.sessions = made
+        return made
 
 
 def channel_view(api: Any, ch: Any) -> dict[str, Any]:

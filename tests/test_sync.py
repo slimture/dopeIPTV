@@ -605,6 +605,45 @@ def test_a_category_turned_on_later_takes_what_the_others_have(tmp_path, site):
     assert a.playlists.get("bb") is not None and a.playlists.get(pid)["password"] == "new"
 
 
+def test_desktop_keeps_chosen_categories_only_and_preserves_the_shared_copy(tmp_path, site):
+    slot, key = sync.derive(os.urandom(32))
+    remote = sync.Remote(slot, site.url, timeout=5)
+    a, b = Computer(tmp_path, "a", slot), Computer(tmp_path, "b", slot)
+    pid = a.playlists.add(dict(PROVIDER, password="synthetic-login"))["id"]
+    HistoryStore(a.settings, f"history_{pid}").add("http://x/1.ts", "SyntheticTitle", None, "1", "live")
+    a.round(remote, key, now=1000)
+    b.state.fresh = b.state.joining = True
+    result, _ = b.round(remote, key, sync.DEFAULT_CATS, now=2000)
+    assert not b.playlists.items
+    for text in ("synthetic-login", "SyntheticTitle"):
+        assert text in json.dumps(result.merged) and text not in b.state.dump()
+    assert sync.counter(b.state.doc) == sync.counter(result.merged) > 0
+    # B changes a setting and uploads after restarting. Both categories
+    # must still be there for the other computers and B if it opts in.
+    sync.write_private(b.state.path, b.state.dump())
+    b.state = sync.State.load(b.state.path, slot)
+    b.settings.setValue("theme", "nord")
+    assert b.round(remote, key, sync.DEFAULT_CATS, now=3000)[0].uploaded
+    assert not {"sources", "history"} & b.state.doc["c"].keys()
+    b.round(remote, key, now=4000)
+    assert b.playlists.get(pid)["password"] == "synthetic-login"
+    assert "SyntheticTitle" in json.dumps(sync.collect(b.ctx, ALL).values["history"])
+    # Turning them back off removes the extra copy, not the person's
+    # playlists. An unknown category still makes the round trip.
+    b.state.doc["c"]["future"] = {"x": {"t": 1, "v": True}}
+    b.state.held[pid] = {"proxy": "waiting-for-review"}
+    assert b.state.limit_to(sync.DEFAULT_CATS)
+    assert not b.state.limit_to(sync.DEFAULT_CATS)
+    assert not b.state.held and "sources" not in b.state.seen
+    assert b.playlists.get(pid)["password"] == "synthetic-login"
+    assert b.state.doc["c"]["future"]["x"]["t"] == 1
+    a.playlists.update(pid, password="new-login")
+    a.round(remote, key, now=5000)
+    b.round(remote, key, now=6000)
+    assert b.playlists.get(pid)["password"] == "new-login"
+    assert _site_doc(site, slot, key)["c"]["future"]["x"]["t"] == 1
+
+
 def test_every_upload_counts_and_an_older_app_carries_the_count(tmp_path, site):
     """The counter is sealed with the rest, one more on every upload; an
     app from before it (1.6.7) merges it as any entry and keeps the higher,
@@ -1242,6 +1281,46 @@ def test_the_settings_page_offers_sync_to_everyone_and_says_what_is_sent(
     w._sync_forget()
     dlg.deleteLater()
     dlg2.deleteLater()
+
+
+def test_desktop_drops_old_baseline_offline_and_on_close(tmp_path, site, qapp, monkeypatch):
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.ui import mw_sync
+    from dopeiptv.ui.settings_ui import SettingsPage
+
+    w = _window(tmp_path, "upgraded", site)
+    code = sync.new_code()
+    w.settings.setValue(sync.K_CODE, code)
+    slot = sync.derive(sync.parse_code(code))[0]
+    legacy = sync.State(w._sync_path(), slot)
+    legacy.doc["c"] = {"history": {"old": {"t": 1, "v": "test-history"}},
+                       "sources": {"old": {"t": 1, "v": "test-login"}},
+                       "future": {"x": {"t": 1, "v": True}}}
+    legacy.seen = set(ALL)
+    legacy.held = {"p": {"proxy": "test-proxy"}}
+    sync.write_private(legacy.path, legacy.dump())
+    sync.set_chosen(w.settings, ["sources", "settings"])
+    # Hold the queued writes so we can deliver the first confirmation
+    # just as the second write is about to be cancelled by closing.
+    jobs = []
+    monkeypatch.setattr(mw_sync, "run_async", lambda pool, job, ok, fail, *args: jobs.append(ok))
+    state = w._sync_state_now()
+    assert "history" not in state.doc["c"] and state.held
+    dlg = QDialog()
+    card = SettingsPage("sync", "Sync").card("Sync")
+    ui = mw_sync._SyncCard(w, card, dlg)
+    w._sync_busy = True
+    gen = w._sync_gen
+    ui.chips["sources"].setChecked(False)
+    assert w._sync_gen != gen and len(jobs) == 2
+    jobs[0](None)
+    w._sync_on_close()
+    after = sync.State.load(legacy.path, slot)
+    assert set(after.doc["c"]) == {"future"} and not after.held
+    assert after.seen == {"settings"} and not site.calls
+    assert "test-" not in legacy.path.read_text(encoding="utf-8")
+    dlg.deleteLater()
 
 
 def test_two_windows_start_join_and_sync_both_ways(tmp_path, site, qapp):

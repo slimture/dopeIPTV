@@ -207,7 +207,11 @@ class _WebStreamsMixin:
             # An external mpv runs its own ytdl hook (VLC its own scripts).
             launch_player(player or "mpv", url, name, self)
             return
-        self._web_gen += 1
+        invalidate = getattr(self, "_invalidate_play_jobs", None)
+        if invalidate is not None:
+            invalidate()
+        else:
+            self._web_gen += 1
         if pl.has_ytdl_hook():
             pl.set_ytdl_path(ytdlp.hook_path(found))
             self._start_playback(ytdlp.mpv_address(url), name, item.get("stream_icon"),

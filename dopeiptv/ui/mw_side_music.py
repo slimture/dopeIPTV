@@ -97,10 +97,6 @@ class _SideMusicMixin:
         side = self._sm
         return bool(side is not None and side.made and side.url)
 
-    def _sm_song_row(self, row: Any) -> bool:
-        path = row.get("_path") if isinstance(row, dict) else None
-        return bool(path) and (server_song(path) or self._is_audio(path))
-
     def _sm_video_plays(self) -> bool:
         """A video (a channel, a film, a file, a web page...) is in the
         player - playing or paused -, never in TV mode."""
@@ -361,7 +357,6 @@ class _SideMusicMixin:
         wq, wi = self._sm_queue_holding(row.get("_path"))
         if wi >= 0:
             self._track_index = wi
-        self._sm_tries = 0
         self._sm_show(row)
         lb_song = getattr(self, "_lb_side_song", None)
         if lb_song is not None:
@@ -444,6 +439,7 @@ class _SideMusicMixin:
         side = self._sm
         if side is None or not side.made or not side.idle:
             return                  # another song took its place meanwhile
+        self._sm_tries = 0
         if not self._sm_step(1):
             self._sm_end()
 
@@ -475,6 +471,7 @@ class _SideMusicMixin:
         and the video's sound back where the app took it away."""
         side = self._sm
         self._sm = None
+        self._sm_tries = 0
         if side is not None:
             try:
                 side.ended.disconnect(self._sm_ended)
@@ -577,10 +574,13 @@ class _SideMusicMixin:
             if self._sm_timer is not None:
                 self._sm_timer.stop()
             return
+        pos = side.position()
+        if pos > 0 and not side.idle:
+            self._sm_tries = 0
         strip = self._sm_strip
         if strip is not None and not sip.isdeleted(strip):
             strip.set_paused(side.paused)
-            strip.show_time(side.position(), side.duration())
+            strip.show_time(pos, side.duration())
             strip.next_btn.setEnabled(self._sm_index + 1 < len(self._sm_queue))
         lb_paused = getattr(self, "_lb_side_paused", None)
         if lb_paused is not None:

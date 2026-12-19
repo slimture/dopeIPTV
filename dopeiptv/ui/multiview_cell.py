@@ -479,6 +479,8 @@ class _MultiviewCell(QWidget):
         if m is None:
             return False
         try:
+            from ..media.players import begin_load
+            begin_load(self.video)
             m["force-media-title"] = self.title or ""
             m["cache"] = "yes"
             # Back-buffer so a live stream stays scrubbable within its cache.

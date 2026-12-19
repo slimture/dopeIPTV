@@ -18,6 +18,86 @@ from dopeiptv.core.log import log
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_reading_tickets_removes_expired_text_from_settings_without_a_new_reply(tmp_path):
+    import time
+
+    from PyQt6.QtCore import QSettings
+
+    path = tmp_path / "reports.ini"
+    settings = QSettings(str(path), QSettings.Format.IniFormat)
+    now = time.time()
+    old = now - (report.KEEP_DAYS + 1) * 86400
+    fresh = {"c": "recent", "t": old, "r": ["answer"], "f": [{"t": now, "w": "followup"}]}
+    report.save_tickets(settings, [
+        {"c": "answered", "t": old, "r": ["expired-answer"]},
+        {"c": "waiting", "t": now - (report.ASK_DAYS + 1) * 86400, "w": "expired-question"},
+        fresh,
+    ])
+    settings.sync()
+    assert b"expired-" in path.read_bytes()
+    assert report.tickets(settings) == [fresh]
+    settings.sync()
+    check = QSettings(str(path), QSettings.Format.IniFormat)
+    assert b"expired-" not in path.read_bytes() and report.tickets(check) == [fresh]
+
+
+def test_failed_send_asks_before_copying_and_logs_only_confirmed_success(tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.ui import dialogs, message_box, mw_report
+
+    class Win(mw_report._ReportMixin, QWidget):
+        pool = None
+
+        def _show_toast(self, *args):
+            pass
+
+        def _show_action_toast(self, text, delay, action):
+            self.action = action
+
+    app = QApplication.instance() or QApplication([])
+    w = Win()
+    w.settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    jobs, messages = [], []
+    choices = iter([2, 1, 0])
+
+    def choose(*args, default, escape):
+        assert default == escape == 2
+        return next(choices)
+
+    monkeypatch.setattr(mw_report.build_check, "allowed", lambda: True)
+    monkeypatch.setattr(dialogs.ReportDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(message_box, "choose", choose)
+    monkeypatch.setattr(mw_report, "run_async", lambda pool, job, ok, fail: jobs.append((job, ok, fail)))
+    monkeypatch.setattr(mw_report.log, "info", lambda text, *vals: messages.append(text % vals))
+    app.clipboard().setText("untouched")
+    w.open_report("error", "ValueError: synthetic")
+    assert not messages
+    jobs.pop()[1](False)
+    assert messages == ["report: error not sent"] and app.clipboard().text() == "untouched"
+    w.open_report("error", "ValueError: synthetic")
+    w._player_fs = True
+    jobs.pop()[2]("failed")
+    assert app.clipboard().text() == "untouched"
+    w.action()
+    assert "ValueError: synthetic" in app.clipboard().text()
+    w._player_fs = False
+    w.open_report("error", "ValueError: synthetic")
+    job, done, _ = jobs.pop()
+    done(False)
+    retry, done, _ = jobs.pop()
+    assert retry.args == job.args and messages[-1] == "report: error not sent"
+    done(True)
+    assert messages[-1] == "report: error sent by the person"
+    w.open_report("error", "ValueError: another profile")
+    w._player_fs = True
+    jobs.pop()[1](False)
+    w._profile_gen = 1
+    w.action()  # a later profile cannot copy the previous one's report
+    assert "another profile" not in app.clipboard().text() and not jobs
+
+
 def test_nothing_that_identifies_a_stream_or_a_person_is_left():
     home = os.path.expanduser("~")
     text = "\n".join([

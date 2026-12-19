@@ -171,9 +171,6 @@ class MusicServer:
         album = lib.album_of.get(path) if lib is not None else None
         return next((t for t in album.tracks if t.path == path), None) if album else None
 
-    def _mu_server_shown(self) -> bool:
-        return self._mu_at == SERVER
-
     # -- may it be had ----------------------------------------------------------------------
     def _mu_srv_paired(self) -> Any:
         """The paired server whose music this computer may have; None for a
@@ -263,9 +260,9 @@ class MusicServer:
             first = self._mu_srv_state is None
             self._mu_srv_state = value
             self._mu_srv_sid = paired.sid
-            self._mu_srv_walk_watch()
             if first and self._mu_srv_wanted():
                 self._mu_at = SERVER
+            self._mu_srv_walk_watch()
             if self._mu_at == SERVER:
                 self._mu_srv_fresh()
             elif callable(self.__dict__.get("_mu_who_told")):
@@ -348,6 +345,11 @@ class MusicServer:
             self._mu_srv_kept = kept
             log.info("music: %d songs on the home server", len(value))
             self._mu_take(value, {}, SERVER)
+            # The last status can arrive while a partial catalogue is in flight.
+            state = self._mu_srv_state
+            if (self._mu_at == SERVER and state is not None
+                    and said != (state.albums, state.tracks, state.walking)):
+                self._mu_srv_fresh()
 
         run_async(self.pool, work, done, lambda _m: done(("error", "unreachable", None)))
         if self._mu_at == SERVER:

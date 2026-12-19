@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..core import hwdec
 from ..core.log import log
-from ..i18n import tr
 from . import open_guard
 from .players import _libmpv, _register_error_callback, numeric_c
 
@@ -554,21 +553,28 @@ class _MpvGLWidget(QOpenGLWidget):
             self._build_mpv_render()
             log.info("Render context ready")
         except Exception as e:
+            # A local failure is handled by the external player handoff.
+            # A later playback_error would incorrectly retry the network.
+            try:
+                self._free_render_context("initialization failed")
+            except Exception as cleanup:
+                log.warning("video: initialization cleanup failed: %s", cleanup)
             self._ctx = None
-            self.mpv = None
+            core, self.mpv = self.mpv, None
+            if core is not None:
+                try:
+                    core.terminate()
+                except Exception:
+                    pass
             self._gl_init_error = f"{type(e).__name__}: {e}"
             log.error("embedded GL init failed, in-app video disabled: %s",
                       self._gl_init_error)
-            # Defer the toast so it fires after the window is up, not from
-            # inside the GL callback.
-            QTimer.singleShot(1500, lambda: self.playback_error.emit(
-                tr("embedded_gl_failed")))
 
     def _build_mpv_render(self) -> None:
         self.mpv = build_core(self, tuned=self._tuned)
         log.info("mpv created, creating render context...")
         self._create_render_context()
-        _register_error_callback(self.mpv, self.playback_error, self.eof_event)
+        _register_error_callback(self.mpv, self)
 
     def _create_render_context(self) -> None:
         """Build the mpv OpenGL render context against the CURRENT GL context.

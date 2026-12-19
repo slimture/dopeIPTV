@@ -147,6 +147,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         # away_after); None until a walk has read them from the cache.
         self._mu_away: music.Away | None = None
         self._mu_walked = 0.0
+        self._mu_walked_roots: tuple[str, ...] | None = None
         self._mu_loaded = False
         self._mu_loading = False
         self._mu_gen = 0
@@ -154,6 +155,23 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
     def _mu_ready(self) -> None:
         if "_mu_gen" not in self.__dict__:
             self._mu_init()
+
+    def _mu_profile_changed(self) -> None:
+        """A profile may have queued songs without ever opening Music."""
+        self.queue_clear()
+        if "_mu_gen" not in self.__dict__:
+            return
+        self._mu_who_reset()
+        self._mu_jump_wait = self._mu_open = None
+        self._mu_parents.clear()
+        self._mu_spots.clear()
+        page = self._mu_page
+        if page is not None and not sip.isdeleted(page):
+            page.queue.set_items([])
+            # The next profile's refresh renders its own lists.
+            blocked = page.filter.blockSignals(True)
+            page.filter.clear()
+            page.filter.blockSignals(blocked)
 
     def _mu_showing(self) -> bool:
         page, stack = self._mu_page, getattr(self, "_mid_stack", None)
@@ -336,9 +354,11 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         """Restore a row after the list or grid has its new geometry - and
         the place it was scrolled to (*top*) once the page is that tall."""
         page, opened, section = self._mu_page, self._mu_open, self._mu_section()
+        profile = getattr(self, "_profile_gen", 0)
 
         def still() -> bool:
             return not (page is None or sip.isdeleted(self) or sip.isdeleted(page)
+                        or profile != getattr(self, "_profile_gen", 0)
                         or not self._mu_showing() or self._mu_page is not page
                         or opened != self._mu_open or section != self._mu_section())
 
@@ -564,7 +584,9 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
     def _mu_roots(self) -> list[str]:
         """The folders the person added to Local files: what is walked."""
         dirs = getattr(self, "_local_dirs", None)
-        return [d for d in (dirs() if callable(dirs) else []) if os.path.isdir(d)]
+        # A network mount can take a long time to answer. Scan opens each
+        # directory on its worker and already handles a missing one.
+        return [os.path.normpath(d) for d in (dirs() if callable(dirs) else []) if d]
 
     def _mu_look(self) -> None:
         """The index from before at once, the first time; then the folders
@@ -585,7 +607,8 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
 
             run_async(self.pool, lambda: music.load(path), done, lambda _e: done(([], {})))
             return
-        if time.monotonic() - self._mu_walked > RESCAN_S:
+        if (tuple(self._mu_roots()) != self._mu_walked_roots
+                or time.monotonic() - self._mu_walked > RESCAN_S):
             self._mu_walk()
 
     def _mu_walk(self) -> None:
@@ -593,15 +616,31 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         time; one walk at a time."""
         # A second visit or Add folder while the index is still loading
         # must not start a walk without it. The callback reads today's roots.
-        if self._mu_loading or (self._mu_scan is not None and not self._mu_scan.done):
+        if self._mu_loading:
             return
         roots = self._mu_roots()
+        changed = tuple(roots) != self._mu_walked_roots
+        if self._mu_scan is not None and not self._mu_scan.done:
+            if not changed:
+                return
+            self._mu_scan.cancel()
+        self._mu_walked_roots = tuple(roots)
         own = self._mu_shelf(OWN)           # whichever library is shown
         self._mu_walked = time.monotonic()
+        pruned = False
+        if changed and own.tracks:
+            # Hide removed folders immediately, including in an index
+            # loaded from disk. Keep their tags for a later re-add.
+            prefixes = tuple(os.path.normcase(d).rstrip(os.sep) + os.sep for d in roots)
+            kept = [t for t in own.tracks if os.path.normcase(t.path).startswith(prefixes)]
+            if len(kept) != len(own.tracks):
+                self._mu_remember(own.tracks, kept)
+                albums = {music.album_folder(t.path) for t in kept}
+                self._mu_take(kept, {k: v for k, v in own.covers.items() if k in albums})
+                pruned = True
         if not roots:
-            if own.tracks:
-                self._mu_remember(own.tracks, [])
-                self._mu_take([], {})
+            self._mu_scan = None
+            if pruned:
                 self._mu_save()
             self._mu_render()
             return
@@ -623,6 +662,9 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                 self._mu_away = read
             if s is not self._mu_scan or s.cancelled:
                 return
+            if roots != self._mu_roots():
+                self._mu_walk()          # the folders changed during this walk
+                return
             if s.cut:
                 log.info("music: the walk stopped at its limit (%d tracks, %d folders)",
                          len(s.tracks), s.dirs)
@@ -634,10 +676,15 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             if changed:
                 self._mu_remember(own.tracks, s.tracks)
                 self._mu_take(s.tracks, s.covers)
+            if changed or pruned:
                 self._mu_save()
             self._mu_render()
 
         def failed(e) -> None:
+            if scan is not self._mu_scan or scan.cancelled:
+                return
+            self._mu_scan = None
+            self._mu_walked = float("-inf")
             log.warning("music: the folders were not walked: %s", e)
             self._mu_render()
 
@@ -697,6 +744,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                   lambda e: log.debug("music: the index was not kept: %s", e))
 
     def _mu_shutdown(self) -> None:
+        getattr(self, "_local_cancel_queue", lambda: None)()
         scan = getattr(self, "_mu_scan", None)
         if scan is not None:
             scan.cancel()

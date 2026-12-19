@@ -88,7 +88,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from ..core import hdhr, home_gate, num, remote_find, safe_json, server_identity, source_load
+from ..core import connections, hdhr, home_gate, num, remote_find, safe_json, server_identity, source_load
 from ..core import tls_hello
 from ..core import server_devices as sd
 from ..core import server_pair as sp
@@ -511,9 +511,8 @@ class ApiServer:
         if watch is not None:
             watch.stop()
         self.events.close()
-        sessions = self.sessions
-        if sessions is not None:
-            sessions.close()
+        # An in-flight first request must see a stopped registry too.
+        server_sessions.sessions_of(self).close()
         restream = getattr(self.home, "restream", None)
         if restream is not None and restream.on_event == self._from_restream:
             restream.on_event = None
@@ -1368,8 +1367,9 @@ class ApiServer:
         per: dict[str, int] = {}
         failed = False
         try:
-            for p in self.home.served():
-                pid = str(p["id"])
+            # app_use already counts the whole account. Report its own
+            # uses once so clients adding up the sources do not count twice.
+            for pid in dict.fromkeys(connections.accounts(self.home.served()).values()):
                 try:
                     per[pid] = max(0, int(self.home._others(pid)))
                 except Exception as e:  # noqa: BLE001 - kept as before, asked again

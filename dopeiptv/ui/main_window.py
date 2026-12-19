@@ -139,7 +139,7 @@ from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
 from .mw_review import _ReviewMixin
 from .mw_crash_note import _CrashNoteMixin
-from .mw_subtitles import _SubtitlesMixin
+from .mw_subtitles import _SubtitlesMixin, title_preference, title_preference_key
 from .mw_whisper import _WhisperMixin
 from .mw_updates import _UpdatesMixin
 from .mw_podcasts import _PodcastsMixin
@@ -1544,6 +1544,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not pl:
             return
         self._leave_demo()
+        MainWindow._invalidate_play_jobs(self)
         self.playlist_store.set_active(pid)
         self.client = candidate
         if getattr(self, "_home_host", None) is not None:
@@ -1806,6 +1807,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         their own), and only on the same provider. False when there is
         nothing to wait for: the caller goes on."""
         waits = MainWindow._link_waits(self, plan)
+        if key == "play" and waits is not None:
+            MainWindow._invalidate_play_jobs(self)
+        gens = getattr(self, "_link_gens", None)
+        if gens is None:
+            gens = self._link_gens = {}
+        gens[key] = gen = gens.get(key, 0) + 1
         if waits is None:
             return False
         client = self.client
@@ -1820,18 +1827,20 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         keep = getattr(self, "_phone_keep_asking", None)
         if keep is not None:
             again = keep(again)
-        gens = getattr(self, "_link_gens", None)
-        if gens is None:
-            gens = self._link_gens = {}
-        gens[key] = gen = gens.get(key, 0) + 1
         self._set_status(tr("status_loading_content"))
 
         def work():
             return getattr(client, name)(*a, **k)
 
-        def done(_url) -> None:
-            if gen == self._link_gens.get(key) and self.client is client:
-                again()
+        def done(url) -> None:
+            if gen != self._link_gens.get(key) or self.client is not client:
+                return
+            # A missing command may return nothing without priming the
+            # cache. Re-entering play then schedules the same job forever.
+            if not url and not client.link_ready(name, a[0]):
+                self._set_status(tr("diag_generic"))
+                return
+            again()
 
         run_async(self.pool, work, done, lambda _e: done(""))
         return True
@@ -2201,6 +2210,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._cast_zap(url, title, it.get("stream_icon"),
                           self._item_key(it), "live", it, False):
             return
+        MainWindow._invalidate_play_jobs(self)
         self._failover_leave(url, self._item_key(it))
         self._reconnect_off = False
         # The preview path never reaches _start_playback, so it must carry the
@@ -2396,11 +2406,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A title watched privately keeps no resume point to the end of that
         # playback, though private viewing ended before it did.
         if not privacy.playback_private(lp.get("kind") or "", self._playing_key):
-            self.resume.record(self._playing_group, self._playing_key,
-                               self.player.playback_position(),
-                               self.player.playback_duration(),
-                               item=lp.get("item"),
-                               series_ctx=lp.get("series_ctx"))
+            if getattr(self.player, "_frame_told", True) is False:
+                return
+            duration = self.player.playback_duration()
+            if not duration or duration <= 0:
+                return
+            store = getattr(self, "_playing_resume", None) or self.resume
+            store.record(self._playing_group, self._playing_key,
+                         self.player.playback_position(), duration,
+                         item=lp.get("item"), series_ctx=lp.get("series_ctx"))
         self._playback_max_pct = max(self._playback_max_pct,
                                      self.player.progress_percent())
 
@@ -2472,8 +2486,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         offset in seconds (0 to start from the beginning), None when the
         question was cancelled - nothing is to start. A media server's own
         resume point counts when it is the newer (mw_media)."""
-        pos = self._ms_resume_at(key, kind, item,
-                                 self.resume.saved_position(key, kind))
+        store = getattr(self, "_replay_resume", None) or self.resume
+        pos = self._ms_resume_at(key, kind, item, store.saved_position(key, kind))
         if pos <= 0:
             # Nothing to offer: either never watched >1 min, watched past 95%
             # (counted as finished), or saved under another kind pre-fix.
@@ -2532,7 +2546,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # subtitles on episode 1 means you want them on episode 2, and a
         # per-episode key alone could never say that - autoplay moved on
         # and the choice was gone.
-        for k in [f"{kind}:{key}"] + self._series_pref_keys(kind):
+        for k in [title_preference_key(self, kind, key)] + self._series_pref_keys(kind):
             entry = prefs.pop(k, None)
             entry = entry if isinstance(entry, dict) else {}
             entry[prop] = tid
@@ -2550,7 +2564,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         lp = getattr(self, "_last_playback", None) or {}
         ctx = lp.get("series_ctx") or self.series_ctx or {}
         sid = ctx.get("series_id")
-        return [f"series:{sid}"] if sid is not None else []
+        return [title_preference_key(self, "series", sid)] if sid is not None else []
 
     @staticmethod
     def _fmt_hms(seconds: float) -> str:
@@ -2622,6 +2636,19 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return p is not None and bool(getattr(p, "current_url", None)
                                       or getattr(self, "_playing_group", None))
 
+    def _invalidate_play_jobs(self) -> None:
+        """Cancel pending callbacks without disturbing casts or recordings."""
+        self._diag_gen = getattr(self, "_diag_gen", 0) + 1
+        self._diag_shown = False
+        self._slow_reconnect_armed = False
+        self._web_gen = getattr(self, "_web_gen", 0) + 1
+        if getattr(self, "_busy_main", None) == tr("web_opening"):
+            self._hide_busy()
+        self._ck_token = getattr(self, "_ck_token", 0) + 1
+        gens = getattr(self, "_link_gens", None)
+        if gens is not None and "play" in gens:
+            gens["play"] += 1
+
     def _on_player_stopped(self) -> None:
         """The Stop button was pressed. Save the resume point while the player
         still knows the position, then clear the now-playing highlight/title.
@@ -2632,11 +2659,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A reconnect under way (its timer, a backup address asked for) is
         # no longer wanted: Stop is Stop.
         self._reconnect_off = True
-        # Nor a channel whose address is still being asked for (a portal's
-        # link, _links_later): it would start after the Stop.
-        gens = getattr(self, "_link_gens", None)
-        if gens is not None and "play" in gens:
-            gens["play"] += 1
+        MainWindow._invalidate_play_jobs(self)
         privacy.playback_stopped()
         # What waited on the home server is moot, and what it held for this
         # computer is let go there (mw_home_watch).
@@ -2889,10 +2912,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._play_queued(at)
             return
         # Play after a Stop plays here, as it always has - not on a cast.
-        self._start_playback(last["url"], last["title"], last["icon_url"],
-                             last["key"], last["kind"], record=False,
-                             item=last["item"], to_cast=False,
-                             own_buffer=last.get("own_buffer", True))
+        self._replay_resume = getattr(self, "_playing_resume", None)
+        try:
+            self._start_playback(last["url"], last["title"], last["icon_url"],
+                                 last["key"], last["kind"], record=False,
+                                 item=last["item"], to_cast=False,
+                                 own_buffer=last.get("own_buffer", True))
+        finally:
+            self._replay_resume = None
 
     def _start_playback(self, url: str, title: str, icon_url,
                         key, kind: str, record: bool = True,
@@ -3116,6 +3143,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Remember the full context so a Stop -> Play round-trip can replay
         # exactly this title (and resume where it left off) instead of falling
         # back to the first channel in the list.
+        MainWindow._invalidate_play_jobs(self)
+        self._playing_resume = getattr(self, "_replay_resume", None) or getattr(self, "resume", None)
         self._note_playing_source(url, key, kind)
         self._last_playback = {"url": url, "title": title, "icon_url": icon_url,
                                "key": key, "kind": kind, "item": item,
@@ -3150,10 +3179,6 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 kind, prev=kind == "episode" and self._has_previous_episode())
         self._playback_max_pct = 0.0
         self._sync_mark_play()     # settings sync waits out a stream's start
-        # New stream: reset the failure-diagnosis guard (a definitive-probe or
-        # the full diagnosis may show once per playback attempt).
-        self._diag_gen = getattr(self, "_diag_gen", 0) + 1
-        self._diag_shown = False
         self._sync_player_buttons()
         self._playing_key = key
         self._playing_group = {"live": "live", "movie": "vod",
@@ -3276,7 +3301,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             prefs = self._track_prefs()
             # This exact title first; failing that, whatever was chosen
             # for the series, so the next episode keeps the subtitles.
-            pref = prefs.get(f"{kind}:{key}")
+            pref = title_preference(self, prefs, kind, key)
             if not isinstance(pref, dict):
                 pref = next((prefs[k] for k in self._series_pref_keys(kind)
                              if isinstance(prefs.get(k), dict)), None)
@@ -3594,17 +3619,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if err_key != getattr(self, "_err_last_key", None):
             self._stream_retries = 0
             self._err_last_key = err_key
-        # On the first failure, probe the URL in parallel with the silent
-        # reconnect. A *definitive* status (e.g. 407 = upcoming event, or a
-        # forbidden/blocked/not-found) surfaces at once instead of after the
-        # whole retry budget - that's what made the "not started yet" dialog
-        # take several seconds. Transient results are ignored here so genuine
-        # blips still recover silently.
-        if (not live and lp and lp.get("kind") == "live" and self.player
-                and getattr(self, "_stream_retries", 0) == 0
-                and not getattr(self, "_diag_shown", False)):
-            self._early_probe_definitive(lp.get("url"), lp.get("item"))
-        if (lp and lp.get("kind") == "live" and self.player
+        # A local read can fail while the buffer still owns the
+        # account's slot. Do not send a diagnostic GET alongside it.
+        dvr = getattr(self.player, "_dvr", None)
+        reading = getattr(dvr, "state", "") in ("connecting", "streaming", "reconnecting")
+        reconnect = (not lp or lp.get("kind") != "live" or live
+                     or getattr(self, "_playing_catchup", False)
+                     or self._auto_reconnect_live())
+        if (reconnect and lp and lp.get("kind") == "live" and self.player
                 and not getattr(self, "_diag_shown", False)
                 and getattr(self, "_stream_retries", 0) < self.MAX_STREAM_RETRIES):
             self._stream_retries = getattr(self, "_stream_retries", 0) + 1
@@ -3619,7 +3641,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if live and live.follow == "host":
                 self._hs_retry_host(live, 1500)
             else:
-                QTimer.singleShot(1500, self._retry_last_stream)
+                probe = not live and not reading and self._stream_retries == 1
+                MainWindow._queue_retry(self, 1500, probe=probe)
             return
         self._stream_retries = 0
         if self.player:
@@ -3643,6 +3666,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # The stored URL is the provider's, not the paired relay. A
             # probe or failover here could take a second connection.
             self._hsw_back_to_activity()
+            return
+        if reading:
+            self.player._end_dvr()
+        if not reconnect or reading:
+            self._show_stream_error(tr("status_stream_dropped"))
             return
         url = (lp or {}).get("url")
         # Nerd: the same channel from another source, before giving up.
@@ -3698,8 +3726,37 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             pass
         return True
 
-    def _early_probe_definitive(self, url, item) -> None:
-        """Fast parallel probe on the first live failure: only act on a
+    def _queue_retry(self, delay: int, *, probe: bool = False) -> None:
+        """The probe borrows the account's slot until its response closes."""
+        lp = getattr(self, "_last_playback", None)
+        gen = getattr(self, "_diag_gen", 0)
+        due = time.monotonic() + delay / 1000
+
+        def current() -> bool:
+            return (lp is getattr(self, "_last_playback", None)
+                    and gen == getattr(self, "_diag_gen", 0)
+                    and not getattr(self, "_reconnect_off", False)
+                    and not getattr(self, "_diag_shown", False))
+
+        def retry() -> None:
+            if not current():
+                return
+            if (not getattr(self, "_playing_catchup", False)
+                    and not getattr(self, "_auto_reconnect_live", lambda: True)()):
+                self._show_stream_error(tr("status_stream_dropped"))
+                return
+            self._retry_last_stream()
+
+        if probe and lp and lp.get("url"):
+            def cleared() -> None:
+                if current():
+                    QTimer.singleShot(max(0, round((due - time.monotonic()) * 1000)), retry)
+            self._early_probe_definitive(lp["url"], lp.get("item"), cleared)
+        else:
+            QTimer.singleShot(delay, retry)
+
+    def _early_probe_definitive(self, url, item, after: Callable[[], None] | None = None) -> None:
+        """Fast probe on the first live failure: only act on a
         *definitive* HTTP status so the reason (and the upcoming-event prompt)
         appears immediately, while transient failures keep reconnecting
         silently."""
@@ -3709,7 +3766,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         gen = getattr(self, "_diag_gen", 0)
         hkey = self.health.current
 
-        def done(check, gen=gen, item=item):
+        def done(check):
+            if gen != getattr(self, "_diag_gen", 0) or getattr(self, "_reconnect_off", False):
+                return
             code, learned = check
             # Nerd's backup addresses: a server that is down, asked again.
             self._mirror_probe_said(url, code)
@@ -3717,8 +3776,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 # Refused as dopeIPTV, let in as VLC (core/agent_fallback.py):
                 # the app's reconnect plays it as VLC - no error to show.
                 return
-            if (gen != getattr(self, "_diag_gen", -1)
-                    or getattr(self, "_diag_shown", False)
+            if (getattr(self, "_diag_shown", False)
                     or (self.player and self.player.current_url)
                     or not definitive(code)):
                 return
@@ -3735,7 +3793,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if reason == tr("diag_not_started"):
                 self._offer_upcoming_actions(item)
 
-        run_async(self.pool, lambda: stream_check(url), done, lambda _e: None)
+        def finished(check=None) -> None:
+            try:
+                if check is not None:
+                    done(check)
+            finally:
+                if after is not None:
+                    after()
+
+        run_async(self.pool, lambda: stream_check(url), finished, lambda _e: finished())
 
     def _diagnose_stream_failure(self, url: str) -> None:
         from ..providers.diagnostics import diagnose_stream
@@ -3743,7 +3809,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         lp = getattr(self, "_last_playback", None)
         hkey = self.health.current
 
+        gen = getattr(self, "_diag_gen", 0)
+        client = self.client
+
         def show(reason: str) -> None:
+            if (gen != getattr(self, "_diag_gen", 0) or self.client is not client
+                    or getattr(self, "_last_playback", None) is not lp
+                    or getattr(self, "_reconnect_off", False)):
+                return
             # If a channel started playing meanwhile (the user zapped on), the
             # earlier failure is stale - don't overwrite a working stream. Also
             # skip if the early definitive probe already surfaced this failure.
@@ -3775,7 +3848,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             elif reason == tr("diag_certificate"):
                 self._tls_offer(lp)
 
-        run_async(self.pool, lambda: diagnose_stream(url, self.client),
+        run_async(self.pool, lambda: diagnose_stream(url, client),
                   show, lambda _e: show(tr("diag_generic")))
 
     def _agent_replay(self, lp: dict | None) -> bool:
@@ -3792,7 +3865,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._stream_retries = 0
             self._retry_last_stream()
             return True
-        if kind not in ("vod", "episode"):
+        if kind not in ("movie", "vod", "episode"):
             return False
         log.info("user agent: the title started again as VLC")
         # From where it began, without the resume question again - it was
@@ -3990,7 +4063,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # here; the retry budget above is what stops a dead channel looping.
         self._diag_shown = False
         self._set_status(tr("status_reconnecting"), emphasis=True)
-        QTimer.singleShot(300, self._retry_last_stream)
+        MainWindow._queue_retry(self, 300)
 
     SLOW_RECONNECT_MS = 15000
 
@@ -4004,7 +4077,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._set_status(tr("status_reconnecting"), emphasis=True)
         if self.player:
             self.player.set_overlay_info(tr("status_reconnecting"))
-        QTimer.singleShot(self.SLOW_RECONNECT_MS, self._slow_reconnect)
+        gen = getattr(self, "_diag_gen", 0)
+
+        def retry() -> None:
+            if gen == getattr(self, "_diag_gen", 0):
+                self._slow_reconnect()
+
+        QTimer.singleShot(self.SLOW_RECONNECT_MS, retry)
 
     def _slow_reconnect(self) -> None:
         self._slow_reconnect_armed = False
@@ -4108,6 +4187,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # backoff. Never replay the old catalogue URL on a follower.
             live.follow_retry = True
             self._hs_follow_check()
+            return
+        src = getattr(self, "_playing_src", None)
+        if (not live and src and src[0] and not getattr(self, "_failover_source", None)
+                and src[0] != str((self._active_source() or {}).get("id") or "")):
+            # Browsing a second catalogue must never resolve the first
+            # catalogue's stream id against it, even if the ids coincide.
+            origin = self.playlist_store.get(src[0]) if self.playlist_store else None
+            if (origin and lp.get("item") and lp.get("url")
+                    and not getattr(self, "_playing_catchup", False)):
+                self._play_other_source(origin, lp["item"], lp["url"], lp.get("title") or "")
+            else:
+                self._show_stream_error(tr("status_stream_dropped"))
             return
         # Its start says "Reconnecting…" - also when a portal's new link
         # comes later (_links_later); _start_playback takes it.
@@ -4458,6 +4549,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._rec_close_go_on():
             event.ignore()
             return
+        MainWindow._invalidate_play_jobs(self)
+        self._reconnect_off = True
         # Bring a detached player home first so mpv teardown acts on the widget
         # in the main window, not one owned by a separate pop-out window.
         self._exit_popout_if_active()

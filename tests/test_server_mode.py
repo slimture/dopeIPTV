@@ -1261,8 +1261,8 @@ def test_this_computer_s_own_networks_are_read_without_qt():
     assert r.stdout.split() == ["False", "False"], r.stdout + r.stderr
     if sys.platform.startswith("linux"):
         from PyQt6 import QtNetwork
-        v4 = {n for n in home_net._linux_networks() if n.version == 4}
-        assert v4 == {n for n in home_net._qt_networks(QtNetwork) if n.version == 4}
+        v4 = {a.address.network for a in home_net._linux_addresses() if a.address.version == 4}
+        assert v4 == {a.address.network for a in home_net._qt_addresses(QtNetwork) if a.address.version == 4}
 
 
 def test_only_own_networks_of_the_home_stand_for_it():
@@ -1337,7 +1337,7 @@ def test_a_tunnel_s_network_is_not_an_own_network_as_qt_reads_them():
                    ("gre1", "Virtual", up, ["10.20.0.1/30"]),
                    ("ppp0", "Ppp", up, ["10.64.64.64/32"]),
                    ("tunnel_32512", "Ethernet", up, ["10.7.0.2/24"])])   # Windows' name
-    assert set(home_net._qt_networks(qt)) == {
+    assert {a.address.network for a in home_net._qt_addresses(qt)} == {
         ip_network("192.168.1.0/24"), ip_network("fe80::/64"), ip_network("192.168.50.0/24")}
 
 
@@ -1395,7 +1395,7 @@ def test_a_tunnel_s_network_is_not_an_own_network_as_linux_reads_them(tmp_path, 
     monkeypatch.setattr(socket, "if_nameindex", lambda: list(enumerate(ifaces, 1)))
     monkeypatch.setattr(fcntl, "ioctl", ioctl)
     monkeypatch.setattr(home_net, "_IF_INET6", str(inet6))
-    assert set(home_net._linux_networks()) == {
+    assert {a.address.network for a in home_net._linux_addresses()} == {
         ip_network("127.0.0.0/8"), ip_network("192.168.1.0/24"), ip_network("10.0.10.0/24"),
         ip_network("fe80::/64")}
 
@@ -2372,3 +2372,76 @@ def test_the_page_leads_with_the_app_and_shows_each_player_its_own_way():
                 "srv_away_off", "guide_away_step_scan"):
         assert key in server_page.WORDS
     assert "srv_addresses" not in server_page.WORDS
+
+
+def test_unshared_alias_still_caps_the_account_without_becoming_served(server, monkeypatch):
+    from dopeiptv.core import connections as cn
+    from dopeiptv.core.restream import Busy
+
+    srv, host, _provider, _pool = server
+    first = dict(host.sources()[0], username="one", options={cn.OWN_KEY: "1"})
+    alias = dict(first, id="copy", options={})
+    other = dict(alias, id="other", username="two")
+    monkeypatch.setattr(host, "sources", lambda: [first, alias, other])
+    srv.config.sources = {"copy": [], "other": []}
+    srv.config.tuners = 2
+    srv._client_of("copy").max_connections = 2
+    srv._authed.add("copy")
+    assert srv.source("p1") is None
+    assert srv.limit("other") == 2
+    assert srv.limit("copy") == srv.known_limit("copy") == 1
+    assert srv.auto_tuners() == 2  # one on this account, one unknown
+    held = srv.restream.hold_direct("copy", "TV", "TV", "a", if_room=True)
+    try:
+        with pytest.raises(Busy) as err:
+            srv.restream.hold_direct("copy", "phone", "phone", "b", if_room=True)
+        assert err.value.account and not err.value.whole
+        separate = srv.restream.hold_direct("other", "desktop", "desktop", "c", if_room=True)
+        srv.restream.let_go_of(separate)
+    finally:
+        srv.restream.let_go_of(held)
+    first["options"] = {cn.OWN_KEY: cn.OWN_NONE}
+    assert srv.limit("copy") == 2 and srv.auto_tuners() == 3
+    first["options"] = {cn.OWN_KEY: "3"}
+    srv._client_of("copy").max_connections = 1
+    assert srv.limit("copy") == 1
+    srv._authed.discard("copy")
+    srv.config.tuners = 0
+    assert srv.known_limit("copy") is None
+    assert srv.limit("copy") == 1 and srv.auto_tuners() == 2
+    alias["options"] = {cn.OWN_KEY: cn.OWN_NONE}
+    assert srv.limit("copy") == 1 and srv.auto_tuners() == 2
+    srv.config.tuners = 4
+    assert srv.limit("copy") == 3 and srv.auto_tuners() == 2
+    alias["options"] = {}
+    first["options"] = {cn.OWN_KEY: "1"}
+    srv.config.tuners = 2
+    assert srv.limit("copy") == 1
+
+
+def test_manual_tuners_never_raise_a_known_account_limit(server, monkeypatch):
+    from dopeiptv.core import connections as cn
+    from dopeiptv.core.restream import Busy
+    srv, host, _provider, _pool = server
+    first = dict(host.sources()[0], username="one")
+    alias = dict(first, id="copy")
+    other = dict(first, id="other", username="two")
+    monkeypatch.setattr(host, "sources", lambda: [first, alias, other])
+    srv.config.sources = {"p1": [], "copy": [], "other": []}
+    srv.config.tuners = 4
+    srv._client_of("p1").max_connections = 1
+    srv._authed.add("p1")
+    assert srv.total() == 4 and srv.limit("other") == 4
+    assert srv.limit("copy") == srv.limit("p1") == 1
+    held = srv.restream.hold_direct("p1", "TV", "TV", "a", if_room=True)
+    try:
+        for pid in ("p1", "copy"):
+            with pytest.raises(Busy) as err:
+                srv.restream.hold_direct(pid, "phone", "phone", "b", if_room=True)
+            assert err.value.account and not err.value.whole
+    finally:
+        srv.restream.let_go_of(held)
+    first["options"] = {cn.OWN_KEY: "2"}
+    assert srv.limit("copy") == srv.limit("p1") == 2
+    first["options"] = {cn.OWN_KEY: cn.OWN_NONE}
+    assert srv.limit("copy") == srv.limit("p1") == 4

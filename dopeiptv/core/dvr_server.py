@@ -58,8 +58,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             return
         store = owner.store
         if m.group(3):
-            owner.wait_for_first()
-            seg = store.live_segment(LIVE_LEAD)
+            seg = store.live_segment(LIVE_LEAD, current=True) if owner.wait_for_first() else None
             if seg is None:
                 self._not_found()
                 return
@@ -130,13 +129,15 @@ class LocalServer:
     def live_url(self) -> str:
         return f"http://127.0.0.1:{self.port}/{self.token}/live.ts"
 
-    def wait_for_first(self, timeout: float = FIRST_DATA_WAIT) -> None:
+    def wait_for_first(self, timeout: float = FIRST_DATA_WAIT) -> bool:
         """Until the provider's first bytes, or until nothing more can come
         (its connection gave up, the store closed)."""
         end = time.monotonic() + timeout
         while not self.store.wait_for_data(max(0.0, min(0.25, end - time.monotonic()))):
-            if self.store.closed or time.monotonic() >= end or self._gave_up():
-                return
+            if (self.stopping or self.store.closed or self.store.ended
+                    or time.monotonic() >= end or self._gave_up()):
+                return False
+        return not self.stopping
 
     def opened(self, seq: int, t0: float | None) -> None:
         self.last_opened = seq

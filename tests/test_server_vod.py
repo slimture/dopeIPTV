@@ -341,6 +341,7 @@ def _play(api, token, body):
 def test_host_takes_priority_over_an_earlier_viewer_but_not_a_controller(served):
     home, api, host, _, _, _ = served
     home.config.tuners = 3
+    home._client_of("p1").max_connections = 3
     guest, _ = _pair(api, "watch")
     admin, _ = _pair(api, "admin")
     a = _play(api, guest, {"source": "p1", "film": "1"})[2]["session"]
@@ -362,7 +363,7 @@ def test_host_play_uses_server_catalogue_and_requires_control(served):
     host.host_now = lambda: {"window": True, "playing": None}
     sent = []
 
-    def play(title, answers):
+    def play(title, answers, expected=None):
         if title.kind == "episode":
             assert any(row["id"] == title.ident for season in title.seasons for row in season.episodes)
         sent.append((title.kind, title.ident, title.series, answers))
@@ -391,6 +392,7 @@ def test_host_play_uses_server_catalogue_and_requires_control(served):
 def test_viewer_cannot_compete_with_the_window_even_with_spare_slots(served, kind):
     home, api, host, _, files, _ = served
     home.config.tuners = 3
+    home._client_of("p1").max_connections = 3
     token, _ = _pair(api, "watch")
     playing = {"kind": kind, "source": "p1", "stream": "2", "series": "10", "private": False, "shared": True}
     host.host_now = lambda: {"window": True, "playing": playing}
@@ -676,3 +678,87 @@ def test_a_title_s_words_are_plain(served):
     assert len(sv.text("a" * 10000, 50)) == 50
     assert not sv.picture_ok("file:///etc/passwd") and not sv.picture_ok("http://u:p@h/x.jpg")
     assert sv.picture_ok("https://image.example/x.jpg")
+
+
+@pytest.mark.parametrize("stop_first", [False, True])
+def test_opening_a_title_keeps_its_slot_until_the_answer_is_closed(served, monkeypatch, stop_first):
+    from dopeiptv.core import dvr_ingest
+    home, api, _, _client, _, _f = served
+    token, _ = _pair(api, "watch")
+    sid = _play(api, token, {"source": "p1", "film": "1"})[2]["session"]
+    session = api.sessions._by_id[sid]
+    pending, resume = threading.Event(), threading.Event()
+    real = dvr_ingest.open_for
+    active = set()
+    peak = []
+
+    class Gate:
+        lock = threading.Lock()
+
+        def acquire(self, timeout):
+            if self.lock.locked():
+                resume.set()
+            return self.lock.acquire(timeout=timeout)
+
+        def release(self):
+            self.lock.release()
+
+    session.file_opening = Gate()
+
+    def opening(src, url, **kw):
+        active.add(url)
+        peak.append(len(active))
+        if len(peak) == 1:
+            pending.set()
+            assert resume.wait(8)
+        return real(src, url, **kw)
+
+    close = dvr_ingest._hard_close
+
+    def closed(resp):
+        close(resp)
+        active.discard(resp.url)
+
+    monkeypatch.setattr(dvr_ingest, "open_for", opening)
+    monkeypatch.setattr(dvr_ingest, "_hard_close", closed)
+    reader = threading.Thread(target=_read, args=(api, f"/api/v1/sessions/{sid}/file", token),
+                              kwargs={"n": 1})
+    reader.start()
+    try:
+        assert pending.wait(5)
+        body = {"source": "p1", "film": "2"}
+        if stop_first:
+            api.sessions.end(session, "stopped")
+            assert home.restream.in_use("p1") == 1
+            assert _play(api, token, body)[0] == 409
+            resume.set()
+            reader.join(6)
+        else:
+            body["replaces"] = sid
+        status, _, reply = _play(api, token, body)
+        assert status == 201, reply
+        assert _read(api, f"/api/v1/sessions/{reply['session']}/file", token)[0] == 200
+        assert peak == [1, 1]
+    finally:
+        resume.set()
+        reader.join(10)
+
+
+def test_a_local_play_while_the_film_catalogue_loads_wins(served, monkeypatch):
+    _, api, host, _, _files, _f = served
+    token, _ = _pair(api, "admin")
+    current = {"window": True, "playing": None}
+    host.host_now = lambda: current
+    sent = []
+    host.host_title = lambda *args: sent.append(args)
+    playable = sv.playable
+
+    def change(*args, **kwargs):
+        current["playing"] = {"kind": "live", "source": "p1", "stream": "1",
+                              "private": False, "shared": True}
+        return playable(*args, **kwargs)
+
+    monkeypatch.setattr(sv, "playable", change)
+    status, _, got = Client(api, token).call("POST", "/api/v1/host/play?if_idle=1",
+                                            {"source": "p1", "film": "1"})
+    assert status == 409 and got["error"]["code"] == "conflict" and not sent

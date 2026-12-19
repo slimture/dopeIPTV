@@ -63,6 +63,7 @@ class DvrSession:
         self._closed = False
         self._frozen = False
         self._freezing: threading.Thread | None = None
+        self._draining: Ingest | None = None
         self._lock = threading.Lock()
         self.connections = 0
         # Who else reads it while it is not watched here: a cast fed from
@@ -265,16 +266,29 @@ class DvrSession:
         it; the history stays. What follows a resume is a run of its own."""
         if self._closed or self._frozen:
             return
-        self._frozen = True
-        ingest, server = self.ingest, self.server
-        self.server = None
-        self.connections += ingest.connections
+        with self._lock:
+            self._frozen = True
+            ingest, server = self.ingest, self.server
+            self.server = None
+            self.connections += ingest.connections
+            self.store.pause_input()
+            if server is not None:
+                server.stopping = True
         ingest.stop()
+        if getattr(ingest, "alive", False):
+            self._draining = ingest
 
         def finish() -> None:
-            ingest.stop(wait=5.0)
-            # Only once the old connection can append no more.
-            self.store.new_run()
+            # At most one connection is draining. Another quick return
+            # replaces the pending reader, never opening an extra one.
+            while not self._closed and getattr(ingest, "alive", False):
+                ingest.join(0.25)
+            with self._lock:
+                if self._draining is ingest:
+                    self._draining = None
+                    if not self._closed and not self._frozen:
+                        self.store.resume_input()
+                        self.ingest.start()
             if server is not None:
                 server.close()
 
@@ -284,20 +298,23 @@ class DvrSession:
         log.info("DVR: %s left - history kept, provider connection closed",
                  self._label())
 
-    def resume(self, url: str | None = None) -> None:
+    def resume(self, url: str | None = None,
+               ingest_factory: IngestFactory | None = None) -> None:
         """Watched again: a new provider connection, after a gap."""
         if self._closed or not self._frozen:
             return
-        if self._freezing is not None:
-            self._freezing.join(6.0)
-            self._freezing = None
         self.url = url or self.url
+        if ingest_factory is not None:
+            self._factory = ingest_factory
         self.server = LocalServer(self.store, self._gave_up)
         self.ingest = self._factory(self.url, self.store)
         if self.any_private and hasattr(self.ingest, "private"):
             self.ingest.private = True
-        self._frozen = False
-        self.ingest.start()
+        with self._lock:
+            self._frozen = False
+            if self._draining is None:
+                self.store.resume_input()
+                self.ingest.start()
         log.info("DVR: %s again - its history kept", self._label())
 
     def expire(self) -> None:

@@ -287,3 +287,27 @@ def test_timeshift_urls_carry_a_local_and_a_utc_stamp():
         _time.tzset()
     assert urls[0] == "http://h.tv/timeshift/u/p/60/2026-09-27:20-00/7.ts"
     assert "http://h.tv/timeshift/u/p/60/2026-09-27:18-00/7.ts" in urls
+
+
+def test_xtream_credentials_round_trip_as_distinct_url_components():
+    from datetime import datetime, timezone
+    from urllib.parse import parse_qs, urlsplit
+
+    from dopeiptv.providers.client import XtreamClient
+
+    src = "https://panel.invalid/live/a%2Fb%3F/alpha%23beta%26x/77.ts"
+    panel, user, password = parse_xtream_url(src)
+    assert (user, password) == ("a/b?", "alpha#beta&x")
+    c = XtreamClient(panel, user, password)
+    assert c.live_url("77") == src
+    assert c.vod_url(77, "ts") == src.replace("/live/", "/movie/")
+    assert c.episode_url(77, "ts") == src.replace("/live/", "/series/")
+    for url in c.timeshift_urls("77", datetime(2026, 1, 1, tzinfo=timezone.utc), 30):
+        parts = urlsplit(url)
+        assert not parts.fragment
+        if parts.query:
+            q = parse_qs(parts.query)
+            assert q["username"] == [user] and q["password"] == [password]
+            assert q["stream"] == ["77"]
+        else:
+            assert parts.path.startswith("/timeshift/a%2Fb%3F/alpha%23beta%26x/30/")

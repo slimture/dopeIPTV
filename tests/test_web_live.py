@@ -149,12 +149,13 @@ def test_following_joins_the_window_s_read_and_never_opens_a_connection(web, mon
 
         def find(self, dev, sid):
             return sid
-    monkeypatch.setattr(ss_mod, "sessions_of", lambda _api: Sessions())
-    h = types.SimpleNamespace(headers={"Host": "127.0.0.1"})
-    monkeypatch.setattr(web_play.home_gate, "from_away", lambda _h: False)
-    web_play._session(h, api, api.store.get(grown), "127.0.0.1",
-                      {"source": "p1", "stream": "1", "follow": "host"})
-    web_play._session(h, api, api.store.get(grown), "127.0.0.1", {"source": "p1", "stream": "2"})
+    with monkeypatch.context() as patch:
+        patch.setattr(ss_mod, "sessions_of", lambda _api: Sessions())
+        h = types.SimpleNamespace(headers={"Host": "127.0.0.1"})
+        patch.setattr(web_play.home_gate, "from_away", lambda _h: False)
+        web_play._session(h, api, api.store.get(grown), "127.0.0.1",
+                          {"source": "p1", "stream": "1", "follow": "host"})
+        web_play._session(h, api, api.store.get(grown), "127.0.0.1", {"source": "p1", "stream": "2"})
     assert [j for _b, j in opened] == [True, False], "join: the window's read alone"
 
 
@@ -284,3 +285,22 @@ def test_the_page_marks_what_cannot_be_opened_as_the_server_judges_it(tmp_path):
     assert json.loads(out.stdout) == [
         None, None, {"off": False}, {"off": True, "why": "held"}, {"off": True, "why": "held"},
         None, {"off": True, "why": "full"}, None]
+
+
+def test_web_title_uses_only_the_visible_media_name_and_episode(web, monkeypatch):
+    from dopeiptv.services import server_vod
+    home, api, host, _ = web
+    did, key = wp._pair(home, api)
+    state = {"kind": "film", "source": "p1", "stream": "1", "private": False}
+    _window(host, {"window": True, "playing": state})
+
+    def title(api, dev, source, **kw):
+        return types.SimpleNamespace(name="Show" if "series_id" in kw else "Film",
+                                     episode_title="Pilot" if "series_id" in kw else "")
+
+    monkeypatch.setattr(server_vod, "playable", title)
+    assert _live_now(home, did, key)["title"] == "Film"
+    state.update(kind="episode", series="10")
+    assert _live_now(home, did, key)["title"] == "Show · Pilot"
+    state["private"] = True
+    assert _live_now(home, did, key)["title"] == ""

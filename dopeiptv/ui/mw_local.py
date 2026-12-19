@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 
 from PyQt6.QtCore import Qt
@@ -1056,7 +1057,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
     # -- the library view (Infuse-style series grouping) ----------------------
 
     def _local_file_row(self, p: str, stem: str | None = None,
-                        stat: bool = True) -> dict | None:
+                        stat: bool = True, cover: str | None = None) -> dict | None:
         """A playable row for the file. stat=False skips the size/mtime
         lookup - over SMB that is a network round trip per file, and the
         library scan does not need either to show the title."""
@@ -1077,7 +1078,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                     "_clean_title": "", "_year": tags.get("date", "")[:4],
                     "_cast_url": p, "_path": p, "_key": p,
                     "_size": 0, "added": "0",
-                    "stream_icon": self._album_cover(os.path.dirname(p)),
+                    "stream_icon": self._album_cover(os.path.dirname(p)) if cover is None else cover,
                     "_artist": tags.get("artist")
                     or tags.get("albumartist", ""),
                     "_album": tags.get("album", ""),
@@ -1148,25 +1149,88 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         except Exception:
             return []
 
-    def _audio_rows_under(self, path: str, limit: int = 500) -> list[dict]:
-        """Every track under *path*, in listening order."""
+    def _audio_rows_under(self, path: str, stop: threading.Event) -> tuple[list[dict], bool]:
+        """A folder queue in listening order, on the pool. Read each
+        folder's artwork once and report a partial walk to the caller."""
         out: list[dict] = []
-        if not path or not os.path.isdir(path):
-            return out
-        for dirpath, dirnames, names in os.walk(path):
+        partial = False
+
+        def skipped(_err):
+            nonlocal partial
+            partial = True
+
+        for at, (dirpath, dirnames, names) in enumerate(os.walk(path, onerror=skipped)):
+            if stop.is_set() or at >= library.DIRS_MAX:
+                return out, True
             dirnames[:] = sorted(d for d in dirnames
-                                 if not d.startswith("."))
+                                 if not d.startswith(".") and d.lower() not in self._SCAN_JUNK)
+            cover = None
             for n in sorted(names, key=str.lower):
+                if stop.is_set():
+                    return out, True
                 if n.startswith(".") or not n.lower().endswith(
                         self.AUDIO_EXTS):
                     continue
-                row = self._local_file_row(os.path.join(dirpath, n),
-                                           stat=False)
+                if len(out) >= library.FILES_MAX:
+                    return out, True
+                p = os.path.join(dirpath, n)
+                if os.path.islink(p) or not os.path.isfile(p):
+                    continue
+                if cover is None:
+                    cover = self._album_cover(dirpath)
+                row = self._local_file_row(p, stat=False, cover=cover)
                 if row:
                     out.append(row)
-                if len(out) >= limit:
-                    return out
-        return out
+        return out, partial
+
+    def _local_queue_folder(self, path: str) -> None:
+        """Read folders in the order requested without blocking the UI."""
+        if not path:
+            return
+        from .notices import hub_of
+        jobs = self.__dict__.setdefault("_local_queue_jobs", [])
+        stop = threading.Event()
+        token = hub_of(self).start(tr("local_scanning"), kind="folder", mine=True,
+                                   cancel=stop.set)
+        jobs.append((path, stop, token))
+        if len(jobs) == 1:
+            self._local_queue_next()
+
+    def _local_queue_next(self) -> None:
+        from .notices import hub_of
+        jobs = self._local_queue_jobs
+        while jobs and jobs[0][1].is_set():
+            jobs.pop(0)
+        if not jobs:
+            return
+        path, stop, token = jobs[0]
+
+        def done(result):
+            if not jobs or jobs[0][1] is not stop:
+                return          # cleared or another profile
+            jobs.pop(0)
+            hub = hub_of(self)
+            hub.finish(token)
+            rows, partial = result
+            if not stop.is_set():
+                if rows:
+                    self.queue_add(rows)
+                    if getattr(self, "_mu_showing", lambda: False)():
+                        self._mu_render()
+                if partial:
+                    hub.post(tr("queue_folder_partial"), level="warning")
+            self._local_queue_next()
+
+        run_async(self.pool, lambda: self._audio_rows_under(path, stop),
+                  done, lambda _e: done(([], True)))
+
+    def _local_cancel_queue(self) -> None:
+        from .notices import hub_of
+        jobs = self.__dict__.pop("_local_queue_jobs", [])
+        for _path, stop, token in jobs:
+            stop.set()
+            hub_of(self).cancel(token)
+        jobs.clear()
 
     def _local_context_menu(self, pos, it, at=None) -> None:
         """A row's menu at the list's *pos* - or, from the place's cards,
@@ -1184,22 +1248,15 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                 m.addAction(tr("ctx_open"), lambda: self._hs_lib_activate(it))
             m.exec(at if at is not None else self.listw.viewport().mapToGlobal(pos))
             return
-        if it.get("_kind") == "localdir":
+        if it.get("_kind") in ("localdir", "localcollection", "localalbum"):
             m.addAction(tr("ctx_open"),
                         lambda: self._local_descend(it.get("_path")))
             m.addAction(tr("queue_add_folder"),
-                        lambda: self.queue_add(
-                            self._audio_rows_under(it.get("_path"))))
+                        lambda: self._local_queue_folder(it.get("_path")))
         elif it.get("_kind") == "localseries":
             m.addAction(tr("ctx_open"),
                         lambda: self._local_open_series(
                             it.get("_series_title") or "", it))
-        elif it.get("_kind") in ("localcollection", "localalbum"):
-            m.addAction(tr("ctx_open"),
-                        lambda: self._local_descend(it.get("_path")))
-            m.addAction(tr("queue_add_folder"),
-                        lambda: self.queue_add(
-                            self._audio_rows_under(it.get("_path"))))
         else:
             m.addAction(tr("btn_play"),
                         lambda: self.play_item(it, "mpv"))

@@ -327,8 +327,15 @@ broken.clear()
 w._mu_srv_gone()
 out["gone"] = [w._mu_at, libs.isVisible(), ms.SERVER in w._mu_shelves]
 w._show_place("tv")
+server_songs.look = lambda p: server_songs.State(walking=True)
+server_songs.catalogue = lambda p: []
 w._show_place("music")
-until(lambda: w._mu_at == ms.SERVER and len(page.view.items()) == 2)
+assert until(lambda: w._mu_at == ms.SERVER and not w._mu_srv_loading)
+assert w._mu_srv_timer is not None and w._mu_srv_timer.isActive()
+server_songs.look, server_songs.catalogue = look, catalogue
+w._mu_srv_walk_tick()
+assert until(lambda: w._mu_at == ms.SERVER and len(page.view.items()) == 2)
+assert not w._mu_srv_timer.isActive()
 out["remembered"] = [w._mu_at, libs.currentRow(), page.origin.isVisible()]
 
 # A kids profile: no library of the server's, none of its songs played.

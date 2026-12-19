@@ -280,7 +280,10 @@ Vectors: `seal` (byte for byte), `unseal_refusals`.
 - **Categories:** `favorites`, `settings`, `sources` (the playlists, with
   their logins) and `history` (watch history and resume points). Each
   computer chooses which it syncs; the default is favourites and settings.
-  `~` holds the copy's own facts (7.1).
+  `~` holds the copy's own facts (7.1). The code grants access to the
+  complete copy. Category choices govern what the desktop uses and
+  records in its local sync file. The welcome wizard's Bring step can
+  also select sources and history shared by the other computer.
 - **An implementation must keep every category and entry it does not
   understand**, merge it as any other and send it back. The desktop does:
   that is how a later version's entries survive an earlier version's
@@ -579,11 +582,22 @@ What the desktop does with a merged copy, in this order: playlists,
 settings, favourites, history. Another implementation does the same in its
 own data, for what it understands, and must keep the rest in its copy.
 
+The desktop merges the complete document for upload. In its own
+`sync-state.json` it drops known categories switched off here. It keeps
+unknown categories and the counter. This also applies when loading an
+older local file. Switching a category off clears its local sync baseline
+and, for sources, any pending connection review. The person's playlists,
+history and other local stores stay as they are. Other computers retain
+their data. On opting back in, this computer joins that category afresh.
+
 - **A category changed here while the round ran** is not applied this time;
   the next round takes it.
 - **Settings:** each setting this computer syncs (7.4) set to the copy's
   text, or removed for a tombstone; profiles added or renamed (a name taken
   here gets a number), never removed, the PIN this computer's own.
+  A newly imported kids profile waits for a grown-up to review its
+  allowed categories and save the profile here. PINs, allowed categories
+  and this pending state stay local.
 - **Playlists:** one the copy removed is removed here - but never the one in
   use, which is kept; one changed in the copy is changed here (the newer of
   the copy's entry and a twin's - the same fingerprint under another id);

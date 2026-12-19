@@ -92,7 +92,10 @@ Use the issue templates. Logs help enormously:
 DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log python3 dopeiptv.py
 ```
 
-Credentials are redacted from logs automatically, but skim before posting.
+Include the app version, operating system and steps to reproduce the bug.
+Share only relevant log lines. Review them first and remove personal titles,
+paths, addresses, logins and codes, even with automatic masking. Never post
+a backup or pairing code.
 
 A security problem is never an issue: report it privately as
 [`SECURITY.md`](SECURITY.md) says. What the app protects, and from whom,

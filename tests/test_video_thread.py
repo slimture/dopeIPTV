@@ -1298,3 +1298,32 @@ def test_a_full_screen_window_counts_as_not_painting():
     assert layer._paint_unseen() is True
     host.showNormal()
     layer.stop()
+
+
+def test_release_timeout_never_detaches_a_busy_context(monkeypatch):
+    surface, log = _surface_with("now")
+    renderer = surface._renderer
+    renderer.release = lambda win: False
+    renderer.stop = lambda: log.append(("stop",))
+    monkeypatch.setattr(surface, "_fail_soon", lambda reason: log.append(("failed",)))
+    assert not surface._let_go(surface._win)
+    assert log == [("stop",), ("failed",)]
+    surface.shutdown()
+
+
+def test_shutdown_during_deferred_teardown_never_falls_back(monkeypatch):
+    surface, log = _surface_with("now")
+    timers = []
+    renderer = surface._renderer
+    renderer.finish = lambda: False
+    renderer.isRunning = lambda: False
+    surface.fallback.connect(lambda reason: log.append(("fallback",)))
+    monkeypatch.setattr(video_thread.QTimer, "singleShot", lambda ms, cb: timers.append(cb))
+    surface._render_failed("test")
+    assert not log and surface._ending in video_thread._WAITING
+    surface.shutdown()
+    timers.pop()()
+    surface._render_failed("late")
+    surface._start()
+    assert log == [("close",)]
+    assert surface._ending not in video_thread._WAITING

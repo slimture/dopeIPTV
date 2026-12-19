@@ -473,8 +473,9 @@ class Restreamer:
                  ingest_for: Callable[[str], IngestFactory | None] | None = None,
                  check: Callable[[str, str, str, list[str]], Busy | None] | None = None,
                  grace: float | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        # *limit* and *total* are asked under the lock: they must not block.
+                 clock: Callable[[], float] = time.monotonic,
+                 account_sources: Callable[[str], set[str]] | None = None) -> None:
+        # *account_sources*, *limit* and *total* run under the lock: no network or GUI waits.
         # *others*, *app_session*, *app_coming* and *check* may (the
         # window's thread, a box asked over the network) and are asked
         # outside it. *app_coming*: whether the app is opening that channel
@@ -482,6 +483,7 @@ class Restreamer:
         # a moment ago) - a join waits for it, APP_WAIT at the most.
         self._pool = pool
         self._limit = limit
+        self._account_sources = account_sources or (lambda source: {source})
         self._total = total
         self._others = others or (lambda _s: 0)
         self._app_session = app_session or (lambda _s, _i: None)
@@ -542,17 +544,18 @@ class Restreamer:
         return ch.private or (self._app_uses(ch) and _private(ch.stream))
 
     def _own(self, source: str | None = None) -> list[Channel]:
-        """The server's channels that hold a connection of their own (on
-        *source*, else on every source)."""
+        """The server's channels with a connection of their own on
+        *source*'s account, or all accounts."""
+        group = self._account_sources(source) if source is not None else None
         return [ch for ch in self._channels.values()
                 if not ch.closed and ch.session.streaming
-                and (source is None or ch.source == source) and not self._app_uses(ch)]
+                and (group is None or ch.source in group) and not self._app_uses(ch)]
 
     def _helds(self, source: str | None = None) -> list[Held]:
-        """The connections devices hold of their own (to *source*, else to
-        every one)."""
+        """The connections devices hold on *source*'s account, or all accounts."""
+        group = self._account_sources(source) if source is not None else None
         return [h for h in self._held.values()
-                if not h.gone and (source is None or h.source == source)]
+                if not h.gone and (group is None or h.source in group)]
 
     def _count(self, source: str | None = None) -> int:
         """The server's own connections: its channels and what devices hold."""
@@ -560,6 +563,15 @@ class Restreamer:
 
     def in_use(self, source: str | None = None) -> int:
         """The server's own connections (to *source*, else to every one)."""
+        # The window adds the sources on an account itself.
+        with self._lock:
+            if source is None:
+                return self._count()
+            return (sum(ch.source == source for ch in self._own())
+                    + sum(h.source == source for h in self._helds()))
+
+    def account_in_use(self, source: str) -> int:
+        """All the server's connections sharing this source's allowance."""
         with self._lock:
             return self._count(source)
 
@@ -609,24 +621,45 @@ class Restreamer:
                 # One whose provider's connection gave up is no channel to
                 # join: the box and the app's own session asked as for none.
                 need_new = ch is None or _ended(ch)
-                urls = [c.url for c in self._own(source)]
+                own = self._own(source) if need_new and self._check else []
+                urls = [c.url for c in own]
+                spare = self._spare(replacing) if own else None
+                idle = [c for c in own if not c.viewers]
             others = self._others(source)
             app = self._app_session(source, stream) if need_new else None
             alive = _alive(app)
             if need_new and not alive:
                 app, alive = self._await_app(source, stream, app)
-            checked = False
+            checked = release = False
+            refused = None
             if need_new and not alive and not follow and self._check is not None:
                 refused = self._check(source, stream, url, urls)
-                if refused is not None:
-                    raise refused
+                if (refused is not None and refused.reason == BOX
+                        and (spare in own or idle)):
+                    # Only a switch that actually releases these tuners may
+                    # use this verdict. Recheck ownership after the network wait.
+                    remaining = [c.url for c in own if c is not spare and c not in idle]
+                    refused = self._check(source, stream, url, remaining)
+                    release = True
                 checked = True
             with self._lock:
+                if self._closed:
+                    raise Busy(STOPPING, "the server is stopping")
                 if self._epoch != epoch:
                     continue            # the app took a connection meanwhile: counted again
+                if checked:
+                    own = self._own(source)
+                    if urls != [c.url for c in own]:
+                        continue
+                    if release and (self._spare(replacing) is not spare
+                                    or any(c not in own or c.viewers for c in idle)):
+                        continue
+                    if refused is not None:
+                        raise refused
                 v = self._join(key, source, stream, url, client, name, others, app,
                                private, kept, device, device_id, replacing,
-                               checked=checked or self._check is None, follow=follow)
+                               checked=checked or self._check is None, follow=follow,
+                               tuner_release=idle if release else None)
                 if isinstance(v, _WouldOpen):
                     # What it was to join went between the locks (its device
                     # let go at once, its grace ran out, a change took its
@@ -675,7 +708,8 @@ class Restreamer:
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,
               kept: bool = False, device: str = "", device_id: str = "",
-              replacing: Viewer | None = None, checked: bool = True, follow: str = ""
+              replacing: Viewer | None = None, checked: bool = True, follow: str = "",
+              tuner_release: list[Channel] | None = None
               ) -> Viewer | _WouldOpen | None:
         """(under the lock) A viewer of *key*. *checked*: the box and the
         guards were asked - else a connection of its own is not opened here
@@ -692,7 +726,8 @@ class Restreamer:
                              else _alive(app) and not _private(stream))
             else:
                 available = ch is not None and any(
-                    follow == "live" or v.broadcast == follow for v in ch.viewers)
+                    v is not replacing and (follow == "live" or v.broadcast == follow)
+                    for v in ch.viewers)
             if not available or (ch is not None and self._hidden(ch)):
                 raise Busy(NO_DATA, "that broadcast has ended")
         if ch is None and _alive(app):
@@ -710,7 +745,11 @@ class Restreamer:
                 # go of for it, only to be opened again.
                 raise Busy(NO_DATA, f"the provider sent {said}, not a stream")
             spare = self._spare(replacing)
-            if (spare is not None and len(spare.viewers) > 1) or not self._room_for(source, others):
+            if tuner_release:
+                for idle in tuner_release:
+                    self._drop(idle, "another channel took its tuner")
+            if ((spare is not None and (len(spare.viewers) > 1 or tuner_release is not None))
+                    or not self._room_for(source, others)):
                 if spare is None:
                     return None
                 # The connection the device leaves goes first: the only way
@@ -954,6 +993,8 @@ class Restreamer:
             with self._lock:
                 if self._epoch != epoch:
                     continue            # the app took a connection meanwhile: counted again
+                if counted and self._check and urls != [c.url for c in self._own(ch.source)]:
+                    continue
                 if v.gone or v.channel is not ch or ch.moved is not None:
                     return not v.gone
                 if self._closed:
@@ -1051,7 +1092,7 @@ class Restreamer:
         nobody watches give way first. *replacing*: a hold the new one
         takes the place of - its connection is the new one's, not one more."""
         mine = int(replacing is not None and self._held.get(replacing.id) is replacing)
-        same = mine if replacing is not None and replacing.source == source else 0
+        same = mine if replacing is not None and replacing.source in self._account_sources(source) else 0
 
         def fits() -> bool:
             return (others + self._count(source) + 1 - same <= max(0, self._limit(source))

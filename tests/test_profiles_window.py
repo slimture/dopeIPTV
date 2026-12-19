@@ -282,6 +282,24 @@ assert not w.menuBar().isEnabled()
 profiles_ui.ask_pin = lambda *a, **k: "2468"
 assert w._profile_pick(MAIN_ID)
 assert not w._profile_must_pick and w._profile_picker is None
+# A second adult sees neither the first adult's open playlist and query
+# nor a hand-built queue that has not been played.
+other = w.profiles.add("Kim")
+s.setValue("music_lists", json.dumps({"My list": []}))
+w._show_place("music")
+assert until(lambda: w._mu_loaded)
+w._mu_section_picked("lists")
+w._mu_enter("list", "My list")
+w._mu_page.filter.setText("My search")
+w.queue_add([{"_path": os.path.join(tmp, "track.mp3"), "name": "My song"}])
+assert w._mu_open and w._track_queue and w._mu_page.filter.text()
+assert w.switch_profile(other.id)
+w._show_place("music")
+pump()
+assert w._mu_open is None and not w._mu_parents and not w._mu_page.filter.text()
+assert w._mu_page.header.title.text() != "My list" and w._mu_lists() == {}
+w.open_queue()
+assert not w._track_queue and not w._mu_page.queue.items() and not w._queue_explicit
 print("PROFILES_WINDOW_OK", flush=True)
 os._exit(0)
 """

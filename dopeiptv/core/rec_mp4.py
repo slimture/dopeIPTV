@@ -297,15 +297,23 @@ def remux(src: str, ffmpeg: str, run: Runner = _run,
     except OSError as e:
         _drop(part)
         return Result(False, src, f"the MP4 could not be named: {e}")
+    moved_info = False
     if os.path.exists(src + INFO):
         try:
             os.replace(src + INFO, final + INFO)
+            moved_info = True
         except OSError as e:
             log.warning("recording: its info stays with the .ts: %s", for_log(e))
     try:
         os.remove(src)
     except OSError as e:
-        # Open elsewhere (Windows): both are kept rather than the MP4 lost.
+        # Open elsewhere (Windows). Leave evidence of the same airing for
+        # retention. Never infer ownership of another file from its name.
+        if moved_info and not os.path.islink(final + INFO):
+            try:
+                os.link(final + INFO, src + INFO)
+            except OSError:
+                pass
         log.warning("recording: saved as MP4, the .ts could not be removed: %s", for_log(e))
     return Result(True, final)
 

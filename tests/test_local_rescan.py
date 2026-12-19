@@ -118,6 +118,70 @@ def test_a_walk_under_way_goes_on(tmp_path, jobs):
     assert w._local_scan_token == token and len(jobs) == 1
 
 
+def test_switching_roots_drops_stale_rows_and_pending_job(tmp_path, jobs):
+    a = _films(tmp_path)
+    b = tmp_path / "Second"
+    b.mkdir()
+    (b / "Other.mkv").touch()
+    w = _Window()
+    w.settings.setValue("local_view", "series")
+    w._current_cat = str(a)
+    w._load_local_items(str(a))
+    _drain(jobs)
+    assert len(_names(w)) == 3
+    w._current_cat = str(b)
+    w._load_local_items(str(b))
+    assert w._local_scan_active and not _names(w)
+    # Return to the cached library before B's worker answers.
+    w._current_cat = str(a)
+    w._load_local_items(str(a))
+    _drain(jobs)
+    assert len(_names(w)) == 3 and not w._local_scan_active
+    (a / "New.mkv").touch()
+    w._local_rescan()
+    _drain(jobs)
+    assert "New" in _names(w) and not w._local_scan_active
+
+
+def test_equal_album_names_are_scoped_to_their_roots(tmp_path, jobs):
+    w = _Window()
+    w.settings.setValue("local_view", "series")
+    for folder, filename in (("A", "A.mp3"), ("B", "B.mp3"), ("C", "One.mkv")):
+        root = tmp_path / folder
+        album = root / "Album"
+        album.mkdir(parents=True)
+        (album / filename).touch()
+        w._current_cat = str(root)
+        w._load_local_items(str(root))
+        _drain(jobs)
+        assert _names(w) == ["Album"]
+        row = next(r for r in w.all_items if not r.get("_header"))
+        assert row["_path"] == str(album)
+        assert row["_kind"] == ("localcollection" if folder == "C" else "localalbum")
+
+
+def test_add_and_remove_only_music_during_a_single_slice_rescan(tmp_path, jobs):
+    w = _Window()
+    w.settings.setValue("local_view", "series")
+    (tmp_path / "One").mkdir()
+    (tmp_path / "One" / "song.mp3").touch()
+    w._current_cat = str(tmp_path)
+    w._load_local_items(str(tmp_path))
+    _drain(jobs)
+    assert _names(w) == ["One"]
+    (tmp_path / "Two").mkdir()
+    song = tmp_path / "Two" / "song.mp3"
+    song.touch()
+    w._local_rescan()
+    _drain(jobs)
+    assert sorted(_names(w)) == ["One", "Two"]
+    song.unlink()
+    w._local_scan_done = {}
+    w._load_local_library(str(tmp_path), show_cache=False, quiet=True)
+    _drain(jobs)
+    assert _names(w) == ["One"]
+
+
 def test_rescan_is_local_files_own(tmp_path, jobs):
     root = _films(tmp_path)
     w = _Window()

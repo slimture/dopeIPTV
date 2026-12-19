@@ -13,7 +13,7 @@ from ..core.log import log
 from ..core.privacy import for_log, url_for_log
 from ..core.xdg import system_env
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 
 from ..i18n import english, tr
 from ..ui import message_box
@@ -457,34 +457,62 @@ def _tell_launched(parent: object, proc: subprocess.Popen | None) -> None:
             log.debug("external player: not told: %s", e)
 
 
-def _register_error_callback(mpv_instance: object, signal: pyqtSignal,
-                             eof_signal: pyqtSignal | None = None) -> None:
-    """Emit *signal* when a loaded file/stream ends with an error, and
-    *eof_signal* when one ends normally.
+class _EndFileRelay(QObject):
+    """Carry the load that ended across the mpv thread / Qt queue boundary."""
 
-    mpv's end-file event is the authoritative "this file is over" - it is
-    delivered exactly once, whatever the options say. The player also polls
-    the eof-reached property, but that one only ever becomes true while
-    keep-open is in force and only if a poll happens to catch it, so on its
-    own it is not something autoplay can be built on. Both routes funnel
-    through the same once-only guard in the player."""
+    ended = pyqtSignal(int, object)
+
+    def __init__(self, owner: QObject) -> None:
+        super().__init__(owner)
+        self.generation = 0
+        self.ended.connect(self.deliver)
+
+    def deliver(self, generation: int, error: str | None) -> None:
+        owner: Any = self.parent()
+        if (generation != self.generation or getattr(owner, "_end_files", None) is not self
+                or getattr(owner, "mpv", None) is None):
+            return
+        if error is None:
+            owner.eof_event.emit()
+        else:
+            owner.playback_error.emit(error)
+
+
+def begin_load(surface: Any) -> None:
+    """A replace, never a gapless append (both songs share the EOF guard)."""
+    relay = getattr(surface, "_end_files", None)
+    if isinstance(relay, _EndFileRelay):
+        relay.generation += 1
+
+
+def _register_error_callback(mpv_instance: Any, owner: Any) -> None:
+    """Forward the authoritative EOF and errors of this core only."""
+    relay = owner._end_files = _EndFileRelay(owner)
+    entry = None
+    generation = 0
+
+    @mpv_instance.event_callback("start-file")
+    def _on_start_file(evt):
+        nonlocal entry, generation
+        entry = getattr(evt.data, "playlist_entry_id", None)
+        generation = relay.generation
+
     @mpv_instance.event_callback("end-file")
     def _on_end_file(evt):
         try:
             data = evt.data
+            ended = getattr(data, "playlist_entry_id", None)
+            if entry is not None and ended is not None and entry != ended:
+                return
+            gen = generation if entry is not None else relay.generation
             reason = getattr(data, "reason", None)
             if reason == _libmpv.MpvEventEndFile.ERROR:
                 try:
                     msg = _libmpv.ErrorCode.human_readable(data.error)
                 except Exception:
                     msg = "playback failed"
-                signal.emit(msg)
-            elif (reason == _libmpv.MpvEventEndFile.EOF
-                    and eof_signal is not None):
-                # Fires on mpv's event thread; Qt queues the emit onto the
-                # main thread, exactly as the error path above already does.
-                eof_signal.emit()
+                relay.ended.emit(gen, msg)
+            elif reason == _libmpv.MpvEventEndFile.EOF:
+                relay.ended.emit(gen, None)
         except Exception:
             pass
-
-

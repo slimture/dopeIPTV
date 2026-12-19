@@ -67,17 +67,20 @@ A container has no window to add a source in. A source comes from a terminal
 in the container, in one of two ways, and neither sends a login over the
 network in the clear:
 
-- **The pair code** - in dopeIPTV on your computer, Settings > Sync between
-  computers > Add another computer shows a short code. Then:
+- **The pair code** – on the computer with your sources, open **Settings →
+  Sync** and enable sync. Select **Playlists** to include sources and logins.
+  By default only favorites and settings sync. Wait for sync to finish,
+  select **Add another computer** and run the following command.
 
   ```sh
   docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair
   ```
 
-  and type the code when it asks (the long sync code works too). The server
+  Type the code when it asks (the long sync code works too). The server
   joins your sync - end-to-end encrypted, as between your computers - and
   takes your sources and the household's settings from it, then says how
-  many sources came. A copy last saved more than a month ago, and a source's
+  many sources arrived. If the count is zero, check **Playlists** on the
+  original computer and let it sync again. A copy last saved more than a month ago, and a source's
   connection settings (its proxy, headers, address rewrite...), are taken
   only once you type yes. From then on the server keeps them in step by
   itself, at its start and every half hour - no restart needed. A source's

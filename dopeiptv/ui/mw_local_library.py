@@ -170,6 +170,22 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     getattr(self, "_local_collection_index", {}))
                 self._busy_say(self._local_scan_note())
             return
+        changed_root = getattr(self, "_local_scan_root", None) != root
+        if changed_root:
+            # The old job no longer owns the spinner, even if this visit
+            # is served entirely from cache and starts no job of its own.
+            if getattr(self, "_local_scan_active", False):
+                self._local_pulse_stop()
+                if not getattr(self, "_local_scan_quiet", False):
+                    self._hide_busy()
+            self._local_scan_active = False
+            self._local_scan_state = None
+            self._local_series_index = {}
+            self._local_collection_index = {}
+            self._local_movies_rows = []
+            self._local_album_index = {}
+            self._local_cover_index = {}
+            self._local_lib_shown = None
         self._local_scan_root = root
         self._local_scan_token = getattr(self, "_local_scan_token", 0) + 1
         token = self._local_scan_token
@@ -208,6 +224,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             last = (getattr(self, "_local_scan_done", None) or {}).get(root)
             if last is not None and time.monotonic() - last < 120.0:
                 return   # scanned moments ago: the cache render is current
+        elif changed_root and show_cache and getattr(self, "all_items", None):
+            # A jump to what plays must not find a row of the previous
+            # folder under the new folder's name while its first slice waits.
+            self._render_rows([], "rec", tr("local_scanning"))
         self._local_scan_active = True
         self._local_scan_quiet = quiet
         if not quiet:
@@ -228,7 +248,6 @@ class _LocalLibraryMixin(_LocalNfoMixin):
 
         def done(result):
             if token != getattr(self, "_local_scan_token", 0):
-                self._local_pulse_stop()
                 return                  # a newer scan owns the state now
             if self.mode != "local":
                 # Left the section mid-walk: the walk stops here, so say so.
@@ -361,6 +380,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     and cached.get("series") == series \
                     and cached.get("collections") == collections \
                     and cached.get("movies") == movies \
+                    and (cached.get("albums") or {}) == self._local_album_index \
+                    and (cached.get("covers") or {}) == self._local_cover_index \
                     and _str_map(had_art.get("shows")) == self._local_show_art \
                     and nfo_map(had_art.get("shownfo"), under=root) == self._local_show_nfo:
                 return     # nothing changed: the cache render stands
@@ -395,6 +416,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         Opening it browses the tree (artist -> album -> tracks)."""
         albums = getattr(self, "_local_album_index", {})
         if not albums:
+            self._local_music_tops = set()
             return []
         root = self._current_cat if isinstance(self._current_cat, str) else ""
         base = os.path.normpath(root) if root else ""
@@ -754,13 +776,14 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             return
         # A row walked again keeps the picture it shows until its own is
         # found again: no flash of initials over a library walked anew.
-        icons = {r.get("_key"): r.get("stream_icon")
+        icons = {(r.get("_key"), r.get("_path")): r.get("stream_icon")
                  for r in (getattr(self, "all_items", None) or [])
                  if isinstance(r, dict) and r.get("_key") and r.get("stream_icon")}
         if icons:
             for r in rows:
-                if not r.get("stream_icon") and r.get("_key") in icons:
-                    r["stream_icon"] = icons[r["_key"]]
+                key = (r.get("_key"), r.get("_path"))
+                if not r.get("stream_icon") and key in icons:
+                    r["stream_icon"] = icons[key]
         self._render_rows(rows, "rec", tr("local_empty"))
         self._local_lib_shown = (self.all_items, sig)
         if getattr(self, "_local_scan_active", False):
@@ -774,7 +797,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         """What the library's list shows, to tell a list laid out again from
         the same one."""
         return (self._grid_on() if hasattr(self, "_grid_on") else None,
-                [(r.get("_key"), r.get("name"), r.get("_desc"),
+                [(r.get("_key"), r.get("_path"), r.get("name"), r.get("_desc"),
                   r.get("_header")) for r in rows])
 
     def _local_scan_note(self, state: dict | None = None) -> str:

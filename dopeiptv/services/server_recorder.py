@@ -346,12 +346,15 @@ class ServerRecorder(QObject):
             return RecordingManager.HOLD
         # Counted as opening from here: a device that asks meanwhile counts it.
         j["_opening"] = True
-        limit = max(0, int(self.server.limit(pid)))
-        need = self.connections(pid)[0]
-        self.server.restream.make_room(pid, need, idle_only=True)
-        held = self.server.restream.in_use(pid)
-        if need + held <= limit and not self._held_alone(pid, need - 1 + held):
-            return RecordingManager.OPEN
+        try:
+            limit = max(0, int(self.server.limit(pid)))
+            need = self.connections(pid)[0]
+            self.server.restream.make_room(pid, need, idle_only=True)
+            held = self.server.restream.account_in_use(pid)
+            if need + held <= limit and not self._held_alone(pid, need - 1 + held):
+                return RecordingManager.OPEN
+        except Exception as e:
+            log.debug("record: the account's connections not counted (%s)", type(e).__name__)
         j.pop("_opening", None)
         return RecordingManager.HOLD
 
@@ -368,9 +371,10 @@ class ServerRecorder(QObject):
         s = self.server.restream.session_of(pid, sid) or self.session_for(pid, sid)
         if s is None or not s.streaming:
             return False
+        path = ""
         try:
-            path = self.rec.build_path(str(j.get("title") or ""), str(j.get("folder") or ""),
-                                       str(j.get("channel") or ""))
+            path = self.rec.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
+                                         str(j.get("channel") or ""))
             span = s.span()
             lead = float(getattr(s, "KEY_LEAD", 0.0))
             # From its start - or, carried on from a window that closed, from
@@ -379,6 +383,8 @@ class ServerRecorder(QObject):
                      if span else None)
             recorder = s.record(path, since)
         except Exception as e:
+            if path:
+                self.rec._drop_empty(path)
             log.info("record: %s not from the server's buffer (%s)", for_log(j.get("title")), e)
             return False
         self.rec.ride_player(j, path, recorder, player=False)
@@ -446,11 +452,12 @@ class ServerRecorder(QObject):
         their own, or the buffer sessions they keep streaming - those about
         to open one, and the window's over its own (its claims)."""
         n = 0
+        group = self.server.account_sources(pid) | {""}
         urls: list[str] = []
         giving: list[dict] = []
         for j in list(self.rec.jobs):
             src = str(j.get("source") or "")
-            if src and src != pid:
+            if src not in group:
                 continue
             el = j.get("_elsewhere")
             if el is not None:
@@ -474,7 +481,7 @@ class ServerRecorder(QObject):
             # One whose provider's connection gave up holds none (restream's
             # _alive): a device would be told every tuner is in use.
             if (s.streaming and s.state not in ("failed", "stopped")
-                    and str(getattr(s, "source", "") or "") in (pid, "")
+                    and str(getattr(s, "source", "") or "") in group
                     and not s.held_only_by(SERVER) and (s.recording or s.held)
                     and not any(self._ends_with(v, s) for v in giving)):
                 n += 1
@@ -522,12 +529,19 @@ class ServerRecorder(QObject):
             return None
         sid = self._stream_of(j)
         pool = self._pool()
-        path = self.rec.build_path(str(j.get("title") or ""), str(j.get("folder") or ""),
-                                   str(j.get("channel") or ""))
+        path = self.rec.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
+                                     str(j.get("channel") or ""))
         who = HOLD_PREFIX + str(j["id"])
         key = "srv:" + channel_key(pid, sid) if sid else who
-        session = pool.acquire(url, key, who, self.server._ingest_of(pl), source=pid)
-        rec = SharedRecording(pool, session, who, path, since=self.rec.resumes_at(j)).start()
+        session = None
+        try:
+            session = pool.acquire(url, key, who, self.server._ingest_of(pl), source=pid)
+            rec = SharedRecording(pool, session, who, path, since=self.rec.resumes_at(j)).start()
+        except Exception:
+            self.rec._drop_empty(path)
+            if session is not None:
+                pool.let_go(session, who)
+            raise
         log.info("record: %s - read into the server's buffer, its one connection shared "
                  "with every device that tunes to it", for_log(j.get("title")))
         return path, rec
@@ -776,4 +790,9 @@ def start(settings: Any, server: Any, pool: Callable[[], Any],
     if claims is None:
         log.warning("server: records nothing - the recordings' claims cannot be kept")
         return None
-    return ServerRecorder(settings, server, pool, claims, guide_path=guide_path)
+    recorder = ServerRecorder(settings, server, pool, claims, guide_path=guide_path)
+    if recorder.rec.jobs:
+        # A job can already be due when the server starts. Waiting for the
+        # first five-second timer tick can miss the whole remaining window.
+        QTimer.singleShot(0, recorder.rec.tick)
+    return recorder

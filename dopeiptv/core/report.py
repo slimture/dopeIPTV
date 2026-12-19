@@ -459,7 +459,9 @@ def tickets(settings: Any) -> list[dict]:
     "w": the first words (kept here only), "r": answers, "seen": how many
     were shown, "f": the person's replies to answers - {"t": sent, "w":
     their words (kept here only), "a": how many answers there were}}. Old
-    ones without answers drop off; a reply counts as new activity."""
+    ones without answers drop off; a reply counts as new activity. The
+    startup read also removes expired conversations from the settings
+    even if no more answers come."""
     import time
     try:
         raw = json.loads(str(settings.value("feedback_tickets", "") or "[]"))
@@ -473,7 +475,10 @@ def tickets(settings: Any) -> list[dict]:
         age = now - _active(t)
         if age < ASK_DAYS * 86400 or (t.get("r") and age < KEEP_DAYS * 86400):
             out.append(t)
-    return out[-20:]
+    kept = out[-20:]
+    if isinstance(raw, list) and len(kept) < len(raw):
+        save_tickets(settings, kept)
+    return kept
 
 
 def save_tickets(settings: Any, items: list[dict]) -> None:

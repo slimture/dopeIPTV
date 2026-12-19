@@ -212,7 +212,6 @@ def test_enter_on_the_recordings_questions_keeps_the_recording(app):
     class Host(QWidget):
         _choice_dialog = _RecordingMixin._choice_dialog
         _rec_ask_stop = _RecordingMixin._rec_ask_stop
-        _guard_buffer_switch = _RecordingMixin._guard_buffer_switch
         _guard_buffer_ask = _RecordingMixin._guard_buffer_ask
         _with_conn_warning = _RecordingMixin._with_conn_warning
 
@@ -227,7 +226,7 @@ def test_enter_on_the_recordings_questions_keeps_the_recording(app):
     _answer(ENTER)
     assert host._rec_ask_stop("a") is False and done == []
     _answer(ENTER)
-    assert host._guard_buffer_switch(host.rec.jobs[0], "SVT2") is False and done == []
+    assert host._guard_buffer_ask(host.rec.jobs[0], "SVT2") is None and done == []
     _answer(lambda w: w.buttons()[0].click())
     assert host._rec_ask_stop("a") is True and done == [("cancel", "a")]
     host.deleteLater()

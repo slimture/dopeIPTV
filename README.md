@@ -52,22 +52,29 @@
 
 ## Your computer becomes the home's TV server
 
-Turn on **Home server** and the whole household watches through
-your computer, with the same sources, guide and recordings.
+Turn on **Home server** to share the active source, guide and recordings.
+Pick more sources under **Sources served**. SAT>IP sharing needs HTTP.
+Stalker portals share live TV only.
 
 - **Every screen at home** – best with dopeIPTV for iPhone, iPad and Apple TV
   ([in beta](https://dopeiptv.org/apple/?ref=github)), made for the home
-  server. Other phones and computers watch too, and two people on the same
-  channel use just one connection to the provider.
+  server. Other phones and computers watch too, and two people watching the
+  same channel from the same source share one provider connection. Allow
+  for other viewing and recordings when setting connection limits.
 - **Your other apps too** – other IPTV apps sign in as they would with any
   provider. Plex, Jellyfin and Emby see the server as a TV tuner.
-- **Away from home too** – dopeIPTV for iPhone and iPad keeps playing on
-  mobile data once paired at home, with nothing more to install. For other
-  apps WireGuard is built in: scan a QR code with your phone.
+- **Away from home too** – for dopeIPTV on iPhone or iPad over mobile
+  data, select **Also from away** when creating the pairing code unless
+  already enabled. The server must be reachable from outside your home.
+  For other apps, scan the server's QR code with the WireGuard app.
 - **Your own files on the TV** – share folders of films and series, and they
   show up in the apps on the TV and your phone.
 
-It runs in the app's window, without a window (`dopeiptv --server`) or
+Pairing devices, creating Xtream logins and enabling the web player need
+the server API. Host it on Linux, a Mac with Apple Silicon or Windows x64.
+The Intel Mac and Windows ARM64 builds still offer the tuner and admin page.
+
+The server runs in the app's window, without a window (`dopeiptv --server`) or
 [in Docker](docs/DOCKER.md) on a NAS. **[How to get started →](https://dopeiptv.org/server/?ref=github)**
 
 ## Built for how people actually watch TV
@@ -98,9 +105,9 @@ with lyrics. Your own folders and network shares, beside your TV service.
 
 ## Download
 
-- **Linux** – AppImage or .deb (x86_64 and ARM64), or Flatpak. No install – updates itself.
+- **Linux** – AppImage or .deb (x86_64 and ARM64), or Flatpak (x86_64). Only the AppImage updates in the app.
 - **macOS** – .dmg for Apple Silicon and Intel, signed and notarized by Apple. Drag to Applications – updates itself.
-- **Windows** – Installer for x64 and ARM64, or a portable .zip. Installs for you – updates itself.
+- **Windows** – Installer for x64 and ARM64, or a portable .zip. Only the installed app updates itself.
 - **Docker** – The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md)
 - **iPhone, iPad, Apple TV** – dopeIPTV for Apple devices – in beta, [join the test](https://dopeiptv.org/apple/?ref=github)
 
@@ -146,7 +153,7 @@ Written down so nobody has to ask:
 - **Embedded video** via libmpv's OpenGL render API — plays right inside the app on any compositor (GNOME, KDE, Hyprland, ...), with fullscreen, a pop-out window (detach to a second screen, optionally always-on-top), a hover scrubber and arrow-key seeking
 - **In the player** — playback speed (`[` `]`), chapters (`Alt`+`←` `→`), **Skip intro**, the recap or the credits where your media server or the file's chapters mark them, pictures over the timeline, the picture on screen saved with `S` and a live channel's last 30 seconds as a clip with `C`, where the sound goes, and each channel's own volume kept by itself
 - **Your provider, and the boxes and servers at home** — Xtream Codes logins, M3U playlists and Stalker / Ministra portals (portal address + MAC; *experimental*); Enigma2 receivers (VU+, Dreambox, Zgemma, ...), Tvheadend, HDHomeRun, SAT>IP servers (a Fritz!Box Cable, Octopus NET, minisatip, ...), VDR, DVBViewer, NextPVR and MythTV with their channels, guide and recordings; and Jellyfin, Emby and Plex with your own films and series, their resume points and watched marks; on Linux a DVB tuner stick in the computer itself. **Find on my network** looks for them, and each source has a page of its own in Settings
-- **A server for the whole home** — under **Settings → Home server** this computer serves your sources to the rest of the house: dopeIPTV on another computer pairs with it by a code, watches its channels and your shared folders through it - or along with what the server plays - and records on the server, on itself or on both; a web browser watches through it with nothing to install (**Connect a device**); other IPTV apps log in to it as to an Xtream provider - live channels, films and series; music apps play your music through its Subsonic API, and TVs find your shared folders as a DLNA media server; Plex, Jellyfin and Emby see an HDHomeRun tuner, and VLC and Kodi take its playlist and guide. What you watch through it goes on to a TV on its one connection, a paired computer can wake it (Wake-on-LAN), and it joins a source's multicast channels for the devices at home. Devices on one channel share its one connection to your provider. **Away from home** a phone comes in over the server's own WireGuard tunnel - **Watch on your phone away from home** sets it up in a few steps, with a code the WireGuard app scans. The server can start with the computer, run without a window (`dopeiptv --server`) or [in Docker](docs/DOCKER.md), and has an open API for apps of your own ([server-api.md](docs/design/server-api.md))
+- **A server for the whole home** — under **Settings → Home server** this computer serves your sources to the rest of the house: dopeIPTV on another computer pairs with it by a code, watches its channels and your shared folders through it - or along with what the server plays - and records on the server, on itself or on both; a web browser watches through it with nothing to install (**Connect a device**); other IPTV apps log in to it as to an Xtream provider - live channels, films and series; music apps play your music through its Subsonic API, and TVs find your shared folders as a DLNA media server; Plex, Jellyfin and Emby see an HDHomeRun tuner, and VLC and Kodi take its playlist and guide. What you watch through it goes on to a TV on its one connection, a paired computer can wake it (Wake-on-LAN), and it joins a source's multicast channels for the devices at home. Devices watching the same channel from the same source share one provider connection. **Away from home** a phone comes in over the server's own WireGuard tunnel - **Watch on your phone away from home** sets it up in a few steps, with a code the WireGuard app scans. Autostart is a separate setting. The server can run without a window (`dopeiptv --server`) or [in Docker](docs/DOCKER.md), and has an open API for apps of your own ([server-api.md](docs/design/server-api.md))
 - **Profiles** — one per person in the household, each with its own favorites, history, Continue watching, watched marks and theme; "Who's watching?" at start, a PIN if you like, and kids profiles that never see a locked or adult category
 - **TV mode and a phone remote** — a full-screen layout for the sofa (`Ctrl`+`Shift`+`T`), run from a remote, a game controller or LIRC: Home, channels with what is on, the guide, movies and series in posters, search with an on-screen keyboard. And your phone as a remote over the home network: scan a code, and it plays channels, favorites, films, a series' episodes, your files, radio and recordings, shows what is on now and next, rewinds live TV, records, picks the sound track and subtitles and sets a sleep timer, and in TV mode turns into a d-pad or a touchpad — on its home screen as *dopeIPTV Remote*, with nothing to install
 - **Multiview** — watch 2/4/6/9 live channels at once in a separate grid - or one big and three or five small, and sets saved by name -, each an independent stream (even from different playlists), with per-window audio/subtitles, click-to-focus audio and a real timeshift timeline on catch-up channels
@@ -159,7 +166,7 @@ Written down so nobody has to ask:
 - **Internet radio and web streams** — stations from radio-browser.info by country, language and genre, kept among your favorites; and YouTube Live, Twitch and similar sites through yt-dlp (**Open address…**, `Ctrl`+`L`), which the app can download for you
 - **Full EPG** with now/next progress bars, a searchable guide, colours by genre, a **Sport** view of what is on now and later, channels matched to the guide in one go, Schedules Direct with your own account, and a persistent disk cache that shows instantly on startup
 - **TMDB metadata** — posters, ratings (linked to IMDb), and a clickable cast list that finds an actor's other titles in your playlist
-- **Recording & Timeshift** — record on a timer/schedule (single-connection friendly) or a whole series by its title or a word (or a reminder for each airing instead), and watch catch-up archives from the EPG; recordings can be saved as MP4, and reminders and recordings to come export to your calendar. A priority decides which recording wins, a series rule can keep only the latest, the computer can wake for a recording, comskip (where installed) finds the adverts, **File → Close and keep recording (standby)** closes the window and records on in the background (not in the Flatpak), and **Power off when recordings are done** turns the computer off after the last one
+- **Recording & Timeshift** — record on a timer/schedule (single-connection friendly) or a whole series by its title or a word (or a reminder for each airing instead), and watch catch-up archives from the EPG; recordings can be saved as MP4 (enable **Keep teletext and subtitles** to keep recordings with those tracks in TS), and reminders and recordings to come export to your calendar. A priority decides which recording wins, a series rule can keep only the latest, wake timers can wake a sleeping computer on Windows or Linux with the right permissions (keep the app or server running, and keep the computer awake on macOS, Flatpak and Snap), comskip (where installed) finds the adverts, **File → Close and keep recording (standby)** closes the window and records on in the background (not in the Flatpak), and **Power off when recordings are done** turns the computer off after the last one
 - **Downloads and offline** — download a film or an episode to watch without the network (**Downloaded** in the sidebar), one at a time and at a calm pace so your connection is left alone; when the network goes, offline mode shows what you have downloaded and your own files
 - **Subtitles and teletext** — find subtitles on OpenSubtitles for the film or episode you are watching, remembered for next time, or load a file; a channel's DVB subtitles and teletext subtitle pages in the subtitle menu by language; and a teletext viewer (`T`) with the colour keys, subpages, hold and reveal, read from dopeIPTV's own rewind buffer
 - **Cast to a Chromecast, a smart TV or Kodi** — Samsung, LG, Sony and other DLNA/UPnP TVs and Kodi show up beside the Chromecasts, and on macOS an Apple TV through AirPlay; a card in the video's place shows what plays and on which TV, with pause, seek and volume (on an Apple TV a channel plays live, and its own remote sets the volume), a TV stuck buffering is sent the stream again by itself, a channel picked while casting goes to the same TV, and a device on another part of the network can be added by its address. The other way round too: phones and computers at home can cast to dopeIPTV (**Settings → Casting → Cast to this computer**)
@@ -206,27 +213,30 @@ AppImageLauncher do the same job if you prefer to manage it yourself.)
 
 **macOS** — two `.dmg` files: `macOS-arm64` for Apple Silicon (M-series,
 macOS 14 or later) and `macOS-x86_64` for Intel Macs (macOS 14 or later).
-Not sure which Mac you have? Apple menu → About This Mac. On an Intel Mac
-the home server's API, which paired devices use, does not start (a library
-it needs is not made for Intel Macs any more); everything else works.
+Not sure which Mac you have? Apple menu → About This Mac. The Intel build
+has no home server API (device pairing, new Xtream logins and web player).
 
-Open the `.dmg` and drag dopeIPTV to Applications. The app is signed by
-Solecraft AB and notarized by Apple, so it opens like any other app; macOS
-only asks once whether to open something downloaded from the internet.
+Open the `.dmg` and drag dopeIPTV to Applications. Stable releases are
+signed by Solecraft AB and notarized by Apple.
 
-**Windows** — an installer, `dopeIPTV-*-windows-x64-setup.exe`
-(and `-windows-arm64-setup.exe` for Snapdragon laptops): it installs for
-your user only, without admin rights, adds dopeIPTV to the Start menu and
-to **Settings → Apps**, and the installed app updates itself. Uninstalling
-it there removes everything dopeIPTV kept - settings, playlists, history,
-caches and its shortcuts - except your own recordings. Or the
-portable `dopeIPTV-*-windows-x64.zip` (or `-windows-arm64.zip`): unzip the
-folder and run `dopeiptv.exe`; a Start-menu/desktop shortcut lives under
-**Settings → General → Create shortcut**, and the bundled `README.txt` covers removing
-every trace of the app. The app isn't code-signed for Windows yet, so
-SmartScreen may show *"Windows protected your PC"* — click **More info →
-Run anyway**. On Windows on ARM, as on an Intel Mac, the home server's
-API does not start.
+**Windows** — choose `dopeIPTV-*-windows-x64-setup.exe` or
+`-windows-arm64-setup.exe` for Snapdragon laptops. Installation is per
+user, without admin rights. The app appears in the Start menu and
+**Settings → Apps** and can update itself. For the portable edition,
+extract the matching `.zip` and run `dopeiptv.exe`. **Settings → General →
+Create shortcut** adds a shortcut. The ARM64 build has no home server API.
+
+Before uninstalling, disable server autostart and close the app and server.
+Uninstall via **Settings → Apps** to remove the installed app and its main
+settings. For the portable edition see the bundled `README.txt`. Separate
+files, including playback positions and followed series, may remain in
+your user profile. Recordings, downloads and saved pictures are yours to keep.
+
+**Unexpected security warning?** Stop and leave protection enabled.
+Check the download against the current release on dopeiptv.org or the
+project's GitHub releases. Compare its SHA-256 checksum and check the
+publisher when signed. If the warning persists, report the version,
+filename and warning text to support.
 
 **Docker** — the server alone, without a window: the home's tuner for Plex,
 Jellyfin, Emby and Channels, its shared playlist and guide, and what is
@@ -241,10 +251,11 @@ docker run -d --name dopeiptv --network host --restart unless-stopped \
   ghcr.io/slimture/dopeiptv:latest
 ```
 
-Your sources come from dopeIPTV on your computer, end-to-end encrypted:
-`docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair` and the short code
-from **Settings → Sync between computers → Add another computer** (with
-sync turned on).
+On the computer with your sources, open **Settings → Sync**, enable sync
+and select **Playlists** to include sources and logins. Wait for sync to
+finish and choose **Add another computer**. Run
+`docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair`, enter the short
+code and check the reported number of sources.
 `:nightly` is the newest test build. The first start, the server's page,
 Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 
@@ -298,8 +309,9 @@ Your settings, playlists and favorites are kept whichever way you update.
   now** in the banner (or in About) downloads it from dopeiptv.org, checks
   its signed SHA-256, test-starts it and swaps it in, then offers to
   restart.
-- **.deb** — install the new package over the old one:
-  `sudo apt install ./dopeiptv_<version>_amd64.deb`.
+- **.deb** — check `dpkg --print-architecture` and download the matching
+  `_amd64.deb` or `_arm64.deb`. Run `sudo apt install ./filename.deb`
+  with the full name of the downloaded file.
 - **Flatpak** — install the new `.flatpak` the same way as the first one;
   it replaces the old version.
 - **Windows** — installed with the installer, it updates
@@ -478,7 +490,7 @@ keys stay the app's).
 - **No EPG for a channel** — the provider may not have a programme guide mapped to it; dopeIPTV tries three different sources (short EPG, full EPG table, XMLTV) before giving up.
 - **A box, a Chromecast or a TV on another part of your network is not found** — a home network split into VLANs (a guest or gadget network) keeps searches on their own part unless the router passes them on: turn on its mDNS reflector (Avahi's reflector, "Multicast DNS" on UniFi), an SSDP relay or UPnP proxy for DLNA TVs, and an IGMP proxy for multicast TV. Or add the device by its address (the cast window's **Add a device by address…**, a box's address in **Add source**), or list the other networks under **Settings → Home server → Other networks (VLANs)**.
 - **Fullscreen video flickers around its edges (Linux)** — that is variable refresh rate (VRR); turn it off in your display settings.
-- **Anything else** — the [help page](https://dopeiptv.org/help/?ref=github) answers most questions; for a bug, open an issue with a log (`DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log dopeiptv`).
+- **Anything else** — the [help page](https://dopeiptv.org/help/?ref=github) answers most questions; for a bug, include the app version, operating system and steps to reproduce it. [Share only relevant log lines](CONTRIBUTING.md#reporting-bugs) after removing personal titles, paths, addresses, logins and codes. Never post a backup or pairing code.
 
 </details>
 

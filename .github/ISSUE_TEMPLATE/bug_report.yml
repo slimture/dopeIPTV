@@ -74,12 +74,12 @@ body:
     attributes:
       label: Logs (optional but golden)
       description: |
-        Start the app with logging on, reproduce the bug, then paste the relevant part (the whole file is fine).
+        Start the app with logging on, reproduce the bug, then paste only the relevant lines.
         **Linux:** `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log dopeiptv` (or the path to the AppImage).
         **macOS:** `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log /Applications/dopeIPTV.app/Contents/MacOS/dopeiptv`
         **Windows:** in PowerShell, inside the unzipped folder (installed with the installer: `cd $env:LOCALAPPDATA\Programs\dopeIPTV` first):
         `$env:DOPEIPTV_LOG="debug"; $env:DOPEIPTV_LOG_FILE="$env:TEMP\dopeiptv.log"; .\dopeiptv.exe` — the log is then at `%TEMP%\dopeiptv.log`.
-        Credentials are redacted automatically, but skim before posting.
+        Review the excerpt first. Remove personal titles, paths, addresses, logins and codes, even with automatic masking. Never post a backup or pairing code.
       render: text
   - type: checkboxes
     id: checks

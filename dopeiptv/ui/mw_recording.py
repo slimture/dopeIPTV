@@ -667,13 +667,6 @@ class _RecordingMixin(_TimeshiftMixin):
         add = getattr(self, "_conn_with_warning", None)
         return add(body, verdict) if add is not None and verdict is not None else body
 
-    def _guard_buffer_switch(self, j: dict, title: str) -> bool:
-        act = self._guard_buffer_ask(j, title)
-        if act is None:
-            return False
-        act()
-        return True
-
     def _guard_buffer_ask(self, j: dict, title: str) -> Callable[[], None] | None:
         """Another channel, while the one on screen is recorded from its
         rewind buffer: stop, or let the recording go on in the background -
@@ -1165,7 +1158,7 @@ class _RecordingMixin(_TimeshiftMixin):
                                 and k.get("recorder") is None for k in self.rec.jobs):
             return False                # the player records one file of its stream at a time
         try:
-            path = self.rec.build_path(str(j.get("title") or ""), j.get("folder") or "",
+            path = self.rec.reserve_path(str(j.get("title") or ""), j.get("folder") or "",
                                        j.get("channel") or "")
         except OSError as e:
             log.info("record: %s not from the player: %s", for_log(j.get("title")), e)
@@ -1185,6 +1178,7 @@ class _RecordingMixin(_TimeshiftMixin):
                 recorder = None
         if recorder is None:
             if not p.start_stream_record(path):
+                RecordingManager._drop_empty(path)
                 return False
             take = getattr(p, "take_buffer_recorder", None)
             recorder = take() if callable(take) else None
@@ -1238,9 +1232,9 @@ class _RecordingMixin(_TimeshiftMixin):
             own = connections.own_count(listed, key)
             cap = self._conn_cap(key)
             v = self._conn_ledger().check(key, listed, 1, limit=cap) if cap else None
-        except Exception as e:          # counting must never stand in the way
+        except Exception as e:
             log.debug("record: the connections not counted: %s", e)
-            return None
+            return None, None, True, False
         tuner = getattr(self, "_tuner_verdict", None)
         t = tuner(url, uses) if url and callable(tuner) else None
         unknown = not cap and own > 0 or late and v is None
@@ -1374,7 +1368,7 @@ class _RecordingMixin(_TimeshiftMixin):
             and self._playing_key == self._item_key(it))
         if watching_this:
             try:
-                path = self.rec.build_path(title, channel=self.channel_display_name(it))
+                path = self.rec.reserve_path(title, channel=self.channel_display_name(it))
             except OSError as e:
                 self._rec_warn(tr("rec_status_recording"), str(e))
                 return
@@ -1390,6 +1384,8 @@ class _RecordingMixin(_TimeshiftMixin):
                                              title=title, length=length), ms=6000)
                 self._warn_pause_while_recording()
                 return
+
+            RecordingManager._drop_empty(path)
 
         # Not the channel currently on screen. If the embedded player is
         # busy with something else, recording this one opens a SECOND
@@ -1475,7 +1471,7 @@ class _RecordingMixin(_TimeshiftMixin):
             return
         title = self.channel_display_name(it)
         try:
-            path = self.rec.build_path(title, channel=self.channel_display_name(it))
+            path = self.rec.reserve_path(title, channel=self.channel_display_name(it))
         except OSError as e:
             message_box.warning(self, tr("rec_status_recording"), str(e))
             return
@@ -1490,7 +1486,9 @@ class _RecordingMixin(_TimeshiftMixin):
             hub_of(self).post("● " + tr("rec_started_inplayer",
                                          title=title, length=length), ms=6000)
             self._warn_pause_while_recording()
-        elif self._recorder_ready():
+            return
+        RecordingManager._drop_empty(path)
+        if self._recorder_ready():
             url = self.client.live_url(it["stream_id"], "ts")
             job = self.rec.add_job(url, title, time.time(), stop_ts,
                                    icon=it.get("stream_icon"),

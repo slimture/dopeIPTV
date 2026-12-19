@@ -605,7 +605,7 @@ class ProfileDialog(QDialog):
                 self.store.update(p.id, name=name, colour=self._colour(),
                                   emoji=self._emoji(), kids=self.kids.isChecked())
             self.store.update(p.id, only_allowed=self.kids.isChecked() and self.only.isChecked(),
-                              allowed=self.allowed)
+                              allowed=self.allowed, needs_setup=False)
         except ValueError as e:
             self._fail({"full": "profile_err_full", "taken": "profile_err_taken"}.get(str(e), "profile_err_name"))
             return
@@ -948,6 +948,8 @@ class ProfilesPage:
         controls.addWidget(edit)
         controls.addWidget(remove)
         tags = [tr("profile_kids_tag") if p.kids else tr("profile_everyone")]
+        if p.needs_setup:
+            tags.append(tr("sync_kids_setup"))
         if p.allow_only:
             tags.append(tr("profile_only_allowed"))
             n, sources = allowed_count(p.allowed, source_ids(self.w))
@@ -973,6 +975,8 @@ class ProfilesPage:
     def _edit(self, pid: str) -> None:
         p = self.w.profiles.get(pid)
         if p is None or not self.w._profile_unlock(p, self.d):
+            return
+        if p.needs_setup and not self.w._grown_up_unlock(tr("profile_edit_title"), tr("profile_kids_settings")):
             return
         dlg = ProfileDialog(self.d, self.w.profiles, p, parental=getattr(self.w, "parental", None),
                             window=self.w)

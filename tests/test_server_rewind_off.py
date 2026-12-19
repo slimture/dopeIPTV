@@ -68,7 +68,8 @@ class Pool:
     def configure(self, keep, most):
         self.keeps.append(keep)
 
-    def open(self, url, key, source="", private=False):
+    def open(self, url, key, source="", private=False, ingest_factory=None, reconnects=None):
+        assert reconnects is True
         self.opened.append([url, key])
         return Sess(url)
 

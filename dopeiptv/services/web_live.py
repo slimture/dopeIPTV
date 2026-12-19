@@ -33,7 +33,7 @@ from typing import Any
 def live(api: Any, dev: Any) -> dict[str, Any]:
     """The answer for device *dev* (a browser's); a window that does not
     answer in time leaves ``known`` False and judges nothing by it."""
-    from ..core import server_devices as sd
+    from ..core import connections, server_devices as sd
     from . import server_host
     from .server_api import device_channel
     from .server_sessions import Asked, sessions_of
@@ -49,7 +49,8 @@ def live(api: Any, dev: Any) -> dict[str, Any]:
             out["playing"] = pictures(dev, told["playing"])
         media = told.get("media")
         if isinstance(media, dict):
-            out["title"] = str(media.get("title") or "")[:200]
+            out["title"] = " · ".join(str(media[key]) for key in ("name", "episode")
+                                      if media.get(key))[:200]
     except TimeoutError:
         out["known"] = False
         state = None
@@ -64,9 +65,13 @@ def live(api: Any, dev: Any) -> dict[str, Any]:
         held_by_window = None           # a device that may change the window's channel
     frees = _own_frees(sessions, dev, st)
     total_free += sum(frees.values())
-    for p in home.served():
-        pid = str(p["id"])
+    accounts = connections.accounts(home.served())
+    taken: dict[str, int] = {}
+    for pid, account in accounts.items():
         used = max(0, per.get(pid, 0) - idle.get(pid, 0) - frees.get(pid, 0))
+        taken[account] = taken.get(account, 0) + used
+    for pid, account in accounts.items():
+        used = taken[account]
         free = min(max(0, int(home.limit(pid)) - used), total_free)
         window = bool(held_by_window) and sessions._competes(Asked(pid, "", False),
                                                              held_by_window)

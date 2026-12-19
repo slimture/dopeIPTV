@@ -271,9 +271,24 @@ w._mitt_folder_reorder([card("Nordic Sport")], 3)
 assert titles()[:3] == ["Nordic Tennis", C3, "Nordic Sport"], titles()
 
 # -- renamed in every source that holds it ------------------------------------------------
-message_box.get_text = lambda *a, **k: ("Sporten", True)
+from dopeiptv.ui import fav_folder_dialog
+def edit(name, *, rename=None, accent=None, lock=None):
+    def save(dialog):
+        if rename is not None:
+            dialog.name_field.setText(rename)
+        if accent is not None:
+            dialog.colours.set_current(accent)
+        if lock is not None:
+            dialog.lock_box.setChecked(lock)
+        dialog._save()
+        return True
+    fav_folder_dialog.FolderDialog.exec = save
+    pick.append(tr("ctx_edit_folder"))
+    w._mitt_folder_menu(tile(name), QPoint(0, 0))
+
+
 w.favs.set_group_color("Sport", bgcolor="#2FBF71")
-w._mitt_folder_rename("Sport")
+edit("Sport", rename="Sporten")
 assert "Sporten" in w.favs.groups and "Sport" not in w.favs.groups
 assert "Sporten" in w.movie_favs.groups and "Sport" not in w.movie_favs.groups
 assert "Sporten" in pb() and "Sport" not in pb()
@@ -308,8 +323,7 @@ def broken(self, old, new):
         raise OSError("disk full")
     return _rename(self, old, new)
 FavoriteStore.rename_group = broken
-message_box.get_text = lambda *a, **k: ("Idrott", True)
-w._mitt_folder_rename("Sporten")
+edit("Sporten", rename="Idrott")
 FavoriteStore.rename_group = _rename
 assert toasts[-1] == tr("mitt_folder_not_changed"), toasts
 for groups in (w.favs.groups, w.movie_favs.groups, pb(), pb("movie_favorites")):
@@ -319,15 +333,20 @@ assert "Idrott" not in json.loads(own.value("favorites_pa_colors") or "{}")
 settle(lambda: "Sporten" in tiles() and "Idrott" not in tiles(), what="as it was")
 
 # -- coloured in every source -------------------------------------------------------------
-w._mitt_folder_colour("Sporten", "#FF9F43")
-assert w.favs.group_color("Sporten")["bgcolor"] == "#FF9F43"
-assert w.movie_favs.group_color("Sporten")["bgcolor"] == "#FF9F43"
-assert json.loads(own.value("favorites_pb_colors"))["Sporten"]["bgcolor"] == "#FF9F43"
-settle(lambda: w._mitt_swatch(tile("Sporten"))[0] == QColor("#FF9F43"), what="the swatch")
+assert w._mitt_swatch(tile("Sporten"))[0] == QColor("#2FBF71")
+edit("Sporten", accent="mint")
+assert w.favs.group_look("Sporten").accent == "mint"
+assert w.movie_favs.group_look("Sporten").accent == "mint"
+assert json.loads(own.value("favorites_pb_colors"))["Sporten"]["accent"] == "mint"
+settle(lambda: w._mitt_look(tile("Sporten")).accent == "mint", what="the new accent")
+assert w._mitt_swatch(tile("Sporten")) is None
 
 # -- locked in every source, the PIN asked to open it -------------------------------------
 w.parental.set_pin("4321")
-w._mitt_folder_lock("Sporten", True)
+prompts = []
+w._request_unlock = lambda: prompts.append("unexpected") or False
+edit("Sporten", lock=True)
+assert not prompts, w._last_cat
 assert "Sporten" in w.favs.locked_groups()
 assert "Sporten" in json.loads(own.value("favorites_pb_locked"))
 assert not w.parental.session_unlocked
@@ -345,7 +364,7 @@ w._request_unlock = lambda: setattr(w.parental, "session_unlocked", True) or Tru
 w._mitt_folder_picked(tile("Vuxen"))
 assert titles() == ["Nordic Late"], titles()
 # Opened (the lock and the PIN) in every source.
-w._mitt_folder_lock("Sporten", False)
+edit("Sporten", lock=False)
 assert "Sporten" not in w.favs.locked_groups()
 assert "Sporten" not in json.loads(own.value("favorites_pb_locked"))
 w.parental.session_unlocked = False

@@ -192,12 +192,19 @@ def test_low_disk_keeps_little_and_drops_what_has_no_room(tmp_path):
 def test_abandoned_session_folders_are_swept(tmp_path):
     import os
     import time
-    old, new = tmp_path / "111-old", tmp_path / "222-new"
+    old, new = tmp_path / "4230001-old", tmp_path / "222-new"
     old.mkdir()
     new.mkdir()
     t = time.time() - 3600
     os.utime(old, (t, t))
+    frozen = SegmentStore(tmp_path / f"{os.getpid()}-frozen", 3600, 10**9, min_free=0)
+    frozen.append(b"first")
+    frozen.new_run()
+    os.utime(frozen.root, (t, t))
     assert sweep_abandoned(tmp_path) == 1
+    frozen.append(b"resumed")
+    assert frozen.newest().path.read_bytes() == b"resumed"
+    frozen.close()
     assert not old.exists() and new.exists()
 
 

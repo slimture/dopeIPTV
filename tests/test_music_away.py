@@ -61,6 +61,44 @@ def test_it_is_kept_and_read_back_as_from_outside(tmp_path):
     assert music.load_away(str(tmp_path / "link.json"), 120) == {}, "never a link"
 
 
+def test_folder_change_invalidates_the_index_even_while_an_old_walk_runs(tmp_path, monkeypatch):
+    from dopeiptv.ui import mw_music
+
+    a, b = tmp_path / "A", tmp_path / "A2"
+    for root in (a, b):
+        root.mkdir()
+        (root / "Song.mp3").touch()
+    tasks = []
+    monkeypatch.setattr(mw_music, "run_async",
+                        lambda pool, work, done, failed: tasks.append((work, done)))
+    w = mw_music._MusicMixin()
+    w._mu_init()
+    w._mu_away = {}
+    w._mu_render = lambda: None
+    w._mu_loaded = True
+    w.pool = None
+    w._mu_index_path = lambda: str(tmp_path / "music.json")
+    w._mu_away_path = lambda: str(tmp_path / "away.json")
+    roots = [str(a), str(b)]
+    w._local_dirs = lambda: roots
+    w._mu_look()
+    work, done = tasks.pop(0)
+    done(work())
+    assert len(w._mu_tracks) == 2
+    w._mu_walk()
+    original = w._mu_scan
+    roots.remove(str(a))
+    w._mu_look()
+    assert original.cancelled
+    assert [t.path for t in w._mu_tracks] == [str(b / "Song.mp3")]
+    while tasks:
+        work, done = tasks.pop(0)
+        done(work())
+    assert [t.path for t in w._mu_tracks] == [str(b / "Song.mp3")]
+    assert str(a / "Song.mp3") in w._mu_away
+    assert len(music.load(w._mu_index_path())[0]) == 1
+
+
 def test_a_share_that_comes_back_is_not_read_again(tmp_path, monkeypatch):
     """The whole round through the Music place's own walk: there, away
     (its songs out of the place but remembered), and back - no file read."""

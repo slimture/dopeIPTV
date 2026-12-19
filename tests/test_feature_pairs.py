@@ -1782,7 +1782,7 @@ def test_a_recording_continued_over_a_new_connection_keeps_its_source():
         def __init__(self):
             self.jobs: list[dict] = []
 
-        def build_path(self, title, channel=""):
+        def reserve_path(self, title, channel=""):
             return "/nowhere/news.ts"
 
         def add_inplayer_job(self, title, path, stop_ts, url="", icon=None,

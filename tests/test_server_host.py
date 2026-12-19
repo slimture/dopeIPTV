@@ -29,7 +29,7 @@ def _window(host, state):
     box = {"state": state, "played": [], "stopped": 0, "answer": {"ok": True}}
     host.host_now = lambda: box["state"]
 
-    def play(source, stream, answers):
+    def play(source, stream, answers, expected=None):
         box["played"].append((source, stream, answers))
         got = box["answer"]
         if got.get("ok"):
@@ -814,3 +814,29 @@ def test_a_film_opening_at_its_resume_point_is_said_there_never_at_0():
     p._frame_told, p._asked_start = False, 0.0
     p.playback_position = lambda: 0.0
     assert sh.clean(w._server_do("host_now", {}))["playing"]["position"] == 0.0
+
+
+def test_a_local_play_while_the_channel_list_loads_wins(served, monkeypatch):  # noqa: F811
+    home, api, host, _s = served
+    box = _window(host, {"window": True, "playing": None})
+    token, _ = _device(api, ["watch", "control"])
+    lookup = home.broadcast_channel
+
+    def change(source, stream):
+        box["state"] = _live("2")
+        return lookup(source, stream)
+
+    monkeypatch.setattr(home, "broadcast_channel", change)
+    status, _, got = Client(api, token).call("POST", "/api/v1/host/play?if_idle=1",
+                                            {"source": "p1", "stream": "1"})
+    assert status == 409 and got["error"]["code"] == "conflict"
+    assert not box["played"]
+
+
+def test_the_window_rechecks_source_and_playback_as_the_command_arrives():
+    w = _window_mixin()
+    idle = {"window": True, "playing": None}
+    for action in ("host_play", "host_title"):
+        assert w._server_do(action, {"expected": idle}) == {"changed": True}
+    assert w._server_do("host_play", {"source": "p2"}) == {"other_source": True}
+    assert not w.played

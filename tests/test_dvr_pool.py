@@ -391,3 +391,26 @@ def test_a_held_session_its_provider_refused_is_not_asked_again(tmp_path):
         assert len(FakeIngest.instances) == 1
     finally:
         pool.close_all(wait=2.0)
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_same_live_id_in_two_sources_never_shares_a_buffer(tmp_path, held):
+    pool = _pool(tmp_path)
+    try:
+        first = pool.open("http://a.invalid/42", "live:42", source="A")
+        _feed(first, 4)
+        if held:
+            first.hold("cast")
+        pool.release(first)
+        second = pool.open("http://b.invalid/42", "live:42", source="B")
+        assert second is not first and second.store.total_bytes() == 0
+        assert first.source == "A" and second.source == "B"
+        assert second.ingest.url == "http://b.invalid/42"
+        assert first.ingest.url == "http://a.invalid/42"
+        pool.release(second)
+        again = pool.open("http://a.invalid/renewed", "live:42", source="A")
+        assert again is first and first.store.total_bytes() > 0
+        if not held:
+            assert again.ingest.url == "http://a.invalid/renewed"
+    finally:
+        pool.close_all()

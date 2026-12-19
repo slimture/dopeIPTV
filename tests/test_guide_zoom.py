@@ -502,8 +502,14 @@ w.show()
 for _ in range(30):
     app.processEvents()
 w.switch_mode("live")
-for _ in range(20):
+# A late category response replaces the grid for All. Start measuring
+# only when the demo's first category and its own rows have arrived.
+deadline = time.monotonic() + 10
+while not (w._current_cat == "demo-live" and w._busy_main is None and w.all_items
+           and all(c.get("category_id") == "demo-live" for c in w.all_items)):
+    assert time.monotonic() < deadline, w._current_cat
     app.processEvents()
+    time.sleep(0.005)
 w._shortcut_epg_guide()
 grid = w._guide_grid
 settle(grid)

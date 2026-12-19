@@ -2330,3 +2330,94 @@ def test_the_texts_follow_the_real_time_and_one_writer_serves_the_server(tmp_pat
     holder = type("Home", (), {})()
     one = sx.Programmes.shared(holder, None)
     assert sx.Programmes.shared(holder, None) is one, "one writer per server"
+
+
+def test_source_aliases_share_an_allowance_but_not_channel_keys(watching, monkeypatch):
+    home, api, host, prov = watching
+    pl = dict(host.sources()[0], username="one")
+    sources = [pl, dict(pl, id="copy"), dict(pl, id="other", username="two")]
+    monkeypatch.setattr(host, "sources", lambda: sources)
+    home.config.sources = {p["id"]: [] for p in sources}
+    assert home.auto_tuners() == home.total() == 2
+    assert home.limit("copy") == 1
+    token, _ = _pair(api, "watch")
+    second, _ = _pair(api, "watch")
+    assert _open(api, token, {"source": "p1", "stream": "1"})[0] == 201
+    for request in ({"stream": "2"}, {"direct": True, "if_room": True}):
+        status, _, got = _open(api, second, {"source": "copy", **request})
+        assert status == 409 and got["error"]["code"] == "connection_limit", got
+    assert prov.connections == {"/live/1.ts": 1}
+    from dopeiptv.core.restream import Busy
+    with pytest.raises(Busy) as err:
+        home.restream.hold("copy", "Title", "phone", lambda: None)
+    assert err.value.account and not err.value.whole
+    assert _open(api, second, {"source": "other", "stream": "2"})[0] == 201
+    assert home.restream.account_in_use("copy") == home.restream.in_use("p1") == 1
+    assert home.restream.in_use("copy") == 0
+    assert home.restream.make_room("copy", 1) == 1
+    assert home.restream.in_use("other") == 1
+
+
+def test_window_counts_each_account_only_once(watching, monkeypatch):
+    home, api, host, _ = watching
+    pl = dict(host.sources()[0], username="one")
+    monkeypatch.setattr(host, "sources", lambda: [pl, dict(pl, id="copy")])
+    home.config.sources = {"p1": [], "copy": []}
+    host.app = 1
+    assert api._in_use()[0]["in_use"] == 1
+
+
+@pytest.mark.parametrize("scope", ["watch", "record"])
+def test_a_window_start_during_first_data_cannot_be_missed(watching, monkeypatch, scope):
+    home, api, host, _ = watching
+    home.config.tuners = 3
+    home._client_of("p1").max_connections = 3
+    token, _ = _pair(api, scope)
+    other, _ = _pair(api, "watch")
+    assert _open(api, other, {"source": "p1", "stream": "1"})[0] == 201
+
+    def first_data(viewer):
+        host.host_now = lambda: {"window": True, "playing": {
+            "kind": "live", "source": "p1", "stream": "3", "private": False, "shared": True}}
+        api.sessions.host_changed.set()
+        api.sessions.look()
+        return True
+
+    monkeypatch.setattr(home.restream, "first_data", first_data)
+    status, _, got = _open(api, token, {"source": "p1", "stream": "2"})
+    assert status == 409 and got["error"]["code"] == "host_playing"
+    assert not api.sessions.all() and home.restream.in_use() == 0
+
+
+def test_no_session_published_after_shutdown_during_first_data(watching, monkeypatch):
+    home, api, _, _provider = watching
+    token, _ = _pair(api, "watch")
+
+    def first_data(viewer):
+        api.sessions.close()
+        return True
+
+    monkeypatch.setattr(home.restream, "first_data", first_data)
+    assert _open(api, token, {"source": "p1", "stream": "1"})[0] == 503
+    assert not api.sessions.all() and home.restream.in_use() == 0
+
+
+def test_an_independent_viewer_can_follow_on_the_same_channel(watching):
+    home, api, _, prov = watching
+    leader, _ = _pair(api, "watch", kind="desktop")
+    other, _ = _pair(api, "watch", kind="desktop")
+    channel = {"source": "p1", "stream": "1"}
+    first = _open(api, leader, channel)[2]
+    old = _open(api, other, channel)[2]
+    client = Client(api, other)
+    follow = client.call("GET", "/api/v1/status")[2]["channels"][0]["follow"]
+    join = dict(channel, follow=follow, replaces=old["session"], attempt="a" * 32)
+    path = "/api/v1/sessions/join"
+    assert client.call("POST", path, dict(join, follow="0" * 24))[0] == 503
+    status, _, reply = client.call("POST", path, join)
+    assert status == 201 and reply["replaced"] == old["session"]
+    again = client.call("POST", path, join)
+    assert again[0] == 200 and again[2]["session"] == reply["session"]
+    assert prov.connections == {"/live/1.ts": 1}
+    assert _open(api, leader, dict(channel, stream="2", replaces=first["session"]))[0] == 201
+    assert home.restream.in_use() == 1

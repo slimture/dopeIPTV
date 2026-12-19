@@ -28,6 +28,24 @@ def test_overlap_matches_the_board_without_building_programme_dicts(monkeypatch)
     assert x.has_programmes_in(ch, 120, 130)
 
 
+def test_large_guide_with_delayed_channels_keeps_order_and_filters_before_lookup():
+    guide = XmltvGuide(None)
+    guide._by_id["test"] = (array("q", [100, 110]), array("q", [200, 125]),
+                            ("First", "Second"), ("", ""))
+    guide._loaded = True
+    rows = [{"name": f"{'North' if i % 2 else 'South'} {i}", "epg_channel_id": "test",
+             "tvg_shift": 3600 if i % 4 == 1 else 0} for i in range(20_000)]
+    checked = 0
+
+    def has_programmes(ch):
+        nonlocal checked
+        checked += 1
+        return guide.has_programmes_in(ch, 3710, 3720)
+
+    assert with_programmes(rows, has_programmes, None, "north") == rows[1::4]
+    assert checked == 10_000
+
+
 def test_empty_headings_and_text_filter():
     rows = [{"name": name} for name in (
         "--- SE ---", "SE One", "### UK ###", "SE Two", "### End ###")]
@@ -57,6 +75,7 @@ w._open_reminders = w._show_scheduled_manager = lambda: None
 w._timeshift_days = lambda ch: 0
 w._item_key = lambda ch: ch["stream_id"]
 w.player = SimpleNamespace(isVisible=lambda: True)
+w._active_source = lambda: {"id": "B"}
 w.xmltv = x = XmltvGuide(None)
 x._loaded = True
 now = int(time.time())
@@ -90,6 +109,13 @@ assert ids(g) == [1, 2, 4, 5] and g._playing_row == 3
 w._playing_key = 3
 g.refresh_playing()
 assert ids(g) == [1, 2, 3] and g._playing_row == 2
+# Another source may use exactly the same stream number.
+w._playing_src = ("A", "A")
+g.refresh_playing()
+assert ids(g) == [1, 2] and g._playing_row is None
+w._playing_src, w._playing_key = ("B", "B"), "3"
+g.refresh_playing()
+assert ids(g) == [1, 2, 3] and g._playing_row == 2
 w._playing_group = None
 g.refresh_playing()
 assert ids(g) == [1, 2] and g._playing_row is None
@@ -110,6 +136,13 @@ assert ids(g) == [1, 2]
 tv = TvGuide(w, channels[3:], "UK", lambda *args: None)
 tv.setParent(w)
 assert ids(tv) == [] and not tv.show_all_btn.isHidden()
+w._playing_group, w._playing_key, w._playing_src = "live", "5", ("B", "B")
+tv.refresh_playing()
+assert ids(tv) == [4, 5]
+w._playing_src = ("A", "A")
+tv.refresh_playing()
+assert ids(tv) == [] and not tv.show_all_btn.isHidden()
+w._playing_group = None
 screen = SimpleNamespace(grid=tv)
 assert not GuideScreen.move(screen, tv.view, "up")
 GuideScreen.activate(screen, tv.view)
