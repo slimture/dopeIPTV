@@ -1267,6 +1267,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                 m.addAction(tr("queue_add"),
                             lambda: self.queue_add(sel))
                 m.addAction(tr("queue_show"), self.open_queue)
+            else:
+                self._virtual_menu(m, it)
             ext = m.addMenu(tr("ctx_open_externally"))
             ext.addAction("mpv",
                           lambda: self.play_item(it, "mpv", external=True))

@@ -488,6 +488,8 @@ class _ProfilesMixin:
         type(self)._together_name = ""
         self._last_cat = {}
         self._profile_refresh()
+        getattr(self, "_virtual_tools_changed", lambda: None)()
+        getattr(self, "_check_sport_watch", lambda: None)()
         self._show_toast(tr("profile_now", name=target.name), 3000)
         QTimer.singleShot(2000, self._profile_after_switch)
         return True
@@ -837,6 +839,8 @@ class _ProfilesMixin:
     def _profile_lock_changed(self) -> None:
         """The start-up lock set or lifted: Home Assistant's favourites list
         follows (the phone's page reads its lists again by itself)."""
+        if not self._profile_must_pick:
+            getattr(self, "_check_sport_watch", lambda: None)()
         if getattr(self, "_hs_card", None) is not None:
             self._hs_activity_sync()
         fav = getattr(self, "_events_favorites", None)

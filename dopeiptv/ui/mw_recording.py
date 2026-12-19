@@ -1682,6 +1682,7 @@ class _RecordingMixin(_TimeshiftMixin):
         scheduled), soonest first, with Edit-times and Cancel right there - so
         upcoming recordings can be managed from the player or the EPG without
         hunting through the Recordings section's columns."""
+        from . import rec_showings
         d = QDialog(self)
         d.setWindowTitle(tr("rec_scheduled_title"))
         d.setMinimumWidth(480)
@@ -1696,6 +1697,9 @@ class _RecordingMixin(_TimeshiftMixin):
         empty.setStyleSheet(f"color:{P['muted']}; font-size:13px;")
         empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(empty)
+        other = QPushButton(tr("rec_find_showing"))
+        other.setAutoDefault(False)
+        lay.addWidget(other)
         row = QHBoxLayout()
         edit_btn = QPushButton(tr("rec_edit_times"))
         cancel_btn = QPushButton(tr("rec_cancel_scheduled"))
@@ -1728,9 +1732,12 @@ class _RecordingMixin(_TimeshiftMixin):
                 (j for j in self.rec.jobs
                  if j["status"] in ("recording", "scheduled")),
                 key=lambda j: j.get("start") or 0)
+            clashes = rec_showings.conflicts_here(self, pending)
             for j in pending:
                 item = self._job_item(j)
                 name = item["name"]
+                if j["id"] in clashes:
+                    name = tr("rec_conflict") + " · " + name
                 level = rec_priority.of(j)
                 if level != rec_priority.NORMAL:
                     name += f"  —  {tr('rec_priority')}: {priority_words(level)}"
@@ -1751,6 +1758,7 @@ class _RecordingMixin(_TimeshiftMixin):
             # scheduled job and one recording right now.
             edit_btn.setEnabled(bool(job) and job["status"] == "scheduled")
             cancel_btn.setEnabled(bool(job))
+            other.setVisible(rec_showings.available(self, job))
             # A priority is the scheduler's: set before a recording starts,
             # and only for what this window holds itself.
             prio_box.blockSignals(True)
@@ -1781,6 +1789,7 @@ class _RecordingMixin(_TimeshiftMixin):
         lst.currentItemChanged.connect(lambda *_: _sync_buttons())
         lst.itemDoubleClicked.connect(lambda *_: do_edit())
         edit_btn.clicked.connect(do_edit)
+        other.clicked.connect(lambda: rec_showings.show(self, d, selected_job()))
         cancel_btn.clicked.connect(do_cancel)
         prio_box.currentIndexChanged.connect(do_priority)
         close_btn.clicked.connect(d.accept)
@@ -1984,6 +1993,10 @@ class _RecordingMixin(_TimeshiftMixin):
                                 partial(self._rec_go_ahead, it["_job"]))
                 m.addAction(tr("rec_edit_times"),
                             lambda: self._edit_job_times(it["_job"]))
+                from . import rec_showings
+                job = next((j for j in self.rec.jobs if j["id"] == it["_job"]), None)
+                if rec_showings.available(self, job):
+                    m.addAction(tr("rec_find_showing"), lambda: rec_showings.show(self, self, job))
                 m.addAction(tr("rec_cancel_scheduled"),
                             lambda: self.rec.cancel(it["_job"]))
             else:
@@ -1999,6 +2012,7 @@ class _RecordingMixin(_TimeshiftMixin):
                         lambda: self.play_item(it, "mpv"))
             m.addAction(tr("ctx_play_in_vlc"),
                         lambda: self.play_item(it, "vlc"))
+            self._virtual_menu(m, it, recordings=True)
             m.addSeparator()
             # Watched, as its card says (core/rec_view.WatchedMarks).
             m.addAction(tr("rec_mark_unwatched") if self._rec_watched().has(it.get("_path") or "")

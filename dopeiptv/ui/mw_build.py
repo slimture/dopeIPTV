@@ -57,6 +57,7 @@ class _BuildMixin(_BuildDetailMixin):
         open_video_action.setShortcut("Ctrl+O")
         open_address_action = action(tr("menu_open_address"), self.open_address)
         open_address_action.setShortcut("Ctrl+L")
+        virtual_action = action(tr("virtual_channels") + "…", self._virtual_manage)
         reminders_action = action(tr("reminders_menu"), self._open_reminders)
         stats_action = action(tr("stats_menu") + "…", self.open_stats)
         multiview_action = action(tr("menu_multiview"), self._show_multiview)
@@ -100,6 +101,7 @@ class _BuildMixin(_BuildDetailMixin):
         self._menu_actions = {
             "about": about_action, "settings": settings_action,
             "open_video": open_video_action, "open_address": open_address_action,
+            "virtual_channels": virtual_action,
             "refresh": refresh_action, "reminders": reminders_action, "calendar": calendar_action,
             "offline": offline_action,
             **standby_actions,
@@ -112,6 +114,7 @@ class _BuildMixin(_BuildDetailMixin):
             **report_actions, "review": review_action, "website": website_action,
             "donate": self._donate_action,
             "quit": quit_action}
+        self._virtual_tools_changed()
         menus = lay_out(self.menuBar(), self._menu_actions)
         self._answers_menu = menus["help"]
         # Only while something is playing - there is nothing to send
@@ -138,6 +141,7 @@ class _BuildMixin(_BuildDetailMixin):
             open_video_action: lambda: tr("menu_open_video"),
             teletext_action: lambda: tr("ttx_menu"),
             open_address_action: lambda: tr("menu_open_address"),
+            virtual_action: lambda: tr("virtual_channels") + "…",
             reminders_action: lambda: tr("reminders_menu"),
             multiview_action: lambda: tr("menu_multiview"),
             cast_action: lambda: tr("ctx_cast_to_chromecast"),

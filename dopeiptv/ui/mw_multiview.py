@@ -290,6 +290,9 @@ class _MultiviewMixin:
         popup_menu_over_video(menu, global_pos)
 
     def _send_docked_to_multiview(self) -> None:
+        # A cell can take a file, but cannot follow a local channel's clock.
+        if (getattr(self, "_last_playback", None) or {}).get("kind") == "virtual":
+            return
         p = getattr(self, "player", None)
         if p is None or not getattr(p, "current_url", None):
             return

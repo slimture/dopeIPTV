@@ -13,19 +13,35 @@ from __future__ import annotations
 
 import time
 
+from ..core import genres, privacy, source_load
 from ..core.log import log
 from ..i18n import tr
 
 
+def reminder_title(window, row: dict) -> str:
+    """The current profile's spoiler choice applies to earlier reminders too."""
+    if str(row.get("rule") or "").startswith("sport:"):
+        from ..core import sport_watch
+        if sport_watch.load(window.settings).spoilers:
+            return tr("sport_hidden")
+    return row.get("title") or (row.get("ch") or {}).get("name") or ""
+
+
 class _RemindersMixin:
     """MainWindow mixin: the reminders menu and firing a reminder when a programme starts."""
-    def _add_reminder(self, ch: dict, p: dict) -> None:
+    def _add_reminder(self, ch: dict, p: dict, *, sport: bool = False) -> None:
         """Set an EPG reminder for a future programme."""
-        self.reminders.add(ch, p.get("title"), p.get("start_timestamp"),
-                           stop=p.get("stop_timestamp"))
-        self._show_toast(
-            tr("reminder_set", title=p.get("title") or ch.get("name") or ""),
-            4000)
+        title = p.get("title")
+        # Spoiler-free Sport entries deliberately omit genre and all metadata.
+        if sport or genres.genre_of_entry(p) == genres.SPORT:
+            from ..core import sport_watch
+            if sport_watch.load(self.settings).spoilers:
+                title = tr("sport_hidden")
+            self.reminders.add(ch, title, p.get("start_timestamp"), rule="sport:manual",
+                               stop=p.get("stop_timestamp"))
+        else:
+            self.reminders.add(ch, title, p.get("start_timestamp"), stop=p.get("stop_timestamp"))
+        self._show_toast(tr("reminder_set", title=title or ch.get("name") or ""), 4000)
 
     def _offer_upcoming_actions(self, it) -> None:
         """A channel that isn't broadcasting yet (HTTP 407): offer to remind
@@ -88,9 +104,32 @@ class _RemindersMixin:
         d.exec()
         d.deleteLater()     # closed: not kept for the session (docs/PERFORMANCE.md)
 
+    def _sport_reminder_allowed(self, row: dict) -> bool:
+        if not str(row.get("rule") or "").startswith("sport:"):
+            return True
+        if privacy.withheld() or privacy.keeping_nothing():
+            return False
+        ch = row.get("ch") or {}
+        pl = row.get("_source")
+        if not pl:
+            return "live" not in self._load_off() and self._sport_filter()(ch)
+        if source_load.LIVE in source_load.of_playlist(pl):
+            return False
+        if self._profile_kids():
+            return self._other_source_listed(pl, ch)
+        from ..core.stores import CategoryOverrides, ChannelOverrides
+        from ..services.failover import Shown
+        pid = pl["id"]
+        return Shown.of(CategoryOverrides(self.settings, f"category_overrides_{pid}"),
+                        ChannelOverrides(self.settings, f"channel_overrides_{pid}"),
+                        not self.parental.session_unlocked).keep(ch)
+
     def _check_reminders(self) -> None:
+        if self._profile_locked():
+            return
         now = int(time.time())
         due = list(self.reminders.due(now)) + self._other_sources_due(now)
+        due = [r for r in due if self._sport_reminder_allowed(r)]
         if not due:
             return
         if len(due) == 1:
@@ -133,26 +172,29 @@ class _RemindersMixin:
 
     def _fire_reminder(self, r: dict) -> None:
         ch = r.get("ch") or {}
-        title = r.get("title") or ch.get("name") or ""
+        title = reminder_title(self, r)
+        store = self.reminders
         idx = self._choice_dialog(
             tr("reminder_now_title"),
             tr("reminder_now_body", title=title,
                channel=ch.get("name") or ""),
             [(tr("reminder_watch_now"), "primary"),
              (tr("common_dismiss"), "normal")])
-        if idx == 0:
+        if idx == 0 and store is self.reminders and self._sport_reminder_allowed(r):
             self._watch_reminded(r)
 
     def _fire_reminders(self, due: list) -> None:
         """Several reminders came due at once: one dialog listing them, each a
         button that tunes that channel - instead of stacked pop-ups."""
         options = []
+        store = self.reminders
         for r in due:
-            t = r.get("title") or (r.get("ch") or {}).get("name") or "?"
+            t = reminder_title(self, r) or "?"
             options.append((tr("reminder_watch_named", title=t), "primary"))
         options.append((tr("common_dismiss"), "normal"))
         idx = self._choice_dialog(
             tr("reminder_now_title"),
             tr("reminder_multi_body", n=len(due)), options)
-        if idx is not None and idx < len(due):
+        if (idx is not None and 0 <= idx < len(due) and store is self.reminders
+                and self._sport_reminder_allowed(due[idx])):
             self._watch_reminded(due[idx])

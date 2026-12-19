@@ -275,6 +275,8 @@ class TeletextSubsMixin:
         m = self.video.mpv
         if m is None:
             return
+        from . import second_subtitles
+        second_subtitles.clear(self)
         self._ttx_set_page(choice)
         try:
             current = m.sid

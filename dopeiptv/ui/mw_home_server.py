@@ -624,7 +624,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                       ok, here, "hs_rec_failed_q", "hs_rec_here_btn")
 
     def _hs_rule(self, kind: str, words: str, ch: dict | None, new_only: bool,
-                 here: Callable[[], None]) -> None:
+                 here: Callable[[], None], *, try_another: bool | None = None) -> None:
         """A series rule made on the server (record)."""
         sl = _sl()
         from ..core import series_rules
@@ -646,7 +646,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             self._show_toast(tr("hs_series_added", title=words), 4000)
         name = str((ch or {}).get("name") or "")
         self._hs_send(lambda: sl.add_rule(paired, source, api_kind, words, stream or None,
-                                          new_only, channel=name),
+                                          new_only, channel=name, try_another=try_another),
                       ok, here, "hs_series_failed_q", "hs_series_here_btn")
 
     # -- Settings > Home server -------------------------------------------------------------

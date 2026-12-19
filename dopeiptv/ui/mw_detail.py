@@ -876,7 +876,10 @@ class _DetailMixin:
         if not m.isEmpty():
             m.exec(global_pos)
 
-    def _record_programme(self, ch, post, start_ts, stop_ts) -> None:
+    def _record_programme(self, ch, post, start_ts, stop_ts, *, extra: int = 0) -> None:
+        if type(extra) is not int or not 0 <= extra <= 120:
+            return
+        end = stop_ts + extra * 60
         # The local storage cap is this computer's: a programme the server
         # records is not held by it.
         takes = getattr(self, "_hs_takes", None)
@@ -895,7 +898,7 @@ class _DetailMixin:
         # offers the switch/background prompt otherwise. Only a genuinely future
         # programme becomes a scheduled job that opens a connection at air time.
         if start_ts - before * 60 <= now < stop_ts:
-            minutes = max(1, int((stop_ts + after * 60 - now) // 60) + 1)
+            minutes = max(1, int((end + after * 60 - now) // 60) + 1)
             self._record_now(ch, minutes, title_override=title)
             return
         if ch.get("stream_id") is None:
@@ -909,7 +912,7 @@ class _DetailMixin:
             url, extra = self._scheduled_address(ch)
             if not url and RecordingManager.LATER not in extra:
                 return
-            start, stop = series_rules.padded(start_ts, stop_ts, before, after, now)
+            start, stop = series_rules.padded(start_ts, end, before, after, now)
             # The programme's own times and channel go with the job, so a
             # series rule knows this airing is recorded already.
             extra.update({"stream_key": series_rules.stream_key(ch),
@@ -921,7 +924,7 @@ class _DetailMixin:
         # Paired with a server at home that serves this source: it records
         # the programme, padded as its own settings say (mw_home_server).
         there = getattr(self, "_hs_record_programme", None)
-        if callable(there) and there(ch, title, start_ts, stop_ts, here):
+        if callable(there) and there(ch, title, start_ts, end, here):
             return
         here()
 

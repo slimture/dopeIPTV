@@ -2767,7 +2767,8 @@ class ChipGroups(QWidget):
         for i, (heading, chips) in enumerate(groups):
             if i:
                 v.addSpacing(6)
-            v.addWidget(_group_head(heading))
+            if heading:
+                v.addWidget(_group_head(heading))
             box = _Flow(8, False)
             for chip in chips:
                 box.flow.addWidget(chip)

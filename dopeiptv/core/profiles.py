@@ -78,6 +78,8 @@ EMOJI = ("🦊", "🐼", "🐯", "🐸", "🦄", "🐙", "🚀", "⚽", "🎮", 
 
 #: A profile's own keys, by their whole name.
 OWN_KEYS = frozenset({
+    "sport_watch", "sport_taken", "_virtual_channels",
+    "smart_folders",
     "music_lists",
     "music_stars",
     # Who this profile is on the paired home server (core/server_viewer.py).
@@ -137,9 +139,8 @@ OWN_FAMILIES = ("favorites", "movie_favorites", "series_favorites",
                 "radio_favorites", "web_favorites", "history",
                 "resume_positions", "epg_reminders", "followed_series",
                 "_channel_variants")
-#: Prefixes of a profile's own keys (none since Home's shelves went: they
-#: are carried over and taken away by core/places.retire_home).
-OWN_PREFIXES: tuple[str, ...] = ()
+#: Visibility of optional commands belongs to this profile.
+OWN_PREFIXES: tuple[str, ...] = ("optional_tool_",)
 
 #: The stores that keep a profile's own, by what they keep (core/stores.py,
 #: services/resume.py, services/reminders.py, core/viewing_stats.py).

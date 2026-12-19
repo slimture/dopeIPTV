@@ -39,7 +39,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, Callable, Iterable, Protocol
 
@@ -123,7 +123,8 @@ def stream_key(channel: dict | None) -> str:
 
 def make_rule(text: str, kind: str = EXACT,
               channel: dict | None = None,
-              action: str = RECORD, new_only: bool = False) -> dict | None:
+              action: str = RECORD, new_only: bool = False,
+              try_another: bool = False) -> dict | None:
     """A new rule: *text* as an exact title or (WORD) a word in the title,
     on *channel* only or, without one, on any channel; each airing recorded
     or (REMIND) reminded of - with *new_only*, only new episodes
@@ -134,8 +135,12 @@ def make_rule(text: str, kind: str = EXACT,
     rule: dict[str, Any] = {"id": uuid.uuid4().hex[:10], "kind": kind,
                             "text": text, "scope": ANY, "action": action,
                             "created": int(time.time())}
+    if type(try_another) is not bool or try_another and (action != RECORD or new_only is not True):
+        return None
     if new_only:
         rule["new_only"] = True
+    if try_another:
+        rule["try_another"] = True
     if channel is not None and stream_key(channel):
         rule["scope"] = THIS
         rule["channel"] = {k: channel[k] for k in _CH_FIELDS
@@ -160,6 +165,11 @@ def new_only(rule: dict | None) -> bool:
     """Whether a rule asks for new episodes only (a rule from before there
     was a choice: no)."""
     return (rule or {}).get("new_only") is True
+
+
+def try_another(rule: dict | None) -> bool:
+    """Only explicit consent on a recording rule for new episodes."""
+    return new_only(rule) and action(rule) == RECORD and (rule or {}).get("try_another") is True
 
 
 def episode_key(entry: dict) -> str:
@@ -206,6 +216,7 @@ def _valid(rule: object) -> bool:
             and rule.get("kind") in (EXACT, WORD) and bool(norm(rule.get("text")))
             and rule.get("action", RECORD) in (RECORD, REMIND)
             and rule.get("new_only", False) in (True, False)
+            and (rule.get("try_another", False) is False or try_another(rule))
             and (rule.get("scope") == ANY
                  or (rule.get("scope") == THIS and bool(rule_key(rule)))))
 
@@ -246,6 +257,27 @@ class Airing:
     #: the guide says it was shown before.
     episode: str = ""
     repeat: bool = False
+    # Extra evidence for substituting one airing of an episode for another.
+    # None rules out a substitution even if the episode numbers match.
+    detail: tuple | None = ()
+
+
+def episode_detail(entry: dict) -> tuple | None:
+    """A title alone, a bare episode number and a league name are unsafe."""
+    from . import genres
+    sport = genres.genre_of_entry(entry) == genres.SPORT
+    sub = norm(entry.get("subtitle"))
+    pid = entry.get("programme_id")
+    if pid is not None and type(pid) not in (str, int):
+        return None
+    programme = str(pid or "").strip()
+    if sport and not (sub and programme):
+        return None
+    if entry.get("part") is not None or entry.get("parts") is not None:
+        part, parts = entry.get("part"), entry.get("parts")
+        if type(part) is not int or type(parts) is not int or not 1 <= part <= parts < 100_000:
+            return None
+    return (sport, sub, programme, entry.get("part"), entry.get("parts"))
 
 
 @dataclass
@@ -318,7 +350,7 @@ def find_airings(rules: list[dict], channels: Iterable[dict],
                 seen.add((key, start, what))
                 out.append(Airing(rid, ch, key, title, start, stop,
                                   source=str(source or ""), episode=episode_key(p),
-                                  repeat=p.get("repeat") is True))
+                                  repeat=p.get("repeat") is True, detail=episode_detail(p)))
     out.sort(key=lambda a: (a.start, a.key))
     kept: list[Airing] = []
     count: dict[str, int] = {}
@@ -398,6 +430,17 @@ class _Window:
     rule: str = ""
     #: Its recording's priority (core/rec_priority.py).
     priority: int = 0
+    active_job: dict | None = field(default=None, repr=False, compare=False)
+
+    def holds_connection(self, source: str, level: int, check_active: bool) -> bool:
+        if self.priority >= level:
+            return True
+        if not check_active or self.active_job is None:
+            return False
+        # A lower priority alone cannot displace a manual recording, a
+        # different recorder's job or another source on the same account.
+        due = {"source": source, rec_priority.KEY: level}
+        return rec_priority.victim((self.active_job,), due) is None
 
 
 def _num(v: Any, default: float) -> float:
@@ -412,7 +455,8 @@ def _job_window(job: dict) -> _Window:
                    _num(job.get("prog_stop"), rec_stop),
                    rec_start, rec_stop, norm(job.get("title")),
                    source=str(job.get("source") or ""),
-                   rule=str(job.get("rule") or ""), priority=rec_priority.of(job))
+                   rule=str(job.get("rule") or ""), priority=rec_priority.of(job),
+                   active_job=job if job.get("status") == "recording" else None)
 
 
 def _taken_window(t: dict) -> _Window:
@@ -487,12 +531,22 @@ def _meet(windows: list[_Window]) -> None:
             w.plan.start, w.plan.stop = w.rec_start, w.rec_stop
 
 
-def _at_once(windows: Iterable[_Window], start: float, stop: float) -> int:
+def _at_once(windows: Iterable[_Window], start: float, stop: float,
+             padded_for: Airing | None = None) -> int:
     """The most of *windows* (their programmes) on at one moment between
     *start* and *stop*; one ending as another starts is not two at once."""
     edges: list[tuple[float, int]] = []
     for w in windows:
-        s, e = max(w.start, start), min(w.stop, stop)
+        if padded_for is not None:
+            # _meet trims new padding but never moves a fixed recording.
+            # Its margin may extend into the next (or previous) programme.
+            row = ((padded_for.source, padded_for.key) if padded_for.key else ("", padded_for.url))
+            if (_row(w) == row and (w.stop <= padded_for.start or w.start >= padded_for.stop)
+                    and (not w.fixed or w.rec_stop <= padded_for.start or w.rec_start >= padded_for.stop)):
+                continue
+            s, e = max(w.rec_start, start), min(w.rec_stop, stop)
+        else:
+            s, e = max(w.start, start), min(w.stop, stop)
         if e > s:
             edges += [(s, 1), (e, -1)]
     most = n = 0
@@ -559,7 +613,10 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
          wide: Iterable[str] = (), connections: int | None = None,
          left_out: list[tuple[Airing, str]] | None = None,
          box: Iterable[dict] = (),
-         priorities: dict[str, int] | None = None) -> list[Plan]:
+         priorities: dict[str, int] | None = None,
+         alternatives: Iterable[Airing] = (),
+         alternative_limit: int | None = None,
+         accounts: dict[str, str] | None = None) -> list[Plan]:
     """The airings to schedule now, soonest first, each with its padded
     window. Left out: what is recorded or scheduled already (*jobs*, the
     recorder's list), what a rule scheduled before (*taken*, from the
@@ -573,8 +630,9 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
     of each - its AutoTimer's and its timers). *priorities*: each rule's
     (core/rec_priority.py) - the account's connections are full for an
     airing only of recordings of its priority or higher; a higher one is
-    planned beside a lower one and decided as it comes due. Without them,
-    or all equal, as before."""
+    planned beside a lower one and decided as it comes due. When trying
+    another showing, a running recording that cannot yield still counts.
+    Without priorities, or all equal, as before."""
     jobs = [j for j in jobs if isinstance(j, dict)]
     boxed = [_box_window(b) for b in box if isinstance(b, dict)]
     live = [j for j in jobs if j.get("status") in _JOB_LIVE]
@@ -590,30 +648,61 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
                 and _num(j.get("start"), 0.0) > now):
             count[str(j["rule"])] = count.get(str(j["rule"]), 0) + 1
     out: list[Plan] = []
-    for a in sorted(airings, key=lambda a: (a.start, a.key)):
+    # only_new keeps the earliest airing. A later one may take its place
+    # solely if that airing ran out of capacity. Being covered, cancelled,
+    # recorded on the box or over the rule limit never opens this path.
+    aliases = accounts or {}
+    retry = {id(a): a for a in alternatives if not a.repeat}
+    retry_rules = {a.rule for a in retry.values()}
+    retry_limit = max(1, alternative_limit if alternative_limit is not None else connections or 1)
+    waiting: dict[tuple[str, str], Airing] = {}
+    recovered: set[int] = set()
+    for a in sorted([*airings, *retry.values()], key=lambda a: (a.start, a.key)):
+        key = (a.rule, a.episode)
+        if id(a) in retry:
+            first = waiting.get(key)
+            if (first is None or first.source != a.source or norm(first.title) != norm(a.title)
+                    or first.detail is None or first.detail != a.detail):
+                continue
         if a.start < now + LEAD_S or count.get(a.rule, 0) >= per_rule:
             continue
         if _covered(a, recs) or _covered(a, earlier):
+            waiting.pop(key, None)
             continue
         if boxed and _box_has(a, boxed):
+            waiting.pop(key, None)
             if left_out is not None:
                 left_out.append((a, BOX))
             continue
+        level = (priorities or {}).get(a.rule, rec_priority.NORMAL)
+        s, e = padded(a.start, a.stop, before_min, after_min, now)
+        # Only rules that requested another showing try padded windows
+        # and the stricter recording-specific limit before slot selection.
+        check = a.rule in retry_rules
+        limit = retry_limit if check else connections
+        mapping = aliases if check else {}
+        why = ""
         if a.rule in wide and _at_once(
                 (w for w in busy if w.rule == a.rule and w.stop > now),
                 a.start, a.stop) >= MAX_AT_ONCE:
-            if left_out is not None:
-                left_out.append((a, AT_ONCE))
+            why = AT_ONCE
+        elif limit and limit > 0 and _at_once(
+                (w for w in busy if _same_source(mapping.get(w.source, w.source),
+                                                 mapping.get(a.source, a.source))
+                 and (w.rec_stop if check else w.stop) > now
+                 and w.holds_connection(a.source, level, check)),
+                s if check else a.start, e if check else a.stop,
+                padded_for=a if check else None) >= limit:
+            why = CONNECTIONS
+        if why:
+            if id(a) not in retry:
+                if left_out is not None:
+                    left_out.append((a, why))
+                if check and a.episode and not a.episode.startswith(":"):
+                    waiting[key] = a
             continue
-        level = (priorities or {}).get(a.rule, rec_priority.NORMAL)
-        if connections and connections > 0 and _at_once(
-                (w for w in busy if _same_source(w.source, a.source) and w.stop > now
-                 and w.priority >= level),
-                a.start, a.stop) >= connections:
-            if left_out is not None:
-                left_out.append((a, CONNECTIONS))
-            continue
-        s, e = padded(a.start, a.stop, before_min, after_min, now)
+        if id(a) in retry:
+            recovered.add(id(waiting.pop(key)))
         p = Plan(a, s, e)
         out.append(p)
         count[a.rule] = count.get(a.rule, 0) + 1
@@ -621,6 +710,8 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
                     fixed=False, plan=p, source=a.source, rule=a.rule, priority=level)
         recs.append(w)
         busy.append(w)
+    if recovered and left_out is not None:
+        left_out[:] = [(a, why) for a, why in left_out if id(a) not in recovered]
     # Only the recordings themselves: what a rule scheduled before is a
     # job here already, or was cancelled and takes no connection. A job
     # known by its address alone is on the channel that address is.
@@ -797,25 +888,38 @@ class SeriesRuleStore:
     def get(self, rule_id: str) -> dict | None:
         return next((dict(r) for r in self._rules if r["id"] == rule_id), None)
 
-    def add(self, rule: dict) -> dict | None:
-        """Keep *rule*; the one already kept when it asks for the same."""
+    def add(self, rule: dict, *, preserve_try_another: bool = False) -> dict | None:
+        """Keep the original ID. A hidden or unsupported choice must not
+        reset an existing opt-in while the rule still asks for new episodes."""
         if not _valid(rule):
             return None
         for r in self._rules:
             if (r.get("kind"), norm(r.get("text")), rule_key(r), action(r)) == (
                     rule.get("kind"), norm(rule.get("text")), rule_key(rule),
                     action(rule)):
-                if new_only(r) != new_only(rule):
-                    # The same rule asked again, for new episodes or all.
-                    if new_only(rule):
-                        r["new_only"] = True
-                    else:
-                        r.pop("new_only", None)
+                if preserve_try_another and new_only(rule) and try_another(r):
+                    return dict(r)
+                if new_only(r) != new_only(rule) or try_another(r) != try_another(rule):
+                    # The same rule asked again. Preserve its ID and episode history.
+                    for field in ("new_only", "try_another"):
+                        if rule.get(field) is True:
+                            r[field] = True
+                        else:
+                            r.pop(field, None)
                     self._save()
                 return dict(r)
         self._rules.append(dict(rule))
         self._save()
         return dict(rule)
+
+    def set_try_another(self, rule_id: str, on: bool) -> bool:
+        """Change future planning only. Never cancel an existing booking."""
+        rule = self.get(rule_id)
+        if (type(on) is not bool or not rule or not new_only(rule)
+                or action(rule) != RECORD or try_another(rule) == on):
+            return False
+        rule["try_another"] = on
+        return self.add(rule) is not None
 
     def set_priority(self, rule_id: str, level: int) -> bool:
         """Rule *rule_id*'s priority (core/rec_priority.py): what it

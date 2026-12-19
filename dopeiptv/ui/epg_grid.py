@@ -35,6 +35,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QBrush, QColor, QFont, QFontInfo, QFontMetrics, QFontMetricsF, QIcon,
@@ -48,7 +49,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..core import genres
+from ..core import genres, optional_tools
 from ..core.guide_rows import section_heading, short_name, with_programmes
 from ..core.log import log
 from ..i18n import tr
@@ -373,7 +374,7 @@ class EpgGrid(QWidget):
         # The jumps run along the board's own time axis, which is left to
         # right in every language: so do they, or under a right-to-left
         # layout "a day back" sat right of "a day forward".
-        days = QWidget()
+        days = self._days = QWidget()
         days.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         dl = QHBoxLayout(days)
         dl.setContentsMargins(0, 0, 0, 0)
@@ -507,6 +508,8 @@ class EpgGrid(QWidget):
         self._outer = outer
         self.sport_list = None
         self._sport_gen = 0
+        self._sport_state = None
+        self._sport_profile = getattr(window, "_profile_gen", 0)
         self._sport_events: list = []
 
         # Programme description panel: fed from the XMLTV desc of whatever
@@ -736,13 +739,23 @@ class EpgGrid(QWidget):
         than squeeze the day jumps; Ctrl + wheel and the keys still zoom.
         Narrower still the Sport button goes too - the guide's menu has it."""
         zoom, sp = self._zoom_box, self.sport_btn
+        if self.sport_on():
+            zoom.hide()
+            self.playing_btn.hide()
+            sp.show()
+            sp.setText(tr("sport_back"))
+            sp.setFixedWidth(min(180, sp.sizeHint().width()))
+            sp.setToolTip(tr("sport_back"))
+            sp.setAccessibleName(tr("sport_back"))
+            return
         gap = self._bar.spacing()
         extra = zoom.sizeHint().width() + gap
         extra_sp = max(30, sp.minimumWidth()) + gap
         need = (self._bar.minimumSize().width() - (0 if zoom.isHidden() else extra)
                 - (0 if sp.isHidden() else extra_sp))
-        zoom.setHidden(need + extra + extra_sp > self.width())
-        sp.setHidden(need + extra_sp > self.width())
+        enabled = self._sport_enabled()
+        zoom.setHidden(need + extra + (extra_sp if enabled else 0) > self.width())
+        sp.setHidden(not enabled or need + extra_sp > self.width())
 
     # -- on screen or not --------------------------------------------------------
 
@@ -801,6 +814,12 @@ class EpgGrid(QWidget):
         # plays the selected programme, Ctrl + = / - / 0 zoom. Esc is the
         # host's: its window closes (QDialog), the page goes back (the main
         # window's Esc).
+        if self.sport_on():
+            if event.key() == Qt.Key.Key_Escape:
+                self._set_sport(False)
+                return
+            super().keyPressEvent(event)
+            return
         if self._zoom_key(event):
             return
         k = event.key()
@@ -1324,32 +1343,66 @@ class EpgGrid(QWidget):
             max(0, int(y - self.HEADER_H - self.ROW_H)))
 
     def _on_filter(self, _text: str = "") -> None:
-        self._build()
+        if self.sport_on():
+            self._sport_pending()
+            self.sport_controls.debounce()
+        else:
+            self._build()
 
     # -- the Sport view ----------------------------------------------------------
+
+    def _sport_enabled(self) -> bool:
+        return optional_tools.enabled(getattr(self.window, "settings", None), "sport")
+
+    def sport_tool_changed(self) -> None:
+        if not self._sport_enabled() and self.sport_on():
+            self._set_sport(False)
+        self._fit_bar()
 
     def sport_on(self) -> bool:
         return self.sport_list is not None and not self.sport_list.isHidden()
 
     def _set_sport(self, on: bool) -> None:
-        """The board, or what sport is on now and later on its channels in
-        its place - the same channels, filter and all."""
+        """Switch views, without rebuilding the hidden board for each search."""
+        if on and not self._sport_enabled():
+            self.sport_btn.setChecked(False)
+            return
+        if self.sport_btn.isChecked() != on:
+            self.sport_btn.setChecked(on)
+            return
         if on and self.sport_list is None:
+            from .sport_controls import SportControls
             from .sport_list import SportList
+            self.sport_controls = SportControls(self)
+            self.sport_controls.pending.connect(self._sport_pending)
+            self.sport_controls.changed.connect(self._sport_refresh)
             self.sport_list = SportList(self)
             self.sport_list.play.connect(self._sport_play)
             self.sport_list.menu.connect(self._sport_menu)
-            self._outer.insertWidget(self._outer.indexOf(self.view) + 1, self.sport_list, 1)
-        if self.sport_btn.isChecked() != on:
-            self.sport_btn.setChecked(on)
+            at = self._outer.indexOf(self.view)
+            self._outer.insertWidget(at + 1, self.sport_controls)
+            self._outer.insertWidget(at + 2, self.sport_list, 1)
         if self.sport_list is not None:
             self.sport_list.setVisible(on)
+            self.sport_controls.setVisible(on)
+        self._days.setVisible(not on)
         self.view.setVisible(not on)
+        self.play_btn.setText(tr("sport_actions") if on else tr("epg_play_channel"))
+        self.sport_btn.setToolTip(tr("sport_back") if on else tr("sport_view_tip"))
+        self.sport_btn.setAccessibleName(tr("sport_back") if on else tr("genre_sport"))
+        if not on:
+            self._compact = None  # restore the usual Sport word or icon
+            self._update_compact()
+        self._fit_bar()
+        self._sport_pending()
         if on:
+            self._selected = None
             self.desc.hide()
+            self.playing_btn.hide()
             self._sport_refresh()
             self.sport_list.setFocus(Qt.FocusReason.OtherFocusReason)
         else:
+            self._build()
             self.view.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _matching_channels(self) -> list:
@@ -1357,61 +1410,158 @@ class EpgGrid(QWidget):
         return [c for c in self._all_channels
                 if not text or text in (c.get("name") or "").lower()]
 
-    def _sport_refresh(self) -> None:
-        """The events read again from the guide in memory, on the pool - a
-        line-up of thousands is looked through there, never on the window's
-        thread. Nothing is loaded for it."""
-        lst = self.sport_list
-        if lst is None:
-            return
-        if not self._epg_ready():
-            lst.set_events([])
-            lst.set_empty(tr("status_loading_programme_guide"))
-            return
-        from ..core import sport
-        from ..core.workers import run_async
+    def _sport_own(self) -> bool:
+        """A popped-out guide cannot lend a previous profile's list to another."""
+        if sip.isdeleted(self) or not self.sport_on() or not self._sport_enabled():
+            return False
         w = self.window
-        guide = w.xmltv
-        chans = self._matching_channels()
+        src = getattr(w, "_active_source", lambda: None)()
+        return (not getattr(w, "_profile_must_pick", False)
+                and self._sport_profile == getattr(w, "_profile_gen", 0)
+                and self._guide_source == str((src or {}).get("id") or ""))
+
+    def _sport_pending(self) -> None:
+        self._sport_gen += 1
+        self._sport_state = None
+        self.play_btn.setEnabled(False)
+        if self.sport_on():
+            self.info.setText(tr("sa_searching"))
+
+    def _sport_stamp(self) -> tuple:
+        w = self.window
         try:
             delay = int(w._epg_delay_minutes()) * 60
         except Exception:
             delay = 0
+        return (id(w.xmltv), delay, getattr(getattr(w, "parental", None), "session_unlocked", False),
+                getattr(w, "_kids_ver", 0), self.filter.text(), self.sport_controls.search.text(),
+                self.sport_controls.filters.currentData(), self.sport_controls.prefs)
+
+    def _sport_refresh(self) -> None:
+        """Apply the event and favourite filters before both guide and display limits."""
+        if not self.sport_on():
+            return
+        from ..core import sport, sport_watch
+        from ..core.workers import run_async
         self._sport_gen += 1
         gen = self._sport_gen
+        controls = self.sport_controls
+        if not self._sport_own():
+            self._sport_empty(tr("sport_unavailable"))
+            controls.hide()
+            return
+        controls.reload()
+        lst = self.sport_list
+        w = self.window
+        guide = w.xmltv
+        if not guide or not guide.is_loaded():
+            self._sport_empty(tr("epg_no_guide_any") if self._epg_ready()
+                              else tr("status_loading_programme_guide"))
+            return
+        stamp = self._sport_stamp()
+        prefs = controls.prefs
+        lst.model_.spoilers = prefs.spoilers
+        if stamp != self._sport_state:
+            lst.model_.revealed = None
+            lst.viewport().update()
+            self.play_btn.setEnabled(False)
+            self._sport_state = None
+        channels = tuple(self._all_channels)
+        channel_query = self.filter.text().lower().strip()
+        keep = self._sport_filter()
+        delay = stamp[1]
+        term = controls.search.text().strip()
+        watches = controls.watches()
+        query = (sport_watch.Watch(term),) if term else ()
+
+        def matches(entry):
+            return ((not query or bool(sport_watch.matching(entry, query)))
+                    and (not watches or bool(sport_watch.matching(entry, watches))))
 
         def work():
             now = time.time()
             start, stop = sport.window(now, delay)
-            airs = guide.airings_where(chans, start, stop, genres.SPORT)
-            return gen, sport.events(airs, now, delay)
+            chans = [ch for ch in channels if keep(ch) and (not channel_query
+                     or channel_query in (ch.get("name") or "").lower())]
+            airs = guide.airings_where(chans, start, stop, genres.SPORT, limit=5001,
+                                       keep=matches if term or watches else None)
+            events = sport.events(airs[:5000], now, delay, most=sport.MOST + 1)
+            partial = (len(airs) > 5000 or len(events) > sport.MOST
+                       or any(e.truncated for e in events))
+            return gen, stamp, events[:sport.MOST], len(chans), partial
+
         pool = getattr(w, "pool", None)
         if pool is None:
             self._sport_in(work())
             return
-        run_async(pool, work, self._sport_in, lambda _e: None)
+
+        def failed(_msg):
+            if not sip.isdeleted(self) and gen == self._sport_gen:
+                self._sport_empty(tr("sport_unavailable"))
+        run_async(pool, work, self._sport_in, failed)
+
+    def _sport_empty(self, text: str) -> None:
+        self._sport_pending()
+        self._sport_events = []
+        self.sport_list.set_events([])
+        self.sport_list.set_empty(text)
+        self.info.clear()
 
     def _sport_in(self, got) -> None:
-        gen, evs = got
-        lst = self.sport_list
-        if gen != self._sport_gen or lst is None:
+        gen, stamp, evs, count, partial = got
+        if sip.isdeleted(self) or gen != self._sport_gen or not self._sport_own():
             return
-        from ..core import sport
-        if sport.changed(self._sport_events, evs) or not lst.model_.rowCount():
-            lst.set_events(evs)
+        from ..core import sport, sport_watch
+        if stamp != self._sport_stamp() or stamp[-1] != sport_watch.load(self.window.settings):
+            self._sport_refresh()
+            return
+        lst = self.sport_list
+        now = time.time()
+        if (sport.changed(self._sport_events, evs) or not lst.model_.rowCount()
+                or any(sport.section_of(e, now) != sport.section_of(e, lst.model_.now) for e in evs)):
+            lst.set_events(evs, now)
+            self._sport_events = evs
         else:
-            lst.tick()
-        self._sport_events = evs
-        lst.set_empty(tr("sport_none"))
+            lst.tick(now)
+        self._sport_state = stamp
+        lst.set_empty(tr("sport_empty"))
+        self.play_btn.setEnabled(bool(evs))
+        scope = tr("sport_scope", channels=count, events=len(evs))
+        self.info.setText(scope + (" · " + tr("sport_partial") if partial else ""))
+
+    def _sport_current(self, ev, ch) -> bool:
+        from ..core import sport_watch
+        if (not self._sport_own() or self._sport_state != self._sport_stamp()
+                or not any(e is ev for e in self._sport_events) or ev.stop <= time.time()
+                or self.sport_controls.prefs != sport_watch.load(self.window.settings)):
+            return False
+        return self._sport_filter()(ch)
+
+    def _sport_filter(self):
+        make = getattr(self.window, "_sport_filter", None)
+        if make is not None:
+            return make()
+        catalog = getattr(self.window, "_catalog_filter", None)
+        return catalog("live") if catalog is not None else lambda _ch: True
 
     def _sport_play(self, ev) -> None:
-        """An event picked: on now, its channel tuned; later, its menu
-        (Remind me, Record) - nothing starts by itself."""
+        """Enter plays a live match, otherwise it opens that match's options."""
+        if not self._sport_current(ev, ev.channel):
+            return
         if ev.on_now(time.time()):
             self._tune(ev.channel)
-        elif self.sport_list is not None:
-            rect = self.sport_list.visualRect(self.sport_list.currentIndex())
-            self._sport_menu(ev, self.sport_list.viewport().mapToGlobal(rect.center()))
+        else:
+            self._sport_options()
+
+    def _sport_options(self) -> None:
+        lst = self.sport_list
+        ev = lst.current_event()
+        if ev is None:
+            lst.step(1)
+            ev = lst.current_event()
+        rect = lst.visualRect(lst.currentIndex()) if ev else lst.viewport().rect()
+        self._sport_menu(ev, lst.viewport().mapToGlobal(rect.center()))
+
 
     def _match_entry(self, m: QMenu) -> None:
         """Match channels to the guide… in the guide's menu - for everyone,
@@ -1424,16 +1574,20 @@ class EpgGrid(QWidget):
     def _sport_switch(self, m: QMenu) -> None:
         """The Sport view's switch in the guide's menu - where the bar has
         no room for its button."""
+        if not self._sport_enabled():
+            return
         act = m.addAction(tr("genre_sport"))
         act.setCheckable(True)
         act.setChecked(self.sport_on())
         act.toggled.connect(self._set_sport)
 
     def _sport_menu(self, ev, global_pos) -> None:
+        from .sport_actions import fill
         m = QMenu(self)
-        self._selected = {"channel": ev.channel, "prog": ev.entry}
-        self._programme_actions(m, ev.channel, ev.entry)
-        m.addSeparator()
+        m.aboutToHide.connect(m.deleteLater)
+        if ev is not None and self._sport_current(ev, ev.channel):
+            fill(self, m, ev)
+            m.addSeparator()
         self._sport_switch(m)
         popup_menu_over_video(m, global_pos)
 
@@ -2718,6 +2872,9 @@ class EpgGrid(QWidget):
             self._play_selected()
 
     def _play_selected(self) -> None:
+        if self.sport_on():
+            self._sport_options()
+            return
         if not self._selected:
             return
         ch, p = self._selected["channel"], self._selected["prog"]

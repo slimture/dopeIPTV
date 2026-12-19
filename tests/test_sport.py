@@ -294,8 +294,13 @@ if w.player is not None:
     assert home._sport.tiles()[0] in home.focusables()
     played = []
     w._tv_play_channel = lambda ch, lineup=None: played.append(ch["name"])
+    questions = []
+    w._tv_ask = lambda title, message, options: questions.append((title, message, options))
     home._sport.tiles()[1].click()
-    assert played == ["Two"], played
+    assert not played and questions[0][0] == "Tennis", (played, questions)
+    assert tr("reminder_add") in [label for label, _kind in questions[0][2]]
+    home._sport.tiles()[0].click()
+    assert played == ["One"], played
     page.show_screen("guide")
     gs = page.screen("guide")
     if until(lambda: gs.grid is not None, 3):

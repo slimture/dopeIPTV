@@ -511,6 +511,10 @@ class BoxClient(OfflineClient):
         return [{"category_id": c, "category_name": c}
                 for c in dict.fromkeys(r["category_id"] for r in self._rows)]
 
+    def held_live(self) -> list[dict]:
+        """A guide scan never wakes a box or refreshes its lists."""
+        return list(self._by_id.values()) if self._loaded else []
+
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         self._ensure()
         if category_id is None:

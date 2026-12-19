@@ -1606,7 +1606,7 @@ def add_job(paired: Paired, source: str, stream: str, title: str, start: int, st
 
 
 def add_rule(paired: Paired, source: str, kind: str, words: str, stream: str | None,
-             new_only: bool = False, channel: str = "") -> str:
+             new_only: bool = False, channel: str = "", *, try_another: bool | None = None) -> str:
     """A series rule on the server (record): its id. *channel*, the channel's
     name here, as for add_job."""
     given: dict[str, Any] | None = None
@@ -1616,6 +1616,8 @@ def add_rule(paired: Paired, source: str, kind: str, words: str, stream: str | N
             given["name"] = channel[:200]
     body: dict[str, Any] = {"source": source, "kind": kind, "text": words, "action": "record",
                             "new_only": bool(new_only), "channel": given}
+    if type(try_another) is bool and new_only is True:
+        body["try_another"] = try_another
     got = _dict(request(paired, "POST", "/api/v1/rules", body, expected=(201,)))
     rid = got.get("id")
     if not (isinstance(rid, str) and _ID.fullmatch(rid)):

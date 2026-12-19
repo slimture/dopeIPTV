@@ -518,3 +518,30 @@ def test_no_discovery_keeps_the_search_s_port_closed(served, tmp_path, monkeypat
 
     from dopeiptv import headless
     assert "discovery=not no_udp" in inspect.getsource(headless.main)
+
+
+def test_try_another_is_optional_and_only_for_new_episodes(rec):
+    _home, api, _fake, planned = rec
+    record, _r = _pair(api, "record")
+    client = Client(api, record)
+    path = "/api/v1/rules"
+    body = {"source": "p1", "kind": "title", "text": "Test", "new_only": True, "channel": {"stream": "1"}}
+    for bad in ({"try_another": 1}, {"try_another": "false"},
+                {"try_another": True, "new_only": False}):
+        assert client.call("POST", path, {**body, **bad})[0] == 422
+    assert not planned
+    legacy = client.call("POST", path, body)[2]
+    assert "try_another" not in legacy
+    for enabled in (True, False):
+        status, _h, current = client.call("POST", path, dict(body, try_another=enabled))
+        assert status == 201 and current["id"] == legacy["id"]
+        assert current.get("try_another", False) is enabled
+        assert client.call("GET", path)[2]["items"] == [current]
+        stored = SeriesRuleStore(api.store.settings, "p1").get(current["id"])
+        assert stored.get("try_another", False) is enabled
+        # Older clients omit the checkbox. Saving the same new-episode
+        # rule preserves its choice until explicitly changed.
+        assert client.call("POST", path, body)[2] == current
+    assert client.call("POST", path, dict(body, try_another=True))[2]["try_another"]
+    all_episodes = client.call("POST", path, dict(body, new_only=False))[2]
+    assert all_episodes["id"] == legacy["id"] and "try_another" not in all_episodes

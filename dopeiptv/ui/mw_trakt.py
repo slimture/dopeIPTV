@@ -33,6 +33,12 @@ from PyQt6.QtWidgets import (
 from datetime import datetime
 
 
+def _marks_changed(win) -> None:
+    win.list_model.refresh_all()
+    if getattr(getattr(win, "_smart_active", None), "status", ""):
+        win._smart_marks_changed()
+
+
 def _sync_ended(win) -> bool:
     """A watched sync's run ended (its worker said for whom): its profile
     may sync again. True when it was the profile in use's - the running
@@ -360,7 +366,7 @@ class _TraktMixin:
             return      # the profile before's: its marks are in its own stores
         # Nudge the visible list so the newly-known 'seen' markers
         # paint without needing a category switch.
-        self.list_model.refresh_all()
+        _marks_changed(self)
         # The Watched list is built from the Trakt sets, so a fresh sync
         # means it needs rebuilding, not just repainting.
         if self.mode == "watched":
@@ -741,7 +747,7 @@ class _TraktMixin:
                     lambda tid: self._on_movie_id_for_trakt(item, tid, watched, accounts))
             else:
                 self._error(tr("mark_needs_tmdb"))
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _on_movie_id_for_trakt(self, item: dict, tid: int | None,
                                watched=None, accounts: list | None = None) -> None:
@@ -753,7 +759,7 @@ class _TraktMixin:
         watched.mark_movie_local(tid)
         watched.add_local_item(item, "vod", tid)
         self._accounts_push("add_movie_history", tid, accounts=accounts)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _unmark_movie_watched(self, item: dict,
                               push_to_trakt: bool) -> None:
@@ -769,7 +775,7 @@ class _TraktMixin:
         self.watched.remove_local_item("vod", tid, item.get("stream_id"))
         if push_to_trakt and tid is not None:
             self._accounts_push("remove_movie_history", tid)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _mark_episode_watched(self, item: dict,
                               push_to_trakt: bool) -> None:
@@ -806,7 +812,7 @@ class _TraktMixin:
                         series, tid, s, e, watched, accounts))
             else:
                 self._error(tr("mark_needs_tmdb"))
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _on_show_id_for_trakt(self, series_item: dict, tid: int | None,
                               season: int, episode: int, watched=None,
@@ -819,7 +825,7 @@ class _TraktMixin:
         watched.mark_episode_local(tid, season, episode)
         watched.add_local_item(series_item, "series", tid)
         self._accounts_push("add_episode_history", tid, season, episode, accounts=accounts)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _unmark_episode_watched(self, item: dict,
                                 push_to_trakt: bool) -> None:
@@ -852,7 +858,7 @@ class _TraktMixin:
                 self.watched.remove_local_item("series", sid, series_sid)
         if push_to_trakt and sid is not None and season is not None:
             self._accounts_push("remove_episode_history", sid, season, episode)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _known_episodes(self, series: dict) -> list[dict]:
         """The episodes of *series* the window holds now, nothing asked of
@@ -951,7 +957,7 @@ class _TraktMixin:
                                                         push_to_trakt, watched, accounts))
         elif push_to_trakt:
             self._error(tr("mark_needs_tmdb"))
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _on_series_id_resolved(self, item: dict, tid: int | None,
                                push_to_trakt: bool, watched=None,
@@ -969,7 +975,7 @@ class _TraktMixin:
         if push_to_trakt and accounts:
             watched.mark_show_synced(tid)
             self._accounts_push("add_show_history", tid, accounts=accounts)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     def _unmark_series_watched(self, item: dict,
                                push_to_trakt: bool) -> None:
@@ -1001,7 +1007,7 @@ class _TraktMixin:
             "series", tid, item.get("series_id") or item.get("stream_id"))
         if push_to_trakt and isinstance(tid, int):
             self._accounts_push("remove_show_history", tid)
-        self.list_model.refresh_all()
+        _marks_changed(self)
 
     # -- Watch Later (local toggle + optional Trakt push) --------------------
 

@@ -237,3 +237,112 @@ def test_a_recordings_episode_is_kept_in_its_sidecar_and_found_on_the_disk(tmp_p
     assert "episode" not in read_info(str(tmp_path / "Other.ts"))
     assert episodes_on_disk(str(tmp_path), most=0) == set()
     assert episodes_on_disk(str(tmp_path / "none")) == set()
+
+
+def test_a_later_eligible_showing_survives_a_busy_first_slot():
+    s = _Settings()
+    s.setValue(sr.PAD_BEFORE_KEY, 3)
+    store = sr.SeriesRuleStore(s, "p")
+    rule = store.add(sr.make_rule("Show", channel=CH, new_only=True))
+    rec = _Rec()
+    # Another source of this account overlaps only the first three minutes of padding.
+    rec.add_job("other", "Other", NOW + 300, NOW + H - 30, extra={"source": "alias", "stream_key": "9"})
+    airings = [_air(rule["id"], "Show", NOW + n * H, "2:4", repeat=(n == 2)) for n in range(1, 5)]
+    for airing in airings:
+        airing.source = "p"
+
+    def schedule():
+        return series_plan.schedule(airings, rec, store, s, later=False, max_connections=1,
+                                    accounts={"p": "p", "alias": "p"}, name_of=lambda c: c["name"],
+                                    extra_of=lambda c: {"source": "p"}, now=NOW)
+
+    # An existing rule keeps its first choice. Trial slots require opt-in.
+    rec.jobs[0].update(source="p", stop=NOW + H + 60)
+    assert not schedule().added and len(rec.jobs) == 1
+    rec.jobs[0].update(source="alias", stop=NOW + H - 30)
+    assert store.set_try_another(rule["id"], True)
+    result = schedule()
+    assert [p.airing for p in result.added] == [airings[2]] and not result.left_out
+    assert rec.jobs[-1]["start"] == NOW + 3 * H - 180
+    assert not schedule().added and len(rec.jobs) == 2
+
+
+@pytest.mark.parametrize("opted_in", [False, True])
+@pytest.mark.parametrize("extra,can_yield", [
+    ({}, True),
+    ({"by_hand": True}, False),
+    ({"_elsewhere": {"who": "server"}}, False),
+    ({"_own": False}, False),
+    ({"source": "alias"}, False),
+])
+def test_try_another_respects_a_running_recording_that_cannot_yield(opted_in, extra, can_yield):
+    settings = _Settings()
+    store = sr.SeriesRuleStore(settings, "p")
+    rule = store.add(sr.make_rule("Show", channel=CH, new_only=True, try_another=opted_in))
+    assert store.set_priority(rule["id"], 1)
+    rec = _Rec()
+    active = rec.add_job("other", "Other", NOW - H, NOW + 2 * H,
+                         extra={"source": "p", "stream_key": "9", "_own": True, **extra})
+    active["status"] = "recording"
+    original = dict(active)
+    first, later = [_air(rule["id"], "Show", NOW + n * H, "2:4") for n in (1, 3)]
+    first.source = later.source = "p"
+    done = series_plan.schedule([first, later], rec, store, settings, later=False,
+                                max_connections=1, accounts={"p": "p", "alias": "p"},
+                                name_of=lambda c: c["name"], extra_of=lambda c: {"source": "p"}, now=NOW)
+    booked, = done.added
+    assert booked.airing is (later if opted_in and not can_yield else first)
+    assert not done.left_out and rec.jobs[-1]["priority"] == 1
+    assert rec.jobs[0] == original
+
+
+def test_a_cancelled_episode_or_a_different_episode_never_becomes_a_retry():
+    first = _air("r", "Show", NOW + H, "2:4")
+    busy = {"status": "scheduled", "source": "p", "start": NOW + H, "stop": NOW + 2 * H}
+    later = _air("r", "Show", NOW + 3 * H, "2:4")
+    taken = [{"key": first.key, "start": first.start, "stop": first.stop, "title": "show"}]
+    assert not sr.plan([first], [busy], taken, NOW, connections=1, alternatives=[later])
+    third = _air("r", "Show", NOW + 5 * H, "2:4")
+    taken = [{"key": later.key, "start": later.start, "stop": later.stop, "title": "show"}]
+    assert not sr.plan([first], [busy], taken, NOW, connections=1, alternatives=[later, third])
+    later.detail = ("a different subtitle",)
+    assert not sr.plan([first], [busy], [], NOW, connections=1, alternatives=[later])
+    later.detail = ()
+    later.title = "Another show"
+    assert not sr.plan([first], [busy], [], NOW, connections=1, alternatives=[later])
+
+
+def test_try_another_is_explicit_checked_and_remembered_per_recording_rule():
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    rule = store.add(sr.make_rule("Show", new_only=True))
+    assert "try_another" not in rule and not sr.try_another(rule)
+    assert sr.make_rule("Show", try_another=True) is None
+    assert sr.make_rule("Show", action=sr.REMIND, new_only=True, try_another=True) is None
+    for bad in (1, "true", None):
+        assert not store.add(dict(rule, try_another=bad))
+        assert not store.set_try_another(rule["id"], bad)
+    store.note_episodes(rule["id"], ["1:2"])
+    assert store.set_try_another(rule["id"], True)
+    again = sr.SeriesRuleStore(s, "p")
+    assert sr.try_another(again.get(rule["id"]))
+    assert again.set_try_another(rule["id"], False)
+    fresh = sr.SeriesRuleStore(s, "p")
+    assert fresh.rules() == [rule] and fresh.episodes(rule["id"]) == {"1:2"}
+    assert sr.try_another(fresh.add(sr.make_rule("Show", new_only=True, try_another=True)))
+    assert not sr.try_another(fresh.add(sr.make_rule("Show")))
+    assert not fresh.set_try_another(rule["id"], True)
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+@pytest.mark.parametrize("limit, effective, expected", [(1, None, 15000), (None, None, 15000),
+                                                      (2, 1, 15000), (2, 2, 10000)])
+def test_a_fixed_recordings_margin_cannot_be_trimmed(earlier, limit, effective, expected):
+    a, b = (9000, 10000) if earlier else (11000, 12000)
+    fixed = {"status": "scheduled", "stream_key": "1", "prog_start": a, "prog_stop": b,
+             "start": a - 120, "stop": b + 120}
+    first = sr.Airing("r", CH, "1", "Show", 10000, 11000, episode="2:4")
+    later = sr.Airing("r", CH, "1", "Show", 15000, 16000, episode="2:4")
+    plan, = sr.plan([first], [fixed], [], 8000, connections=limit, alternative_limit=effective,
+                    alternatives=[later])
+    assert plan.start == expected and fixed["start"] == a - 120 and fixed["stop"] == b + 120

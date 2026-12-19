@@ -676,7 +676,8 @@ class ServerRecorder(QObject):
             store = series_rules.SeriesRuleStore(self.settings, pid)
             done = series_plan.schedule(found, self.rec, store, self.settings, later=later,
                                         max_connections=maxc, name_of=name_of,
-                                        extra_of=extra_of)
+                                        alternative_limit=(maxc if connections.rec_more(pl.get("options")) else 1),
+                                        extra_of=extra_of, accounts=connections.accounts(self._sources()))
             if done.added:
                 log.info("server: %d recording(s) of source %s scheduled by its series rules",
                          len(done.added), pid)

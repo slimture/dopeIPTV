@@ -415,3 +415,12 @@ def test_the_host_is_visible_before_a_join_and_counted_only_once(monkeypatch):
     assert sl.host_channel(paired) is None
     sl.play_on_host(paired, "p1", "7", [])
     assert calls[-1] == ("POST", "/api/v1/host/play", {"source": "p1", "stream": "7"})
+
+
+def test_try_another_is_forwarded_to_the_home_recorder_only_by_request(server):
+    api, _fake, _root = server
+    paired = _paired(api, "record")
+    for choice, expected in ((None, False), (True, True), (None, True), (False, False)):
+        rid = sl.add_rule(paired, "p1", "title", "Show", "1", new_only=True, try_another=choice)
+        stored = SeriesRuleStore(api.store.settings, "p1").get(rid)
+        assert stored.get("try_another", False) is expected

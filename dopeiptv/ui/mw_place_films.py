@@ -251,6 +251,8 @@ class _PlaceFilmsMixin:
         self.search.textChanged.connect(self._pf_search_changed)
         self._pf_filter = filt
         h.sort_changed.connect(self._pf_sort_changed)
+        if hasattr(self, "_smart_connect"):
+            self._smart_connect(h)
         h.view_changed.connect(self._pf_view_changed)
         # The size, one for Movies and Series (mw_place_look), and the
         # category column's and focus mode's buttons, as TV has them.
@@ -536,6 +538,8 @@ class _PlaceFilmsMixin:
             h.set_sort(opts, str(box.currentData() or ""), shown)
         else:
             h.set_sort_key(str(box.currentData() or ""), shown)
+        if hasattr(self, "_smart_header"):
+            self._smart_header(h)
         views = [("poster", tr("card_grid")), ("list", tr("card_list"))]
         if views != [(k, b.text()) for k, b in zip(h.switch.keys(), h.switch.buttons, strict=False)]:
             h.set_views(views, self._pf_layout())
@@ -584,7 +588,7 @@ class _PlaceFilmsMixin:
         pop, cont = self._pf_popular_row, self._pf_continue_row
         if pop is None or cont is None:
             return
-        quiet = bool(self.search.text().strip()) or self.mode != "vod"
+        quiet = bool(self.search.text().strip() or getattr(self, "_smart_active", None)) or self.mode != "vod"
         cat = getattr(self, "_current_cat", None)
         shown = getattr(self, "_place_row_shown", None)
         cont_on = not callable(shown) or shown("films_continue")

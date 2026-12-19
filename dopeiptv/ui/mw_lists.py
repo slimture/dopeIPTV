@@ -30,6 +30,7 @@ from ..i18n import tr
 from .channel_list import OWN_ROLE
 from .mw_fav_folders import FAV_NEW, fav_cat_group
 from .mw_local import ADD_ROWS
+from .mw_smart_folders import _SmartFoldersMixin, origin as folder_origin
 
 
 # Sentinel for "no pending category to reselect" - distinct from None, which
@@ -54,7 +55,7 @@ _COUNT_KEYS = {
 _ONE_KEYS = frozenset({"live", "vod", "series"})
 
 
-class _ListsMixin:
+class _ListsMixin(_SmartFoldersMixin):
 
     # -- modes and categories ------------------------------------------------------
 
@@ -274,6 +275,7 @@ class _ListsMixin:
             self._cats_loading -= 1
 
     def _load_categories_now(self) -> None:
+        self._smart_active = self._smart_origin = None
         self._load_gen += 1
         gen = self._load_gen
         # LIBRARY over Recordings' categories: there in Recordings alone,
@@ -743,6 +745,8 @@ class _ListsMixin:
         # overviews are always a headed list, every other view honours the
         # user's grid/list choice. Doing it here (not via a sticky flag) fixes
         # the grid setting being "forgotten" when hopping between categories.
+        if getattr(self, "_current_cat", None) != category_id:
+            self._smart_active = None
         self._current_cat = category_id
         # Each pick its own: a list still on its way for an earlier pick is
         # not put in over this one's (_stale_items).
@@ -901,6 +905,8 @@ class _ListsMixin:
             # ★ Favourites of this kind, or one of its folders - from the
             # favourites kept (no network fetch).
             self.all_items = self._fav_cat_rows(category_id)
+            if self.mode in ("vod", "series"):
+                self._smart_origin = (folder_origin(self), id(self.all_items))
             self._apply_filter()
             return
         if category_id == XS_CATEGORY and self.mode == "live":
@@ -997,6 +1003,8 @@ class _ListsMixin:
         if mode == "live":
             from .mw_variants import origin
             request = origin(self)
+        else:
+            folders = folder_origin(self)
 
         def done(items):
             if gen != self._load_gen or self.mode != mode:
@@ -1016,6 +1024,8 @@ class _ListsMixin:
                 if request != origin(self):
                     return
                 self._variant_origin = (request, id(items))
+            else:
+                self._smart_origin = (folders, id(items))
             self.all_items = items
             self._apply_filter()
             if category_id is None:
@@ -1525,6 +1535,9 @@ class _ListsMixin:
             filtered = [it for it in items if text in name(it).lower()]
         else:
             filtered = items
+        if kind in ("vod", "series") and getattr(self, "_smart_active", None):
+            self._smart_filter(filtered)
+            return
         filtered = self._sorted(filtered)
         if kind == "live":
             from .mw_variants import display

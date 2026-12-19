@@ -1889,6 +1889,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         elif sub_mode == "off":
             # Hidden, not deselected: choosing a track mid-stream is what
             # freezes a film (see _sub_defaults).
+            from . import second_subtitles
+            second_subtitles.clear(self)
             set_opt("sub-visibility", False)
         else:
             _set_forced_only(m, sub_mode == "forced")
@@ -2143,7 +2145,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def play(self, url: str, title: str, start: float = 0.0,
              *, local_buffer: bool = False,
              buffer_key: str | None = None, web: bool = False,
-             own_buffer: bool = True, outside: bool = False) -> bool:
+             own_buffer: bool = True, outside: bool = False,
+             clock_start: bool = False) -> bool:
         # local_buffer: a live channel, which gets the rewind buffer unless
         # Settings turned it off. own_buffer False: never dopeIPTV's own
         # (an address opened by hand, which need not be a stream at all) -
@@ -2240,7 +2243,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._play_nerd(m, url, source, chan, buffer_key, live, web, outside)
             self._play_tracks(m, live)
             self._play_sound(m)
-            self._play_load(m, url, title, start, source, web, loading_art, live=live)
+            self._play_load(m, url, title, start, source, web, loading_art,
+                            live=live, clock_start=clock_start)
             return True
         except CertificateUnchecked as e:
             # The stream's certificate is to be checked and this core will
@@ -2288,6 +2292,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         loading_art = self._ld_take_armed()
         self._reset_stream_info()
         self._chan_key = chan
+        self._second_sid = None  # mpv resets file-local options on unload
         self._ttx_reset(live)
         self._chan_own = self._channel_own(chan, buffer_key or url)
         # A DASH stream, which the rewind buffer cannot read, and an
@@ -2580,15 +2585,21 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def _play_load(self, m, url: str, title: str, start: float, source: str | None,
-                   web: bool, loading_art, *, live: bool = False) -> None:
+                   web: bool, loading_art, *, live: bool = False,
+                   clock_start: bool = False) -> None:
         """Where it starts, what watches it (stream information, sound
         alone, the loading indicator), the load itself - a web page's and
         an RTSP stream's with their own options - and unpaused again."""
         # Resume playback at a saved offset (in seconds) via mpv's start
         # option; reset it otherwise so it doesn't leak to the next file.
-        self._asked_start = float(start) if start and start > 1 else 0.0
+        # A local channel joins by its clock, even in the first second.
+        # Its schedule is in milliseconds. Ordinary resume keeps its floor.
+        if clock_start:
+            self._asked_start = round(float(start), 3) if start and start > 0 else 0.0
+        else:
+            self._asked_start = float(start) if start and start > 1 else 0.0
         try:
-            m["start"] = str(float(start)) if start and start > 1 else "none"
+            m["start"] = str(self._asked_start) if self._asked_start else "none"
         except Exception:
             pass
         # What mpv opens: the address, or the bridge's alias for a host
@@ -3121,6 +3132,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         sub_tracks = self.fill_sub_tracks(subs)
         if m and sub_tracks:
             self._ttx_menu_tail(subs)
+            from . import second_subtitles
+            second_subtitles.add_menu(self, subs, sub_tracks)
         if m and self.current_url:
             subs.addSeparator()
             subs.addAction(tr("opt_sub_load_file"), self._load_subtitle_file)
@@ -3669,6 +3682,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._said_stop()
         self._ld_clear()
         self._ld_armed = (None, False)
+        self._second_sid = None
         self._ttx_reset()
         self._ttx_pending = False
         self._end_dvr(stopped=True)

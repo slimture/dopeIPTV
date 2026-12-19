@@ -11,7 +11,7 @@ _CHILD = r"""
 import os, time
 from PyQt6.QtCore import Qt, QSettings, QTimer
 from PyQt6.QtWidgets import QApplication, QMenu
-from dopeiptv.core import channel_variants as variants, profiles
+from dopeiptv.core import channel_variants as variants, optional_tools, profiles
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
@@ -97,6 +97,22 @@ action().trigger()
 assert ids() == [2, 3], (ids(), variants.load(s, "a"))
 assert not opened and len(w.all_items) == 4
 assert tr("variants_count", count=2) in w.delegate.words_for(model.item_at(0), "live")
+# The profile's visibility switch bypasses grouping without erasing any
+# choices. An action made before it was hidden is inert too.
+old = action()
+saved = variants.load(s, "a")
+optional_tools.set_enabled(s, "channels", False)
+old.trigger()
+assert len(calls) == 2
+w._apply_filter()
+w._place_tv_header()
+assert ids() == [1, 2, 3] and model.variant_scope is None and not model.variants
+assert not any(a.text() == tr("variants_review")
+               for a in w._place_tv_top.header._sort_menu.actions())
+assert variants.load(s, "a") == saved
+optional_tools.set_enabled(s, "channels", True)
+w._apply_filter()
+assert ids() == [2, 3] and model.variant_scope is not None
 w._autoplay_preview = lambda: True
 w._preview_timer.start(10000)
 assert w._try_select_key(1) and w.listw.currentIndex().row() == 0
@@ -156,6 +172,33 @@ assert played == [(1, "mpv")] and ids() == [2, 3]
 next(a for a in sub.actions() if a.text() == tr("variants_split")).trigger()
 assert not variants.load(s, "a") and ids() == [1, 2, 3]
 assert played == [(1, "mpv")] and not opened
+# Automatic grouping is a source-specific view. Checking the playlist
+# never tunes, an untick survives a refresh, and no preference is invented.
+def auto(d):
+    d.tabs.setCurrentIndex(2)
+    assert [r["stream_id"] for r in d._findings["logo_none"]] == [1, 2, 3]
+    d.tabs.setCurrentIndex(0)
+    d.priority.setCurrentIndex(d.priority.findData(variants.PICTURE))
+    d.accept()
+    return 1
+ChannelReview.exec = auto
+action().trigger()
+assert ids() == [2, 3] and not variants.load(s, "a") and not opened
+assert variants.load_mode(s, "a") == variants.PICTURE
+sub = variants_menu()
+next(a for a in sub.actions() if a.text() == tr("variants_split")).trigger()
+w._apply_filter()
+assert ids() == [1, 2, 3] and not opened and played == [(1, "mpv")]
+saved = variants.load(s, "a")
+optional_tools.set_enabled(s, "channels", False)
+w._apply_filter()
+optional_tools.set_enabled(s, "channels", True)
+w._apply_filter()
+assert ids() == [1, 2, 3] and variants.load(s, "a") == saved
+assert variants.load_mode(s, "a") == variants.PICTURE
+variants.save_mode(s, "a", variants.MANUAL)
+variants.save(s, "a", {})
+w._apply_filter()
 # The modal review closes even when a profile is locked from outside
 # the desktop's event loop without a new list having arrived yet.
 del ChannelReview.exec

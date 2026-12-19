@@ -13,6 +13,7 @@ through it.
 
 from __future__ import annotations
 
+from functools import partial
 import sys
 from typing import TYPE_CHECKING
 
@@ -25,7 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import VERSION
-from ..core import places as _places
+from ..core import optional_tools, places as _places
 from ..core.recording import format_size
 from ..core.workers import (
     clear_directory, default_image_cache_dir, dir_size_bytes, run_async)
@@ -33,7 +34,7 @@ from ..i18n import tr
 from . import message_box
 from .settings_ui import (
     Chip, ChipGroups, ChoicePicker, ColorDot, FoldedPicker, IconTile, OneRowWhileRoom,
-    ThemeTile, after_shown,
+    ThemeTile, _muted, after_shown,
     hbox,
 )
 from .theme import (
@@ -503,9 +504,11 @@ def build_appearance(ctx: SettingsContext) -> None:
     just_box = c.toggle(tr("set_just_list"), _places.just_list(win.settings),
                         tr("set_just_list_hint"), badge=own())
 
-    def chips_row(heading: str, chips: list) -> None:
+    def chips_row(heading: str, chips: list, hint: str = "") -> None:
         box = ChipGroups([(heading, chips)])
-        words = " ".join([heading] + [ch.text() for ch in chips])
+        if hint:
+            box.layout().addWidget(_muted(hint))
+        words = " ".join([heading, hint] + [ch.text() for ch in chips])
         mark = own()
         if mark is None:
             c.widget(box, words)
@@ -533,6 +536,22 @@ def build_appearance(ctx: SettingsContext) -> None:
     c.note(tr("set_sidebar_entries_note"))
     fold_box = c.toggle(tr("places_fold"), _places.folded(win.settings),
                         tr("set_places_fold_hint"), badge=own())
+
+    tool_labels = {
+        "sport": tr("genre_sport"), "channels": tr("variants_review").rstrip("…."),
+        "subtitles": tr("opt_sub_second"), "recording": tr("rec_find_showing").rstrip("…."),
+        "folders": tr("smart_title"), "tips": tr("local_tips"),
+        "virtual": tr("virtual_channels"), "multiview": tr("mv_sync_menu"),
+    }
+    tools = {name: Chip(tool_labels[name], optional_tools.enabled(win.settings, name))
+             for name in optional_tools.NAMES}
+    for name, tool in tools.items():
+        tool.setProperty("optionalTool", name)
+        if ctx.tool_changed is not None:
+            tool.toggled.connect(partial(ctx.tool_changed, name))
+    # Keep the scheduling consequence visible even on a single search hit.
+    c = look.card(tr("optional_tools"))
+    chips_row("", list(tools.values()), tr("optional_tools_hint"))
 
     def commit_appearance(put, changed: set, final: bool) -> None:
         put("view_density", density_box.currentData())

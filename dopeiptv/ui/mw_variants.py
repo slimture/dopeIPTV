@@ -1,4 +1,4 @@
-"""Desktop TV's review of one source's list. No tuning or fetching for review.
+"""Desktop TV's review and comparison of loaded lists. No tuning or fetching for review.
 
 The model owns the grouping for this display only. All other views, and
 filtering by name (including a hidden variant's name), keep the real rows.
@@ -6,6 +6,8 @@ filtering by name (including a hidden variant's name), keep the real rows.
 
 from __future__ import annotations
 
+import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -13,9 +15,10 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QMenu
 
 from ..core import channel_variants as variants
-from ..core import profiles
+from ..core import health, privacy, profiles, stream_info
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.guide_rows import section_heading
+from ..core.optional_tools import enabled
 from ..core.workers import run_async
 from ..i18n import tr
 from ..providers.epg import channel_key
@@ -43,7 +46,9 @@ def origin(w: Any) -> tuple | None:
 
 
 def _scope(w: Any) -> Scope | None:
-    if w.mode != "live":
+    if (w.mode != "live" or not enabled(getattr(w, "settings", None), "channels")
+            or getattr(w, "_profile_must_pick", False)
+            or getattr(w, "_profile_kids", lambda: False)() or privacy.keeping_nothing()):
         return None
     cat = getattr(w, "_current_cat", None)
     if is_fav_row(cat) or cat in (XS_CATEGORY, "__recent__") or w.search.text().strip():
@@ -51,8 +56,44 @@ def _scope(w: Any) -> Scope | None:
     stamp = origin(w)
     if not stamp or getattr(w, "_variant_origin", None) != (stamp, id(w.all_items)):
         return None
-    return Scope(stamp[0], stamp[1], (*stamp[2:], id(w.all_items), cat),
+    return Scope(stamp[0], stamp[1], (*stamp[2:], id(w.all_items), cat, getattr(w, "_profile_gen", 0)),
                  w.parental.session_unlocked)
+
+
+def _observations(w: Any, source: str) -> variants.Evidence:
+    """Diagnostics are household caches, not profile stores. Use them only
+    for an original sole viewer whose own live history still has the row.
+    Never expose errors, playback times, deleted history or a private play.
+    """
+    result = variants.Evidence()
+    if privacy.playing_private() or privacy.keeping_nothing():
+        return result
+    store = getattr(w, "profiles", None)
+    history = getattr(w, "history", None)
+    if (store is None or profiles.active_id() != profiles.MAIN_ID or w._profile_kids()
+            or [p.id for p in store.profiles()] != [profiles.MAIN_ID] or store.removed()
+            or getattr(history, "key", None) != f"history_{source}" or ":" in source):
+        return result
+    info_on, health_on = stream_info.enabled(w.settings), health.enabled()
+    if not (info_on or health_on):
+        return result
+    now = time.time()
+    for entry in history.entries:
+        if entry.get("_kind") != "live":
+            continue
+        key_value = entry.get("_key")
+        if not isinstance(key_value, (int, str)):
+            continue
+        sid = str(key_value)
+        if not sid or len(sid) > 64 or not sid.isascii() or ":" in sid or "/" in sid:
+            continue
+        key = health.channel_key(source, sid)
+        info = w._stream_info_store().data.get(key, {}) if info_on else {}
+        entry_health = (w.health.entry(key) or {}) if health_on else {}
+        seen = variants.observation(info, entry_health, now)
+        if seen.height or seen.starts:
+            result.observations[sid] = seen
+    return result
 
 
 def display(w: Any, rows: list[dict], done: Callable) -> None:
@@ -60,23 +101,39 @@ def display(w: Any, rows: list[dict], done: Callable) -> None:
     replace another list, a new sort or the results of a typed filter."""
     scope = _scope(w)
     choices = variants.load(w.settings, scope.source) if scope else {}
+    mode = variants.load_mode(w.settings, scope.source) if scope else variants.MANUAL
     token = w._variants_request = object()
 
-    def apply(groups):
+    def make():
+        grouped: dict[str, variants.Group] = {}
+        groups = variants.candidates(rows)
+        if excluded:
+            groups = [group for group in groups
+                      if str(group.rows[0].get("category_id")) not in excluded]
+        shown = variants.collapse(rows, choices, grouped, groups=groups, mode=mode, evidence=evidence)
+        return shown, grouped
+
+    def apply(result):
         if token is not w._variants_request or _scope(w) != scope:
             return
-        grouped: dict[str, variants.Group] = {}
-        shown = variants.collapse(rows, choices, grouped, groups=groups)
+        shown, grouped = result
+        if evidence.observations and privacy.playing_private():
+            shown, grouped = rows, {}
         done(shown, "live", scope, grouped)
 
-    if not choices or not rows:
+    if not scope or not rows or (mode == variants.MANUAL
+                                 and not any(s != variants.SEPARATE for s in choices.values())):
         done(rows, "live", scope, {})
-    elif len(rows) <= _INLINE:
-        apply(variants.candidates(rows))
+        return
+    excluded = w.overrides.excluded_ids("live", include_locked=not scope.unlocked)
+    evidence = (_observations(w, scope.source) if mode in (variants.PICTURE, variants.STABLE)
+                else variants.Evidence())
+    if len(rows) <= _INLINE:
+        apply(make())
     else:
         w.list_model.variant_scope = None
         w._show_busy(tr("status_loading_channels"))
-        run_async(w.pool, lambda: variants.candidates(rows), apply, lambda _msg: apply([]))
+        run_async(w.pool, make, apply, lambda _msg: apply((rows, {})))
 
 
 def _current(w, scope: Scope) -> bool:
@@ -98,6 +155,88 @@ def _missing(rows, tables):
     return missing
 
 
+def _run(dialog, model, current) -> bool:
+    """A profile, source or lock can change while a modal window is open."""
+    guard = QTimer(dialog)
+    guard.timeout.connect(lambda: None if current() else dialog.reject())
+    guard.start(150)
+    model.modelAboutToBeReset.connect(dialog.reject)
+    model.rowsAboutToBeInserted.connect(dialog.reject)
+    try:
+        return bool(dialog.exec() and current())
+    finally:
+        guard.stop()
+        model.modelAboutToBeReset.disconnect(dialog.reject)
+        model.rowsAboutToBeInserted.disconnect(dialog.reject)
+        dialog.deleteLater()
+
+
+def can_compare(w: Any) -> bool:
+    """Every source is open for a grown-up on a real playlist."""
+    return bool(getattr(w, "_xs_showing", lambda: False)()
+                and enabled(getattr(w, "settings", None), "channels")
+                and len(getattr(w, "_xs_names", None) or {}) >= 2
+                and w._own_source_id() and not privacy.keeping_nothing()
+                and not w._profile_kids() and not getattr(w, "_profile_must_pick", False))
+
+
+def compare(w: Any) -> None:
+    """Compare visible real rows without changing the source or resolving URLs."""
+    if not can_compare(w) or w._xs_made_for != w._sa_made_key():
+        return
+    from .channel_review import ChannelReview
+
+    model = w.list_model
+    shown = model.items()
+    rows = tuple(shown)
+    active = w._xs_active_id()
+    rules = w._xs_made_for
+    who = w._sa_who()
+    generation = w._profile_gen
+    sections = dict(w._xs_sections or {})
+    names = dict(w._xs_names)
+    priorities = {pid: i for i, pid in enumerate(names)}
+    token = w._review_request = object()
+
+    def current():
+        return (w._review_request is token and can_compare(w)
+                and w._xs_active_id() == active and w._xs_made_for == rules
+                and w._profile_gen == generation and w._sa_who() == who
+                and model.items() is shown and model.rowCount() == len(rows))
+
+    def visible():
+        for item in rows:
+            if item.get("_header"):
+                continue
+            pid = item.get("_xs") or active
+            if not isinstance(pid, str) or pid not in sections or pid not in names:
+                continue
+            catalogue, here, section = sections[pid]
+            if (here and item.get("_xs")) or (not here and not item.get("_xs")):
+                continue
+            row = item if here else section.originals.get(str(item.get("_key") or ""))
+            if row:
+                yield variants.SourceRow(priorities[pid], names[pid],
+                                         catalogue.category("channels", row), row, item)
+
+    def show(result):
+        if not current() or rules != w._sa_made_key():
+            return
+        groups, evidence, actual = result
+        dialog = ChannelReview(w, list(actual.values()), groups, {}, None, tr("cat_every_source"),
+                               mode=variants.ORDER, evidence=evidence, findings={}, compare=True)
+        if not _run(dialog, model, current) or not dialog.picked or rules != w._sa_made_key():
+            return
+        item = actual.get(dialog.picked["stream_id"])
+        if item is not None and (item.get("_xs") or w._catalog_filter("live")(item)):
+            w.play_item(item, "mpv")
+
+    if len(rows) <= _INLINE:
+        show(variants.compare(visible()))
+    else:
+        run_async(w.pool, lambda: variants.compare(visible()), show)
+
+
 def review(w: Any) -> None:
     scope = w.list_model.variant_scope
     if not scope or not _current(w, scope):
@@ -106,14 +245,21 @@ def review(w: Any) -> None:
 
     # Only the list on screen, expanding previously collapsed groups as well.
     model = w.list_model
-    # The model has already applied parental and child filters. Do not
-    # run a kids catalogue lookup on the worker (it may fetch categories).
+    # The model has already applied parental filters. Do not run any
+    # catalogue lookup on the worker (it may fetch categories).
     excluded = w.overrides.excluded_ids("live", include_locked=not scope.unlocked)
     rows = tuple(model.items())
     applied = model.variants
     guide = w.xmltv
     tables = guide.tables() if guide and guide.is_loaded() else None
+    evidence = _observations(w, scope.source)
+    history = w.history.entries if evidence.observations else None
     token = w._review_request = object()
+
+    def current():
+        return (w._review_request is token and _current(w, scope)
+                and (history is None or (not privacy.playing_private()
+                                         and w.history.entries is history)))
 
     def scan():
         channels = []
@@ -126,30 +272,28 @@ def review(w: Any) -> None:
                         and str(member.get("category_id")) not in excluded
                         and section_heading(name) is None):
                     channels.append(member)
-        return channels, variants.candidates(channels), _missing(channels, tables)
+        if evidence.observations:
+            ids = Counter(str(r.get("stream_id")) for r in channels)
+            evidence.observations = {k: v for k, v in evidence.observations.items() if ids[k] == 1}
+        groups = variants.candidates(channels)
+        return channels, groups, _missing(channels, tables), variants.checks(channels, groups, evidence)
 
     def show(result):
-        if w._review_request is not token or not _current(w, scope):
+        if not current():
             return
-        channels, groups, missing = result
+        channels, groups, missing, findings = result
         choices = variants.load(w.settings, scope.source)
+        mode = variants.load_mode(w.settings, scope.source)
         name = (w._active_source() or {}).get("name") or ""
         if not isinstance(name, str) or "://" in name or not name:
             name = tr("nav_tv")
-        dialog = ChannelReview(w, channels, groups, dict(choices), missing, name)
-        # A profile can change remotely while the modal event loop runs.
-        guard = QTimer(dialog)
-        guard.timeout.connect(lambda: None if _current(w, scope) else dialog.reject())
-        guard.start(150)
-        model.modelAboutToBeReset.connect(dialog.reject)
-        try:
-            accepted = dialog.exec()
-        finally:
-            guard.stop()
-            model.modelAboutToBeReset.disconnect(dialog.reject)
-            dialog.deleteLater()
-        if accepted and _current(w, scope) and dialog.choices != choices:
-            variants.save(w.settings, scope.source, dialog.choices)
+        dialog = ChannelReview(w, channels, groups, dict(choices), missing, name,
+                               mode=mode, evidence=evidence, findings=findings)
+        if _run(dialog, model, current) and (dialog.choices != choices or dialog.mode != mode):
+            if dialog.choices != choices:
+                variants.save(w.settings, scope.source, dialog.choices)
+            if mode != dialog.mode:
+                variants.save_mode(w.settings, scope.source, dialog.mode)
             w._apply_filter()
 
     if not applied and len(rows) <= _INLINE:
@@ -175,7 +319,13 @@ def row_actions(w: Any, menu: QMenu, row: dict) -> None:
     def split():
         if _current(w, scope):
             choices = variants.load(w.settings, scope.source)
-            choices.pop(group.key, None)
+            if variants.automatic(group, variants.load_mode(w.settings, scope.source)):
+                if group.key not in choices and len(choices) >= variants.MAX_CHOICES:
+                    w._show_toast(tr("variants_limit", count=variants.MAX_CHOICES), 4000)
+                    return
+                choices[group.key] = variants.SEPARATE
+            else:
+                choices.pop(group.key, None)
             variants.save(w.settings, scope.source, choices)
             w._apply_filter()
 

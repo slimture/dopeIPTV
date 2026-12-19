@@ -22,7 +22,7 @@ from ..i18n import tr
 #: The entries in their groups, a separator between two groups in one
 #: menu: (group, its menu, actions).
 GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("file", "file", ("open_video", "open_address", "refresh", "reminders", "calendar")),
+    ("file", "file", ("open_video", "open_address", "virtual_channels", "refresh", "reminders", "calendar")),
     ("offline", "file", ("offline",)),
     ("standby", "file", ("standby", "power_off")),
     ("prefs", "file", ("settings",)),

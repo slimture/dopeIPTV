@@ -315,12 +315,23 @@ class _PlaceTvMixin:
         together = getattr(self, "_xs_together", lambda: False)()
         top.header.set_sort_toggle(tr("xs_group_by_source") if showing else "",
                                    not together)
-        review = not showing and getattr(self.list_model, "variant_scope", None)
-        top.header.set_sort_command(tr("variants_review") if review and self.list_model.rowCount() else "")
+        from ..core.optional_tools import enabled
+        command = ""
+        if self.list_model.rowCount() and enabled(getattr(self, "settings", None), "channels"):
+            if showing:
+                from .mw_variants import can_compare
+                if can_compare(self):
+                    command = tr("variants_compare")
+            elif getattr(self.list_model, "variant_scope", None):
+                command = tr("variants_review")
+        top.header.set_sort_command(command)
 
     def _place_tv_review(self) -> None:
-        from .mw_variants import review
-        review(self)
+        from .mw_variants import compare, review
+        if self._xs_showing():
+            compare(self)
+        else:
+            review(self)
 
     def _place_tv_sort(self, key: str) -> None:
         """The header's sort: the list's own per-category order, through the

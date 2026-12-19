@@ -37,7 +37,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..core import tv_nav, view_size
+from ..core import genres, tv_nav, view_size
 from ..core.fav_look import Look
 from ..core.log import log
 from ..core.profiles import adult_category, adult_item
@@ -82,16 +82,23 @@ def now_next(window, it: dict) -> tuple[str, str, float | None]:
     if not progs:
         return "", "", None
     now = time.time()
+    # A match may also be on Home's live and favourite channel tiles.
+    # Hide the same details there, including a result in the next title.
+    protected = [genres.genre_of_entry(p) == genres.SPORT for p in progs[:2]]
+    from . import tv_sport
+    hide = any(protected) and tv_sport.preferences(window).spoilers
     first = progs[0]
     start, stop = float(first.get("start_timestamp") or 0), float(first.get("stop_timestamp") or 0)
+    title = tr("sport_hidden") if hide and protected[0] else programme_line(first)
     on = (f"{time.strftime('%H:%M', time.localtime(start))}–"
-          f"{time.strftime('%H:%M', time.localtime(stop))}  {programme_line(first)}")
-    frac = (now - start) / (stop - start) if stop > start and start <= now else None
+          f"{time.strftime('%H:%M', time.localtime(stop))}  {title}")
+    frac = ((now - start) / (stop - start)
+            if stop > start and start <= now and not (hide and protected[0]) else None)
     nxt = ""
     if len(progs) > 1:
         nxt = tr("tv_next", time=time.strftime(
             "%H:%M", time.localtime(float(progs[1].get("start_timestamp") or 0))),
-            title=programme_line(progs[1]))
+            title=tr("sport_hidden") if hide and protected[1] else programme_line(progs[1]))
     return on, nxt, frac
 
 
@@ -118,13 +125,15 @@ def _cat_ok(window, mode: str, cid, name: str, own) -> bool:
 DRAWN_ACCENTS = ("blue", "purple", "teal", "green", "orange", "pink", "indigo", "mint")
 
 
-def _set_image(tile: TvTile, url, loader) -> None:
+def _set_image(tile: TvTile, url, loader, *, cached_only: bool = False) -> None:
     """*tile*'s picture from *loader*, now or when it comes."""
     if not url or loader is None:
         return
     pm = loader.cache.get(url)
     if pm is not None:
         tile.set_pixmap(pm)
+        return
+    if cached_only:
         return
 
     def got(pm, tile=tile) -> None:
@@ -246,7 +255,9 @@ class HomeScreen(TvScreen):
         self._lineup: list | None = None
         self._body: QVBoxLayout | None = None
         self._sport: TvShelf | None = None
+        self._virtual: TvShelf | None = None
         self._sport_gen = 0
+        self._sport_current = lambda: False
         # What the paired home server plays (ui/mw_home_tv.py): a shelf of
         # its own at the top, asked again while Home shows.
         self._server: TvShelf | None = None
@@ -255,6 +266,7 @@ class HomeScreen(TvScreen):
         self._server_timer = QTimer(self)
         self._server_timer.setInterval(self.SERVER_EVERY_MS)
         self._server_timer.timeout.connect(self._fetch_server)
+        self._server_timer.timeout.connect(self._virtual_refresh)
 
     def enter(self) -> None:
         self.rebuild()
@@ -321,13 +333,17 @@ class HomeScreen(TvScreen):
             shelf.hide()
         if len(live) < self.LIVE_MAX:
             self._fetch_lineup()
+        local = getattr(w, "_virtual_rows", lambda: [])()
+        self._virtual = TvShelf(tr("virtual_channels"))
+        self._add(self._virtual)
+        self._virtual_refresh(local)
         # What sport is on now and later on the channels the lists show
         # (core/sport.py), filled in once read on the pool.
         self._sport = TvShelf(tr("genre_sport"))
         self._sport.hide()
         self._add(self._sport)
         self._fetch_sport()
-        if not rows and not favs and not live:
+        if not rows and not favs and not live and not local:
             self.empty_tile = TvTile(tr("fav_channels"), w=420, h=90, kind="option")
             self.empty_tile.payload = ("screen", "channels")
             self.empty_tile.clicked.connect(self._clicked)
@@ -404,11 +420,43 @@ class HomeScreen(TvScreen):
                 shelf.add(self._channel_tile(it, live))
         shelf.setVisible(bool(shelf.tiles()))
 
-    def _fetch_sport(self) -> None:
+    def _virtual_refresh(self, rows=None) -> None:
+        shelf = self._virtual
+        if shelf is None or sip.isdeleted(shelf):
+            return
+        if rows is None:
+            if shelf.isHidden():
+                return
+            rows = self.w._virtual_rows()
+        tiles = shelf.tiles()
+        if [c.uid for c in rows] != [tile.payload[1] for tile in tiles]:
+            focused = bool(tiles) and self.page.focus_widget() in tiles
+            shelf.clear()
+            for channel in rows:
+                tile = TvTile(channel.name, w=360, h=170, kind="wide")
+                tile.payload = ("virtual", channel.uid)
+                tile.clicked.connect(self._clicked)
+                shelf.add(tile)
+            if focused:
+                self.page.focus_into()
+            tiles = shelf.tiles()
+        shelf.setVisible(bool(tiles))
+        now = time.time()
+        from ..core import virtual_channels
+        for channel, tile in zip(rows, tiles, strict=True):
+            slot = virtual_channels.at(channel, now)
+            tile.progress = max(0.0, now - slot.start) / slot.video.duration
+            tile.set_text(channel.name, slot.video.title)
+
+    def _fetch_sport(self, *, local_only: bool = False) -> None:
         """The Sport shelf's events, looked for on the pool in the guide in
         memory - over every channel the lists show; nothing is loaded for
         it, and offline there is none."""
+        self._sport_gen += 1
         w = self.w
+        from ..core import optional_tools
+        if not optional_tools.enabled(getattr(w, "settings", None), "sport"):
+            return
         try:
             guide = w.xmltv
             if not guide.is_loaded() or getattr(w, "_offline", lambda: False)():
@@ -416,41 +464,93 @@ class HomeScreen(TvScreen):
             delay = int(w._epg_delay_minutes()) * 60
         except Exception:
             return
-        from ..core import genres, sport
-        self._sport_gen += 1
+        from ..core import sport
+        from . import tv_sport
         gen, client, most = self._sport_gen, w.client, self.SPORT_MAX
-        keep = w._catalog_filter("live")
-        kids = _kids(w)
+        profile = getattr(w, "_profile_gen", 0)
+        prefs = tv_sport.preferences(w)
+        keep = tv_sport.channel_filter(w)
+
+        def current() -> bool:
+            return (w.client is client and getattr(w, "_profile_gen", 0) == profile
+                    and not getattr(w, "_profile_locked", lambda: False)()
+                    and not getattr(w, "_offline", lambda: False)()
+                    and w.xmltv is guide and guide.is_loaded()
+                    and int(w._epg_delay_minutes()) * 60 == delay
+                    and tv_sport.preferences(w) == prefs)
+
+        self._sport_current = current
 
         def work():
-            rows = [c for c in (client.live_streams(None) or [])
-                    if c.get("stream_id") is not None and keep(c)
-                    and not (kids and adult_item(c))]
+            channels = client.held_live() if local_only else client.live_streams(None)
+            rows = [c for c in (channels or [])
+                    if c.get("stream_id") is not None and keep(c)]
             now = time.time()
             start, stop = sport.window(now, delay)
-            return gen, sport.events(guide.airings_where(rows, start, stop, genres.SPORT),
-                                     now, delay, most=most)
+            airings = guide.airings_where(rows, start, stop, genres.SPORT)
+            return gen, tv_sport.shelf_events(airings, now, delay, prefs, most), local_only
 
-        run_async(w.pool, work, self._sport_in, lambda _e: None)
+        self.read_source(work, self._sport_in, lambda _e: None)
 
     def _sport_in(self, got) -> None:
-        gen, evs = got
+        gen, evs, local_only = got
         shelf = self._sport
         if gen != self._sport_gen or shelf is None or sip.isdeleted(self) \
-                or sip.isdeleted(shelf) or shelf.tiles() or not evs:
+                or sip.isdeleted(shelf) or shelf.tiles() or not evs or not self._sport_current():
             return
+        from . import tv_sport
+        prefs = tv_sport.preferences(self.w)
+        keep = tv_sport.channel_filter(self.w)
         now = time.time()
         for ev in evs:
-            ch = ev.channel
-            when = (f"{time.strftime('%H:%M', time.localtime(ev.start))}–"
-                    f"{time.strftime('%H:%M', time.localtime(ev.stop))}")
-            tile = TvTile(ev.title, f"{when}  {ch.get('name') or ''}", w=300, h=170,
-                          kind="logo", progress=ev.progress(now))
-            tile.payload = ("channel", ch, None)
+            if not all(map(keep, ev.channels)):
+                continue
+            tile = TvTile(tv_sport.label(ev, prefs), tv_sport.line(ev, now), w=340, h=170,
+                          kind="logo", progress=None if prefs.spoilers else ev.progress(now))
+            tile.payload = ("sport", ev, gen)
             tile.clicked.connect(self._clicked)
-            _set_image(tile, ch.get("stream_icon"), self.w.logos)
+            if not prefs.spoilers:
+                _set_image(tile, ev.channel.get("stream_icon"), self.w.logos, cached_only=local_only)
             shelf.add(tile)
-        shelf.show()
+        shelf.setVisible(bool(shelf.tiles()))
+
+    def sport_changed(self, *, local_only: bool = True) -> None:
+        """Immediately retire exposed titles, art and any outstanding reply."""
+        self._sport_gen += 1
+        shelf = self._sport
+        if shelf is None or sip.isdeleted(shelf):
+            return
+        focused = self.page.focus_widget() in shelf.tiles()
+        shelf.hide()
+        shelf.clear()
+        # TV Home stays constructed after leaving TV mode. The next entry
+        # rebuilds it. A preference edit cannot load a guide, list or logo.
+        if not getattr(self.w, "_tv_on", True) or self.page.current != self.key:
+            return
+        if not local_only or self.w.xmltv.is_loaded():
+            self._refresh_channels()
+            self._fetch_sport(local_only=local_only)
+        if focused:
+            self.page.focus_into()
+
+    def _sport_ok(self, ev, gen: int) -> None:
+        from . import tv_sport
+
+        def current() -> bool:
+            return (not sip.isdeleted(self) and gen == self._sport_gen
+                    and self.page.current == self.key and getattr(self.w, "_tv_on", True)
+                    and self._sport_current() and tv_sport.allowed(self.w, ev))
+
+        tv_sport.activate(self.w, ev, tv_sport.preferences(self.w), current)
+
+    def focused_item(self, cur: QWidget | None) -> dict | None:
+        if isinstance(cur, TvTile) and isinstance(cur.payload, tuple) and cur.payload[0] == "sport":
+            from . import tv_sport
+            _, ev, gen = cur.payload
+            if gen == self._sport_gen and self._sport_current() and tv_sport.allowed(self.w, ev):
+                return ev.channel
+            return None
+        return super().focused_item(cur)
 
     def _fetch_server(self) -> None:
         """Ask the window what the paired home server plays (nothing is
@@ -526,7 +626,7 @@ class HomeScreen(TvScreen):
         if isinstance(tile, TvTile) and isinstance(tile.payload, tuple):
             self.page.run(tile.payload)
 
-    def guide_in(self) -> None:
+    def _refresh_channels(self) -> None:
         """The guide is in: each channel tile says what is on, in place -
         the focus stays where it is."""
         for shelf in self.shelves:
@@ -538,9 +638,9 @@ class HomeScreen(TvScreen):
                     on, _next, frac = now_next(self.w, payload[1])
                     tile.progress = frac
                     tile.set_text(tile.title, on)
-        if self._sport is not None and not sip.isdeleted(self._sport) \
-                and not self._sport.tiles():
-            self._fetch_sport()
+
+    def guide_in(self) -> None:
+        self.sport_changed(local_only=False)
 
     def focusables(self) -> list[QWidget]:
         out: list[QWidget] = []
@@ -1581,6 +1681,10 @@ class TvPage(QWidget):
         if action == "back":
             self.back()
             return True
+        if (action in ("menu", "guide", "green") and isinstance(cur, TvTile)
+                and isinstance(cur.payload, tuple) and cur.payload[0] == "virtual"):
+            self.window._virtual_tv_guide(cur.payload[1])
+            return True
         if action in ("menu", "blue"):
             self.show_screen("settings")
             return True
@@ -1637,6 +1741,12 @@ class TvPage(QWidget):
         what = payload[0]
         if what == "channel":
             w._tv_play_channel(payload[1], payload[2] if len(payload) > 2 else None)
+        elif what == "virtual":
+            w._virtual_tune(payload[1])
+        elif what == "sport":
+            home = self.screens.get("home")
+            if isinstance(home, HomeScreen):
+                home._sport_ok(payload[1], payload[2])
         elif what == "continue":
             w._tv_play_continue(payload[1])
         elif what == "movie":

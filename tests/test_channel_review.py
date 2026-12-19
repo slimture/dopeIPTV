@@ -156,3 +156,144 @@ def test_one_channel_and_stale_choice_are_reported_without_rewriting():
     QTest.keyClick(d.groups, Qt.Key.Key_Space)
     d.save.click()
     assert d.choices == {cafe.key: "removed", sport.key: "71"}
+
+
+def test_automatic_preview_can_be_overridden_reset_and_kept_separate():
+    from dopeiptv.core import channel_variants as variants
+
+    d = _dialog()
+    group, other = d._groups
+    d.priority.setCurrentIndex(d.priority.findData(variants.PICTURE))
+    checked = Qt.ItemDataRole.CheckStateRole
+    assert d.members.currentIndex().row() == 1
+    assert d._matches.index(0).data(checked) == Qt.CheckState.Checked
+    assert d._matches.index(1).data(checked) == Qt.CheckState.Unchecked
+    assert not d._draft and d.save.isEnabled()
+    QTest.keyClick(d.members, Qt.Key.Key_Up)
+    assert d._draft == {group.key: "41"} and d.restore.isVisible()
+    d.restore.click()
+    assert d.members.currentIndex().row() == 1 and not d._draft
+    QTest.keyClick(d.groups, Qt.Key.Key_Space)
+    d.save.click()
+    assert d.mode == variants.PICTURE
+    assert d.choices == {group.key: variants.SEPARATE} and other.key not in d.choices
+
+
+def test_checks_filter_and_report_only_numeric_observations():
+    from dopeiptv.core import channel_variants as variants
+
+    rows = _rows()
+    seen = variants.Evidence({"42": variants.Observation(1280, 720, starts=3, fails=2)})
+    d = ChannelReview(None, rows, candidates(rows), {}, [], "TV", evidence=seen)
+    d.show()
+    d.tabs.setCurrentIndex(2)
+    assert not a11y.unnamed(d)
+    d.issue.setCurrentIndex(d.issue.findData("playback"))
+    assert d._issues.rowCount() == 1
+    assert d._issues.index(0).data().startswith("Café FHD")
+    d.field.setText("Sport")
+    assert d._issues.rowCount() == 0 and d.issue_empty.isVisible()
+    d.field.clear()
+    d.issue.setCurrentIndex(d.issue.findData("size"))
+    assert d._issues.items == [rows[1]]
+    assert not d.save.isEnabled()
+    d.close()
+
+
+def test_household_diagnostics_are_ignored_for_other_profiles_private_and_deleted_history(monkeypatch):
+    from types import SimpleNamespace
+    from dopeiptv.core import health, privacy, profiles, stream_info
+    from dopeiptv.ui import mw_variants
+
+    monkeypatch.setattr(health, "enabled", lambda: False)
+    monkeypatch.setattr(stream_info, "enabled", lambda _: True)
+    monkeypatch.setattr(profiles, "active_id", lambda: profiles.MAIN_ID)
+    monkeypatch.setattr(privacy, "playing_private", lambda: False)
+    entries = [{"_kind": "live", "_key": 41}]
+    household = [SimpleNamespace(id=profiles.MAIN_ID)]
+    removed = []
+    calls = []
+
+    def store():
+        calls.append(True)
+        return SimpleNamespace(data={"a:41": {"width": 1280, "height": 720},
+                                     "b:41": {"width": 1920, "height": 1080}})
+
+    w = SimpleNamespace(history=SimpleNamespace(key="history_a", entries=entries),
+                        profiles=SimpleNamespace(profiles=lambda: household, removed=lambda: removed),
+                        settings={}, _profile_kids=lambda: False, _stream_info_store=store)
+    assert mw_variants._observations(w, "a").observations["41"].height == 720
+    assert not mw_variants._observations(w, "b").observations
+    household.append(SimpleNamespace(id="other"))
+    assert not mw_variants._observations(w, "a").observations
+    household.pop()
+    removed.append("other")
+    assert not mw_variants._observations(w, "a").observations
+    removed.clear()
+    monkeypatch.setattr(privacy, "playing_private", lambda: True)
+    assert not mw_variants._observations(w, "a").observations
+    monkeypatch.setattr(privacy, "playing_private", lambda: False)
+    entries.clear()
+    assert not mw_variants._observations(w, "a").observations
+    assert calls == [True]
+
+
+def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeypatch, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core import channel_variants as variants
+    from dopeiptv.core import every_source as es
+    from dopeiptv.core import optional_tools
+    from dopeiptv.core import search_all as sa
+    from dopeiptv.ui import mw_variants
+    from dopeiptv.ui.channel_list import ChannelListModel
+
+    w = QWidget()
+    w.list_model = ChannelListModel(w)
+    w._xs_names = {"a": "South", "b": "North"}
+    w._xs_sections = {}
+    rows = []
+    for pid, row in zip(w._xs_names, _rows()[:2], strict=True):
+        source = sa.Source(pid, w._xs_names[pid])
+        catalogue = sa.Catalogue(source, channels=[dict(row, category_id="1")],
+                                 categories={"live": {"1": "News"}})
+        section = es.section_of(catalogue, pid == "a")
+        w._xs_sections[pid] = (catalogue, pid == "a", section)
+        rows.extend(section.rows)
+    w.list_model.set_items(rows, "live")
+    w._profile_gen = 0
+    w._profile_kids = lambda: False
+    w._xs_showing = lambda: True
+    w._xs_active_id = w._own_source_id = lambda: "a"
+    w._sa_who = lambda: ("me", False, False)
+    w._sa_made_key = lambda: ("rules",)
+    w._xs_made_for = w._sa_made_key()
+    played, opened = [], []
+    w.play_item = lambda item, player: played.append((item, player))
+
+    def edit(d):
+        opened.append(True)
+        assert not played and not a11y.unnamed(d)
+        assert "South" in d.members.currentIndex().data()
+        d.priority.setCurrentIndex(d.priority.findData(variants.PICTURE))
+        assert "North" in d.members.currentIndex().data()
+        if len(opened) == 1:
+            return 0
+        if len(opened) == 2:
+            w._profile_gen += 1
+        d.accept()
+        return 1
+
+    monkeypatch.setattr(ChannelReview, "exec", edit)
+    w.settings = QSettings(str(tmp_path / "source.ini"), QSettings.Format.IniFormat)
+    optional_tools.set_enabled(w.settings, "channels", False)
+    assert not mw_variants.can_compare(w)
+    mw_variants.compare(w)
+    assert not opened
+    optional_tools.set_enabled(w.settings, "channels", True)
+    for _ in range(3):
+        mw_variants.compare(w)
+    assert played == [(rows[1], "mpv")] and played[0][0] is rows[1]
+    w._profile_kids = lambda: True
+    mw_variants.compare(w)
+    assert len(opened) == 3
+    w.close()

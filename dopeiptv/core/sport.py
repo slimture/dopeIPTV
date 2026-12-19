@@ -25,7 +25,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Iterable
 
 from . import num
 from .genres import fold
@@ -36,7 +36,7 @@ AHEAD_S = 24 * 3600
 #: The most events kept, and the most channels one event names.
 MOST = 300
 CHANNELS_MOST = 12
-#: A title is compared folded and cut to this many characters.
+#: Oversized titles are never grouped based on a shared prefix.
 TITLE_MAX = 200
 
 NOW, TODAY, TOMORROW = "now", "today", "tomorrow"
@@ -53,7 +53,21 @@ class Event:
     start: float
     stop: float
     channels: tuple[dict, ...] = field(default_factory=tuple)
-    entry: dict = field(default_factory=dict, compare=False, hash=False)
+    entry: dict = field(default_factory=dict, hash=False)
+    entries: tuple[dict, ...] = field(default_factory=tuple, hash=False)
+    truncated: bool = False
+
+    @property
+    def label(self) -> str:
+        sub = str(self.entry.get("subtitle") or "").strip()
+        return f"{self.title} · {sub}" if sub and sub != self.title else self.title
+
+    def for_channel(self, index: int) -> Event:
+        """A single simulcast with that channel's own times and programme facts."""
+        entry = self.entries[index] if self.entries else self.entry
+        return Event(str(entry.get("title") or self.title), self.start,
+                     entry.get("stop_timestamp", self.stop), (self.channels[index],),
+                     entry, (entry,))
 
     @property
     def channel(self) -> dict:
@@ -78,15 +92,24 @@ def window(now: float | None = None, delay_s: int = 0,
     return start, start + ahead_s
 
 
+def identity(entry: dict) -> tuple:
+    """Compare matches on the same clock, including simultaneous league games."""
+    title = str(entry.get("title") or "").strip()
+    sub = str(entry.get("subtitle") or "").strip()
+    return (fold(title) if len(title) <= TITLE_MAX else title, entry["start_timestamp"],
+            fold(sub), str(entry.get("description") or "") if not sub else "",
+            *(str(entry.get(k) or "") for k in ("season", "episode", "part", "programme_id")))
+
+
 def events(airings: Iterable[tuple[dict, dict]], now: float | None = None,
            delay_s: int = 0, ahead_s: int = AHEAD_S, most: int = MOST) -> list[Event]:
     """The sport *airings* (channel row, guide entry - in the lists' order)
-    as events: one per title and start, those over by *now* or beginning
+    as events: matching programmes at one start, those over by *now* or beginning
     past *ahead_s* left out; on now first by when they began, then the rest
     by when they begin; at most *most*."""
     now = time.time() if now is None else now
-    found: dict[tuple[str, float], list[Any]] = {}
-    order: list[tuple[str, float]] = []
+    found: dict[tuple, list[tuple[dict, dict]]] = {}
+    truncated = set()
     for ch, p in airings:
         if not isinstance(ch, dict) or not isinstance(p, dict):
             continue
@@ -98,18 +121,21 @@ def events(airings: Iterable[tuple[dict, dict]], now: float | None = None,
         start, stop = a + delay_s, b + delay_s
         if not title or stop <= now or stop <= start or start > now + ahead_s:
             continue
-        key = (fold(title[:TITLE_MAX]), start)
-        got = found.get(key)
-        if got is None:
-            found[key] = [title, start, stop, [ch], p]
-            order.append(key)
-        elif len(got[3]) < CHANNELS_MOST and not any(c is ch for c in got[3]):
-            got[3].append(ch)
-    # The menu acts on the first channel. Its own end (a simulcast may
-    # run longer) and the guide offset must agree with the times shown.
-    out = [Event(t, s, e, tuple(chs), dict(p, start_timestamp=s, stop_timestamp=e))
-           for t, s, e, chs, p in
-           (found[k] for k in order)]
+        entry = dict(p, start_timestamp=start, stop_timestamp=stop)
+        key = identity(entry)
+        group = found.setdefault(key, [])
+        if any(c is ch for c, _entry in group):
+            continue
+        if len(group) >= CHANNELS_MOST:
+            truncated.add(key)
+            continue
+        group.append((ch, entry))
+    out = []
+    for key, group in found.items():
+        first = group[0][1]
+        out.append(Event(str(first["title"]).strip(), first["start_timestamp"],
+                         first["stop_timestamp"], tuple(c for c, _p in group),
+                         first, tuple(p for _c, p in group), key in truncated))
     out.sort(key=lambda ev: (not ev.on_now(now), ev.start, fold(ev.title)))
     return out[:max(0, most)]
 

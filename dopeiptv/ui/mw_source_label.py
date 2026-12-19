@@ -26,7 +26,7 @@ from .source_page import KIND_NAMES
 #: Recordings, Watch later and Watched are this computer's or an account's.
 SOURCE_PLACES = frozenset({"live", "vod", "series", "fav", "history"})
 #: What plays from no source at all.
-NO_SOURCE_KINDS = frozenset({"local", "radio", "web", "recording"})
+NO_SOURCE_KINDS = frozenset({"local", "radio", "web", "recording", "virtual"})
 
 
 def source_name(pl: dict | None) -> str:

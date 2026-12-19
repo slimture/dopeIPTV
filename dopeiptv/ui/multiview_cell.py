@@ -141,6 +141,8 @@ class _MultiviewCell(QWidget):
         self.source_id = ""
         # Nerd's stream options were set on this cell's mpv (nerd.apply_stream).
         self._nerd_applied = False
+        self._sync_generation = object()
+        self._sync_paused = False
         self._focused = False
         self._muted = True
         self._drag_from = None
@@ -468,6 +470,8 @@ class _MultiviewCell(QWidget):
         for archive-segment / go-live swaps). *start* is an offset in seconds
         to begin at - a film or episode handed over from the docked player
         continues where it was, instead of restarting from zero."""
+        self._sync_generation = object()
+        self._sync_paused = False
         from ..core import nerd
         if nerd.blocks_stream(url, (nerd.source() or {}).get("_kind")):
             log.info("multiview: not started - no VPN up (Nerd's VPN guard)")
@@ -788,6 +792,7 @@ class _MultiviewCell(QWidget):
             log.warning("multiview set_sub(%r) failed: %s", tid, e)
 
     def toggle_pause(self) -> None:
+        self._sync_paused = False  # an individual pause belongs to the viewer
         m = self.video.mpv
         if m is None or self.url is None:
             return
@@ -901,6 +906,8 @@ class _MultiviewCell(QWidget):
             paused = bool(m.pause)
         except Exception:
             paused = False
+        if not paused:
+            self._sync_paused = False
         self._pause.setVisible(paused)
         if paused:
             self._pause.raise_()
@@ -983,6 +990,8 @@ class _MultiviewCell(QWidget):
             self._raise_controls()
 
     def clear(self) -> None:
+        self._sync_generation = object()
+        self._sync_paused = False
         self._loading_end()
         if self.video.mpv is not None:
             try:
@@ -1023,6 +1032,8 @@ class _MultiviewCell(QWidget):
         self._empty.show()
 
     def shutdown(self) -> None:
+        self._sync_generation = object()
+        self._sync_paused = False
         try:
             self.video.shutdown()
         except Exception:

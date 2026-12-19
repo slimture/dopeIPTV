@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import tr
+from .mw_reminders import reminder_title
 from .theme import P
 from .widgets import WhileShown
 
@@ -110,7 +111,7 @@ class RemindersDialog(QDialog):
 
     def _label(self, r: dict) -> str:
         ch = r.get("ch") or {}
-        title = r.get("title") or ch.get("name") or "?"
+        title = reminder_title(self.window, r) or "?"
         left = int(r.get("start") or 0) - int(time.time())
         cd = tr("reminder_starts_in", t=fmt_countdown(left))
         chan = ch.get("name") or ""

@@ -1677,14 +1677,15 @@ class XmltvGuide:
         return out
 
     def airings_where(self, items, win_start: float, win_stop: float, genre: str,
-                      limit: int = 5000) -> list[tuple[dict, dict]]:
+                      limit: int = 5000,
+                      keep: Callable[[dict], bool] | None = None) -> list[tuple[dict, dict]]:
         """Every programme of the broad *genre* (core/genres.py, from the
         categories its guide gives it) on the air within [win_start,
         win_stop) on the channels of *items*, as (channel item, programme)
         in the channels' order and air order - the Sport view
         (core/sport.py). A programme its guide gives no category never
         counts. Only a guide already in memory - this never loads one. At
-        most *limit*."""
+        most *limit* matches, after applying *keep* to each guide entry."""
         if not self._loaded:
             return []
         from ..core import genres
@@ -1705,7 +1706,11 @@ class XmltvGuide:
                         hit = judged[text] = (
                             genres.genre_of_entry(epg_meta.entry_fields(text)) == genre)
                     if hit:
-                        out.append((item, self._entry(sched, j, facts)))
+                        entry = self._entry(sched, j, facts)
+                        if keep is not None and not keep(entry):
+                            j += 1
+                            continue
+                        out.append((item, entry))
                         if len(out) >= limit:
                             return out
                 j += 1

@@ -524,7 +524,8 @@ _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_cl
               "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
-             "edited", "priority")
+             "edited", "priority", "sport_original_stop", "stream_key", "url_later",
+             "channel", "stream_icon")
 
 
 #: No job starts or stops past this (the year 5138, as a claim's times).
@@ -1526,6 +1527,57 @@ class RecordingManager(QObject):
                 self._save()
                 self.jobs_changed.emit()
                 return
+
+    def extend_sport(self, job: dict, new_prog_stop: float) -> bool:
+        """Extend an opted-in booking before it starts, retaining all padding.
+
+        The planner checks identity and available capacity first. Cap the total
+        change across guide revisions and never reopen a running recorder.
+        """
+        if (job.get("status") != "scheduled" or not job.get("sport_id")
+                or job.get("sport_extend") is not True
+                or not any(item is job for item in self.jobs)):
+            return False
+        start, stop = job.get("start"), job.get("stop")
+        old = job.get("prog_stop")
+        original = job.get("sport_original_stop", old)
+        if not all(_a_time(t) for t in (start, stop, old, original, new_prog_stop)):
+            return False
+        if not (time.time() < start < original <= old < new_prog_stop <= original + 7200
+                and old <= stop):
+            return False
+        end = stop + (new_prog_stop - old)
+        if not _a_time(end):
+            return False
+        self.update_job_times(job["id"], start, end,
+                              {"prog_stop": new_prog_stop, "sport_original_stop": original})
+        return True
+
+    def move_showing(self, job: dict, *, source: str, stream_id: int | str,
+                     start: float, stop: float, prog_start: float, prog_stop: float,
+                     channel: str, icon: str = "") -> bool:
+        """Move one future booking in place, keeping its priority, rule and folder.
+
+        Resolve a different channel's link only at start, like a portal's
+        link. Previewing a move never needs a login or a connection.
+        """
+        if (job.get("status") != "scheduled" or job.get("_elsewhere")
+                or job.get("_asking") is not None or job.get("sport_id")
+                or not source or job.get("source") != source
+                or type(stream_id) not in (str, int) or not str(stream_id).strip()
+                or not job.get("id") or not any(item is job for item in self.jobs)
+                or any(item is not job and item.get("id") == job["id"] for item in self.jobs)
+                or not all(_a_time(t) for t in (start, stop, prog_start, prog_stop, job.get("start")))
+                or not time.time() < min(start, job["start"])
+                or not start <= prog_start < prog_stop <= stop):
+            return False
+        if str(stream_id) != job.get("stream_key"):
+            job["url"] = ""
+            job[self.LATER] = {"source": source, "stream_id": stream_id}
+        self.update_job_times(job["id"], start, stop, {
+            "prog_start": prog_start, "prog_stop": prog_stop, "channel": channel,
+            "stream_icon": icon, "stream_key": str(stream_id)})
+        return True
 
     def set_priority(self, job_id: str, level: int) -> bool:
         """A scheduled job's priority (core/rec_priority.py: which records

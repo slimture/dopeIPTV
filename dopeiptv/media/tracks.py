@@ -153,6 +153,8 @@ def _delay_key(channel: str) -> str:
 
 
 class TracksMixin:
+    _second_sid: int | None = None
+
     def _sub_defaults(self, mode: str, live: bool, set_opt) -> None:
         """The subtitle track a stream opens with, and whether it shows.
 
@@ -381,6 +383,8 @@ class TracksMixin:
         except Exception as e:
             log.warning("sub-add %s failed: %s", for_log(path), e)
             return False
+        from . import second_subtitles
+        second_subtitles.clear(self)
         self._sub_rule = None
         # Loaded: from here on it is only about showing it, which must not
         # turn a loaded subtitle into a failure.
@@ -463,10 +467,11 @@ class TracksMixin:
         """Off and the subtitle tracks as the options menu lists them -
         teletext and DVB subtitles by language and page - the one shown
         checked; returns the tracks. *own_titles*: as track_label's."""
+        from . import second_subtitles
         m = self.video.mpv
         off = menu.addAction(tr("opt_off"))
         off.setCheckable(True)
-        sub_tracks = self._tracks_of("sub")
+        sub_tracks = second_subtitles.primary_only(m, self._tracks_of("sub"))
         # A track chosen hidden (_sub_defaults) is off, as far as anyone
         # watching can tell.
         try:
@@ -496,11 +501,13 @@ class TracksMixin:
         ask the provider again (_sub_defaults), so it happens only when the
         track asked for is another one."""
         if prop == "sid":
+            from . import second_subtitles
             self._sub_rule = None
             self._ttx_forget()
         if prop != "sid":
             self._set_mpv(prop, tid)
         elif tid == "no":
+            second_subtitles.clear(self)
             self._set_mpv("sub-visibility", False)
         else:
             m = self.video.mpv
@@ -509,6 +516,7 @@ class TracksMixin:
             except Exception:
                 current = None
             if current != tid:
+                second_subtitles.clear(self)
                 if m is not None:
                     track = next((t for t in self._tracks_of("sub") if t.get("id") == tid), {})
                     _track_direction(m, _in_language(track, ("sv", "swe")))

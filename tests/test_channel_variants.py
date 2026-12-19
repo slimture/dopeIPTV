@@ -48,6 +48,28 @@ def test_incompatible_identity_not_suggested(change):
     assert not variants.candidates([channel(1), channel(2, **change)])
 
 
+@pytest.mark.parametrize("tag,first,other", [
+    ("tvg-language", "Swedish", "Finnish"), ("tvg-country", "SE", "FI"),
+    ("region", "north", "south"), ("tvg-region", "north", "south"),
+])
+def test_m3u_keeps_different_feeds_separate(tag, first, other):
+    from dopeiptv.providers.client import M3UClient
+
+    client = M3UClient("http://example.invalid/list.m3u")
+    playlist = ["#EXTM3U"]
+    for i, (value, quality) in enumerate(((first, "HD"), (other, "FHD"), (first, "SD")), 1):
+        playlist += [
+            f'#EXTINF:-1 tvg-id="news" group-title="Channels" {tag}="{value}",Daily News {quality}',
+            f"http://example.invalid/{i}.ts",
+        ]
+    client._parse("\n".join(playlist))
+    client._loaded = True
+    rows = client.live_streams()
+    group, = variants.candidates(rows)
+    assert group.rows == (rows[0], rows[2])
+    assert variants.collapse(rows, {}, mode=variants.PICTURE) == rows[:2]
+
+
 def test_two_missing_original_guides_are_manual_only():
     rows = [channel(1, epg_channel_id=None), channel(2, epg_channel_id="")]
     group, = variants.candidates(rows)
@@ -166,3 +188,89 @@ def test_same_station_in_multiple_regions_and_categories():
     assert [g.rows for g in variants.candidates(rows)] == [
         (rows[0], rows[5]), (rows[1], rows[3]), (rows[2], rows[4]),
     ]
+
+
+def test_auto_selection_is_opt_in_and_explicit_choice_or_split_always_wins():
+    rows = [channel(1, "SVT1 HD"), channel(2, "SVT1 FHD Backup"),
+            channel(3, "SVT1 Full HD"), channel(4, "SVT1 HEVC")]
+    before = [dict(r) for r in rows]
+    group, = variants.candidates(rows)
+    assert variants.collapse(rows, {}) is rows
+    assert variants.collapse(rows, {}, mode=variants.PICTURE) == [rows[2]]
+    assert variants.collapse(rows, {}, mode=variants.ORDER) == [rows[0]]
+    assert variants.collapse(rows, {group.key: "4"}, mode=variants.PICTURE) == [rows[3]]
+    assert variants.collapse(rows, {group.key: variants.SEPARATE}, mode=variants.PICTURE) is rows
+    assert rows == before
+    for guide in (None, "", "-", "0", "None", "n/a"):
+        for r in rows:
+            r["epg_channel_id"] = guide
+        assert variants.collapse(rows, {}, mode=variants.PICTURE) is rows
+
+
+def test_local_evidence_is_bounded_recent_and_not_a_single_failed_start():
+    now = 1_800_000_000
+    hd = variants.observation({}, {"at": now, "starts": 4, "ttff_n": 4}, now)
+    data = {"at": now, "starts": 2, "fails": 1}
+    fhd = variants.observation({}, data, now)
+    rows = [channel(1), channel(2, "SVT1 FHD SE")]
+    group, = variants.candidates(rows)
+    evidence = variants.Evidence({"1": hd, "2": fhd})
+    assert variants.recommend(group, variants.STABLE, evidence) == "1"
+    assert variants.recommend(group, variants.PICTURE, evidence) == "2"
+    assert not variants.checks(rows, [group], evidence)["playback"]
+    evidence.observations["2"] = variants.observation({}, dict(data, fails=2), now)
+    assert variants.recommend(group, variants.PICTURE, evidence) == "1"
+    assert variants.checks(rows, [group], evidence)["playback"] == [rows[1]]
+    for at in (0, now + 1, now - 31 * 86400, float("inf"), True, []):
+        assert not variants.observation({}, dict(data, at=at, fails=2), now).starts
+    assert not variants.observation({"height": 70000, "width": 20}, {}, now).height
+    assert not variants.observation({}, dict(data, fails=6), now).starts
+
+
+def test_checks_distinguish_unequal_logos_and_resolution_from_labels():
+    rows = [channel(1, "SVT1 HD", stream_icon="https://icons/one.png"),
+            channel(2, "SVT1 FHD", stream_icon="https://icons/two.png"),
+            channel(3, "SVT1 HEVC", stream_icon=" "),
+            channel(4, "Other", stream_icon="not an address")]
+    groups = variants.candidates(rows)
+    evidence = variants.Evidence({"2": variants.Observation(1280, 720),
+                                  "3": variants.Observation(1920, 1080)})
+    result = variants.checks(rows, groups, evidence)
+    assert result == {"logo_none": [rows[2]], "logo_check": [rows[0], rows[1], rows[3]],
+                      "size": [rows[1]], "playback": []}
+    assert variants.recommend(groups[0], variants.PICTURE, evidence) == "3"
+    rows[1]["stream_icon"] = "https://icons/one.png?session=secret"
+    assert variants.checks(rows, groups, evidence)["logo_check"] == [rows[3]]
+
+
+def test_auto_settings_keep_profile_source_and_backup_isolation():
+    from dopeiptv.core import backup, profiles, sync
+
+    raw = Settings()
+    first, second = (profiles.PinnedSettings(raw, pid) for pid in ("one", "two"))
+    key = "a" * 64
+    variants.save_mode(first, "one", variants.STABLE)
+    variants.save(first, "one", {key: variants.SEPARATE})
+    assert variants.load(first, "one") == {key: variants.SEPARATE}
+    assert variants.load_mode(first, "one") == variants.STABLE
+    assert variants.load_mode(first, "other") == variants.MANUAL
+    assert variants.load_mode(second, "one") == variants.MANUAL
+    assert not any(backup.covered("main", key) or sync.syncable(key) for key in raw)
+
+
+def test_compare_matches_across_local_ids_returns_only_real_visible_objects():
+    a, b = channel(7, "SVT1 HD", category_id=17), channel(7, "SVT1 FHD", category_id=26)
+    wrapped = {"_xs": "B", "_key": "failover:B:7", "name": b["name"]}
+
+    def compare(other, category="News"):
+        return variants.compare([variants.SourceRow(1, "B", category, other, wrapped),
+                                 variants.SourceRow(0, "A", "News", a, a)])
+
+    groups, evidence, actual = compare(b)
+    group, = groups
+    assert actual[variants.recommend(group, variants.ORDER, evidence)] is a
+    assert actual[variants.recommend(group, variants.PICTURE, evidence)] is wrapped
+    assert not compare(b, "Regional news")[0]
+    for fields in ({"tvg_shift": 3600}, {"language": "en"}, {"region": "south"},
+                   {"epg_channel_id": ""}, {"name": "SVT1 +1 HD"}, {"_epg_own": "another"}):
+        assert not compare(dict(b, **fields))[0]

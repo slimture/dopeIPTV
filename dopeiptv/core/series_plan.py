@@ -126,7 +126,9 @@ class Scheduled:
 
 def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
              max_connections: int | None, name_of: Callable[[dict], str],
-             extra_of: Callable[[dict], dict], now: float | None = None) -> Scheduled:
+             extra_of: Callable[[dict], dict], now: float | None = None,
+             accounts: dict[str, str] | None = None,
+             alternative_limit: int | None = None) -> Scheduled:
     """Schedule with recorder *rec* (core/recording.RecordingManager) what
     the recording rules of *store* (series_rules.SeriesRuleStore) found and
     is not recorded yet. *later*: the source's addresses are asked for when
@@ -179,10 +181,14 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
                  len(skipped))
     left_out: list = []
     priorities = {str(r["id"]): rec_priority.of(r) for r in rules}
+    opted = {r["id"] for r in rules if series_rules.try_another(r)}
     plans = series_rules.plan(
         found, rec.jobs, series_rules.taken_for(store.taken(), ids, legacy=True),
         now, before, after, wide=wide, connections=max_connections, left_out=left_out,
-        box=box, priorities=priorities)
+        box=box, priorities=priorities, accounts=accounts,
+        alternative_limit=alternative_limit,
+        alternatives=(a for a in skipped if a.rule in opted and a.episode and not a.repeat
+                      and (series_rules.norm(a.title), a.episode) not in on_disk))
     out.boxed = [a for a, why in left_out if why == series_rules.BOX]
     out.left_out = [(a, why) for a, why in left_out if why != series_rules.BOX]
     out.planned = len(plans)

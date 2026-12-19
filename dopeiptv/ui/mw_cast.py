@@ -483,7 +483,8 @@ class _CastMixin(_CastMomentMixin):
         without hunting for where the channel was in the list.
         """
         p = getattr(self, "player", None)
-        if p is None or not getattr(p, "current_url", None):
+        if (p is None or not getattr(p, "current_url", None)
+                or getattr(self, "_playing_group", None) == "virtual"):
             return
         # From the pop-out: the player home first. The cast window belongs
         # to the main window - opened over a pop-out, the main window came
@@ -556,7 +557,8 @@ class _CastMixin(_CastMomentMixin):
 
     def can_cast_playing(self) -> bool:
         p = getattr(self, "player", None)
-        return bool(p is not None and getattr(p, "current_url", None))
+        return bool(p is not None and getattr(p, "current_url", None)
+                    and getattr(self, "_playing_group", None) != "virtual")
 
     def _playing_position(self, it) -> float:
         """How far into *it* the app itself has got, or 0 when it is not the

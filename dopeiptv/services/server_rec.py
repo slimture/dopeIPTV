@@ -636,7 +636,8 @@ def rule_view(rule: dict, source: str) -> dict[str, Any]:
             "text": str(rule.get("text") or ""),
             "channel": ({"stream": series_rules.stream_key(ch),
                          "name": str((ch or {}).get("name") or "")} if ch else None),
-            "action": series_rules.action(rule), "new_only": series_rules.new_only(rule)}
+            "action": series_rules.action(rule), "new_only": series_rules.new_only(rule),
+            **({"try_another": True} if series_rules.try_another(rule) else {})}
 
 
 def rules(api: Any, source: str | None, seen: Seen | None = None) -> list[dict[str, Any]]:
@@ -673,6 +674,10 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
     new_only = body.get("new_only", False)
     if not isinstance(new_only, bool):
         raise _api_error(422, "invalid", "new_only is true or false", field="new_only")
+    try_another = body.get("try_another", False)
+    if type(try_another) is not bool or try_another and not new_only:
+        raise _api_error(422, "invalid", "try_another requires new_only and a boolean",
+                         field="try_another")
     given = body.get("channel")
     channel = None
     if given is not None:
@@ -682,7 +687,8 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
                       given.get("name"))
         channel = {"stream_id": ch.stream, "name": ch.name, "epg_channel_id": ch.epg_id,
                    "num": ch.number}
-    rule = series_rules.make_rule(text, kind, channel, series_rules.RECORD, new_only=new_only)
+    rule = series_rules.make_rule(text, kind, channel, series_rules.RECORD,
+                                  new_only=new_only, try_another=try_another)
     if rule is None:
         raise _api_error(422, "invalid", "the rule does not read", field="text")
     pids = {str(p["id"]) for p in api.home.served()} | {source}
@@ -691,7 +697,7 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
         held = sum(len(ctx.rules(pid).rules()) for pid in pids)
         if held >= RULES_MAX:
             raise _api_error(409, "conflict", f"{RULES_MAX} series rules are kept already")
-        kept = ctx.rules(source).add(rule)
+        kept = ctx.rules(source).add(rule, preserve_try_another="try_another" not in body)
         if kept is None:
             raise _api_error(422, "invalid", "the rule does not read", field="text")
         try:

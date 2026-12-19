@@ -235,6 +235,44 @@ Two recording modes:
 2. **In-player** (`--stream-record`): records whatever the embedded
    player is currently showing.  Uses mpv's built-in stream recording.
 
+### Another showing for a series recording
+
+The window and headless recorder share `core/series_plan.schedule` and
+`core/series_rules.plan`. The household's per-source rule store persists
+`try_another: true` only for a recording rule with `new_only: true`. It
+defaults to off. Changing the option affects future planning and preserves
+the rule ID, episode history and existing bookings. Hiding the profile's
+recording tools hides the manual search, conflict notices and new opt-ins.
+Existing rules keep planning. Edit still offers the checkbox for enabled
+rules so the household can turn it off. When a client omits the option,
+preserve the stored choice on a matching new-episodes rule.
+
+1. `only_new` keeps the first eligible airing. For opted-in rules, pass
+   later candidates from the same guide scan to `plan`. Only a connection
+   conflict or the two-at-once limit for an all-channel keyword rule can
+   trigger another choice. A cancellation, existing recording, box timer
+   or full rule quota never triggers one.
+2. Require the same source, rule, normalised title, season and episode.
+   The subtitle, programme ID, sport classification and part numbering
+   must agree. Sport requires both a subtitle and a programme ID. Skip
+   explicit repeats and respect the rule's channel selection. Book at
+   most one showing. The normal scan looks seven days ahead, skips starts
+   less than 60 seconds away, considers up to 50 airings per rule and
+   allows up to 25 upcoming bookings per rule.
+3. Check recording margins and account aliases, retaining priority order.
+   Assume one connection when the limit is unknown or the source disallows
+   extra recording connections. The window also checks cached tuner counts.
+   New consecutive bookings on one channel can share their margins.
+   A fixed recording's margin that reaches into the programme still counts.
+   The recorder checks actual availability again at start.
+
+The manual command in `ui/rec_showings.py` uses the active source's cached
+guide. It rechecks the selected airing, profile, job and capacity after
+confirmation before moving a future local booking. It never sets the rule
+option. See [the server contract](design/server-api.md#103-series-rules)
+and `tests/test_series_new_only.py`, `tests/test_rec_conflicts.py`,
+`tests/test_server_api_rec.py` and `tests/test_server_link.py`.
+
 ## Channel stream information
 
 Playback's "Show stream information" switch (off by default) controls a

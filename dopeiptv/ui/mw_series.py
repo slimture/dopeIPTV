@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
 
 from ..core import rec_priority, rec_retention, series_plan, series_rules
 from ..core.log import log
+from ..core.optional_tools import enabled
 from ..core.recording import episodes_on_disk
 from ..core.privacy import for_log
 from ..core.workers import run_async
@@ -51,6 +52,15 @@ def keep_words(limit: tuple[str, int]) -> str:
     """How many recordings a rule keeps (core/rec_retention.py), in words."""
     kind, n = limit
     return tr("series_keep_latest", n=n) if kind == rec_retention.LATEST else tr("stats_days", n=n)
+
+
+def _another_choice(form, rule: dict | None = None) -> QCheckBox:
+    check = QCheckBox(tr("series_try_another"))
+    check.setToolTip(tr("series_try_another_hint"))
+    check.setAccessibleDescription(tr("series_try_another_hint"))
+    check.setChecked(series_rules.try_another(rule))
+    form.addRow("", check)
+    return check
 
 
 class _RuleOptions:
@@ -127,6 +137,7 @@ class _SeriesMixin:
         new_only.setToolTip(tr("series_new_only_hint"))
         new_only.setAccessibleDescription(tr("series_new_only_hint"))
         f.addRow("", new_only)
+        another = _another_choice(f) if enabled(self.settings, "recording") else None
         # Paired with a server at home that serves this source: the rule
         # kept there, which records it while this computer is off
         # (mw_home_server) - ticked by default.
@@ -151,12 +162,15 @@ class _SeriesMixin:
                             else "series_remind_hint" if on else "series_hint"))
             # The box's own rule has its own duplicate settings.
             new_only.setVisible(not box_btn.isChecked())
+            if another is not None:
+                another.setVisible(new_only.isChecked() and not on and not box_btn.isChecked())
             # A reminder or the box's rule records nothing here.
             opts.shown(not on and not box_btn.isChecked()
                        and not (on_server is not None and on_server.isChecked()))
             if on_server is not None:
                 on_server.setVisible(not on and not box_btn.isChecked())
 
+        new_only.toggled.connect(say)
         remind_btn.toggled.connect(say)
         box_btn.toggled.connect(say)
         if on_server is not None:
@@ -175,15 +189,19 @@ class _SeriesMixin:
                                 parent or self)
             return None
         what = series_rules.REMIND if remind_btn.isChecked() else series_rules.RECORD
+        selection = None
+        if (what == series_rules.RECORD and new_only.isChecked()
+                and another is not None and enabled(self.settings, "recording")):
+            selection = another.isChecked()
         rule = series_rules.make_rule(
             text.text(), kind.currentData(),
             ch if where.currentData() == series_rules.THIS else None, what,
-            new_only=new_only.isChecked())
+            new_only=new_only.isChecked(), try_another=selection is True)
         if rule is None:
             return None
 
         def here() -> dict | None:
-            kept = self.series_rules.add(rule)
+            kept = self.series_rules.add(rule, preserve_try_another=selection is None)
             if kept is None:
                 return None
             if what == series_rules.RECORD:
@@ -201,7 +219,7 @@ class _SeriesMixin:
             # here, should the person say so when it is not.
             self._hs_rule(rule["kind"], rule["text"],
                           ch if where.currentData() == series_rules.THIS else None,
-                          new_only.isChecked(), here)
+                          new_only.isChecked(), here, try_another=selection)
             return {"id": "", "text": rule["text"], "kind": rule["kind"], "server": True}
         return here()
 
@@ -261,6 +279,10 @@ class _SeriesMixin:
         name.setTextFormat(Qt.TextFormat.PlainText)     # the guide's words
         name.setWordWrap(True)
         f.addRow(name)
+        another = None
+        opted = series_rules.try_another(rule)
+        if series_rules.new_only(rule) and (opted or enabled(self.settings, "recording")):
+            another = _another_choice(f, rule)
         opts = self._series_options_rows(f, rule)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                               | QDialogButtonBox.StandardButton.Cancel)
@@ -270,6 +292,10 @@ class _SeriesMixin:
         if not d.exec():
             return False
         self._series_options_keep(rule_id, opts)
+        if (another is not None and another.isChecked() != opted
+                and (opted or enabled(self.settings, "recording"))
+                and self.series_rules.set_try_another(rule_id, another.isChecked())):
+            self._check_series_rules()
         log.info("[series] rule %s: priority %d, keeps %s", rule_id,
                  int(opts.priority.currentData()), opts.limit() or "every recording")
         return True
@@ -335,6 +361,8 @@ class _SeriesMixin:
             label = f"{label} · {tr('series_new_only')}"
         if series_rules.action(rule) == series_rules.REMIND:
             return tr("series_row_remind", rule=label)
+        if series_rules.try_another(rule):
+            label = f"{label} · {tr('series_try_another')}"
         level = rec_priority.of(rule)
         if level != rec_priority.NORMAL:
             from .mw_recording import priority_words
@@ -479,15 +507,30 @@ class _SeriesMixin:
         # nothing twice.
         self.rec.refresh_shared()
         later = links_later(self.client)
+        accounts = getattr(self, "_conn_accounts", dict)()
+        alternative_limit = None
+        if any(series_rules.try_another(r) for r in store.rules()):
+            from .rec_showings import capacity
+            accounts, alternative_limit = capacity(self, self._rec_source().get("source", ""))
         done = series_plan.schedule(
             found, self.rec, store, self.settings, later=later,
-            max_connections=self._series_conn_limit(),
+            max_connections=self._series_conn_limit(), accounts=accounts, alternative_limit=alternative_limit,
             name_of=self._series_channel_name,
             extra_of=lambda ch: self._rec_extra(ch, later=later), now=now)
         self._series_said_box([(str(j.get("stream_key") or ""), float(j.get("prog_start") or 0))
                                for j in done.to_box])
         self._series_said_box(done.boxed)
-        if not done.added:
-            return 0
-        self._flash_status(tr("series_scheduled_n", n=len(done.added)))
+        # Say why a saved rule left programmes unscheduled, once per change.
+        missed = tuple((a.rule, a.key, a.start, why) for a, why in done.left_out)
+        issue = (done.blocked, missed)
+        notes = [tr("series_scheduled_n", n=len(done.added))] if done.added else []
+        if enabled(self.settings, "recording") and issue != getattr(self, "_series_issue", None):
+            self._series_issue = issue
+            if done.blocked:
+                notes.append(tr("series_blocked_full" if done.blocked == series_plan.FOLDER_FULL
+                                else "series_blocked_tool"))
+            if missed:
+                notes.append(tr("series_conflict_n", n=len(missed)))
+        if notes:
+            self._flash_status(" · ".join(notes))
         return len(done.added)

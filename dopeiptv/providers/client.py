@@ -299,6 +299,11 @@ class ListCache:
         has none."""
         return None
 
+    def held_live(self) -> list[dict]:
+        """Channels already listed, on a worker. Never ask the provider."""
+        key = self._whole_live_key()
+        return (list_rows(self.held(key)) or []) if key is not None else []
+
     def _note_guide_keys(self, key: tuple, data: Any) -> None:
         """The whole channel list *data* - every row, as the provider sent
         it - noted as the channels the guide keeps (guide_keys)."""
@@ -1054,6 +1059,9 @@ class OfflineClient(Mirrored):
         # Interface parity with XtreamClient's list cache: nothing is held.
         return None
 
+    def held_live(self) -> list[dict]:
+        return []
+
     def held_series(self) -> tuple[list[dict], list[dict]] | None:
         """Interface parity: no list held ahead of a request - the command
         palette asks series_list as before (not a slow source)."""
@@ -1323,6 +1331,13 @@ class M3UClient(OfflineClient):
                     "tv_archive_duration": int(days) if days.isdecimal() and len(days) <= 9 else (
                         7 if has_archive else 0),
                 }
+                # Preserve regional and language differences for channel
+                # grouping, even when two feeds share a name and guide id.
+                for tag in ("tvg-language", "tvg-country", "region"):
+                    if attrs.get(tag):
+                        pending[tag] = attrs[tag]
+                if attrs.get("tvg-region") and not pending.get("region"):
+                    pending["region"] = attrs["tvg-region"]
                 # What a Nerd catch-up template's {catchup-id} stands for.
                 cid = attrs.get("catchup-id", "").strip()
                 if cid:
@@ -1603,6 +1618,11 @@ class M3UClient(OfflineClient):
             shown |= set(self._groups_dropped or ())
             groups = [g for g in groups if g in shown]
         return [{"category_id": g, "category_name": g} for g in groups]
+
+    def held_live(self) -> list[dict]:
+        """The playlist already in memory, even while a refresh is due."""
+        hide = stream_extras.hide_protected()
+        return [c for c in self._channels if not (hide and c.get("drm"))] if self._loaded else []
 
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         self._ensure()
@@ -1913,7 +1933,7 @@ def _no_category(client, playlist: dict) -> None:
 #: What a client answers for each kind of list (core/source_load.py): the
 #: calls that ask the provider for that kind, and what each says for none.
 _UNLOADED: dict[str, tuple[tuple[str, Any], ...]] = {
-    "live": (("live_categories", list), ("live_streams", list),
+    "live": (("live_categories", list), ("live_streams", list), ("held_live", list),
              ("short_epg", list), ("epg_table", list), ("archive_table", list)),
     "vod": (("vod_categories", list), ("vod_streams", list), ("vod_info", dict),
             ("held_vod", type(None))),

@@ -395,6 +395,15 @@ def _probe_run(ffmpeg: str, path: str) -> str:
     return (text or b"").decode("utf-8", "replace")
 
 
+def local_video_duration(path: str) -> float | None:
+    """Bounded file-only probe for an already checked local channel item."""
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        return None
+    media = parse_probe(_probe_run(ffmpeg, path))
+    return media.duration if media.containers and media.video else None
+
+
 # -- the plays ------------------------------------------------------------------------------
 
 def key_digest(key: str) -> bytes:

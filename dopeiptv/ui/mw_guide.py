@@ -611,6 +611,8 @@ class _GuideMixin:
                 # A guide in (or a new one): what the series rules ask for.
                 if hasattr(self, "_check_series_rules"):
                     self._check_series_rules()
+                if hasattr(self, "_check_sport_watch"):
+                    self._check_sport_watch()
                 # TV mode's now and next, which never load it themselves.
                 if hasattr(self, "_tv_guide_in"):
                     self._tv_guide_in()

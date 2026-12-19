@@ -18,6 +18,7 @@ from functools import partial
 from datetime import datetime
 from typing import Any, Callable
 
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QLocale, QObject, Qt, QTimer
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox,
@@ -132,6 +133,8 @@ class SettingsContext:
     #: was written - and restored (Sources' list follows).
     export_playlists: Callable[..., bool]
     import_playlists: Callable[[], None]
+    #: Tool visibility changes take effect immediately, even during a guide scan.
+    tool_changed: Callable[[str, bool], None] | None = None
     #: A change made: stored and applied a moment later (set once the
     #: window's change timer is made, before any page is built).
     soon: Callable[..., None] | None = None
@@ -1333,6 +1336,32 @@ class _SettingsMixin:
         built_for = _profiles.active_id()
         commit = partial(self._settings_commit, shell, page_commits, built_for, visit)
 
+        generation = getattr(self, "_profile_gen", 0)
+
+        def tool_changed(name: str, enabled: bool) -> None:
+            # A queued guide scan can finish before the change timer fires.
+            # Store this switch alone now so its result cannot book anything
+            # after Sport was turned off. Ignore stale windows and indexers.
+            if (getattr(self, "_settings_follows", None) is not ctx.page_follows
+                    or getattr(self, "_profile_gen", 0) != generation or _profiles.active_id() != built_for
+                    or getattr(self, "_resetting", False)):
+                return
+            from ..core import optional_tools
+            optional_tools.set_enabled(self.settings, name, enabled)
+            if name == "sport":
+                grid = getattr(self, "_guide_grid", None)
+                if grid is not None and not sip.isdeleted(grid):
+                    grid.sport_tool_changed()
+                self._sport_watch_changed()
+            elif name == "channels" and self.mode == "live":
+                self._apply_filter()
+            elif name in ("folders", "tips"):
+                self._smart_tools_changed()
+            elif name == "virtual":
+                self._virtual_tools_changed()
+
+        ctx.tool_changed = tool_changed
+
         # A change is applied a moment after it is made - long enough that a
         # held stepper button or a dragged slider applies once, not forty
         # times.
@@ -1586,7 +1615,7 @@ class _SettingsMixin:
         for w in controls:
             if isinstance(w, QComboBox):
                 w.currentIndexChanged.connect(soon)
-            if isinstance(w, QAbstractButton) and w.isCheckable():
+            if isinstance(w, QAbstractButton) and w.isCheckable() and not w.property("optionalTool"):
                 w.toggled.connect(soon)
             if isinstance(w, (QSpinBox, QAbstractSlider)):
                 w.valueChanged.connect(soon)

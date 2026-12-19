@@ -205,11 +205,14 @@ class _BuildDetailMixin:
             # Each with its group in the menu: watching it elsewhere (the
             # default) or the technical.
             self.player.extra_options = [
-                (lambda: tr("ctx_cast_to_chromecast"), self.cast_playing),
+                (lambda: tr("virtual_join") if self._playing_group == "virtual" and self._virtual_allowed() else "",
+                 self._virtual_rejoin),
+                (lambda: "" if self._playing_group == "virtual" else tr("ctx_cast_to_chromecast"),
+                 self.cast_playing),
                 # Multiview from the options button too, as from the right
                 # click - not from the pop-out, whose picture it is.
                 (lambda: "" if getattr(self, "_popout_win", None) is not None
-                 else tr("mv_add"), self._send_docked_to_multiview)]
+                 or self._playing_group == "virtual" else tr("mv_add"), self._send_docked_to_multiview)]
             # Nerd: the stream analysis of what plays (only while Nerd is
             # on - an empty label leaves the entry out).
             self.player.extra_options.append(

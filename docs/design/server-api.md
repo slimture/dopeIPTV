@@ -1748,15 +1748,49 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 
 ### 10.3 Series rules
 
-```
-POST /api/v1/rules {"source": "a1b2c3d4", "kind": "title", "text": "News at Nine",
-                    "channel": {"stream": "12345"}, "action": "record"}
+**Implemented.** `POST /api/v1/rules` requires `record` or `admin`. A
+client can request another showing for a new episode with this JSON body.
+
+```json
+{"source": "a1b2c3d4", "kind": "title", "text": "The Show",
+ "channel": {"stream": "12345"}, "action": "record",
+ "new_only": true, "try_another": true}
 ```
 
-`kind` is `title` (the exact title) or `word`; `channel` `null` for any
-channel; `action` `record` (a reminder needs a screen: it stays the
-window's). The server looks through the guide every 20 minutes as it does
-today, and its jobs carry the rule's id.
+The server returns `201` with the stored rule. A rule can be saved before
+any showing has been scheduled. Check `GET /api/v1/jobs` for jobs whose
+`rule` matches the returned `id`.
+
+```json
+{"id": "a1b2c3d4e5", "source": "a1b2c3d4", "kind": "title",
+ "text": "The Show", "channel": {"stream": "12345", "name": "Channel One HD"},
+ "action": "record", "new_only": true, "try_another": true}
+```
+
+- `kind` accepts `title` for an exact title or `word` for text within it.
+  Set `channel` to `null` or omit it to allow any channel in this source.
+  The only supported `action` is `record`. Reminders stay on the desktop.
+- `new_only` and `try_another` are optional JSON booleans. Both default
+  to `false` on new rules. A non-boolean value or `try_another: true` without
+  `new_only: true` returns `422 invalid` with the offending field.
+- When enabled, a scheduling conflict can cause the server to choose one
+  other eligible showing of the same numbered episode on a channel the
+  rule allows. A title alone is insufficient. Marked repeats are excluded.
+  The headless server scans the guide every 20 minutes. The usual guide,
+  priority and capacity [limits](../DEVELOPER_NOTES.md#another-showing-for-a-series-recording)
+  apply.
+- Posting the same source, kind, normalised text and channel again updates
+  the options under the same ID. Send both desired values on edits.
+  If `new_only` stays true, omitting `try_another` preserves its stored
+  value for clients without this control. Explicit `try_another: false`
+  or switching to all episodes clears it. Existing jobs remain scheduled.
+- The `201` response and the `items` in `GET /api/v1/rules?source=…`
+  include `try_another` only when true. Older servers can ignore this
+  field. A missing value in a response means off, even after a successful POST.
+  The API version stays at v1.
+- Listing requires `watch`. Only admins see all-channel rules in the
+  list. Other devices see rules for individual channels in their lineup.
+  Kids' devices cannot read or change rules.
 
 ## 11. Status, events and metrics
 

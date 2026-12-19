@@ -114,10 +114,12 @@ from .mw_place_look import _PlaceLookMixin
 from .mw_mitt import _MittMixin
 from .mw_popular import _PopularMixin
 from .mw_local import _LocalFilesMixin
+from .mw_virtual_channels import _VirtualChannelsMixin
 from .mw_local_watch import _LocalWatchMixin
 from .mw_onboarding import _OnboardingMixin
 from .mw_popout import _PopoutMixin
 from .mw_reminders import _RemindersMixin
+from .mw_sport_watch import _SportWatchMixin
 from .mw_series import _SeriesMixin
 from .mw_series_page import _SeriesPageMixin
 from .mw_place_films import _PlaceFilmsMixin
@@ -192,13 +194,13 @@ class _CloseClock:
 
 class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _FavCarryMixin, _DetailMixin, _DetailMediaMixin,
-                 _DetailChannelMixin, _PersonMixin, _RemindersMixin,
+                 _DetailChannelMixin, _PersonMixin, _RemindersMixin, _SportWatchMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
                  _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PlayerToolsMixin, _PlayExtrasMixin,
                  _RefreshMixin, _DisplayFpsMixin, _PaletteMixin,
                  _OnboardingMixin, _SortMixin,
                  _ListsMixin,
-                 _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _PodcastsMixin,
+                 _VirtualChannelsMixin, _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _PodcastsMixin,
                  _WebStreamsMixin,
                  _QueueMixin, _NowPlayingMixin, _MusicMixin,
                  _PlaceRecMixin, _PlaceRadioMixin, _DownloadsMixin, _OfflineMixin,
@@ -491,6 +493,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._guide_check.timeout.connect(self._check_guide_age)
         # The series rules look through the guide on the same beat.
         self._guide_check.timeout.connect(self._check_series_rules)
+        self._guide_check.timeout.connect(self._check_sport_watch)
         self._guide_check.start()
         QApplication.instance().applicationStateChanged.connect(
             lambda state: state == Qt.ApplicationState.ApplicationActive
@@ -2210,7 +2213,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._cast_zap(url, title, it.get("stream_icon"),
                           self._item_key(it), "live", it, False):
             return
-        MainWindow._invalidate_play_jobs(self)
+        MainWindow._invalidate_play_jobs(self, replacing=True)
         self._failover_leave(url, self._item_key(it))
         self._reconnect_off = False
         # The preview path never reaches _start_playback, so it must carry the
@@ -2636,8 +2639,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return p is not None and bool(getattr(p, "current_url", None)
                                       or getattr(self, "_playing_group", None))
 
-    def _invalidate_play_jobs(self) -> None:
+    def _invalidate_play_jobs(self, *, replacing: bool = False) -> None:
         """Cancel pending callbacks without disturbing casts or recordings."""
+        # Looking up a provider URL or changing sources need not end the
+        # current programme. Only an actual replacement or Stop does.
+        timer = getattr(self, "_virtual_timer", None)
+        if replacing and timer is not None:
+            timer.stop()
+            timer.deleteLater()
+            self._virtual_timer = None
         self._diag_gen = getattr(self, "_diag_gen", 0) + 1
         self._diag_shown = False
         self._slow_reconnect_armed = False
@@ -2659,7 +2669,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A reconnect under way (its timer, a backup address asked for) is
         # no longer wanted: Stop is Stop.
         self._reconnect_off = True
-        MainWindow._invalidate_play_jobs(self)
+        MainWindow._invalidate_play_jobs(self, replacing=True)
         privacy.playback_stopped()
         # What waited on the home server is moot, and what it held for this
         # computer is let go there (mw_home_watch).
@@ -2901,6 +2911,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not last:
             return
         item = last.get("item")
+        if last.get("kind") == "virtual":
+            self._virtual_tune(item["_virtual_id"])
+            return
         if isinstance(item, dict) and item.get("_srv_song"):
             # A song of the home server's music: its address is the relay's,
             # made again for each play (mw_music_server) - through the queue.
@@ -2945,7 +2958,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # What the playlist said of the channel (mw_stream_extras): a DRM
         # nothing here opens is said so and nothing opened; a ClearKey
         # channel's keys asked of its key server first, then it plays.
-        if self._extras_gate(url, title, partial(
+        if kind != "virtual" and self._extras_gate(url, title, partial(
                 self._start_playback, url, title, icon_url=icon_url, key=key, kind=kind,
                 record=record, item=item, catchup=catchup, start_at=start_at,
                 to_cast=to_cast, own_buffer=own_buffer)):
@@ -2986,6 +2999,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # song for the player ends the music beside it (mw_side_music).
             self._sm_hand_over(url, kind)
             self._play_leave(url, key, catchup)
+            if kind == "virtual":
+                resume_at = self._virtual_position(url, item)
+                if resume_at is None:
+                    return
             self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
             # What a replay as VLC needs (core/agent_fallback.py): where it
             # began, and whether its server was sent VLC's already.
@@ -3040,6 +3057,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._hsw_guards_done(url) and not self._guard_stream_switch(url, title):
             return False
         # The guard is about streams: the user's own files always play.
+        if kind == "virtual":
+            return (self.player is not None
+                    and item.get("_play") == getattr(self, "_diag_gen", 0)
+                    and self._virtual_allowed())
         if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
             return False
         # A cast runs: a live channel goes to the same receiver and the
@@ -3097,7 +3118,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         page's Continue, else its resume point; an archive link's own. None:
         the resume question cancelled - nothing is to start (it is asked
         before anything is left, so what plays goes on)."""
-        if kind == "recording" and key is None and start_at > 0:
+        if kind == "virtual" or (kind == "recording" and key is None and start_at > 0):
             return start_at
         # Watch together: what the room plays starts where the room is,
         # without the resume question.
@@ -3131,7 +3152,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if record and kind:
             self.history.add(url, title, icon_url, key, kind,
                              extra=self._history_extra(kind, item, title))
-        self._watch_accounts_start(kind, key, item)
+        if kind != "virtual":
+            self._watch_accounts_start(kind, key, item)
         self.stream_error.hide()
         # Remember the channel we're leaving so the "last channel" key can
         # bounce back to it.
@@ -3143,7 +3165,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Remember the full context so a Stop -> Play round-trip can replay
         # exactly this title (and resume where it left off) instead of falling
         # back to the first channel in the list.
-        MainWindow._invalidate_play_jobs(self)
+        MainWindow._invalidate_play_jobs(self, replacing=True)
         self._playing_resume = getattr(self, "_replay_resume", None) or getattr(self, "resume", None)
         self._note_playing_source(url, key, kind)
         self._last_playback = {"url": url, "title": title, "icon_url": icon_url,
@@ -3184,6 +3206,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._playing_group = {"live": "live", "movie": "vod",
                                "episode": "episode",
                                "recording": "rec",
+                               "virtual": "virtual",
                                "local": "local", "radio": "radio",
                                "podcast": "podcast", "web": "web"}.get(kind)
 
@@ -3329,7 +3352,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Nerd headers only on the source's own server. A radio station
         # is no source's either: none of the source's headers go to it,
         # and where it is decides its way out (core/net_bridge.py).
-        outside = kind in ("radio", "podcast") or (not own_buffer and self._from_outside(url))
+        outside = kind in ("radio", "podcast", "virtual") or (not own_buffer and self._from_outside(url))
         self.player.refusal = ""
         if not catchup:
             self._loop_arm(kind, item)
@@ -3349,13 +3372,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             url, outside, own_buffer = ready[3], True, False
         if self.player.play(url, title, start=resume_at,
                             local_buffer=kind == "live" and not catchup,
-                            buffer_key=f"{kind}:{key}" if key else None,
+                            buffer_key=f"{kind}:{key}" if key and kind != "virtual" else None,
                             web=kind == "web", own_buffer=own_buffer,
-                            outside=outside):
+                            outside=outside, clock_start=kind == "virtual"):
             if getattr(self, "_home", None) is not None:
                 # The window may be covered and have no first frame yet.
                 self._server_host_poke()
             self.wake.acquire(wake_reason(title))
+            if kind == "virtual":
+                self._virtual_started()
+                self._tv_started(kind)
+                return
             self._health_begin(key, title, item, kind, catchup)
             self._events_started(key, title, item, kind, catchup)
             self._together_started(key, title, item, kind, catchup)
@@ -3368,6 +3395,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._player_extras(url, key, kind, item)
             # TV mode: the picture fills the screen, whoever asked.
             self._tv_started(kind)
+        elif kind == "virtual":
+            self._virtual_failed()
         elif via_server or getattr(self.player, "refusal", ""):
             # Not opened on purpose (its certificate cannot be checked
             # here): said on the video - never another player instead. A
@@ -3557,6 +3586,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.wake.release()
 
     def _playback_error(self, msg: str) -> None:
+        if getattr(self, "_playing_group", None) == "virtual":
+            self._virtual_failed()
+            return
         live = getattr(self, "_hsw_cur", None)
         if live and self._hsw_changing_shared():
             return
@@ -4559,7 +4591,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._rec_close_go_on():
             event.ignore()
             return
-        MainWindow._invalidate_play_jobs(self)
+        MainWindow._invalidate_play_jobs(self, replacing=True)
         self._reconnect_off = True
         self._variant_origin = None
         # Bring a detached player home first so mpv teardown acts on the widget

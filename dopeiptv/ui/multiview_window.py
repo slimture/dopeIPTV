@@ -270,7 +270,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
         self._focus_cell(self._focused if self._focused in self.cells else a)
 
     def _cell_context_menu(self, cell: "_MultiviewCell", pos) -> None:
+        from .multiview_sync import add_menu
         m = QMenu(self)
+        m.aboutToHide.connect(m.deleteLater)
         if cell.url is not None:
             m.addAction(tr("mv_unmute") if cell.is_muted() else tr("mv_mute"),
                         lambda: cell.set_muted(not cell.is_muted()))
@@ -313,6 +315,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
                         c.set_sub(tid))
             m.addAction(tr("mv_remove_cell"), cell.clear)
             m.addSeparator()
+        add_menu(m, self)
         if "wayland" not in QApplication.platformName().lower():
             act = m.addAction(tr("popout_always_on_top"))
             act.setCheckable(True)
@@ -418,6 +421,12 @@ class _MultiviewWindow(WindowChanges, QWidget):
             cell.seek(10)
 
     def keyPressEvent(self, event) -> None:
+        if self._focused and (event.key() == Qt.Key.Key_Menu or (
+                event.key() == Qt.Key.Key_F10 and event.modifiers() == Qt.KeyboardModifier.ShiftModifier)):
+            cell = self._focused
+            self._cell_context_menu(cell, cell.mapToGlobal(cell.rect().center()))
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Space and self._focused is not None:
             self._focused.toggle_pause()
             event.accept()

@@ -40,11 +40,11 @@ def channel_words(ev: sport.Event) -> str:
     return tr("sport_more_channels", name=name, n=more) if more > 0 else name
 
 
-def row_words(ev: sport.Event, now: float) -> str:
+def row_words(ev: sport.Event, now: float, hidden: bool = False) -> str:
     """What a screen reader says of a row: the same as the row shows."""
     when = f"{hhmm(ev.start)}–{hhmm(ev.stop)}"
-    parts = [ev.title, channel_words(ev), when]
-    prog = ev.progress(now)
+    parts = [tr("sport_hidden") if hidden else ev.label, channel_words(ev), when]
+    prog = None if hidden else ev.progress(now)
     if prog is not None:
         parts.append(f"{round(prog * 100)}%")
     return ", ".join(parts)
@@ -57,9 +57,15 @@ class SportModel(QAbstractListModel):
         super().__init__(parent)
         self.rows: list[tuple[str, object]] = []
         self.now = time.time()
+        self.spoilers = False
+        self.revealed: sport.Event | None = None
+
+    def hidden(self, event: sport.Event) -> bool:
+        return self.spoilers and event is not self.revealed
 
     def set_events(self, evs: list[sport.Event], now: float) -> None:
         self.beginResetModel()
+        self.revealed = None
         self.now = now
         self.rows = []
         for sec, items in sport.sections(evs, now):
@@ -92,7 +98,7 @@ class SportModel(QAbstractListModel):
         if role in (Qt.ItemDataRole.AccessibleTextRole, Qt.ItemDataRole.DisplayRole):
             if kind == "head":
                 return tr(SECTION_WORDS.get(str(value), "detail_tomorrow"))
-            return row_words(value, self.now) if isinstance(value, sport.Event) else ""
+            return row_words(value, self.now, self.hidden(value)) if isinstance(value, sport.Event) else ""
         return None
 
     def event_at(self, row: int) -> sport.Event | None:
@@ -150,6 +156,7 @@ class SportDelegate(QStyledItemDelegate):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(P["hover"]))
             painter.drawRoundedRect(r.adjusted(2, 1, -2, -1), 6, 6)
+        hidden = model.hidden(ev)
         on = ev.on_now(now)
         small = QFont(option.font)
         small.setPixelSize(12)
@@ -170,10 +177,11 @@ class SportDelegate(QStyledItemDelegate):
         painter.setPen(QColor(P["text"]))
         fm = QFontMetrics(big)
         painter.drawText(place(x, top - 1, w, 20), lead | Qt.AlignmentFlag.AlignVCenter,
-                         fm.elidedText(ev.title, Qt.TextElideMode.ElideRight, w))
+                         fm.elidedText(tr("sport_hidden") if hidden else ev.label,
+                                       Qt.TextElideMode.ElideRight, w))
         painter.setFont(small)
         painter.setPen(QColor(P["muted"]))
-        prog = ev.progress(now)
+        prog = None if hidden else ev.progress(now)
         words_w = w if prog is None else max(10, w - 110)
         fs = QFontMetrics(small)
         painter.drawText(place(x, top + 20, words_w, 18), lead | Qt.AlignmentFlag.AlignVCenter,
@@ -226,7 +234,7 @@ class SportList(QListView):
         if cur is not None:
             for i in range(self.model_.rowCount()):
                 ev = self.model_.event_at(i)
-                if ev is not None and (ev.title, ev.start) == (cur.title, cur.start):
+                if ev is not None and sport.identity(ev.entry) == sport.identity(cur.entry):
                     self.setCurrentIndex(self.model_.index(i))
                     break
         self.viewport().update()
@@ -268,9 +276,8 @@ class SportList(QListView):
             return
         if k == Qt.Key.Key_Menu:
             ev = self.current_event()
-            if ev is not None:
-                rect = self.visualRect(self.currentIndex())
-                self.menu.emit(ev, self.viewport().mapToGlobal(rect.center()))
+            rect = self.visualRect(self.currentIndex()) if ev else self.viewport().rect()
+            self.menu.emit(ev, self.viewport().mapToGlobal(rect.center()))
             return
         super().keyPressEvent(e)
 
@@ -284,7 +291,7 @@ class SportList(QListView):
         ev = self.model_.event_at(idx.row()) if idx.isValid() else None
         if ev is not None:
             self.setCurrentIndex(idx)
-            self.menu.emit(ev, self.viewport().mapToGlobal(pos))
+        self.menu.emit(ev, self.viewport().mapToGlobal(pos))
 
     def paintEvent(self, e) -> None:
         super().paintEvent(e)

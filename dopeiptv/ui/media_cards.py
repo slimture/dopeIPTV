@@ -2674,6 +2674,7 @@ class PageHeader(QWidget):
     #: The switch at the foot of the sort's menu (``set_sort_toggle``).
     sort_toggled = pyqtSignal(bool)
     sort_command = pyqtSignal()
+    sort_extra_command = pyqtSignal()
 
     #: The line's words in pixels: what is shown, its count.
     TITLE_PX = 13
@@ -3153,20 +3154,23 @@ class PageHeader(QWidget):
         self.sort_btn.setVisible(bool(self._sort_opts))
         self._set_sort_key(current or (self._sort_opts[0][0] if self._sort_opts else ""), shown)
 
-    def set_sort_command(self, text: str) -> None:
-        """One optional command after the orders. A place can refresh
-        repeatedly without rebuilding the list of orders."""
-        if self._command_acts and self._command_acts[-1].text() == text:
+    def set_sort_command(self, text: str, extra: str = "") -> None:
+        """Optional commands after the orders. Refresh without adding
+        duplicate actions or rebuilding the list of orders."""
+        commands = [(label, signal) for label, signal in
+                    ((text, self.sort_command), (extra, self.sort_extra_command)) if label]
+        if [a.text() for a in self._command_acts[1:]] == [label for label, _ in commands]:
             return
         for action in self._command_acts:
             self._sort_menu.removeAction(action)
             action.deleteLater()
         self._command_acts = []
-        if text and self._sort_opts:
-            sep = self._sort_menu.addSeparator()
-            action = self._sort_menu.addAction(text)
-            action.triggered.connect(self.sort_command)
-            self._command_acts = [sep, action]
+        if commands and self._sort_opts:
+            self._command_acts.append(self._sort_menu.addSeparator())
+            for label, signal in commands:
+                action = self._sort_menu.addAction(label)
+                action.triggered.connect(signal)
+                self._command_acts.append(action)
 
     def set_sort_toggle(self, text: str, on: bool = False) -> None:
         """A switch at the foot of the sort's menu, under a line ("Unwatched

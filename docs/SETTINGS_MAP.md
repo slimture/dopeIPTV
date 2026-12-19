@@ -545,6 +545,15 @@ docs/design/server-api.md, steps 2 and 3)
   chips (`places_hidden`: Guide, Search, Local files, Music, Radio,
   Recordings, Downloaded); `places_folded` (also the chevron under the places)
 
+- Optional tools (`core/optional_tools.py`). Each profile chooses which
+  commands to show. The keys are `optional_tool_sport`, `optional_tool_channels`,
+  `optional_tool_subtitles`, `optional_tool_recording`, `optional_tool_folders`,
+  `optional_tool_tips`, `optional_tool_virtual` and `optional_tool_multiview`.
+  Showing a command does not start it. Automatic grouping, reminders, sport
+  recordings and alternate airings require a separate choice. Hiding Sport
+  pauses new bookings. Saved preferences, existing recordings and rules
+  remain. Edit a series rule in Recordings to turn off `try_another`.
+
 **Keyboard shortcuts** (`shortcuts`)
 - Keyboard shortcuts: `keyboard_shortcuts` (every rebindable action's key)
 

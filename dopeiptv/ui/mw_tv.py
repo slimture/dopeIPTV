@@ -1318,7 +1318,11 @@ class _TvMixin:
         m = p.video.mpv if p is not None else None
         want = "audio" if kind == "audio" else "sub"
         try:
-            return [t for t in (m.track_list or []) if t.get("type") == want] if m else []
+            tracks = [t for t in (m.track_list or []) if t.get("type") == want] if m else []
+            if want == "sub":
+                from ..media.second_subtitles import primary_only
+                return primary_only(m, tracks)
+            return tracks
         except Exception:
             return []
 

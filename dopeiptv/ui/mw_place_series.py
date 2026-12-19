@@ -189,6 +189,8 @@ class _PlaceSeriesMixin:
             row.hide_requested.connect(self._place_row_hide)
         self._place_look_adopt(place)
         place.header.sort_changed.connect(self._place_series_sort)
+        if hasattr(self, "_smart_connect"):
+            self._smart_connect(place.header)
         place.header.view_changed.connect(self._place_series_view)
         # The size, one for Movies and Series (mw_place_look), and the
         # category column's and focus mode's buttons, as TV has them.
@@ -441,6 +443,8 @@ class _PlaceSeriesMixin:
             h.set_count("" if busy else count)
         h.set_sort(sorts, raw if raw in dict(sorts) else "global",
                    order_words(order, True, _SortMixin._fav_sort_group(self) is not None))
+        if hasattr(self, "_smart_header"):
+            self._smart_header(h)
         h.set_views([("poster", tr("card_grid")), ("list", tr("card_list"))],
                     place.grid.layout_kind)
         h.set_sizes(size_options(), self._poster_size_now())
@@ -518,7 +522,8 @@ class _PlaceSeriesMixin:
         if place is None or sip.isdeleted(place):
             return
         _cur, cat = self._place_series_cat()
-        show = not self.search.text().strip() and cat not in _OWN_LISTS
+        filtering = self.search.text().strip() or getattr(self, "_smart_active", None)
+        show = not filtering and cat not in _OWN_LISTS
         try:
             if show:
                 self._place_series_popular()
@@ -531,7 +536,7 @@ class _PlaceSeriesMixin:
         on_fav = fav_cat_group(cat) is not None
         try:
             favs = (self._place_series_fav_cards()
-                    if favs_on and not on_fav and not self.search.text().strip() else [])
+                    if favs_on and not on_fav and not filtering else [])
         except Exception:
             log.exception("series place: Favourites was not shown")
             favs = []
