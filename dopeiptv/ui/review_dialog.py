@@ -22,7 +22,7 @@ from typing import Callable
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QAbstractButton, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+    QAbstractButton, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
     QStyleOption, QVBoxLayout, QWidget,
 )
 
@@ -205,13 +205,13 @@ class StarRow(QWidget):
 
 class ReviewDialog(_ShownIsSent, QDialog):
     """Rate dopeIPTV (the module's docstring). *send* is called with the
-    stars, the words and the name as shown once Send is pressed and they
+    stars, words, name and selected topics once Send is pressed and they
     are as they go; the window answers with ``finish``. *scrub* is the
     person's own scrub (core/review.scrub with their values). With
     *can_send* False (a modified build) it says it cannot send."""
 
     def __init__(self, parent: QWidget | None = None, *,
-                 send: Callable[[int, str, str], None] | None = None,
+                 send: Callable[[int, str, str, tuple[str, ...]], None] | None = None,
                  scrub: Callable[[str], str] | None = None, can_send: bool = True) -> None:
         super().__init__(parent)
         self._send = send
@@ -220,7 +220,7 @@ class ReviewDialog(_ShownIsSent, QDialog):
         self.sending = False
         self.done_ok = False
         self.setWindowTitle(tr("review_menu"))
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(520)
         col = QVBoxLayout(self)
         col.setContentsMargins(24, 20, 24, 18)
         col.setSpacing(8)
@@ -242,8 +242,11 @@ class ReviewDialog(_ShownIsSent, QDialog):
             self.not_official = label(build_check.notice("reviews"), 13, P["warn"], bold=False)
             col.addWidget(self.not_official)
         col.addSpacing(4)
-        words_label = label(tr("review_words"))
-        col.addWidget(words_label)
+        self.question = label(tr("review_words"), 14, P["text"])
+        col.addWidget(self.question)
+        self.personal = label(tr("review_personal"), 13, P["text2"], bold=False)
+        col.addWidget(self.personal)
+        self.personal.setVisible(self.can_send)
         box_style = (f"background: {P['input']}; color: {P['text']};"
                      f" border: none; border-radius: 10px; padding: 8px 10px;"
                      f" selection-background-color: {P['sel']};")
@@ -252,9 +255,28 @@ class ReviewDialog(_ShownIsSent, QDialog):
         self.words.setAccessibleName(tr("review_words"))
         self.words.setTabChangesFocus(True)          # Tab leaves the box, never a tab in it
         self.words.setStyleSheet(f"QPlainTextEdit {{ {box_style} }}")
-        self.words.setFixedHeight(112)
-        words_label.setBuddy(self.words)
+        self.words.setFixedHeight(80)
+        self.question.setBuddy(self.words)
         col.addWidget(self.words)
+        from .settings_ui import Chip
+        topics_label = label(tr("review_topics") + " " + tr("review_topics_private"), 12,
+                             P["text2"], bold=False)
+        col.addWidget(topics_label)
+        choices = QGridLayout()
+        choices.setSpacing(6)
+        self.topics: dict[str, QPushButton] = {}
+        for i, key in enumerate(review.TOPICS):
+            button = Chip(tr(f"review_topic_{key}"), False)
+            button.setObjectName("FilterChip")
+            button.setAutoDefault(True)
+            button.setAccessibleDescription(topics_label.text())
+            button.setStyleSheet("QPushButton#FilterChip { padding: 0 9px; font-weight: 500; }"
+                                 f"QPushButton#FilterChip:focus {{ border-color: {P['accent']}; }}")
+            self.topics[key] = button
+            choices.addWidget(button, i // 3, i % 3)
+        col.addLayout(choices)
+        for button in self.topics.values():
+            button.setMinimumWidth(button.sizeHint().width())
         col.addSpacing(4)
         name_label = label(tr("review_name"))
         col.addWidget(name_label)
@@ -285,12 +307,19 @@ class ReviewDialog(_ShownIsSent, QDialog):
         buttons.addWidget(self.cancel_btn)
         buttons.addWidget(self.send_btn)
         col.addLayout(buttons)
-        self.stars.changed.connect(lambda *_a: self._ready())
+        self.stars.changed.connect(self._picked)
         self.words.textChanged.connect(self._cap_words)
         self._ready()
         self.stars.stars[0].setFocus()
 
     # -- what is picked and typed ------------------------------------------
+
+    def _picked(self, stars: int) -> None:
+        question = tr(f"review_question_{stars}")
+        self.question.setText(question)
+        self.words.setPlaceholderText(tr("review_words"))
+        self.words.setAccessibleName(question + " " + tr("review_words"))
+        self._ready()
 
     def _cap_words(self) -> None:
         text = self.words.toPlainText()
@@ -338,10 +367,13 @@ class ReviewDialog(_ShownIsSent, QDialog):
         self._say(tr("review_sending"), P["text2"])
         self._ready()
         if self._send is not None:
-            self._send(self.stars.value, self.words.toPlainText(), self.name.text())
+            selected = tuple(k for k, button in self.topics.items() if button.isChecked())
+            self._send(self.stars.value, self.words.toPlainText(), self.name.text(), selected)
 
     def _inputs(self, on: bool) -> None:
         self.stars.setEnabled(on)
+        for button in self.topics.values():
+            button.setEnabled(on)
         self.words.setReadOnly(not on)
         self.name.setReadOnly(not on)
 
@@ -368,6 +400,7 @@ class ReviewDialog(_ShownIsSent, QDialog):
         self.sending = False
         if outcome == review.SENT:
             self.done_ok = True
+            self.personal.hide()
             self._inputs(False)
             self.words.setEnabled(False)
             self.name.setEnabled(False)
@@ -380,6 +413,7 @@ class ReviewDialog(_ShownIsSent, QDialog):
             return
         if outcome == review.MODIFIED:
             self.can_send = False
+            self.personal.hide()
             self._inputs(True)
             self._say(self.why_text(outcome), P["warn"])
             self._ready()

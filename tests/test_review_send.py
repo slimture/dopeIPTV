@@ -47,6 +47,28 @@ def test_the_body_is_exactly_its_fields(posted):
     assert calls[0]["url"] == review.ENDPOINT == "https://dopeiptv.org/reviews/send"
 
 
+def test_topics_are_separate_from_any_public_text(posted):
+    calls, _ = posted
+    assert review.send(3, "", "", personal=(), topics=("server", "design")) == review.SENT
+    body = calls[0]["body"]
+    assert set(body) == set(review.FIELDS) | {"topics"}
+    assert body["topics"] == ["design", "server"]
+    assert body["text"] == body["name"] == ""
+    assert _works(body)
+    assert "topics" not in review.fields(3, "", "", personal=(), lang="sv")
+    all_topics = review.fields(4, "Good", "", personal=(), lang="sv", topics=review.TOPICS)
+    assert all_topics["topics"] == ["picture", "stability", "design", "server", "features", "usability"]
+    assert all_topics["text"] == "Good"
+
+
+@pytest.mark.parametrize("topics", [("other",), ("server", "server"), ("",), "picture", ("design",) * 7])
+def test_unrecognised_topics_never_go_out(posted, topics):
+    calls, _ = posted
+    with pytest.raises(ValueError):
+        review.send(3, "", "", personal=(), topics=topics)
+    assert not calls
+
+
 def _works(body: dict) -> bool:
     # The site's rule (donate/reviews.py work_digest on the website
     # branch), written out again here so a change on one side shows.

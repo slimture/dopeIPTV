@@ -48,9 +48,76 @@ def test_send_waits_for_a_star(app):
     dlg.words.setPlainText("Lovely")
     dlg.name.setText("Anna")
     dlg.send_btn.click()
-    assert sent == [(4, "Lovely", "Anna")]
+    assert sent == [(4, "Lovely", "Anna", ())]
     assert dlg.sending and not dlg.send_btn.isEnabled()
     assert dlg.status.text() == tr("review_sending")
+    dlg.deleteLater()
+
+
+@pytest.mark.parametrize("rating", review.STARS)
+def test_a_question_for_each_rating_but_stars_alone_are_enough(app, rating):
+    dlg, sent = _dialog(app)
+    assert dlg.question.text() == tr("review_words")
+    assert dlg.personal.text() == tr("review_personal") and not dlg.personal.isHidden()
+    dlg.stars.stars[rating - 1].click()
+    prompt = tr(f"review_question_{rating}")
+    assert dlg.question.text() == prompt
+    assert dlg.question.buddy() is dlg.words
+    assert prompt in dlg.words.accessibleName()
+    assert tr("review_words") in dlg.words.accessibleName()
+    assert dlg.words.placeholderText() == tr("review_words")
+    assert not sent
+    dlg.send_btn.click()
+    assert sent == [(rating, "", "", ())]
+    dlg.deleteLater()
+
+
+def test_only_picking_a_star_changes_the_question_and_keeps_the_draft(app):
+    dlg, sent = _dialog(app)
+    dlg.stars.pick(2)
+    dlg.words.setPlainText("The guide\nneeds larger type")
+    dlg.name.setText("Anna")
+    dlg.stars.hover(5)
+    assert dlg.question.text() == tr("review_question_2")
+    dlg.stars.hover(0)
+    dlg.stars.key(Qt.Key.Key_End)
+    assert dlg.question.text() == tr("review_question_5")
+    assert not sent
+    dlg.send_btn.click()
+    assert sent == [(5, "The guide\nneeds larger type", "Anna", ())]
+    dlg.deleteLater()
+
+
+def test_topics_are_optional_and_independent_of_the_comment(app):
+    dlg, sent = _dialog(app)
+    dlg.show()
+    assert tuple(dlg.topics) == review.TOPICS
+    assert not any(b.isChecked() for b in dlg.topics.values())
+    for key, button in dlg.topics.items():
+        assert button.accessibleName() == tr(f"review_topic_{key}")
+        assert tr("review_topics_private") in button.accessibleDescription()
+    dlg.topics["server"].click()
+    assert not dlg.send_btn.isEnabled()
+    dlg.stars.pick(2)
+    for code in (Qt.Key.Key_Space, Qt.Key.Key_Return):
+        button = dlg.topics["design"]
+        button.setFocus()
+        QTest.keyClick(button, code)
+        assert not sent
+    assert not button.isChecked()
+    dlg.topics["stability"].click()
+    dlg.stars.pick(4)
+    assert dlg.words.toPlainText() == ""
+    dlg.send_btn.click()
+    assert sent == [(4, "", "", ("stability", "server"))]
+    assert all(not b.isEnabled() for b in dlg.topics.values())
+    dlg.finish(review.LATER)
+    assert dlg.topics["server"].isChecked()
+    dlg.topics["server"].click()
+    dlg.words.setPlainText("Good")
+    dlg.send_btn.click()
+    assert sent[-1] == (4, "Good", "", ("stability",))
+    dlg.close()
     dlg.deleteLater()
 
 
@@ -122,7 +189,7 @@ def test_what_is_sent_is_what_is_shown(app):
     assert dlg.words.toPlainText() == "I am [login]" and dlg.name.text() == "[login]"
     assert not dlg.hidden_note.isHidden()
     dlg.send_btn.click()
-    assert sent == [(5, "I am [login]", "[login]")]
+    assert sent == [(5, "I am [login]", "[login]", ())]
     dlg.deleteLater()
 
 
@@ -140,6 +207,7 @@ def test_thanks_when_it_went(app):
     dlg.send_btn.click()
     dlg.finish(review.SENT)
     assert dlg.status.text() == tr("review_thanks")
+    assert dlg.personal.isHidden()
     assert dlg.send_btn.isHidden() and dlg.cancel_btn.text() == tr("common_close")
     assert not dlg.stars.isEnabled()
     dlg.deleteLater()
@@ -163,6 +231,7 @@ def test_why_not_with_try_again(app, outcome, key):
 def test_a_modified_build_is_told_it_cannot_send(app):
     dlg, sent = _dialog(app, can_send=False)
     assert dlg.not_official is not None and dlg.not_official.text() == build_check.notice("reviews")
+    assert dlg.personal.isHidden()
     dlg.stars.pick(5)
     assert not dlg.send_btn.isEnabled()
     dlg._send_pressed()
@@ -172,6 +241,7 @@ def test_a_modified_build_is_told_it_cannot_send(app):
     dlg.stars.pick(5)
     dlg.send_btn.click()
     dlg.finish(review.MODIFIED)
+    assert dlg.personal.isHidden()
     assert dlg.status.text() == build_check.notice("reviews") and not dlg.send_btn.isEnabled()
     dlg.deleteLater()
 
@@ -316,8 +386,8 @@ class _Window(mw_review._ReviewMixin, QWidget):
 def test_sent_from_the_window_and_never_asked_again(app, monkeypatch):
     got = []
 
-    def fake_send(stars, text, name, *, personal, lang=None, **_kw):
-        got.append((stars, text, name, list(personal), lang))
+    def fake_send(stars, text, name, *, personal, topics, lang=None, **_kw):
+        got.append((stars, text, name, topics, list(personal), lang))
         return review.SENT
     monkeypatch.setattr(review, "send", fake_send)
     w = _Window(_Settings())
@@ -326,11 +396,12 @@ def test_sent_from_the_window_and_never_asked_again(app, monkeypatch):
     assert isinstance(dlg, ReviewDialog) and dlg.can_send
     dlg.stars.pick(5)
     dlg.words.setPlainText("Great")
+    dlg.topics["picture"].click()
     dlg.send_btn.click()
     w.pool.waitForDone(5000)
     for _ in range(20):
         app.processEvents()
-    assert got and got[0][:3] == (5, "Great", "")
+    assert got and got[0][:4] == (5, "Great", "", ("picture",))
     assert w.settings.values[review_ask.K_SENT] == "true"
     assert dlg.done_ok and dlg.status.text() == tr("review_thanks")
     dlg.close()
@@ -363,7 +434,7 @@ def test_enter_in_the_name_sends_once_a_star_is_picked(app):
     dlg.name.setText("Kim")
     dlg.name.setFocus()
     QTest.keyClick(dlg.name, Qt.Key.Key_Return)
-    assert sent == [(3, "", "Kim")]
+    assert sent == [(3, "", "Kim", ())]
     dlg.close()
     dlg.deleteLater()
 

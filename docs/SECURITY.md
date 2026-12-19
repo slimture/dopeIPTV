@@ -398,10 +398,12 @@ is.
   for answers for 30 days after the sender's last message. It keeps an
   answered thread until the first read at least 90 days after that
   message (`core/report.tickets`, `ui/mw_report`).
-- Read a review the person sends - stars, their words and the name they
-  give, scrubbed the same way on Send (`ui/review_dialog.py`,
-  `core/review.py`), with the app's language, version and system - and
-  show it on the site. It carries no id, account or code, so the site
+- Read a review the person sends. The site receives the stars and any
+  selected topics, comment and display name, along with the app's language,
+  version and system. The app scrubs the comment and name on Send
+  (`ui/review_dialog.py`, `core/review.py`). Administrators can publish the
+  stars, comment and name. The optional topics stay in the admin view and
+  are deleted with the review. It carries no id, account or code, so the site
   cannot tell two reviews from one computer apart but by their address.
   Its one number more is work, not a mark (`core/review.work`): a number
   that, hashed with the review, begins with 18 zero bits - a moment for a

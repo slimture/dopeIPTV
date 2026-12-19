@@ -6,8 +6,9 @@ characters) and the name to show (one line, at most ``NAME_MAX``), each
 scrubbed as feedback is (core/report.scrub with the person's own values: a
 login, an address, a source's name or server is hidden - never the
 computer's account name, ``account=False``: the name is theirs to give),
-the app's language, version and system, that it came from the app and that
-the person agreed it may be shown. Nothing else: no id, no account, no sync
+optional topic IDs for the team only, the app's language, version and system,
+that it came from the app and that the person agreed it may be shown.
+Nothing else: no id, no account, no sync
 code, no answer code - the site cannot tell two reviews from one computer
 apart but by the address they came from. dopeiptv.org keeps it until the
 people who make the app have read it, and shows only what they approve:
@@ -49,13 +50,14 @@ from .log import log
 ENDPOINT = "https://dopeiptv.org/reviews/send"
 #: The stars a review gives.
 STARS = (1, 2, 3, 4, 5)
+TOPICS = ("picture", "stability", "design", "server", "features", "usability")
 #: The most the words and the name to show may be, in characters.
 TEXT_MAX = 1000
 NAME_MAX = 40
 #: How it went.
 SENT, REFUSED, MODIFIED, TOMORROW, LATER = "sent", "refused", "modified", "tomorrow", "later"
 OUTCOMES = (SENT, REFUSED, MODIFIED, TOMORROW, LATER)
-#: The fields a review is, and nothing else (tests/test_review_send.py).
+#: Every review. Only a review with selected topics also carries "topics".
 FIELDS = ("stars", "text", "name", "lang", "from", "version", "os", "consent", "work")
 #: The work a review carries: its hash begins with this many zero bits
 #: (donate/reviews.py WORK_BITS on the website branch says the same).
@@ -120,12 +122,15 @@ def scrub(text: str, personal: Iterable[str]) -> str:
 
 
 def fields(stars: int, text: str, name: str, *, personal: Iterable[str],
-           lang: str) -> dict:
+           lang: str, topics: tuple[str, ...] = ()) -> dict:
     """The review as it is sent. *stars* one of STARS (anything else a
     ValueError); *personal*: the person's own values (report.personal_values)
     - required, so no way out sends without them."""
     if isinstance(stars, bool) or not isinstance(stars, int) or stars not in STARS:
         raise ValueError("a review gives one to five stars")
+    if (not isinstance(topics, tuple) or len(topics) > len(TOPICS)
+            or any(t not in TOPICS for t in topics) or len(set(topics)) != len(topics)):
+        raise ValueError("invalid review topics")
     from .. import __version__
     personal = list(personal)
     return {"stars": stars,
@@ -135,7 +140,8 @@ def fields(stars: int, text: str, name: str, *, personal: Iterable[str],
             "from": "app",
             "version": __version__,
             "os": system(),
-            "consent": True}
+            "consent": True,
+            **({"topics": [t for t in TOPICS if t in topics]} if topics else {})}
 
 
 def outcome(status: int, data: bytes = b"") -> str:
@@ -163,7 +169,7 @@ def _post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
 
 
 def send(stars: int, text: str, name: str, *, personal: Iterable[str],
-         lang: str | None = None, timeout: float = 15.0,
+         lang: str | None = None, topics: tuple[str, ...] = (), timeout: float = 15.0,
          endpoint: str | None = None) -> str:
     """Send the review (on a worker: it waits for the network) and say how
     it went (OUTCOMES). Nothing is sent from a modified build."""
@@ -173,7 +179,7 @@ def send(stars: int, text: str, name: str, *, personal: Iterable[str],
     if lang is None:
         from ..i18n import current_language
         lang = current_language()
-    said = fields(stars, text, name, personal=personal, lang=lang)
+    said = fields(stars, text, name, personal=personal, lang=lang, topics=topics)
     try:
         said["work"] = work(said["stars"], said["text"], said["name"])
         status, data = _post(endpoint or ENDPOINT, json.dumps(said, ensure_ascii=False).encode("utf-8"), timeout)

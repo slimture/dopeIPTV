@@ -100,7 +100,7 @@ class _ReviewMixin:
             playlists = []
         return report.personal_values(playlists)
 
-    def _review_send(self, stars: int, text: str, name: str) -> None:
+    def _review_send(self, stars: int, text: str, name: str, topics: tuple[str, ...]) -> None:
         """The window's Send: on a worker, the answer back to the window."""
         from ..core import review, review_ask
         dlg = self._review_dlg
@@ -122,8 +122,8 @@ class _ReviewMixin:
             if dlg is not None and not sip.isdeleted(dlg):
                 dlg.finish(review.LATER)
 
-        run_async(self.pool, partial(review.send, stars, text, name, personal=personal, lang=lang),
-                  done, failed)
+        submit = partial(review.send, stars, text, name, personal=personal, lang=lang, topics=topics)
+        run_async(self.pool, submit, done, failed)
 
     # -- the card that asks ------------------------------------------------------------
 
