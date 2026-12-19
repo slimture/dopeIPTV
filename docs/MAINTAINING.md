@@ -120,6 +120,14 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   Settings → General → Update channel → Test builds get these. Only the
   newest three are kept; pre-releases never count as "latest", so the
   website and the Releases channel never see them.
+  **To rebuild, choose Actions → Nightly → Run workflow → testing.** This
+  gives the build a new number that installed copies can see. Re-running
+  jobs reuses the number and can mix files from different attempts. Only
+  the first attempt publishes, including Docker and Snap. The publish job
+  takes the tested Windows zip and installer together, and only the
+  Flatpak handed on after the smoke test. Never overwrite a nightly tag.
+  If publication stops after creating the tag, start a fresh run too.
+  Older runs still use their original workflow on retry.
 - **`codeql.yml`** - GitHub's code scanning on `main`, pull requests to it
   and once a week, never on `testing`: Python and the workflows, with the
   tests left out (`.github/codeql/codeql-config.yml` - their fake servers
@@ -166,7 +174,8 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   screen), and a release whose Flatpak fails is red (#36 shipped a Flatpak
   that crashed at every start while the leg was allowed to fail). A flaky
   download (GitHub, conda-forge, micromamba) is the usual reason a leg goes
-  red - re-run the failed jobs before looking for a bug. What a run takes
+  red. For a release, re-run the failed jobs before looking for a bug.
+  For a nightly, start a new run as above. What a run takes
   is set by its slowest job (about 6-8 minutes) and, at times, by GitHub's
   queue for a Mac: the Linux job checks its clean distros at once, each in
   a container of its own; Windows builds the Vulkan loader on every core;

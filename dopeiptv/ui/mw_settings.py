@@ -1375,7 +1375,7 @@ class _SettingsMixin:
             if not shell.highlight(at_page, *(at_row or (-1, -1, ""))):
                 shell.show_page(at_page)
         d.finished.connect(
-            lambda _r: setattr(self, "_settings_page", shell.current_key()))
+            lambda _r: setattr(self, "_settings_page", shell.return_key()))
         # A source's page open: what it says is stored as Settings closes.
         d.finished.connect(lambda _r: shell.close_sub())
         # Picons and udpxy change the channel list: built again on close.

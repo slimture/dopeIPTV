@@ -842,7 +842,7 @@ def build_recording(ctx: SettingsContext) -> None:
     rule_del.clicked.connect(rule_delete)
     rule_list.currentRowChanged.connect(lambda _row: rules_sync())
     rules_sync()
-    box_rules.load()
+    rec.on_visit = box_rules.load
     wake_box = _wake_card(win, d, rec.card())
     rk, rexe = win.rec.recorder()
     c = rec.card()

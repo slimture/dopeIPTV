@@ -967,6 +967,10 @@ as the window opens - and the write-back in that page's
 `commit_<page>(put, changed, final)` beside it. What the builders share
 (`own()`, `nerd_link()`, `soon`...) is `SettingsContext` in
 `ui/mw_settings.py`. Rows are found by the Settings search automatically.
+Typing builds the remaining groups in steps. The command palette can
+also build them without showing them. Defer provider lookups to a real
+page visit (`SettingsPage.on_visit`) or an explicit user action. Keep the
+first visit working after a search and after indexing the commands.
 Never show a widget before it is in a row (`setVisible(True)` on one with
 no parent is a window of its own: on GNOME the pointer spins for seconds);
 `tests/test_settings_lazy.py` fails on one. A number takes a `Stepper` (not a bare `QSpinBox`), a

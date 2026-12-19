@@ -146,7 +146,7 @@ def build_sources(ctx: SettingsContext) -> None:
         none = getattr(win, "_no_own_source", lambda: False)()
         use_btn.setEnabled(has and (pid != store.active_id or none))
         refresh_pl_btn.setEnabled(has and pid == store.active_id)
-        if not pl:
+        if not pl or playlists.on_visit is not None:
             account_lbl.setText(tr("account_unavailable"))
             return
         if (pl.get("kind") or "xtream") == "m3u":
@@ -155,7 +155,7 @@ def build_sources(ctx: SettingsContext) -> None:
         account_lbl.setText(tr("account_loading"))
 
         def done(info, pid=pid):
-            # Asked as the page is built: the answer can come after
+            # Asked on the first visit: the answer can come after
             # the window went (deleted a while after it closed).
             if sip.isdeleted(pl_list) or sip.isdeleted(account_lbl):
                 return
@@ -217,6 +217,9 @@ def build_sources(ctx: SettingsContext) -> None:
     if not store:
         for b in (add_btn, edit_btn, remove_btn, refresh_pl_btn, use_btn):
             b.setEnabled(False)
+    # Building the command palette or matching a query is not a request
+    # to contact a provider. The first visit refreshes the selected source.
+    playlists.on_visit = lambda: refresh_account(selected_pid())
     reload_pl_list()
     # Start on the active provider so its account status shows first
     # (selecting a row drives refresh_account via currentItemChanged).

@@ -23,7 +23,8 @@ permissions:
 
 # A newer push makes the build in progress pointless.
 concurrency:
-  group: nightly
+  # Retrying an old job must not cancel a newer build on testing.
+  group: ${{ github.run_attempt == '1' && github.ref == 'refs/heads/testing' && 'nightly' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -36,12 +37,27 @@ jobs:
         with:
           persist-credentials: false
       - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ "$GITHUB_REF" != refs/heads/testing ]; then
+            echo "::error::Start a new run instead: Actions > Nightly > Run workflow > testing"
+            exit 1
+          fi
           BASE=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' dopeiptv/__init__.py)
-          echo "version=${BASE}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "Nightly ${BASE}.${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}"
+          V="${BASE}.${GITHUB_RUN_NUMBER}"
+          # Check before a Docker or Snap job can publish this version.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/nightly-$V" --jq '.[].ref')
+          if grep -Fxq "refs/tags/nightly-$V" <<< "$refs"; then
+            echo "::error::Tag already exists. Start a new Nightly run on testing."
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Nightly $V from ${GITHUB_SHA::7}"
 
   build:
+    # Retry of a failed job alone can reuse a successful version job.
+    if: ${{ github.run_attempt == '1' }}
     needs: version
     # The most any job of release.yml asks for; each of its jobs names its
     # own, and none that builds gets more than contents: write (which it
@@ -57,6 +73,7 @@ jobs:
     secrets: inherit
 
   tidy-notes:
+    if: ${{ github.run_attempt == '1' && github.ref == 'refs/heads/testing' }}
     # The releases page short, so the downloads are near the top: each
     # release its own notes, the older ones folded (tools/tidy_release_notes.py).
     # Changes only what is not so yet; never holds up a build.
@@ -77,7 +94,7 @@ jobs:
     needs: [version, build]
     # What did build is published, as a release's jobs each attach theirs;
     # without the Linux AppImage there is no nightly at all.
-    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && github.run_attempt == '1' && needs.version.result == 'success' }}
     runs-on: ubuntu-24.04
     # The update key lives in this environment, for the testing branch alone
     # (docs/MAINTAINING.md, "The release key").
@@ -100,22 +117,33 @@ jobs:
         id: gather
         run: |
           mkdir out
-          find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' \
-            -o -name '*.dmg' -o -name '*.whl' -o -name '*.tar.gz' -o -name '*-setup.exe' \) \
-            -exec cp {} out/ \;
-          # Flatpak: the builder's artifact is named after the bundle only.
-          f=$(find artifacts -type f -name '*.flatpak' | head -1)
-          [ -n "$f" ] && cp "$f" "out/dopeIPTV-${V}.flatpak"
-          # Windows: the artifact is the app folder; zip it as a release
-          # does (one dopeiptv\ folder inside).
-          for d in artifacts/dopeIPTV-windows-*; do
-            [ -d "$d" ] || continue
-            case "$d" in *-setup-*) continue ;; esac        # the installer, copied above
-            arch="${d##*-}"
-            rm -rf stage && mkdir -p stage/dopeiptv
-            cp -r "$d"/. stage/dopeiptv/
-            (cd stage && zip -qr "../out/dopeIPTV-${V}-windows-${arch}.zip" dopeiptv)
+          # A failed leg can be absent. A handoff that exists must contain
+          # its own expected files. Never pick up the same name elsewhere.
+          take() {
+            local dir="artifacts/$1" file="$2" dest="${3:-$2}"
+            [ -d "$dir" ] || return 0
+            if [ ! -s "$dir/$file" ] || [ ! -f "$dir/$file" ] || [ -e "out/$dest" ]; then
+              echo "::error::Missing or duplicate package: $dir/$file"
+              exit 1
+            fi
+            cp "$dir/$file" "out/$dest"
+          }
+          for arch in x86_64 aarch64; do
+            take "linux-bundle-$arch" "dopeIPTV-${V}-$arch.AppImage"
+            take "docker-$arch" "docker-$arch.tar.gz"
           done
+          take linux-bundle-x86_64 "dopeiptv_${V}_amd64.deb"
+          take linux-bundle-aarch64 "dopeiptv_${V}_arm64.deb"
+          for arch in x86_64 arm64; do
+            take "macos-dmg-$arch" "dopeIPTV-${V}-macOS-$arch.dmg"
+          done
+          for arch in x64 arm64; do
+            take "release-windows-$arch" "dopeIPTV-${V}-windows-$arch.zip"
+            take "release-windows-$arch" "dopeIPTV-${V}-windows-$arch-setup.exe"
+          done
+          take release-flatpak dopeIPTV.flatpak "dopeIPTV-${V}.flatpak"
+          take python-dist "dopeiptv-${V}-py3-none-any.whl"
+          take python-dist "dopeiptv-${V}.tar.gz"
           ls -la out
           # What did not build this time (a failed step - often a download
           # from GitHub or elsewhere that timed out) is named in the notes;
@@ -202,17 +230,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A re-run of a build that failed or was cancelled (a macOS runner
-          # that never came) adds its files to the test build already
-          # published, with the signed list and the notes as they are now.
-          if gh release view "nightly-${V}" >/dev/null 2>&1; then
-            gh release upload "nightly-${V}" out/* --clobber
-            gh release edit "nightly-${V}" --notes-file notes.md
-          else
-            gh release create "nightly-${V}" out/* --prerelease --latest=false \
-              --target "${GITHUB_SHA}" --title "dopeIPTV ${V} (test build)" \
-              --notes-file notes.md
-          fi
+          # Create, never update. A tag created since preflight fails here too.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/nightly-$V" -f "sha=$GITHUB_SHA" --silent
+          gh release create "nightly-${V}" out/* --verify-tag --prerelease --latest=false \
+            --title "dopeIPTV ${V} (test build)" \
+            --notes-file notes.md
       - name: Keep the newest three
         if: steps.gather.outputs.publish == 'true'
         env:
@@ -233,7 +256,7 @@ jobs:
     # signed checksum list once the build is published, and never in a
     # build's way.
     needs: [version, publish]
-    if: ${{ !cancelled() && needs.publish.outputs.published == 'true' }}
+    if: ${{ !cancelled() && github.run_attempt == '1' && needs.publish.result == 'success' && needs.publish.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     continue-on-error: true
     permissions:

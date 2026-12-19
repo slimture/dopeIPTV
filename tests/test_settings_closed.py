@@ -6,7 +6,7 @@ too), all restyled at every theme change - measured offscreen, a theme
 change went from 0.04 s to 1.6 s after one Settings opened and 9 s after
 five. A closed window is now deleted a while after it closes
 (SETTINGS_KEEP_MS), and an answer still on its way to one of its rows (the
-account looked up as the Sources page is built) finds it gone without an
+account looked up when Sources opens) finds it gone without an
 error.
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ app = QApplication.instance() or QApplication([])
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
 s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
 s.setValue("playlists", json.dumps([
-    {"id": "x", "name": "Xtream", "kind": "xtream", "server": "http://x.invalid",
+    {"id": "x", "name": "XtreamUniqueSource", "kind": "xtream", "server": "http://x.invalid",
      "username": "u", "password": "p"}]))
 s.setValue("active_playlist", "x")
 import traceback
@@ -53,6 +53,8 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import mw_settings
+from dopeiptv.ui.autotimer_ui import BoxRules
+from dopeiptv.ui.settings_ui import SettingsShell
 from dopeiptv.ui.main_window import MainWindow
 
 gate = threading.Event()
@@ -85,7 +87,51 @@ MainWindow.SETTINGS_KEEP_MS = 20       # for these, their minute gone by
 for _ in range(3):
     w.open_settings(at_page="playlists")
     QTest.qWait(30)
+# Building the index and searching even for a source should not ask
+# the provider for account data or channels, or the box for its rules.
+rules = []
+channels = []
+BoxRules.load = lambda self: rules.append(1)
+w.client.live_streams = lambda *_: channels.append(1) or []
+s.setValue("nerd_enabled", "true")
+s.setValue("nerd_picon_dir", tmp)
 w.open_settings(index_only=True)
+
+
+def search(dialog):
+    dialog.show()
+    shell = dialog.findChild(SettingsShell)
+    shell.search.setText("Xtream")
+    assert "playlists" in shell.search_hits()
+    QTest.qWait(100)
+    shell.search.clear()
+    assert shell.current_key() == "playback"
+    assert not rules and not channels
+    shell.show_page("recording")
+    assert rules == [1]
+    shell.show_page("nerd_boxes")
+    for _ in range(100):
+        if channels:
+            break
+        QTest.qWait(10)
+    assert channels == [1]
+    # Closing on a search result must not make it the page visited next time.
+    shell.show_page("playback")
+    shell.search.setText("XtreamUniqueSource")
+    assert shell.current_key() == "playlists", shell.search_hits()
+    dialog.reject()
+    return 0
+
+
+def reopened(dialog):
+    assert dialog.findChild(SettingsShell).current_key() == "playback"
+    return 0
+
+
+QDialog.exec = search
+w.open_settings(at_page="playback")
+QDialog.exec = reopened
+w.open_settings()
 end = time.monotonic() + 10
 while time.monotonic() < end and len(kept()) > 1:
     QTest.qWait(30)
@@ -93,10 +139,10 @@ while time.monotonic() < end and len(kept()) > 1:
 assert kept() == first, len(kept())
 gate.set()
 end = time.monotonic() + 15
-while time.monotonic() < end and len(asked) < 5:
+while time.monotonic() < end and len(asked) < 4:
     QTest.qWait(30)
 QTest.qWait(500)
-assert len(asked) == 5, asked
+assert len(asked) == 4, asked
 assert not errors, errors
 print("CLOSED_OK", flush=True)
 """

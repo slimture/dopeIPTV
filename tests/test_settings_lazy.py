@@ -33,6 +33,8 @@ import pytest
 pytest.importorskip("PyQt6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtGui import QPixmap  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QVBoxLayout  # noqa: E402
 
@@ -128,6 +130,47 @@ def test_the_shell_builds_a_page_as_it_is_needed():
     assert {r["name"] for r in shell.index()} >= {"Alpha row", "Echo row", "Delta row"}
     assert told.count("pair_a") == 1 and told.count("off") == 1
     d.close()
+
+
+def test_typed_search_can_be_cancelled_and_enter_only_focuses_the_first_hit():
+    d, shell, pages, built, _ = _shell()
+    visits = []
+    def built_page(page):
+        if page.key == "two":
+            page.body.findChild(QPushButton).clicked.connect(lambda: visits.append("click"))
+
+    shell.page_built = built_page
+    pages["two"].on_visit = lambda: visits.append("two")
+    shell.ready()
+    d.show()
+    shell.search.setFocus()
+    app.processEvents()
+    QTest.keyClicks(shell.search, "bravo")
+    assert built == ["one"]  # no synchronous build per keystroke
+    QTest.keyClick(shell.search, Qt.Key.Key_Escape)
+    QTest.qWait(150)
+    assert d.isVisible() and not shell.search.text() and built == ["one"]
+    QTest.keyClicks(shell.search, "bravo")
+    QTest.keyClick(shell.search, Qt.Key.Key_Return)
+    for _ in range(100):
+        if shell.search_hits():
+            break
+        QTest.qWait(10)
+    assert shell.search_hits() == ["two"] and not visits
+    assert pages["one"].widget() is pages["one"].body  # no reparent for a miss
+    button = pages["two"].body.findChild(QPushButton)
+    assert button.hasFocus() and d.isVisible()
+    QTest.keyClick(button, Qt.Key.Key_Escape)
+    assert shell.current_key() == "one" and not visits and d.isVisible()
+    shell.search.setText("absent")
+    QTest.keyClick(shell.search, Qt.Key.Key_Escape)
+    assert shell.stack.currentWidget() is pages["one"] and shell.search.hasFocus()
+    shell.show_page("two")
+    shell.show_page("one")
+    shell.show_page("two")
+    assert visits == ["two"]
+    QTest.keyClick(shell.search, Qt.Key.Key_Escape)
+    assert not d.isVisible()
 
 
 _CHILD = r"""

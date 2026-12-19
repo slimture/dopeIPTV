@@ -3,8 +3,14 @@ pre-release the app recognises - and a release is not changed by it. Read
 as text: CI installs no YAML parser."""
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import textwrap
 from pathlib import Path
+
+import pytest
 
 from dopeiptv.core.updates import NIGHTLY_PREFIX
 
@@ -62,9 +68,12 @@ def test_no_job_that_builds_may_write_to_the_release():
     for ran in ("pip install", "npm ", "python -m", "apt-get", "make "):
         assert ran not in publish, ran
     assert "persist-credentials: false" in publish
-    # What only a release needs is handed on for it - never for a test build.
-    handed = "${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}"
-    assert RELEASE.count("- name: The release's files, handed on\n        if: " + handed) == 2
+    # Nightly must use the same tested handoffs, including the portable
+    # zip paired with its installer, rather than zip another folder later.
+    for job, artifact in [("windows-zip", "release-windows-"), ("flatpak", "release-flatpak")]:
+        handoff = jobs[job].split("- name: Tested packages for the release or nightly", 1)[1]
+        assert "inputs.nightly_version != ''" in handoff.split("uses:", 1)[0]
+        assert "name: " + artifact in handoff
     assert "needs: [publish, audit]" in jobs["checksums"]
     assert "needs.publish.result == 'success'" in jobs["checksums"]
 
@@ -78,6 +87,106 @@ def test_nightly_publishes_a_pre_release_the_app_reads():
     assert "branches: [testing]" in NIGHTLY or "workflow_dispatch:" in NIGHTLY
     # Never a v-tag: release.yml runs on those.
     assert not NIGHTLY_PREFIX.startswith("v")
+
+
+def test_nightly_never_mixes_attempts_or_replaces_an_existing_release():
+    jobs = _jobs(NIGHTLY)
+    # Failed jobs can be retried alone, reusing a successful version job.
+    for name in ("build", "publish", "attest"):
+        assert "github.run_attempt == '1'" in jobs[name].split("runs-on:")[0]
+    for name in ("docker-publish", "snap-store"):
+        assert "github.run_attempt == '1'" in _jobs(RELEASE)[name].split("runs-on:")[0]
+    assert "github.run_attempt == '1'" in NIGHTLY.split("\njobs:")[0]
+    assert "gh release upload" not in NIGHTLY and "--clobber" not in NIGHTLY
+    assert "gh release edit" not in NIGHTLY
+    assert "needs.publish.result == 'success'" in jobs["attest"]
+    assert 'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"' in jobs["publish"]
+    assert "--verify-tag" in jobs["publish"]
+
+
+@pytest.mark.skipif(not shutil.which("bash") or os.name == "nt", reason="Ubuntu workflow")
+def test_nightly_preflight_requires_a_fresh_number_and_a_successful_lookup(tmp_path):
+    block = _jobs(NIGHTLY)["version"].split("run: |", 1)[1]
+    script = textwrap.dedent(block)
+    (tmp_path / "dopeiptv").mkdir()
+    (tmp_path / "dopeiptv/__init__.py").write_text('__version__ = "2.0.2"\n')
+    env = dict(os.environ, GITHUB_REF="refs/heads/testing", GITHUB_RUN_NUMBER="567",
+               GITHUB_OUTPUT="outputs", GITHUB_REPOSITORY="owner/repo", GITHUB_SHA="abcdef0")
+
+    def preflight(attempt, lookup):
+        # A shell function stands in for gh, so no repository is contacted.
+        return subprocess.run(["bash", "-e", "-c", "gh() { " + lookup + "; }\n" + script],
+                              env=dict(env, GITHUB_RUN_ATTEMPT=attempt), cwd=tmp_path,
+                              capture_output=True).returncode
+
+    assert preflight("2", "true") != 0
+    assert preflight("1", "exit 1") != 0
+    assert preflight("1", "echo refs/tags/nightly-2.0.2.567") != 0
+    assert not (tmp_path / "outputs").exists()
+    assert preflight("1", "echo refs/tags/nightly-2.0.2.5670") == 0
+    assert (tmp_path / "outputs").read_text().strip() == "version=2.0.2.567"
+
+
+@pytest.mark.skipif(not shutil.which("bash") or os.name == "nt", reason="Ubuntu workflow")
+def test_nightly_gathers_only_this_versions_packages_from_their_own_jobs(tmp_path):
+    # Exercise the actual shell on fake artifacts. The builder's raw Flatpak
+    # and the loose Windows folder did not pass through the paired handoff.
+    version = "2.0.2.567"
+    prefix = "dopeIPTV-" + version
+    image = prefix + "-x86_64.AppImage"
+    deb = f"dopeiptv_{version}_amd64.deb"
+    dmg = prefix + "-macOS-x86_64.dmg"
+    portable = prefix + "-windows-x64.zip"
+    installer = prefix + "-windows-x64-setup.exe"
+    wheel = f"dopeiptv-{version}-py3-none-any.whl"
+    source = f"dopeiptv-{version}.tar.gz"
+    bundle = prefix + ".flatpak"
+
+    def put(job, name, data):
+        folder = tmp_path / "artifacts" / job
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+
+    def gather():
+        block = NIGHTLY.split("- name: Gather the packages", 1)[1].split("      - name:", 1)[0]
+        script = textwrap.dedent(block.split("run: |", 1)[1])
+        return subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, capture_output=True,
+                              env={**os.environ, "GITHUB_OUTPUT": "outputs", "V": version})
+
+    for job, files in [("linux-bundle-x86_64", (image, deb)), ("macos-dmg-x86_64", (dmg,)),
+                       ("python-dist", (wheel, source)), ("release-flatpak", ("dopeIPTV.flatpak",)),
+                       ("release-windows-x64", (portable, installer)),
+                       ("docker-x86_64", ("docker-x86_64.tar.gz",))]:
+        for name in files:
+            put(job, name, b"current")
+    put("dopeIPTV-windows-x64", "dopeiptv.exe", b"loose")
+    put("dopeIPTV-windows-setup-x64", installer, b"old")
+    put("dopeIPTV-x86_64.flatpak", "dopeIPTV.flatpak", b"untested")
+    put("other", dmg, b"wrong job")
+    put("other", "dopeIPTV-2.0.2.566-aarch64.AppImage", b"old")
+    result = gather()
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "out"
+    assert {f.name for f in out.iterdir()} == {
+        image, deb, dmg, portable, installer, bundle, wheel, source, "docker-x86_64.tar.gz"}
+    assert all(f.read_bytes() == b"current" for f in out.iterdir())
+    assert "publish=true" in (tmp_path / "outputs").read_text()
+    assert "AppImage (aarch64)" in (tmp_path / "missing.txt").read_text()
+
+    # An ARM-only batch must not publish, even with an unrelated x86 image.
+    out.rename(tmp_path / "full")
+    (tmp_path / "artifacts" / "linux-bundle-x86_64").rename(tmp_path / "unused")
+    put("linux-bundle-aarch64", prefix + "-aarch64.AppImage", b"arm")
+    put("linux-bundle-aarch64", f"dopeiptv_{version}_arm64.deb", b"arm")
+    put("other", image, b"wrong")
+    assert gather().returncode == 0
+    assert (tmp_path / "outputs").read_text().endswith("publish=false\n")
+    assert (out / (prefix + "-aarch64.AppImage")).read_bytes() == b"arm"
+
+    # Reject an incomplete pair, even with a separate installer available.
+    out.rename(tmp_path / "previous")
+    (tmp_path / "artifacts" / "release-windows-x64" / installer).unlink()
+    assert gather().returncode != 0
 
 
 def test_a_test_build_publishes_what_built_and_a_release_fails_loud():

@@ -222,6 +222,8 @@ class _Ctx:
     guide_match: Callable[[], None] | None = None
     #: Every check line made, started once Nerd is on and the window shows.
     lines: list[CheckLine] = field(default_factory=list)
+    #: Matching picons may fetch channels from the provider.
+    picons: CheckLine | None = None
     #: Nerd's switch, on Status (Remote and automation asks it).
     switch: Any = None
 
@@ -368,7 +370,9 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
 
     def start_checks() -> None:
         for line in lines:
-            if line.test_btn is None or getattr(line, "auto", False):
+            if line is ctx.picons:
+                after_shown(ctx.at("lists"), line.start)
+            elif line.test_btn is None or getattr(line, "auto", False):
                 line.start()
 
     def part_summary(key: str) -> tuple[str, bool]:
@@ -694,6 +698,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
             return nerd_check.check_picons(folder, rows)
         return run
     pi_line = check(picon_job, tr("nerd_ck_title_picons"))
+    ctx.picons = pi_line
     picon_dir.textChanged.connect(pi_line.changed)
     c.row(tr("nerd_picon_dir"), picon_row, tr("nerd_picon_dir_hint"), stretch_control=True,
           search="picon logo SNP", below=pi_line)

@@ -2240,8 +2240,8 @@ jobs:
       # SmartScreen, the shortcut, and full removal) and the installer. The
       # Linux/macOS jobs hand theirs on independently, so a Windows failure
       # marks the run red without removing those.
-      - name: The release's files, handed on
-        if: ${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}
+      - name: Tested packages for the release or nightly
+        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || inputs.nightly_version != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: release-windows-${{ matrix.arch }}
@@ -2487,8 +2487,8 @@ jobs:
           V="${GITHUB_REF_NAME#v}"
           mv dopeIPTV.flatpak "dopeIPTV-${V}.flatpak"
           echo "BUNDLE=dopeIPTV-${V}.flatpak" >> "$GITHUB_ENV"
-      - name: The release's files, handed on
-        if: ${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}
+      - name: Tested packages for the release or nightly
+        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || inputs.nightly_version != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: release-flatpak
@@ -2593,7 +2593,7 @@ jobs:
   docker-publish:
     name: Publish the Docker image
     needs: docker
-    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && (startsWith(github.ref, 'refs/tags/') || (inputs.nightly_version || '') != '') }}
+    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && (startsWith(github.ref, 'refs/tags/') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -2767,7 +2767,7 @@ jobs:
   snap-store:
     name: Upload the Snap
     needs: [snap, checksums]
-    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success') || (inputs.nightly_version || '') != '') }}
+    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
     runs-on: ubuntu-24.04
     environment: snap-store
     # A store that refuses a test build's snap never marks the test build red.

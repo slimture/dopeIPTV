@@ -28,8 +28,8 @@ from PyQt6.QtCore import (
     pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QColor, QConicalGradient, QFont, QFontMetrics, QIcon, QPainter,
-    QPainterPath, QPaintEvent, QPen, QPixmap, QShowEvent,
+    QColor, QConicalGradient, QFont, QFontMetrics, QIcon, QKeyEvent, QKeySequence, QPainter,
+    QPainterPath, QPaintEvent, QPen, QPixmap, QShortcut, QShowEvent,
 )
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QFrame,
@@ -408,6 +408,8 @@ class SettingsPage(QScrollArea):
         self.cards: list[SettingsCard] = []
         #: The controls in the column down the right of the cards.
         self.column: list[QWidget] = []
+        # Indexing and search build rows without visiting their page.
+        self.on_visit: Callable[[], None] | None = None
         self._builder: Callable[[], None] | None = None
 
     @property
@@ -630,6 +632,16 @@ class _SideSplit(QSplitter):
             self.setSizes([side, max(1, sum(sizes) - side)])
 
 
+class _SettingsSearch(QLineEdit):
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            # Do not let the dialog's default button handle the same key.
+            self.returnPressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class SettingsShell(QWidget):
     """Search + sidebar on the left, the pages on the right. The sidebar is
     dragged wider or narrower by its edge (``side_moved`` says how wide)."""
@@ -657,7 +669,7 @@ class SettingsShell(QWidget):
         sv = QVBoxLayout(side)
         sv.setContentsMargins(12, 14, 12, 12)
         sv.setSpacing(10)
-        self.search = QLineEdit()
+        self.search = _SettingsSearch()
         self.search.setObjectName("SettingsSearch")
         self.search.setPlaceholderText(search_placeholder)
         self.search.setAccessibleName(search_placeholder)
@@ -736,9 +748,20 @@ class SettingsShell(QWidget):
         # filter asked for meanwhile, run once they are (_settle).
         self._building = 0
         self._filtering = False
+        self._align_pending = False
         self._refilter = False
         self.nav.page_chosen.connect(self._show)
-        self.search.textChanged.connect(self._filter)
+        self._before_search: str | None = None
+        self._focus_requested = False
+        self._prepare = QTimer(self)
+        self._prepare.setSingleShot(True)
+        self._prepare.timeout.connect(self._prepare_search)
+        self._escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self._escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._escape.setEnabled(False)
+        self._escape.activated.connect(self._clear_search)
+        self.search.textChanged.connect(self._query_changed)
+        self.search.returnPressed.connect(self._focus_result)
         self.stack.currentChanged.connect(self._stack_changed)
 
     def showEvent(self, event) -> None:
@@ -788,7 +811,13 @@ class SettingsShell(QWidget):
         self._live = True
         page = self.stack.currentWidget()
         if isinstance(page, SettingsPage):
-            self.ensure_built(page)
+            self._visit(page)
+
+    def _visit(self, page: SettingsPage) -> None:
+        self.ensure_built(page)
+        callback, page.on_visit = page.on_visit, None
+        if callback is not None:
+            callback()
 
     def ensure_built(self, page: SettingsPage) -> None:
         """*page* filled if it is not yet - with the pages that share its
@@ -811,9 +840,13 @@ class SettingsShell(QWidget):
         for p in together:
             if self.page_built is not None:
                 self.page_built(p)
-            p.apply_filter(needle)
+            if not self._filtering:
+                p.apply_filter(needle)
         if self._aligned:
-            self.align_column()          # one width down every page built so far
+            if self._filtering:
+                self._align_pending = True
+            else:
+                self.align_column()          # one width down every page built so far
         self._settle()
 
     def build_all(self, include_off: bool = True) -> None:
@@ -1008,8 +1041,8 @@ class SettingsShell(QWidget):
 
     def _stack_changed(self, _index: int) -> None:
         cur = self.stack.currentWidget()
-        if self._live and isinstance(cur, SettingsPage) and not cur.built:
-            self.ensure_built(cur)       # shown some other way than _show
+        if self._live and isinstance(cur, SettingsPage):
+            self._visit(cur)       # shown some other way than _show
         if self.sub is not None and cur is not self.sub:
             self.close_sub()
 
@@ -1028,7 +1061,7 @@ class SettingsShell(QWidget):
                               .setValue(page.body.y()))
         else:
             if self._live:
-                self.ensure_built(page)  # before it shows: no empty frame
+                self._visit(page)  # before it shows: no empty frame
             self.stack.setCurrentWidget(page)
 
     def _ordered_pages(self) -> list[SettingsPage]:
@@ -1036,14 +1069,18 @@ class SettingsShell(QWidget):
         return [p for p in pages if p is not None]
 
     def _enter_search(self) -> None:
-        if self._searching:
-            return
         self._searching = True
         at = 0
         for page in self._ordered_pages():
-            body = page.takeWidget()
-            self._results_col.insertWidget(at, body)
-            page.show_path(True)
+            hit = not self._items[page.key].isHidden()
+            # Reparenting a whole page repolishes all its controls. Borrow
+            # only pages with hits, keeping their order as the query changes.
+            if page.widget() is not None:
+                if not hit:
+                    continue
+                self._results_col.insertWidget(at, page.takeWidget())
+                page.show_path(True)
+            set_shown(page.body, hit)
             at += 1
 
     def _leave_search(self) -> None:
@@ -1051,6 +1088,8 @@ class SettingsShell(QWidget):
             return
         self._searching = False
         for page in self.pages:
+            if page.widget() is not None:
+                continue
             self._results_col.removeWidget(page.body)
             page.setWidget(page.body)
             page.body.show()
@@ -1088,12 +1127,74 @@ class SettingsShell(QWidget):
         page = self._page_at(self.nav.currentRow())
         return page.key if page is not None else None
 
+    def return_key(self) -> str | None:
+        """Reopen on the last page visited, even if a search was left open."""
+        return self._before_search or self.current_key()
+
+    def _clear_search(self) -> None:
+        self.search.clear()
+        self.search.setFocus()
+
+    def _query_changed(self, text: str) -> None:
+        self._escape.setEnabled(bool(text))
+        self._focus_requested = False
+        self._prepare.stop()
+        if text.strip() and self.search.isModified() and self.isVisible():
+            # A burst of typing should lay out only the final set of hits.
+            self._prepare.start(100)
+        else:
+            self._filter(text)
+
+    def _prepare_search(self) -> None:
+        if not self.isVisible():
+            return
+        # Build at most one lazy group per turn. Leave the current page
+        # intact until we can filter all the rows in a single pass.
+        for page in self.pages:
+            if not page.built and page.key not in self._off:
+                self._filtering = True
+                try:
+                    self.ensure_built(page)
+                finally:
+                    self._filtering = False
+                self._prepare.start(1)
+                return
+        self._filter(self.search.text())
+        if self._focus_requested and self.search.hasFocus():
+            self._focus_result()
+
+    def _focus_result(self) -> None:
+        if self._prepare.isActive():
+            self._focus_requested = True
+            return
+        hits = self.search_hits()
+        if not hits:
+            return
+        self.nav.setCurrentItem(self._items[hits[0]])
+        page = self._page_at(self.nav.currentRow())
+        if page is None:
+            return
+        for card in page.cards:
+            for row, _ in card.rows:
+                if not row.isVisibleTo(self.results):
+                    continue
+                for control in [row, *row.findChildren(QWidget)]:
+                    if (control.isVisibleTo(row) and control.isEnabled()
+                            and control.focusPolicy() & Qt.FocusPolicy.TabFocus):
+                        control.setFocus(Qt.FocusReason.TabFocusReason)
+                        return
+        self.nav.setFocus()
+
     def _filter(self, text: str) -> None:
         if self._building:
             self._refilter = True        # once the pages being built are
             return
         needle = " ".join(text.split()).casefold()
-        if needle:
+        if not needle:
+            self._leave_search()
+        else:
+            if self._before_search is None:
+                self._before_search = self.current_key()
             # A search reaches every page: those not built yet are built
             # now, once a visit (the pages left out are not searched).
             self._filtering = True
@@ -1101,7 +1202,10 @@ class SettingsShell(QWidget):
                 self.build_all(include_off=False)
             finally:
                 self._filtering = False
-            self._refilter = False       # this is the filter asked for
+        if self._align_pending:
+            self._align_pending = False
+            self.align_column()
+        self._refilter = False           # this is the filter asked for
         first = None
         for page in self.pages:
             hit = page.key not in self._off and page.apply_filter(needle)
@@ -1116,11 +1220,14 @@ class SettingsShell(QWidget):
                 break
         row = self.nav.currentRow()
         if not needle:
-            was = self._searching
-            self._leave_search()
-            if row < 0 or self.nav.item(row).isHidden():
+            if self._before_search is not None:
+                key, self._before_search = self._before_search, None
+                self.show_page(key)
+                if self.nav.currentRow() == row:
+                    self._show(row)
+            elif row < 0 or self.nav.item(row).isHidden():
                 self.nav.setCurrentRow(first if first is not None else -1)
-            elif was or self.sub is None:      # a page below stays open
+            elif self.sub is None:      # a page below stays open
                 self._show(row)
             return
         if first is None:
@@ -1129,8 +1236,6 @@ class SettingsShell(QWidget):
             self.stack.setCurrentWidget(self._none)
             return
         self._enter_search()
-        for page in self.pages:
-            page.body.setVisible(not self._items[page.key].isHidden())
         self.stack.setCurrentWidget(self.results)
         if row < 0 or self.nav.item(row).isHidden():
             self.nav.blockSignals(True)
@@ -1142,7 +1247,7 @@ class SettingsShell(QWidget):
         """The keys of the pages the search view shows, in order."""
         if not self._searching or self.stack.currentWidget() is not self.results:
             return []
-        return [p.key for p in self._ordered_pages() if not p.body.isHidden()]
+        return [p.key for p in self._ordered_pages() if p.widget() is None and not p.body.isHidden()]
 
     def index(self) -> list[dict]:
         """Every row the search reaches, for the command palette: its page,
