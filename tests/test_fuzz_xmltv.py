@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import random
 import struct
+import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
 from array import array
@@ -22,7 +23,8 @@ from tests import fuzz_util as fz
 VOCAB = ("tv", "channel", "programme", "display-name", "title", "sub-title", "desc", "icon", "url",
          "category", "episode-num", "date", "rating", "value", "credits", "actor", "new",
          "previously-shown", "premiere", "system", "xmltv_ns", "onscreen")
-EPISODES = ('<episode-num system="xmltv_ns">1.4.0/1</episode-num>',
+EPISODES = ('<sub-title>&lt;b&gt;Thin&lt;/b&gt;\nIce</sub-title>',
+            '<episode-num system="xmltv_ns">1.4.0/1</episode-num>',
             '<episode-num system="xmltv_ns"> . 11 . </episode-num>',
             '<episode-num system="onscreen">S02E05</episode-num>',
             '<episode-num system="onscreen">2x05</episode-num>',
@@ -99,6 +101,7 @@ def test_fuzz_parse_xmltv():
             assert len(facts) == len(by_id[cid][0])
             for f in facts:
                 m = epg_meta.unpack(f)
+                assert len(m.subtitle) <= epg_meta.SUBTITLE_MAX
                 assert len(m.categories) <= epg_meta.CATEGORIES_MAX
                 assert all(0 < len(c) <= epg_meta.CATEGORY_MAX for c in m.categories)
                 assert m.episode is None or 1 <= m.episode <= epg_meta.NUMBER_MAX + 1
@@ -113,8 +116,10 @@ def test_fuzz_parse_xmltv():
             except (zlib.error, epg.GuideTooLarge):
                 pass
         return fz.bounded(4, 5000)(data, out)
+    named = (b'<tv><programme channel="c" start="20990101000000 +0000" stop="20990101010000 +0000">'
+             b'<title>Show</title><sub-title>&lt;b&gt;Thin&lt;/b&gt; Ice</sub-title></programme></tv>')
     fz.fuzz("xmltv", target, make_guide, allowed=(ValueError, ET.ParseError),
-            seeds=[guide(random.Random(i)) for i in range(5)], check=unpacked)
+            seeds=[named, *(guide(random.Random(i)) for i in range(5))], check=unpacked)
 
 
 def test_fuzz_index_blob():
@@ -164,8 +169,16 @@ def test_fuzz_programme_facts():
         assert len(out) <= epg_meta.CATEGORY_MAX and "\n" not in out
         return out
     fz.fuzz("xmltv-category", category, lambda rng: fz.mutate_text(rng, rng.choice(TEXTS)))
+    def subtitle(text: str) -> str:
+        out = epg_meta.clean_subtitle(text, "Programme")
+        assert len(out) <= epg_meta.SUBTITLE_MAX
+        assert all(not unicodedata.category(c).startswith("C") for c in out)
+        assert out == " ".join(out.split())
+        return out
+    names = (*TEXTS, "Thin Ice", "PRO Gramme", "\x1f\x1e\u202e" * 80)
+    fz.fuzz("xmltv-subtitle", subtitle, lambda rng: fz.mutate_text(rng, rng.choice(names)), seeds=names)
     packed = (epg_meta.pack(("Sport", "News"), 2, 5, 1, 2, True, False, True), epg_meta.pack(("Film",)),
-              epg_meta.pack((), None, 7), "")
+              epg_meta.pack((), None, 7, subtitle="Thin Ice"), "")
 
     def unpack(text: str) -> object:
         epg_meta.unpack.cache_clear()

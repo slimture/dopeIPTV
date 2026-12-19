@@ -2201,3 +2201,12 @@ core's one log level is now worked out in one place for its three ears.
 Tests: tests/test_start_said.py (two fuzz targets, a linear-time check, a
 real libmpv).
 
+## XMLTV episode titles
+
+Read only the first sub-title. Limit input before stripping markup, remove
+controls and field separators, collapse whitespace and keep up to 120
+characters. Index reads clean the field too. The guide reuses packed facts
+and the existing parser process. Qt shows plain text and escapes menu
+mnemonics. The phone remote uses textContent and keeps recording titles
+separate. No new requests, destinations or playback changes.
+Tests cover malformed text, old indexes, pooling, the UI and XMLTV fuzzing.

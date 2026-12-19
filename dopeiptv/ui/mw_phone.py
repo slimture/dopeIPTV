@@ -47,6 +47,7 @@ from ..core.phone_remote import (
 from ..core.remote_api import lan_addresses
 from ..core.workers import on_gui_thread
 from ..i18n import tr
+from .genre_colours import facts_words
 from .mw_phone_browse import _PhoneBrowseMixin
 from .mw_phone_rec import _PhoneRecMixin
 from .mw_remote import _Bridge
@@ -135,6 +136,9 @@ def _now_next(guide: Any, item: dict, now: float) -> dict[str, Any]:
     for prog in listings:
         entry = {"title": prog.get("title") or "", "start": prog.get("start_timestamp"),
                  "stop": prog.get("stop_timestamp")}
+        if prog.get("subtitle"):
+            # Keep the programme title itself intact for rec_next.
+            entry["facts"] = facts_words(prog)
         if "now" not in out and (prog.get("start_timestamp") or 0) <= now < (prog.get("stop_timestamp") or 0):
             out["now"] = entry
         elif (prog.get("start_timestamp") or 0) > now and "next" not in out:

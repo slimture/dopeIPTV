@@ -2,7 +2,7 @@
 ui/epg_grid.py): the broad genre of a programme from its categories in
 several languages, a calm tint per genre that keeps every theme's words
 readable, the switch in Settings > Guide and in the guide's own menu with
-its legend, and what the guide says of a programme ("S2 E5 · New") on its
+its legend, and what the guide says of a programme ("S2 E5 · Thin Ice · New") on its
 card, in the guide's menu and on the channel card."""
 from __future__ import annotations
 
@@ -92,6 +92,9 @@ def test_the_switch_is_on_unless_turned_off():
 def test_what_the_guide_says_in_words():
     from dopeiptv.i18n import tr
     assert gc.facts_words({}) == ""
+    assert gc.facts_words({"season": 10, "episode": 3, "subtitle": "Thin Ice", "new": True}) == \
+        f"{tr('sp_se', s=10, e=3)} · Thin Ice · {tr('pill_new')}"
+    assert gc.facts_words({"subtitle": "Thin Ice"}) == "Thin Ice"
     assert gc.facts_words({"season": 2, "episode": 5, "new": True}) == \
         f"{tr('sp_se', s=2, e=5)} · {tr('pill_new')}"
     assert gc.facts_words({"episode": 12, "premiere": True}) == \
@@ -126,7 +129,7 @@ def progs(ch, a, b, keep=None):
     return [
         {"_plain": True, "title": "Match", "description": "", "categories": ("Sports",),
          "start_timestamp": now + 1800, "stop_timestamp": now + 3600},
-        {"_plain": True, "title": "Show", "description": "", "season": 2, "episode": 5, "new": True,
+        {"_plain": True, "title": "Show", "subtitle": "Ice & Snow", "description": "", "season": 2, "episode": 5, "new": True,
          "start_timestamp": now + 3600, "stop_timestamp": now + 5400},
         {"_plain": True, "title": "Plain", "description": "",
          "start_timestamp": now + 5400, "stop_timestamp": now + 7200},
@@ -147,6 +150,7 @@ assert blocks["Plain"]["genre"] is None
 plain = blocks["Plain"]["item"].brush().color().name()
 sport = blocks["Match"]["item"].brush().color().name()
 assert sport == grid._genre_tone(genres.SPORT, False).name() and sport != plain
+assert "Ice" in blocks["Show"]["item"].toolTip()
 assert "S2" in blocks["Show"]["item"].toolTip() or tr("sp_se", s=2, e=5) in blocks["Show"]["item"].toolTip()
 
 # The guide's menu: the switch and the legend, every genre's swatch.
@@ -174,13 +178,13 @@ import dopeiptv.ui.epg_grid as eg
 eg.popup_menu_over_video = lambda menu, pos: shown.append([a.text() for a in menu.actions()])
 grid._block_at = lambda pos: blocks["Show"]["data"]
 grid._context_at(None, QPoint(0, 0))
-assert shown[0][0] == gc.facts_words(blocks["Show"]["data"]["prog"], genre=True), shown[0]
+assert shown[0][0] == gc.facts_words(blocks["Show"]["data"]["prog"], genre=True).replace("&", "&&"), shown[0]
 d.deleteLater()
 app.processEvents()
 
 # The channel card says it beside what is on now.
-w.channel_card.set_now("21:00", "Show", 0.5, "", facts="S2 E5 · New")
-assert w.channel_card.now_facts.text() == "S2 E5 · New" and not w.channel_card.now_facts.isHidden()
+w.channel_card.set_now("21:00", "Show", 0.5, "", facts="S2 E5 · Thin Ice · New")
+assert w.channel_card.now_facts.text() == "S2 E5 · Thin Ice · New" and not w.channel_card.now_facts.isHidden()
 w.channel_card.set_now("21:00", "Show", 0.5, "")
 assert w.channel_card.now_facts.isHidden()
 

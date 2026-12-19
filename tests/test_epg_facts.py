@@ -51,8 +51,34 @@ def test_categories_are_plain_bounded_and_each_kept_once():
     assert len(epg_meta.categories(["c%d" % i for i in range(50)])) == epg_meta.CATEGORIES_MAX
 
 
+def test_episode_title_round_trip_and_old_facts():
+    packed = epg_meta.pack(("Series",), 10, 3, new=True, subtitle="Thin Ice")
+    assert epg_meta.unpack(packed) == epg_meta.Meta(("Series",), 10, 3, new=True, subtitle="Thin Ice")
+    assert epg_meta.unpack("Series\x1f10:3::\x1fn") == epg_meta.Meta(("Series",), 10, 3, new=True)
+    assert epg_meta.entry_fields(epg_meta.pack(subtitle="Thin Ice")) == {"subtitle": "Thin Ice"}
+    assert epg_meta.pack(subtitle=" \t\r\n") == ""
+
+
+def test_episode_title_is_bounded_plain_one_line_and_cannot_change_other_fields():
+    text = "<b>Thin</b>\r\n\x1f\x1e\u202eIce\x00"
+    assert epg_meta.entry_fields(epg_meta.pack(subtitle=text)) == {"subtitle": "Thin Ice"}
+    prefix = "Series\x1f:::\x1f\x1f"
+    assert epg_meta.unpack(prefix + text) is epg_meta.EMPTY  # an extra separator
+    assert epg_meta.unpack(prefix + text.replace("\x1f", "")).subtitle == "Thin Ice"
+    assert epg_meta.unpack(epg_meta.pack(subtitle="å" * 10000)).subtitle == "å" * epg_meta.SUBTITLE_MAX
+
+
+def test_first_episode_title_only_and_never_repeat_the_programme_title():
+    for first in ("", "  ", "sH Ow", " Sh\now  "):
+        data = _guide(f"<sub-title>{first}</sub-title><sub-title>Different</sub-title>")
+        assert epg.parse_xmltv_full(data, 7)[2] == {}
+    data = _guide("<sub-title>Thin Ice</sub-title>").replace(b"Show", b"Show: THIN  ICE!")
+    assert epg.parse_xmltv_full(data, 7)[2] == {}
+
+
 def test_a_guides_facts_reach_its_entries_and_only_where_it_says_them():
     data = _guide('<category lang="en">Series</category><category>Drama</category>'
+                  '<sub-title>&lt;b&gt;Thin&lt;/b&gt;\nIce</sub-title><sub-title>Second</sub-title>'
                   '<episode-num system="xmltv_ns">1.4.0/1</episode-num>'
                   '<episode-num system="onscreen">S9E9</episode-num><new/><premiere/>',
                   '<episode-num system="onscreen">S03E07</episode-num><previously-shown/>')
@@ -62,10 +88,12 @@ def test_a_guides_facts_reach_its_entries_and_only_where_it_says_them():
     g = epg.XmltvGuide(client=None)
     g._by_id, g._by_name, g._meta, g._loaded = by_id, by_name, meta, True
     now = g.current_programme({"epg_channel_id": "c1"})
+    assert now["subtitle"] == "Thin Ice"
     assert now["categories"] == ("Series", "Drama")
     assert (now["season"], now["episode"], now["new"], now["premiere"]) == (2, 5, True, True)
     assert "repeat" not in now and "part" not in now     # one part of one: no part said
     later = g.listings_for({"epg_channel_id": "c1"})[1]
+    assert "subtitle" not in later
     assert (later["season"], later["episode"], later["repeat"]) == (3, 7, True)
     assert "categories" not in later and "new" not in later
     assert g.facts_of({"epg_channel_id": "c1"}, later["start_timestamp"])["episode"] == 7
@@ -85,7 +113,7 @@ def test_new_and_shown_before_together_is_new():
 
 def test_facts_alike_are_one_text():
     rows = "".join(f'<programme start="{_at(h)}" stop="{_at(h + 1)}" channel="c1"><title>N{h}</title>'
-                   f'<category>News</category></programme>' for h in range(6))
+                   f'<category>News</category><sub-title>Sport</sub-title></programme>' for h in range(6))
     _by_id, _by_name, meta = epg.parse_xmltv_full(f"<tv>{rows}</tv>".encode(), 7)
     assert len({id(f) for f in meta["c1"]}) == 1
 
@@ -105,14 +133,14 @@ def test_the_index_carries_the_facts_and_an_index_from_before_them_is_none():
     assert epg.read_index_full(bytes(raw)) is None
 
 
-def test_a_guide_whose_index_is_from_before_the_facts_is_parsed_again(tmp_path):
+def test_a_guide_whose_index_is_from_before_episode_titles_is_parsed_again(tmp_path):
     cache = tmp_path / "epg_x.xml"
-    data = _guide("<category>Sport</category>")
+    data = _guide("<category>Sport</category><sub-title>Cup Final</sub-title>")
     cache.write_bytes(gzip.compress(data))
     by_id, by_name, _meta = epg.parse_xmltv_full(data, 7)
     old = bytearray(gzip.decompress(epg.index_blob(by_id, by_name)))
     head = list(epg._HEAD.unpack(old[:epg._HEAD.size]))
-    head[1] = 5
+    head[1] = 6
     old[:epg._HEAD.size] = epg._HEAD.pack(*head)
     idx = tmp_path / "epg_x.xml.idx"
     idx.write_bytes(gzip.compress(bytes(old)))
@@ -121,6 +149,7 @@ def test_a_guide_whose_index_is_from_before_the_facts_is_parsed_again(tmp_path):
     g = epg.XmltvGuide(client=None, cache_path=str(cache))
     assert g.load_cached() is True
     assert g.current_programme({"epg_channel_id": "c1"})["categories"] == ("Sport",)
+    assert g.current_programme({"epg_channel_id": "c1"})["subtitle"] == "Cup Final"
     # Its index written anew, in the format of now.
     assert epg.read_index_full(idx.read_bytes())[2]["c1"][0]
 

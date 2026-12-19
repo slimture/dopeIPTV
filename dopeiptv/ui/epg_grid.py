@@ -2752,7 +2752,7 @@ class EpgGrid(QWidget):
         # head, read only.
         facts = genre_colours.facts_words(p, genre=True)
         if facts:
-            head = m.addAction(facts)
+            head = m.addAction(facts.replace("&", "&&"))
             head.setEnabled(False)
             m.addSeparator()
         past = p["stop_timestamp"] < time.time()

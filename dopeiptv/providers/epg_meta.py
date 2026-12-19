@@ -1,5 +1,5 @@
 """What an XMLTV programme says of itself beyond its title and words: its
-categories (``<category>``), its episode (``<episode-num>`` in the
+categories (``<category>``), its episode title (``<sub-title>``) and number (``<episode-num>`` in the
 ``xmltv_ns`` and ``onscreen`` systems) and whether it is new, a premiere or
 shown before (``<new/>``, ``<premiere/>``, ``<previously-shown/>``) - read
 from a guide as from outside and kept compactly.
@@ -30,12 +30,13 @@ from ..core import tagless
 #: At most this many categories a programme, each at most this long.
 CATEGORIES_MAX = 4
 CATEGORY_MAX = 40
+SUBTITLE_MAX = 120
 #: An episode-num's text is looked at no further than this.
 EPISODE_TEXT_MAX = 64
 #: The highest season, episode or part a guide may say (four digits).
 NUMBER_MAX = 9999
 
-#: Between the categories, and between the packed text's three parts.
+#: Between the categories, and between the packed text's four parts.
 _CAT_SEP = "\x1e"
 _PART_SEP = "\x1f"
 #: The marks, as the packed text keeps them.
@@ -64,6 +65,7 @@ class Meta(NamedTuple):
     new: bool = False
     repeat: bool = False
     premiere: bool = False
+    subtitle: str = ""
 
     def code(self) -> str:
         """The episode as a key to compare ("2:5", "2:5:1" for its first
@@ -135,15 +137,26 @@ def episode_onscreen(text: str | None) -> tuple[int | None, int | None]:
     return None, None
 
 
-def clean_category(text: str | None) -> str:
-    """A category as it is kept: plain text on one line, no control
-    character, at most CATEGORY_MAX characters."""
+def _line(text: str | None, limit: int) -> str:
+    """One bounded line, without markup, controls or packed field separators."""
     if not text:
         return ""
-    text = tagless.plain(str(text)[:CATEGORY_MAX * 4])
-    text = "".join(c for c in text if unicodedata.category(c)[0] != "C" or c in " \t\n")
+    text = tagless.plain(str(text)[:limit * 4])
+    text = "".join(c for c in text if unicodedata.category(c)[0] != "C" or c in "\r\t\n")
     text = " ".join(text.split())
-    return text[:CATEGORY_MAX].strip()
+    return text[:limit].strip()
+
+
+def clean_category(text: str | None) -> str:
+    return _line(text, CATEGORY_MAX)
+
+
+def clean_subtitle(text: str | None, title: str = "") -> str:
+    """Leave out the episode title when the programme title already says it."""
+    name = _line(text, SUBTITLE_MAX)
+    if name and title and "".join(name.casefold().split()) in "".join(title.casefold().split()):
+        return ""
+    return name
 
 
 def categories(texts: Iterable[str | None]) -> tuple[str, ...]:
@@ -163,17 +176,18 @@ def categories(texts: Iterable[str | None]) -> tuple[str, ...]:
 
 def pack(cats: Iterable[str] = (), season: int | None = None, episode: int | None = None,
          part: int | None = None, parts: int | None = None, new: bool = False,
-         repeat: bool = False, premiere: bool = False) -> str:
+         repeat: bool = False, premiere: bool = False, subtitle: str = "", *, title: str = "") -> str:
     """A programme's facts as the one short text the guide keeps ("" for
     none). The categories as given (``categories`` cleans them)."""
     cats = tuple(c for c in cats if c)
     nums = (season, episode, part, parts)
     marks = (_NEW if new else "") + (_REPEAT if repeat and not new else "") + \
         (_PREMIERE if premiere else "")
-    if not cats and all(n is None for n in nums) and not marks:
+    subtitle = clean_subtitle(subtitle, title)
+    if not cats and all(n is None for n in nums) and not marks and not subtitle:
         return ""
     ep = ":".join("" if n is None else str(n) for n in nums)
-    return f"{_CAT_SEP.join(cats)}{_PART_SEP}{ep}{_PART_SEP}{marks}"
+    return f"{_CAT_SEP.join(cats)}{_PART_SEP}{ep}{_PART_SEP}{marks}{_PART_SEP}{subtitle}"
 
 
 @lru_cache(maxsize=8192)
@@ -183,9 +197,11 @@ def unpack(text: str) -> Meta:
     if not text or not isinstance(text, str) or len(text) > 1024:
         return EMPTY
     parts = text.split(_PART_SEP)
-    if len(parts) != 3:
+    if len(parts) == 3:  # Older facts have no episode title.
+        parts.append("")
+    if len(parts) != 4:
         return EMPTY
-    cats_text, ep, marks = parts
+    cats_text, ep, marks, subtitle = parts
     cats = categories(cats_text.split(_CAT_SEP)) if cats_text else ()
     nums: list[int | None] = []
     bits = ep.split(":")
@@ -198,20 +214,22 @@ def unpack(text: str) -> Meta:
         season = part = total = None
     new = _NEW in marks
     return Meta(cats, season, episode, part, total, new,
-                _REPEAT in marks and not new, _PREMIERE in marks)
+                _REPEAT in marks and not new, _PREMIERE in marks, clean_subtitle(subtitle))
 
 
-def from_element(el) -> str:
+def from_element(el, title: str | None = None) -> str:
     """The packed facts of an XMLTV ``<programme>`` element (ElementTree):
     its categories, its episode - xmltv_ns before onscreen -, and its marks."""
     cats: list[str] = []
-    ns = onscreen = None
+    ns = onscreen = subtitle = None
     new = repeat = premiere = False
     for child in el:
         tag = child.tag
         if tag == "category":
             if len(cats) < CATEGORIES_MAX * 2:
                 cats.append(child.text or "")
+        elif tag == "sub-title" and subtitle is None:
+            subtitle = (child.text or "")[:SUBTITLE_MAX * 4]
         elif tag == "episode-num":
             system = (child.get("system") or "").strip().lower()
             if system == "xmltv_ns" and ns is None:
@@ -224,11 +242,14 @@ def from_element(el) -> str:
             repeat = True
         elif tag == "premiere":
             premiere = True
-    return facts(cats, ns, onscreen, new, repeat, premiere)
+    if subtitle and title is None:
+        title = tagless.plain(el.findtext("title") or "")
+    return facts(cats, ns, onscreen, new, repeat, premiere, subtitle or "", title=title or "")
 
 
 def facts(cats: Iterable[str | None], ns: str | None, onscreen: str | None,
-          new: bool = False, repeat: bool = False, premiere: bool = False) -> str:
+          new: bool = False, repeat: bool = False, premiere: bool = False,
+          subtitle: str = "", *, title: str = "") -> str:
     """The packed facts of what a programme's elements said."""
     season, episode, part, parts = episode_ns(ns)
     if episode is None:
@@ -236,7 +257,8 @@ def facts(cats: Iterable[str | None], ns: str | None, onscreen: str | None,
         part = parts = None
     if episode is None:
         season = part = parts = None
-    return pack(categories(cats), season, episode, part, parts, new, repeat, premiere)
+    return pack(categories(cats), season, episode, part, parts, new, repeat, premiere,
+                subtitle, title=title)
 
 
 def entry_fields(text: str) -> dict:
@@ -254,6 +276,8 @@ def entry_fields(text: str) -> dict:
             out["season"] = m.season
         if m.part is not None and (m.parts or 0) > 1:
             out["part"], out["parts"] = m.part, m.parts
+    if m.subtitle:
+        out["subtitle"] = m.subtitle
     if m.new:
         out["new"] = True
     if m.repeat:

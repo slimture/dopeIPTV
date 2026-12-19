@@ -453,7 +453,7 @@ svg .fill{fill:currentColor;stroke:none}
 .nowTitle{font-size:clamp(16px,4.8vw,18px);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nowProg{color:var(--text2);margin-top:2px;display:flex;gap:8px;align-items:center;min-width:0}
 .nowProg span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.now.ep .nowProg span:last-child{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
+.now.ep .nowProg span:last-child,.next.facts{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
   -webkit-line-clamp:2;overflow-wrap:anywhere}
 .chip{flex:none;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;padding:2px 7px;
   border-radius:999px;background:var(--sel);color:var(--text2)}
@@ -1175,6 +1175,8 @@ function profileMenu() {
   chip.setAttribute("aria-expanded", String(open));
 }
 
+function programmeText(p) { return [p.title, p.facts].filter(Boolean).join(" · "); }
+
 function show(s) {
   if (hold) {
     // Sent a moment ago: the bar stays where it was sent until the app is there too.
@@ -1196,9 +1198,10 @@ function show(s) {
   const title = stopped ? W.nothing : s.private ? W.private : (ch ? ch.name : ep && ep.series ? ep.series : s.title) || "";
   $("nowTitle").textContent = title;
   $("nowPaused").textContent = W.paused; hide($("nowPaused"), s.state !== "paused");
-  $("nowProg").textContent = stopped ? "" : (s.now ? s.now.title : ep ? ep.label : (ch ? "" : s.programme || ""));
-  $("now").classList.toggle("ep", !!ep);
-  $("nowNext").textContent = !stopped && s.next ? W.next + " " + at(s.next.start) + " · " + s.next.title : "";
+  $("nowProg").textContent = stopped ? "" : (s.now ? programmeText(s.now) : ep ? ep.label : (ch ? "" : s.programme || ""));
+  $("now").classList.toggle("ep", !!ep || !!(s.now && s.now.facts));
+  $("nowNext").textContent = !stopped && s.next ? W.next + " " + at(s.next.start) + " · " + programmeText(s.next) : "";
+  $("nowNext").classList.toggle("facts", !!(s.next && s.next.facts));
   const img = $("nowImg");
   const id = ch && ch.logo ? "logo/" + encodeURIComponent(String(ch.id)) : ep && ep.img ? "thumb/" + ep.img : null;
   if (id !== nowImgId) {
@@ -1218,7 +1221,7 @@ function show(s) {
   hide($("icoVol"), s.muted); hide($("icoMute"), !s.muted);
   $("mute").classList.toggle("on", !!s.muted);
   const mini = $("mini");
-  mini.textContent = stopped ? "" : title + (s.now ? " · " + s.now.title : ep ? " · " + ep.label : "");
+  mini.textContent = stopped ? "" : title + (s.now ? " · " + programmeText(s.now) : ep ? " · " + ep.label : "");
   hide(mini, nowSeen || !mini.textContent);
   // A channel of another source (failover, the search) is no row of these
   // lists. The page opens at its top with the row marked; a change follows.

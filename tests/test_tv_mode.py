@@ -472,6 +472,29 @@ os._exit(0)
 """
 
 
+def test_live_episode_titles_in_tv_rows_and_info_bar():
+    from types import SimpleNamespace
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.mw_tv import _TvMixin
+    from dopeiptv.ui.tv_mode import now_next
+
+    listings = [{"title": "North", "start_timestamp": 1, "stop_timestamp": 2,
+                 "season": 10, "episode": 3, "subtitle": "Thin Ice", "new": True},
+                {"title": "North", "start_timestamp": 2, "stop_timestamp": 3, "subtitle": "Home"}]
+    guide = SimpleNamespace(is_loaded=lambda: True, listings_for=lambda item, n: listings[:n])
+    w = SimpleNamespace(xmltv=guide, _last_playback={"kind": "live"}, _playing_item={}, player=None)
+    info = _TvMixin.tv_info(w)
+    on, nxt, _ = now_next(w, {})
+    expected = f"North · {tr('sp_se', s=10, e=3)} · Thin Ice · {tr('pill_new')}"
+    assert info["title"] == expected and on.endswith(expected)
+    assert "North · Home" in info["next"] and info["next"] == nxt
+    assert listings[0]["title"] == "North"
+    w._playing_catchup = True
+    w._ts_program_title = "Last night's show"
+    assert _TvMixin.tv_info(w)["title"] == w._ts_program_title
+
+
 def test_tv_mode_on_a_real_window():
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,

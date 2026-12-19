@@ -39,7 +39,8 @@ from .client import XtreamClient
 # episode, new and repeat marks) - a v5 index reads as none, and the guide
 # kept beside it is parsed again once, its new index written.
 _INDEX_MAGIC = b"dpIPTVgi"
-_INDEX_VERSION = 6
+# v7: the episode title travels in the same pooled facts as its number.
+_INDEX_VERSION = 7
 #: magic, version, the size of a time and of a text's number, then how many
 #: channels, names, texts and programmes, and the bytes the texts take.
 _HEAD = struct.Struct("<8sHBBIIIQQ")
@@ -487,7 +488,7 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
                 if dedup_key not in seen:
                     seen.add(dedup_key)
                     desc_el = el.find("desc")
-                    facts = epg_meta.from_element(el)
+                    facts = epg_meta.from_element(el, title)
                     rows.setdefault(cid, []).append((
                         int(start),
                         int(stop),

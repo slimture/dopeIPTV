@@ -1103,10 +1103,11 @@ class _TvMixin:
             if getattr(self, "_playing_catchup", False) and getattr(self, "_ts_program_title", None):
                 info["title"] = self._ts_program_title
             elif progs:
+                from .tv_mode import programme_line
                 cur = progs[0]
                 start = float(cur.get("start_timestamp") or 0)
                 stop = float(cur.get("stop_timestamp") or 0)
-                info["title"] = cur.get("title") or ""
+                info["title"] = programme_line(cur)
                 info["when"] = (f"{time.strftime('%H:%M', time.localtime(start))}–"
                                 f"{time.strftime('%H:%M', time.localtime(stop))}")
                 if stop > start:
@@ -1115,7 +1116,7 @@ class _TvMixin:
                     nxt = progs[1]
                     info["next"] = tr("tv_next", time=time.strftime(
                         "%H:%M", time.localtime(float(nxt.get("start_timestamp") or 0))),
-                        title=nxt.get("title") or "")
+                        title=programme_line(nxt))
             else:
                 info["title"] = tr("epg_no_guide_available")
         elif p is not None:

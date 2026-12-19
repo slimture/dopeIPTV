@@ -44,6 +44,7 @@ from ..core.profiles import adult_category, adult_item
 from ..core.workers import run_async
 from ..i18n import tr
 from . import a11y
+from .genre_colours import facts_words
 from .mw_fav_folders import FAV_CAT_PREFIX as FAV_PREFIX
 from .theme import P
 from .tv_widgets import (
@@ -51,6 +52,14 @@ from .tv_widgets import (
     px, reveal, set_unit,
 )
 from .widgets import WhileShown, plain_text
+
+
+def programme_line(entry: dict) -> str:
+    """TV mode's programme label, with episode details for a named episode."""
+    title = entry.get("title") or ""
+    if not entry.get("subtitle"):
+        return title
+    return " · ".join(filter(None, (title, facts_words(entry))))
 
 
 def now_next(window, it: dict) -> tuple[str, str, float | None]:
@@ -76,13 +85,13 @@ def now_next(window, it: dict) -> tuple[str, str, float | None]:
     first = progs[0]
     start, stop = float(first.get("start_timestamp") or 0), float(first.get("stop_timestamp") or 0)
     on = (f"{time.strftime('%H:%M', time.localtime(start))}–"
-          f"{time.strftime('%H:%M', time.localtime(stop))}  {first.get('title') or ''}")
+          f"{time.strftime('%H:%M', time.localtime(stop))}  {programme_line(first)}")
     frac = (now - start) / (stop - start) if stop > start and start <= now else None
     nxt = ""
     if len(progs) > 1:
         nxt = tr("tv_next", time=time.strftime(
             "%H:%M", time.localtime(float(progs[1].get("start_timestamp") or 0))),
-            title=progs[1].get("title") or "")
+            title=programme_line(progs[1]))
     return on, nxt, frac
 
 

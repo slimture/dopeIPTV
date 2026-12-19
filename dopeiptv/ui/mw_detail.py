@@ -848,7 +848,7 @@ class _DetailMixin:
         m = QMenu(self)
         if post.get("facts"):
             # What the guide says of it, read only, at the menu's head.
-            head = m.addAction(str(post["facts"]))
+            head = m.addAction(str(post["facts"]).replace("&", "&&"))
             head.setEnabled(False)
             m.addSeparator()
         if stop > now:

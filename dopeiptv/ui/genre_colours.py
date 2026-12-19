@@ -117,11 +117,14 @@ def episode_words(entry: dict) -> str:
 
 def facts_words(entry: dict, genre: bool = False) -> str:
     """What the guide says of a programme, on one line: its episode, New or
-    Premiere, and with *genre* its broad genre ("S2 E5 · New · Series");
+    Premiere, and with *genre* its broad genre ("S2 E5 · Thin Ice · New · Series");
     "" for nothing."""
     if not isinstance(entry, dict):
         return ""
     parts = [episode_words(entry)]
+    subtitle = entry.get("subtitle")
+    if isinstance(subtitle, str) and subtitle:
+        parts.append(subtitle)
     if entry.get("new"):
         parts.append(tr("pill_new"))
     if entry.get("premiere"):

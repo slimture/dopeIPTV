@@ -444,8 +444,8 @@ def test_the_next_programme_is_the_one_the_page_saw(window):
     w = window
     start = int(time.time()) + 3600
     guide = SimpleNamespace(is_loaded=lambda: True, listings_for=lambda item, n: [
-        {"title": "Now", "start_timestamp": start - 7200, "stop_timestamp": start},
-        {"title": "Rapport", "start_timestamp": start, "stop_timestamp": start + 1800}])
+        {"title": "Now", "subtitle": "Thin Ice", "start_timestamp": start - 7200, "stop_timestamp": start},
+        {"title": "Rapport", "subtitle": "Evening", "start_timestamp": start, "stop_timestamp": start + 1800}])
     calls: list[tuple] = []
 
     class Bridge:
@@ -458,6 +458,9 @@ def test_the_next_programme_is_the_one_the_page_saw(window):
     w._phone_bridge = Bridge()
     assert w._phone_call("rec_next", {"start": start - 60, "what": "record"}) == {"ok": False}
     assert [c[0] for c in calls] == ["_state"] and not w.rec.jobs
+    state = w._phone_call("state", {})
+    assert state["now"]["facts"] == "Thin Ice" and state["now"]["title"] == "Now"
+    assert state["next"]["facts"] == "Evening" and state["next"]["title"] == "Rapport"
     r = w._phone_call("rec_next", {"start": start, "what": "record"})
     assert r["ok"] and w.rec.jobs[-1]["title"] == "Rapport"
 
