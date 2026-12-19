@@ -98,6 +98,9 @@ class _ContextMenuMixin:
         m.addAction(tr("btn_play"), lambda: self.play_item(orig, "mpv"))
         if live and not orig.get("_xs"):
             self._hs_host_action(m, it)
+            if row >= 0 and self.mode == "live":
+                from .mw_variants import row_actions
+                row_actions(self, m, orig)
         elif not orig.get("_xs") and content_kind in ("vod", "movie", "series", "episode"):
             if it.get("id") is not None and (it.get("_series_ctx") or self.series_ctx):
                 self._hs_host_action(m, it, "episode", it.get("_series_ctx") or self.series_ctx)
@@ -179,6 +182,7 @@ class _ContextMenuMixin:
         if extras is not None:
             extras(m)
         m.exec(at)
+        m.deleteLater()
 
     # -- the menu's parts ------------------------------------------------------------
 

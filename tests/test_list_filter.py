@@ -28,7 +28,7 @@ def win():
         _set_status=lambda *a: None, _set_list_status=lambda *a: None,
         _count_text=lambda k, n: "",
         shown=shown)
-    for n in ("_apply_filter", "_content_kind", "_channel_hidden",
+    for n in ("_apply_filter", "_show_filtered", "_content_kind", "_channel_hidden",
               "channel_display_name", "_display_name_fn", "_search_filter"):
         setattr(w, n, getattr(MainWindow, n).__get__(w))
     w._item_key = MainWindow._item_key

@@ -780,6 +780,9 @@ class ChannelListModel(QAbstractListModel):
         self.describe: Callable[[dict, str], str] | None = None
         #: Whether a header row is among them (one not counted as a row).
         self.headed = False
+        self.variant_scope = None
+        self.variants: dict = {}
+        self.variant_preferred: dict[str, str] = {}
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return len(self._items)
@@ -814,8 +817,12 @@ class ChannelListModel(QAbstractListModel):
             return tr("protected_tip", drm=str(drm)) if drm else None
         return None
 
-    def set_items(self, items: list, kind: str) -> None:
+    def set_items(self, items: list, kind: str, *, scope=None, grouped=None) -> None:
         self.beginResetModel()
+        self.variant_scope = scope
+        self.variants = grouped or {}
+        self.variant_preferred = {str(r["stream_id"]): primary
+                                  for primary, group in self.variants.items() for r in group.rows}
         self._items = items
         self.kind = kind
         # Every row as tall as the next unless a section header is among
@@ -1000,7 +1007,7 @@ class ChannelDelegate(QStyledItemDelegate):
             if it.get("_header"):
                 continue
             try:
-                name = name_of(it) if callable(name_of) else str(it.get("name") or "")
+                name = self._row_name(it, "live") if callable(name_of) else str(it.get("name") or "")
             except Exception:
                 name = str(it.get("name") or "")
             if name and heading_of(name) is None:
@@ -1020,7 +1027,7 @@ class ChannelDelegate(QStyledItemDelegate):
             it = model.item_at(index.row()) if hasattr(model, "item_at") else None
             if isinstance(it, dict) and not it.get("_tip"):
                 name_of = getattr(self.window, "channel_display_name", None)
-                name = name_of(it) if callable(name_of) else str(it.get("name") or "")
+                name = self._row_name(it, "live") if callable(name_of) else str(it.get("name") or "")
                 cut = self.__dict__.get("_tv_cut", {}).get(index.row())
                 whole = name if (name and cut == name and not it.get("_header")) else ""
                 drm = "" if it.get("_header") else str(it.get("drm") or "")
@@ -1045,6 +1052,15 @@ class ChannelDelegate(QStyledItemDelegate):
         except Exception:
             return ""
 
+    def _row_name(self, it: dict, kind: str) -> str:
+        name = self.window.channel_display_name(it)
+        if kind == "live":
+            model = getattr(self.window, "list_model", None)
+            group = getattr(model, "variants", {}).get(str(it.get("stream_id")))
+            if group:
+                return name + " · " + tr("variants_count", count=len(group.rows))
+        return name
+
     def words_for(self, it: dict, kind: str) -> str:
         """What a screen reader says for a row: the words it paints - its
         number where it shows one, its name as the lists show it (renamed,
@@ -1053,7 +1069,7 @@ class ChannelDelegate(QStyledItemDelegate):
         watched, on Watch later, new, how far)."""
         w = self.window
         kind = it.get("_ekind") or kind
-        name = w.channel_display_name(it)
+        name = self._row_name(it, kind)
         parts: list[str] = []
         live_like = kind in ("live", "fav") or (kind == "history" and it.get("_kind") == "live")
         tv = not self.grid and kind == "live"
@@ -1140,7 +1156,7 @@ class ChannelDelegate(QStyledItemDelegate):
         # A source's heading in Every source; else a channel - or a
         # provider's heading "channel" (core/guide_rows).
         own_head = it.get("_header") if it.get("_tv_head") else None
-        name = str(own_head) if own_head else w.channel_display_name(it)
+        name = str(own_head) if own_head else self._row_name(it, kind)
         row = TvRow(name=name, playing=False if own_head else self._is_playing(it, kind),
                     heading=name if own_head else heading_of(name), strong=bool(own_head))
         if row.heading is None:
@@ -1470,6 +1486,11 @@ class ChannelDelegate(QStyledItemDelegate):
                          "episode": "episode", "radio": "radio",
                          "web": "web"}.get(it.get("_kind"))
                     == in_group)
+        if kind == "live" and in_group == "live":
+            model = getattr(self.window, "list_model", None)
+            primary = getattr(model, "variant_preferred", {}).get(str(key))
+            if primary is not None:
+                return str(it.get("stream_id")) == primary
         return group == in_group and self.window._item_key(it) == key
 
     def _is_playing(self, it, kind: str) -> bool:
@@ -1477,7 +1498,10 @@ class ChannelDelegate(QStyledItemDelegate):
         list that only marks one of the two leaves you hunting for the other.
         """
         w = self.window
-        return (self._is_current(it, kind, w._playing_key, w._playing_group)
+        scope = getattr(getattr(w, "list_model", None), "variant_scope", None)
+        src = getattr(w, "_playing_src", None)
+        elsewhere = kind == "live" and scope and src and src[0] and src[0] != scope.source
+        return ((not elsewhere and self._is_current(it, kind, w._playing_key, w._playing_group))
                 or self._is_current(it, kind,
                                     getattr(w, "_cast_key", None),
                                     getattr(w, "_cast_group", None)))
@@ -1523,7 +1547,7 @@ class ChannelDelegate(QStyledItemDelegate):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(inner, corner_radius(12), corner_radius(12))
 
-        name = self.window.channel_display_name(it)
+        name = self._row_name(it, kind)
         logo_x = rect.left() + (rect.width() - logo_sz) // 2
         logo_y = rect.top() + 8
         logo_rect = QRect(logo_x, logo_y, logo_sz, logo_sz)

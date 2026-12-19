@@ -142,6 +142,7 @@ files = [
     "dopeiptv/core/nerd_lists.py",
     "dopeiptv/core/channel_numbers.py",
     "dopeiptv/core/channel_prefs.py",
+    "dopeiptv/core/channel_variants.py",
     "dopeiptv/core/shortcut_keys.py",
     "dopeiptv/core/palette_match.py",
     "dopeiptv/core/local_search.py",

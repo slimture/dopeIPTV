@@ -74,6 +74,7 @@ class _PlaceTvMixin:
         top = TvPlaceTop(self.logos)
         top.hide()
         top.sort_changed.connect(self._place_tv_sort)
+        top.header.sort_command.connect(self._place_tv_review)
         # Every source's Group by source, at the foot of the sort's menu.
         grouped = getattr(self, "_xs_group_toggled", None)
         if grouped is not None:
@@ -314,6 +315,12 @@ class _PlaceTvMixin:
         together = getattr(self, "_xs_together", lambda: False)()
         top.header.set_sort_toggle(tr("xs_group_by_source") if showing else "",
                                    not together)
+        review = not showing and getattr(self.list_model, "variant_scope", None)
+        top.header.set_sort_command(tr("variants_review") if review and self.list_model.rowCount() else "")
+
+    def _place_tv_review(self) -> None:
+        from .mw_variants import review
+        review(self)
 
     def _place_tv_sort(self, key: str) -> None:
         """The header's sort: the list's own per-category order, through the

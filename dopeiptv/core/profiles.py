@@ -135,7 +135,8 @@ OWN_KEYS = frozenset({
 #: favourites' "_locked" / "_colors" beside it).
 OWN_FAMILIES = ("favorites", "movie_favorites", "series_favorites",
                 "radio_favorites", "web_favorites", "history",
-                "resume_positions", "epg_reminders", "followed_series")
+                "resume_positions", "epg_reminders", "followed_series",
+                "_channel_variants")
 #: Prefixes of a profile's own keys (none since Home's shelves went: they
 #: are carried over and taken away by core/places.retire_home).
 OWN_PREFIXES: tuple[str, ...] = ()

@@ -311,6 +311,10 @@ class _ListsMixin:
         # A Local files search still walking a folder: not what is wanted now.
         self._local_cancel_walk()
         self.cat_list.clear()
+        if self.mode == "live":
+            # A pending filter must not put a previous source's channels back.
+            self._variant_origin = None
+            self.all_items = []
         self.list_model.set_items([], self.mode)
         if self.mode == "local":
             self._load_local_categories()
@@ -990,6 +994,9 @@ class _ListsMixin:
         gen = self._load_gen
         igen = self._items_gen
         self._busy_items_gen = igen
+        if mode == "live":
+            from .mw_variants import origin
+            request = origin(self)
 
         def done(items):
             if gen != self._load_gen or self.mode != mode:
@@ -1005,6 +1012,10 @@ class _ListsMixin:
                 if excluded:
                     items = [it for it in items
                              if str(it.get("category_id")) not in excluded]
+            if mode == "live":
+                if request != origin(self):
+                    return
+                self._variant_origin = (request, id(items))
             self.all_items = items
             self._apply_filter()
             if category_id is None:
@@ -1258,6 +1269,9 @@ class _ListsMixin:
         (which targets the SERIES row, not what's playing) share this."""
         if key is None:
             return False
+        preferred = getattr(self.list_model, "variant_preferred", {})
+        grouped = str(key) in preferred
+        key = preferred.get(str(key), key)
         for row in range(self.list_model.rowCount()):
             item = self.list_model.item_at(row)
             # str() both sides: providers mix int and str ids, and a key that
@@ -1269,6 +1283,10 @@ class _ListsMixin:
                     and str(self._item_key(item)) == str(key)):
                 idx = self.list_model.index(row)
                 self.listw.setCurrentIndex(idx)
+                if grouped:
+                    # Following a real variant must not preview the group's
+                    # default instead, even when automatic preview is on.
+                    self._preview_timer.stop()
                 self.listw.scrollTo(
                     idx, QAbstractItemView.ScrollHint.PositionAtCenter)
                 return True
@@ -1508,7 +1526,17 @@ class _ListsMixin:
         else:
             filtered = items
         filtered = self._sorted(filtered)
-        self.list_model.set_items(filtered, kind)
+        if kind == "live":
+            from .mw_variants import display
+            display(self, filtered, self._show_filtered)
+        else:
+            self._show_filtered(filtered, kind)
+
+    def _show_filtered(self, filtered: list, kind: str, scope=None, grouped=None) -> None:
+        if scope is None:
+            self.list_model.set_items(filtered, kind)
+        else:
+            self.list_model.set_items(filtered, kind, scope=scope, grouped=grouped)
         if getattr(self, "_pending_jump_key", None) is not None:
             # Match the armed key itself (for every playing-item jump it equals
             # the playing key, so this is the same select - but the back-from-

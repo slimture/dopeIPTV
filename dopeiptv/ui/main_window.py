@@ -4375,9 +4375,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 "rec": ("rec",), "local": ("local",)}.get(group or "", ())
         if self.mode not in kind:
             return -1
+        scope = getattr(self.list_model, "variant_scope", None)
+        source = getattr(self, "_playing_src", None)
+        if scope and source and source[0] and source[0] != scope.source:
+            return -1
+        primary = getattr(self.list_model, "variant_preferred", {}).get(str(key))
         for i in range(self.list_model.rowCount()):
             it = self.list_model.item_at(i)
-            if it and not it.get("_header") and self._item_key(it) == key:
+            if it and not it.get("_header") and (
+                    self._item_key(it) == key or
+                    (primary is not None and str(it.get("stream_id")) == primary)):
                 return i
         return -1
 
@@ -4554,6 +4561,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         MainWindow._invalidate_play_jobs(self)
         self._reconnect_off = True
+        self._variant_origin = None
         # Bring a detached player home first so mpv teardown acts on the widget
         # in the main window, not one owned by a separate pop-out window.
         self._exit_popout_if_active()

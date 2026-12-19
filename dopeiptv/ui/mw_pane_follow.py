@@ -296,6 +296,12 @@ class _PaneFollowMixin:
         only = _ONE_KIND.get(listed)
         if only is not None and only != kind:
             return False
+        if kind == "live":
+            scope = getattr(model, "variant_scope", None)
+            source = getattr(self, "_playing_src", None)
+            if scope and source and source[0] and source[0] != scope.source:
+                return False
+            key = getattr(model, "variant_preferred", {}).get(key, key)
         current = self.listw.currentIndex().row()
 
         def holds(row: int) -> bool:

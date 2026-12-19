@@ -2673,6 +2673,7 @@ class PageHeader(QWidget):
     size_changed = pyqtSignal(str)
     #: The switch at the foot of the sort's menu (``set_sort_toggle``).
     sort_toggled = pyqtSignal(bool)
+    sort_command = pyqtSignal()
 
     #: The line's words in pixels: what is shown, its count.
     TITLE_PX = 13
@@ -2745,6 +2746,7 @@ class PageHeader(QWidget):
         self._sort_key = ""
         self._toggle: tuple[str, bool] = ("", False)
         self._toggle_acts: list[QAction] = []
+        self._command_acts: list[QAction] = []
         self.sort_btn.hide()
         self.sort_btn.setFixedSize(self.CONTROL_H, self.CONTROL_H)
         lay.addWidget(self.sort_btn, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -3145,10 +3147,26 @@ class PageHeader(QWidget):
             act.triggered.connect(lambda _c=False, k=key: self._sort_picked(k))
             self._sort_group.addAction(act)
             self._sort_menu.addAction(act)
+        self._command_acts = []
         self._toggle_acts = []              # cleared with the menu
         self._put_toggle()
         self.sort_btn.setVisible(bool(self._sort_opts))
         self._set_sort_key(current or (self._sort_opts[0][0] if self._sort_opts else ""), shown)
+
+    def set_sort_command(self, text: str) -> None:
+        """One optional command after the orders. A place can refresh
+        repeatedly without rebuilding the list of orders."""
+        if self._command_acts and self._command_acts[-1].text() == text:
+            return
+        for action in self._command_acts:
+            self._sort_menu.removeAction(action)
+            action.deleteLater()
+        self._command_acts = []
+        if text and self._sort_opts:
+            sep = self._sort_menu.addSeparator()
+            action = self._sort_menu.addAction(text)
+            action.triggered.connect(self.sort_command)
+            self._command_acts = [sep, action]
 
     def set_sort_toggle(self, text: str, on: bool = False) -> None:
         """A switch at the foot of the sort's menu, under a line ("Unwatched
