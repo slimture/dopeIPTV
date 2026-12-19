@@ -625,6 +625,52 @@ def test_a_held_record_now_is_said_on_a_card_until_it_records(app, tmp_path, mon
     assert tr("rec_held", title="Late") in cards[1]["text"]
 
 
+@pytest.mark.parametrize("action", ["cancel", "refused", "switch", "player", "same", "stale"])
+def test_record_now_identifies_the_channel_by_source_and_stream(app, tmp_path, action):
+    """A and B both have channel 42. A keeps playing while browsing B."""
+    from PyQt6.QtWidgets import QMenu
+
+    w, rec, spawned = _setup(tmp_path)
+    a = "http://a.example.com/live/u/p/42.ts"
+    b = "http://b.example.com/live/u/p/42.ts"
+    w.plays(a, 42)
+    w.player.isVisible = lambda: True
+    w.playback_mode = lambda: "embedded"
+    w.channel_display_name = lambda it: it["name"]
+    w.playlist_store.active_id = "b"
+    w.client.live_url = lambda sid, fmt: b
+    row = {"stream_id": 42, "name": "B 42"}
+    menu = QMenu()
+    if action == "player":
+        w._build_record_menu(menu, w._playing_item, from_player=True)
+    else:
+        if action == "same":
+            w.playlist_store.active_id = "a"
+            w.client.live_url = lambda sid, fmt: a
+            row = dict(w._playing_item)
+        w._build_record_menu(menu, row)
+    if action == "stale":
+        w.playlist_store.active_id = "a"  # the menu outlived its source
+    w.answer = 2 if action == "cancel" else 0
+    w.play_live_channel = lambda it: w.plays(b, it["stream_id"]) if action == "switch" else None
+    label = (tr("rec_record_now_duration", duration=tr("dur_30min")) if action == "switch"
+             else tr("rec_record_now_until_stopped"))
+    next(act for act in menu.actions() if act.text() == label).trigger()
+    assert not spawned
+    assert len(w.asked) == (1 if action in ("cancel", "refused", "switch") else 0)
+    if action in ("cancel", "refused", "stale"):
+        assert not rec.jobs and not w.player.recorded
+        return
+    job, = rec.jobs
+    assert job["inplayer"] and w.player.recorded == [job["path"]]
+    if action == "switch":
+        assert (job["source"], job["url"], job["title"]) == ("b", b, "B 42")
+        assert job["stop"] is not None
+    else:
+        assert (job["source"], job["url"], job["title"]) == ("a", a, "Ch 42")
+        assert job["stop"] is None
+
+
 def test_record_now_marks_its_job_as_asked_for_by_hand(app, tmp_path):
     from dopeiptv.ui import mw_recording
 

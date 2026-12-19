@@ -500,14 +500,16 @@ class _ProfilesMixin:
     def _profile_stop_all(self) -> None:
         """What plays stops, as Stop does: the resume point, the scrobble
         and the statistics kept for the profile that watched it."""
+        # A grid just closed may still be waiting to resume its channel.
+        self._mv_back = None
         try:
             if getattr(self, "_together_room", None) is not None:
                 self.together_leave(quiet=True)
         except Exception:
             log.debug("profiles: watch together", exc_info=True)
         mv = getattr(self, "_multiview_win", None)
-        if mv is not None and not sip.isdeleted(mv) and mv.isVisible():
-            mv.close()
+        if mv is not None and not sip.isdeleted(mv):
+            self._close_multiview(hand_back=False)
         getattr(self, "_sm_end", lambda: None)()     # the music beside a video
         p = getattr(self, "player", None)
         # Also a channel waiting for its reconnect (no address in the player

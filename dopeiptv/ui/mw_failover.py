@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..core import nerd
+from ..core import nerd, privacy
 from ..core.every_source import play_key
 from ..core.log import log
 from ..core.privacy import for_log
@@ -105,7 +105,7 @@ class _FailoverMixin:
         self._show_toast(tr("failover_playing", name=name, source=source), 6000)
 
     def _play_other_source(self, pl: dict, row: dict, url: str, title: str = "",
-                           named: bool = False) -> None:
+                           named: bool = False, *, reconnect: bool = False) -> None:
         """*row*, a live channel of source *pl* - not the one in use - in the
         docked player through the window's path, the active source left as
         it is: with that source's own user agent and proxy (Nerd), counted
@@ -120,6 +120,10 @@ class _FailoverMixin:
         self._failover_row = dict(row)
         # Its row in Every source has this key too: the list marks it playing.
         self._failover_key = play_key(pl.get("id"), row.get("stream_id"))
+        if reconnect:
+            privacy.playback_retry("live", self._last_playback.get("key"), self._failover_key)
+            self._reconnect_key = self._failover_key
+            self._health_retry()
         self._start_playback(url, title or str(row.get("name") or "dopeIPTV"),
                              row.get("stream_icon"), self._failover_key, "live", record=False)
 

@@ -4,6 +4,7 @@ where the cell got to; never while the window plays or the app is closing."""
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,6 +114,47 @@ def test_nothing_while_the_app_closes_or_something_started_meanwhile():
     h2.player.current_url = "started"
     h2._mv_hand_back_due()
     assert h.calls == [] and h2.calls == []
+
+
+@pytest.mark.parametrize("already_closed", [False, True])
+def test_switching_profile_cancels_the_grid_and_any_pending_return(monkeypatch, already_closed):
+    from PyQt6.QtCore import QObject
+
+    from dopeiptv.ui import mw_multiview, mw_profiles
+
+    timers, stopped = [], []
+    monkeypatch.setattr(mw_multiview, "QTimer", SimpleNamespace(
+        singleShot=lambda ms, cb: timers.append(cb)))
+    h = _Host()
+    h.settings = SimpleNamespace(value=lambda *_: "false")
+    h.wake = SimpleNamespace(release=lambda: None)
+
+    def open_grid(number):
+        cell = _Cell("a", muted=False, item={"stream_id": number})
+        cell.shutdown = lambda: stopped.append(number)
+        grid = h._multiview_win = QObject()
+        grid.cells, grid._focused = [cell], cell
+        grid.isVisible = lambda: True
+        grid.close = lambda: h._close_multiview(hand_back=True)
+
+    open_grid(1)
+    if already_closed:
+        h._multiview_win.close()
+        assert len(timers) == 1
+    mw_profiles._ProfilesMixin._profile_stop_all(h)
+    assert h._multiview_win is None and stopped == [1]
+    assert getattr(h, "_mv_back", None) is None
+    assert len(timers) == int(already_closed)
+    h._profile_gen = 1
+
+    # A timer left from the previous profile must not take the new one's return.
+    open_grid(2)
+    h._multiview_win.close()
+    if already_closed:
+        timers.pop(0)()
+        assert h.calls == []
+    timers.pop(0)()
+    assert h.calls == [("live", 2)]
 
 
 class _Lister(_Host):

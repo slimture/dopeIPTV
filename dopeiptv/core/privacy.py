@@ -62,6 +62,7 @@ def private() -> bool:
 # in the archive - stays private to the end of its run, for every reporter
 # (Discord, the media servers, Watch together, the statistics, the events).
 _private_playback: tuple[str, str] | None = None
+_private_retry: tuple[str, str] | None = None
 _private_titles: frozenset[str] = frozenset()
 # A playback kept nowhere though private viewing is off: the demo's
 # (providers/demo.py, while keep_nothing is on). Every reporter that
@@ -97,14 +98,26 @@ def _key(key: Any) -> str:
     return "" if key is None else str(key)
 
 
+def playback_retry(kind: str, key: Any, retry_key: Any) -> None:
+    """A reconnect can give the same stream a source-qualified key. Protect
+    both keys while the home server and the playback guards decide whether
+    it may start. The original playback can still be running meanwhile."""
+    global _private_retry
+    _private_retry = ((kind, _key(retry_key)) if _private_playback == (kind, _key(key))
+                      else None)
+
+
 def playback_started(kind: str, key: Any) -> None:
     """The window's player took a stream (or private viewing was turned on
     while one plays): marked private while private viewing is on; anything
     else chosen after it ended is not. While keep_nothing is on, kept
     nowhere whatever private viewing says (the demo's), but of a kind
     spared."""
-    global _private_playback, _private_titles, _passing_playback, _held_pictures
+    global _private_playback, _private_retry, _private_titles, _passing_playback, _held_pictures
     ident = (str(kind or ""), _key(key))
+    if ident == _private_retry:
+        _private_playback = ident
+    _private_retry = None
     if _private_playback != ident:
         _private_titles = frozenset()
         _held_pictures = frozenset()
@@ -117,7 +130,8 @@ def playback_started(kind: str, key: Any) -> None:
 
 def playback_stopped() -> None:
     """Stop: what is played next is a new playback."""
-    global _private_playback, _private_titles, _passing_playback, _held_pictures
+    global _private_playback, _private_retry, _private_titles, _passing_playback, _held_pictures
+    _private_retry = None
     _passing_playback = None
     if not private():
         _private_playback = None
@@ -131,8 +145,8 @@ def playback_private(kind: str, key: Any) -> bool:
     it (History is written as a playback starts), whatever of a kind not
     spared starts while keep_nothing is on."""
     ident = (str(kind or ""), _key(key))
-    return (private() or _private_playback == ident or _passing_playback == ident
-            or (_passing_on and ident[0] not in _passing_spared))
+    return (private() or _private_playback == ident or _private_retry == ident
+            or _passing_playback == ident or (_passing_on and ident[0] not in _passing_spared))
 
 
 def private_key(key: Any) -> bool:
@@ -140,7 +154,7 @@ def private_key(key: Any) -> bool:
     point - is to keep nothing: private viewing on, or that title the
     private playback still going on (whatever kind the store calls it)."""
     return private() or any(p is not None and p[1] == _key(key)
-                            for p in (_private_playback, _passing_playback))
+                            for p in (_private_playback, _private_retry, _passing_playback))
 
 
 def playing_private() -> bool:

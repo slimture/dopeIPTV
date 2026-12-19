@@ -9,8 +9,9 @@ import pytest
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
-from dopeiptv.core import dvr_ingest
+from dopeiptv.core import dvr_ingest, health, nerd, privacy
 from dopeiptv.core.dvr_pool import DvrPool
+from dopeiptv.core.stores import HistoryStore
 from dopeiptv.media import embedded, players, video_surface, video_thread
 from dopeiptv.media.embedded import EmbeddedPlayer
 from dopeiptv.media.side_music import SideMusic
@@ -61,8 +62,91 @@ def test_reconnecting_the_playing_source_does_not_resolve_on_the_browsed_source(
     w._play_other_source = Mock()
     w._retry_last_stream()
     w._play_other_source.assert_called_once_with({"id": "A"}, {"stream_id": 42},
-                                                "https://a.invalid/42", "Alpha")
+                                                "https://a.invalid/42", "Alpha", reconnect=True)
     w.play_live_channel.assert_not_called()
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(window, private):
+    w = window
+    _bind(w, MainWindow, "_play_other_source", "_failover_leave", "_failover_row_for",
+          "_start_playback", "_play_note", "_note_playing_source", "_play_open",
+          "_health_retry", "_health_begin", "_health_key", "_health_source_id",
+          "_stats_begin", "_stats_what", "_stats_source", "_conn_player_source")
+    w.playlist_store = NS(active_id="A", get=lambda pid: {"id": pid},
+                          active=lambda: {"id": w.playlist_store.active_id})
+    w._active_source = w.playlist_store.active
+    w._playing_group = w._playing_src = w._last_playback = None
+    w._failover_gen = 0
+    w._failover_url = w._failover_source = w._failover_tried = None
+    w.health = health.StreamHealth(w.settings, on=lambda: True)
+    w.history = HistoryStore(w.settings)
+    w.player, w.wake, w._stats_timer = Mock(), Mock(), Mock()
+    for name in ("_trakt_stop_current", "_simkl_stop_current", "_history_extra",
+                 "_sync_mark_play", "_sync_player_buttons", "_play_tell", "_sm_hand_over",
+                 "_play_prepare", "_arm_loading", "_loop_arm", "_ytdl_arm", "_events_started",
+                 "_together_started", "_stats_flush", "_discord_started", "_lb_started",
+                 "_ms_started", "_player_extras", "_tv_started", "_apply_play_icon",
+                 "_apply_seek_mode"):
+        setattr(w, name, Mock(return_value=None))
+    w._extras_gate = w._sm_takes = lambda *a: False
+    w._play_may_start = lambda *a: True
+    w._play_start_at = lambda *a: 0.0
+    w._play_leave = lambda url, key, catchup: w._failover_leave(url, key)
+    w._item_key = lambda row: row["stream_id"]
+    stages = []
+
+    def observe(stage, key):
+        stages.append((stage, privacy.playback_private("live", key), privacy.private_key(key)))
+
+    w._watch_accounts_start = lambda kind, key, item: observe("accounts", key)
+    held = False
+
+    def gate(url, title, key, *a):
+        observe("server", key)
+        return held
+
+    w._hs_gate = gate
+
+    def play(url, title, **kwargs):
+        observe("player", w._playing_key)
+        assert privacy.playing_private() == privacy.title_private(title)
+        return True
+
+    w.player.play = play
+    old = nerd.source()
+    try:
+        privacy.set_private(private)
+        w._start_playback("https://a.invalid/42", "Alpha", "", 42, "live", item={"stream_id": 42})
+        privacy.set_private(False)
+        w.playlist_store.active_id = "B"
+        # A previous attempt has set up failover but never reached the player.
+        held = True
+        w._retry_last_stream()
+        assert stages[-1] == ("server", private, private)
+        assert w._playing_key == 42 and privacy.playback_private("live", 42) == private
+        held = False
+        for _ in range(2):
+            stages.clear()
+            w._retry_last_stream()
+            w.play_live_channel.assert_not_called()
+            assert stages == [(s, private, private) for s in ("server", "accounts", "player")]
+            assert w._playing_key == "failover:A:42" and w._conn_player_source() == "A"
+            w._arm_loading.assert_called_with(None, True)
+            assert (w._stats_now is None) == private
+            assert len(w.history.items()) == (0 if private else 1)
+            if private:
+                assert not w.health.entries()
+            else:
+                assert w.health.current == "A:42" and w.health.entry("A:42")["starts"] == 1
+        # A channel selected on B with the same numeric id is a fresh play.
+        w._start_playback("https://b.invalid/42", "Beta", "", 42, "live", item={"stream_id": 42})
+        assert not privacy.playing_private() and w._stats_now["name"] == "Beta"
+        assert w.history.items()[0]["name"] == "Beta" and w.health.current == "B:42"
+    finally:
+        privacy.set_private(False)
+        privacy.playback_stopped()
+        nerd.set_source(old)
 
 
 def test_save_only_after_a_frame_and_to_the_original_catalogue(window):

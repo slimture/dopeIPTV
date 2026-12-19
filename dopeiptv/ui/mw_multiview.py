@@ -483,6 +483,7 @@ class _MultiviewMixin:
         from .gamescope_origin import keeps_sizes
         if self.settings.value("mv_remember_geo", "true") == "true" and keeps_sizes():
             self.settings.setValue("mv_geometry", win.saveGeometry())   # not gamescope's (#60)
+        gen = getattr(self, "_profile_gen", 0)
         back = self._mv_hand_back_pick(win) if hand_back else None
         self._mv_docked = {}
         self._multiview_win = None
@@ -495,7 +496,7 @@ class _MultiviewMixin:
             # Every cell's connection let go first, so the window's stream
             # is never one more than the account allows.
             self._mv_back = back
-            QTimer.singleShot(400, self._mv_hand_back_due)
+            QTimer.singleShot(400, partial(self._mv_hand_back_due, gen))
 
     def _mv_hand_back_pick(self, win) -> dict | None:
         """What the cell being followed plays, and where: the one heard (the
@@ -525,7 +526,10 @@ class _MultiviewMixin:
                 "pos": cell.resume_pos() if finite else 0.0,
                 "sent": dict(sent) if isinstance(sent, dict) else None}
 
-    def _mv_hand_back_due(self) -> None:
+    def _mv_hand_back_due(self, gen: int | None = None) -> None:
+        # The next profile may already have a return of its own waiting.
+        if gen is not None and gen != getattr(self, "_profile_gen", 0):
+            return
         back, self._mv_back = getattr(self, "_mv_back", None), None
         player = getattr(self, "player", None)
         # The app closing (its window hidden), or something started meanwhile.

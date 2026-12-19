@@ -134,6 +134,12 @@ def _window_live(win, stream_id) -> str:
     return win.client.live_url(stream_id, "ts") or ""
 
 
+def _playing_channel(win, it: dict, source: str) -> bool:
+    """A stream id only identifies a channel within its source."""
+    return (win._playing_group == "live" and win._playing_key == win._item_key(it)
+            and win._rec_player_source().get("source", "") == source)
+
+
 def close_unanswered(dialog, until: float | None, stay=None) -> None:
     """*dialog* closed with no answer at *until* (a time.time()), or as
     soon as *stay* returns False - looked at twice a second while it is
@@ -596,7 +602,7 @@ class _RecordingMixin(_TimeshiftMixin):
         if not it or it.get("stream_id") is None:
             return
         m = QMenu(anchor.window())   # see _player_timeshift_menu
-        self._build_record_menu(m, it)
+        self._build_record_menu(m, it, from_player=True)
         m.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _rec_warn(self, title: str, text: str) -> None:
@@ -699,7 +705,18 @@ class _RecordingMixin(_TimeshiftMixin):
             return keep
         return None
 
-    def _build_record_menu(self, rec_menu, it) -> None:
+    def _build_record_menu(self, rec_menu, it, *, from_player: bool = False) -> None:
+        source_of = self._rec_player_source if from_player else self._rec_source
+        source = source_of().get("source", "")
+
+        def now(minutes: int | None) -> None:
+            # A menu can stay open across a source change or a zap.
+            if source != source_of().get("source", ""):
+                return
+            if from_player and it is not self._playing_item:
+                return
+            self._record_now(it, minutes, source=source)
+
         active = [j for j in self.rec.jobs if j["status"] == "recording"]
         for j in active:
             rec_menu.addAction(
@@ -717,14 +734,14 @@ class _RecordingMixin(_TimeshiftMixin):
         # Where Record now records, where the server may (mw_rec_now_server).
         where = getattr(self, "_rnow_menu", None)
         if callable(where):
-            where(rec_menu, it)
+            where(rec_menu, it, source=source)
         rec_menu.addAction(tr("rec_record_now_until_stopped"),
-                           lambda: self._record_now(it, None))
+                           lambda: now(None))
         for dur_key, mins in (("dur_30min", 30), ("dur_1h", 60),
                               ("dur_2h", 120), ("dur_4h", 240)):
             rec_menu.addAction(
                 tr("rec_record_now_duration", duration=tr(dur_key)),
-                lambda mins=mins: self._record_now(it, mins))
+                lambda mins=mins: now(mins))
         rec_menu.addSeparator()
         # Paired with a server at home that serves this source: it records
         # what is scheduled, first in the menu (mw_home_server).
@@ -1337,15 +1354,21 @@ class _RecordingMixin(_TimeshiftMixin):
         log.info("recording: %s while watching privately", "asked and kept" if idx == 0 else "not made")
         return idx == 0
 
-    def _record_now(self, it, minutes, title_override=None, where=None) -> str | None:
+    def _record_now(self, it, minutes, title_override=None, where=None, *,
+                    source: str | None = None) -> str | None:
         """Record *it* from now: for *minutes*, or until stopped (None).
         On the paired server, here or both as chosen (mw_rec_now_server;
         *where* HERE: this computer alone) - "server" when it went there
         alone."""
         if it.get("stream_id") is None:
             return None
+        if source is None:
+            # TV mode and the phone pass the player's exact row. Programme
+            # and list actions otherwise belong to the source in use.
+            playing = it is getattr(self, "_playing_item", None)
+            source = (self._rec_player_source() if playing else self._rec_source()).get("source", "")
         take = getattr(self, "_rnow_take", None)
-        if where is None and callable(take) and take(it, minutes, title_override):
+        if where is None and callable(take) and take(it, minutes, title_override, source=source):
             return "server"
         if not self._within_storage_cap():
             return
@@ -1364,8 +1387,7 @@ class _RecordingMixin(_TimeshiftMixin):
         watching_this = (
             shows
             and self.playback_mode() == "embedded"
-            and self._playing_group == "live"
-            and self._playing_key == self._item_key(it))
+            and _playing_channel(self, it, source))
         if watching_this:
             try:
                 path = self.rec.reserve_path(title, channel=self.channel_display_name(it))
@@ -1387,6 +1409,9 @@ class _RecordingMixin(_TimeshiftMixin):
 
             RecordingManager._drop_empty(path)
 
+        if source != self._rec_source().get("source", ""):
+            return  # the active client cannot switch to or fetch this channel
+
         # Not the channel currently on screen. If the embedded player is
         # busy with something else, recording this one opens a SECOND
         # connection to the provider (many accounts allow only one), so
@@ -1406,6 +1431,8 @@ class _RecordingMixin(_TimeshiftMixin):
                 [(tr("rec_switch_and_record"), "primary"),
                  (tr("rec_record_background"), "normal"),
                  (tr("common_cancel"), "normal")])
+            if source != self._rec_source().get("source", ""):
+                return
             if idx == 0:
                 self._switch_and_record(it, stop_ts, length)
                 return
@@ -1475,8 +1502,14 @@ class _RecordingMixin(_TimeshiftMixin):
         except OSError as e:
             message_box.warning(self, tr("rec_status_recording"), str(e))
             return
+        source = self._rec_source().get("source", "")
         self.play_live_channel(it)
-        if self.player and self.player.start_stream_record(path):
+        # A switch can be declined or deferred. Never attach the recording
+        # to the old channel or start a separate connection in that case.
+        if not self.player or not _playing_channel(self, it, source):
+            RecordingManager._drop_empty(path)
+            return
+        if self.player.start_stream_record(path):
             self.rec.add_inplayer_job(
                 title, path, stop_ts,
                 url=self._rec_inplayer_url(it),

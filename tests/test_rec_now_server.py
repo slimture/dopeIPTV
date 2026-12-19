@@ -82,8 +82,8 @@ class Window(rn._RecNowServerMixin):
     def channel_display_name(self, it: dict) -> str:
         return str(it.get("name") or "")
 
-    def _record_now(self, it, minutes, title_override=None, where=None):  # noqa: ANN001
-        self.here.append((it["stream_id"], minutes, where))
+    def _record_now(self, it, minutes, title_override=None, where=None, *, source=None):  # noqa: ANN001
+        self.here.append((it["stream_id"], minutes, where, source))
 
     def _recordings_changed(self) -> None:
         self.changed += 1
@@ -183,7 +183,7 @@ def test_a_refusal_is_a_card_with_recording_here_for_the_server_alone(server):
     assert text.startswith(tr("hs_rec_now_failed", why="").rstrip())
     assert k["decide"] and k["action_label"] == tr("hs_rec_here_btn")
     k["action"]()
-    assert w.here == [(7, 60, rn.HERE)] and not w._rnow_live()
+    assert w.here == [(7, 60, rn.HERE, "p1")] and not w._rnow_live()
     w.settings.setValue(rn.WHERE_KEY, rn.BOTH)
     w._rnow_take(ONE, 60, None)
     _text, k = server.hub.said[-1]
@@ -233,7 +233,7 @@ def test_record_now_takes_it_before_anything_here():
     class W(_RecordingMixin):
         took: list = []
 
-        def _rnow_take(self, it, minutes, title):  # noqa: ANN001
+        def _rnow_take(self, it, minutes, title, *, source=None):  # noqa: ANN001
             self.took.append(minutes)
             return True
 
@@ -285,3 +285,100 @@ def test_record_now_goes_under_the_server_s_id_of_the_source(server):
     assert w._rnow_take(ONE, None, None) is True
     (source, stream, *_rest), = server.sent["add"]
     assert (source, stream) == ("theirs", "7")
+
+
+@pytest.fixture
+def two_sources(app):
+    """Playing A's channel 42 through the server while browsing B's list."""
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+
+    class W(Window, _RecordingMixin):
+        _record_now = _RecordingMixin._record_now
+        active = "b"
+        playing = "a"
+
+        def _rec_source(self):
+            return {"source": self.active}
+
+        def _rec_player_source(self):
+            return {"source": self.playing}
+
+        def _hs_takes(self, source):
+            return source in ("a", "b")
+
+        def _hs_rec_id(self, local):
+            return "remote-" + local
+
+        def _hs_connection_ok(self, source, here_words):
+            self.asked.append(source)
+            return self.way
+
+    w = W(playing="live:42")
+    w._playing_group = "live"
+    w._playing_item = {"stream_id": 42, "name": "A 42"}
+    w.rec = SimpleNamespace(jobs=[], session_cap=None)
+    return w
+
+
+@pytest.mark.parametrize("player", [True, False])
+def test_record_menu_uses_its_own_source_for_the_server_and_rec_mark(server, two_sources, player):
+    w = two_sources
+    row = w._playing_item if player else {"stream_id": 42, "name": "B 42"}
+    menu = QMenu()
+    w._build_record_menu(menu, row, from_player=player)
+    next(a for a in menu.actions() if a.text() == tr("rec_record_now_until_stopped")).trigger()
+    assert w.asked == ([] if player else ["b"])
+    job, = server.sent["add"]
+    assert job[:3] == ("remote-a" if player else "remote-b", "42", row["name"])
+    assert w._rnow_live()[0]["inplayer"] is player
+    w.playing = "b"
+    assert w._rnow_live()[0]["inplayer"] is not player
+
+
+def test_record_target_offered_only_for_the_players_own_served_source(server, two_sources):
+    w = two_sources
+    w._hs_takes = lambda source: source == "a"
+    menu = QMenu()
+    w._build_record_menu(menu, w._playing_item, from_player=True)
+    assert tr("rec_where", where=tr("rec_where_server")) in [a.text() for a in menu.actions()]
+    assert not w._rnow_offered({"stream_id": 42})
+    # TV and phone controls pass the playing row directly.
+    assert w._record_now(w._playing_item, 30) == "server"
+    assert server.sent["add"][0][:2] == ("remote-a", "42")
+
+
+def test_other_source_with_the_same_id_can_decline_the_server_connection(server, two_sources):
+    w = two_sources
+    w.way = ""
+    w._record_now({"stream_id": 42, "name": "B 42"}, 30)
+    assert w.asked == ["b"] and not server.sent["add"] and not w._rnow_live()
+
+
+@pytest.mark.parametrize("where", ["both", "refused", "moved"])
+def test_local_copy_or_refusal_card_keeps_the_players_source(server, two_sources, where):
+    w = two_sources
+    w._last_playback = {"url": "http://a.invalid/42"}
+    w.playback_mode = lambda: "embedded"
+    w.player = SimpleNamespace(isVisible=lambda: True, start_stream_record=lambda path: True,
+                               take_buffer_recorder=lambda: None)
+    w.rec.total_cap_exceeded = lambda: False
+    w.rec.reserve_path = lambda title, channel: "unused.ts"
+    w.rec.add_inplayer_job = lambda title, path, stop, **kw: w.rec.jobs.append(kw)
+    if where == "both":
+        w.settings.setValue(rn.WHERE_KEY, rn.BOTH)
+    else:
+        server.state["refuse"] = sl.UNREACHABLE
+    w._record_now(w._playing_item, 30)
+    if where == "both":
+        assert server.sent["add"][0][:2] == ("remote-a", "42")
+    else:
+        assert not w.rec.jobs
+        if where == "moved":
+            w.playing = "b"  # the same number now playing on B
+            w._playing_item = {"stream_id": 42, "name": "B 42"}
+        server.hub.said[-1][1]["action"]()
+    if where == "moved":
+        assert not w.rec.jobs
+    else:
+        job, = w.rec.jobs
+        assert job["extra"]["source"] == "a" and job["url"] == "http://a.invalid/42"

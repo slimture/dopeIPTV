@@ -75,17 +75,21 @@ class _RecNowServerMixin:
         where = str(self.settings.value(WHERE_KEY, SERVER) or SERVER)
         return where if where in WHERES else SERVER
 
-    def _rnow_offered(self, it: Any) -> bool:
+    def _rnow_source(self, source: str | None) -> str:
+        """A caller with no explicit target is recording from the current list."""
+        return str(self._rec_source().get("source") or "") if source is None else source
+
+    def _rnow_offered(self, it: Any, source: str | None = None) -> bool:
         """Whether Record now of live channel row *it* may go to the server."""
         if not isinstance(it, dict) or it.get("stream_id") is None:
             return False
         takes = getattr(self, "_hs_takes", None)
-        return bool(callable(takes) and takes(str(self._rec_source().get("source") or "")))
+        return bool(callable(takes) and takes(self._rnow_source(source)))
 
-    def _rnow_menu(self, menu: Any, it: Any) -> None:
+    def _rnow_menu(self, menu: Any, it: Any, source: str | None = None) -> None:
         """The record menu's choice of where Record now records - only where
         the server may record it."""
-        if not self._rnow_offered(it):
+        if not self._rnow_offered(it, source):
             return
         now = self._rnow_where()
         sub = menu.addMenu(tr("rec_where", where=where_words(now)))
@@ -104,18 +108,26 @@ class _RecNowServerMixin:
             self.settings.setValue(WHERE_KEY, where)
             log.info("recordings: Record now records on %s", where)
 
-    def _rnow_rides(self, key: Any) -> bool:
+    def _rnow_playing(self, key: Any, source: str) -> bool:
+        player = getattr(self, "_rec_player_source", self._rec_source)
+        return bool(source and getattr(self, "_playing_group", "live") == "live"
+                    and str(getattr(self, "_playing_key", None)) == str(key)
+                    and player().get("source") == source)
+
+    def _rnow_rides(self, key: Any, source: str | None = None) -> bool:
         """The player reads channel *key* through the server now: the
         server records it from that very connection."""
         owns = getattr(self, "_hsw_owns_player", None)
-        return bool(str(getattr(self, "_playing_key", None)) == str(key)
+        return bool(self._rnow_playing(key, self._rnow_source(source))
                     and callable(owns) and owns())
 
-    def _rnow_take(self, it: dict, minutes: int | None, title_override: str | None) -> bool:
+    def _rnow_take(self, it: dict, minutes: int | None, title_override: str | None,
+                   source: str | None = None) -> bool:
         """Record now of *it* as chosen: sent to the server (and, for both,
         False so this computer records too). True: nothing more here - sent,
         or the person cancelled."""
-        if not self._rnow_offered(it):
+        source = self._rnow_source(source)
+        if not self._rnow_offered(it, source):
             return False
         where = self._rnow_where()
         if where == HERE:
@@ -123,27 +135,27 @@ class _RecNowServerMixin:
         key = self._item_key(it)
         if privacy.playback_private("live", key):
             return False                # recorded here alone, as before
-        source = str(self._rec_source().get("source") or "")
-        if not self._rnow_rides(key):
+        if not self._rnow_rides(key, source):
             way = self._hs_connection_ok(source, "hs_rec_here_btn")
             if way == "here":
                 return False
             if way != "server":
                 return True             # cancelled: nothing anywhere
-        self._rnow_send(it, minutes, title_override, where == BOTH)
+        self._rnow_send(it, minutes, title_override, where == BOTH, source)
         return where != BOTH
 
     def _rnow_send(self, it: dict, minutes: int | None, title_override: str | None,
-                   both: bool) -> None:
+                   both: bool, source: str | None = None) -> None:
         sl = _sl()
         paired = self._hs_paired()
         if paired is None:
             return
         from .notices import hub_of
-        source = str(self._rec_source().get("source") or "")
+        # Keep the local id for the player's REC mark and the refusal
+        # card, even when the server knows this source under another id.
+        local = self._rnow_source(source)
         rec_id = getattr(self, "_hs_rec_id", None)
-        if callable(rec_id):
-            source = rec_id(source)     # the server's own id of it (mw_home_server)
+        remote = rec_id(local) if callable(rec_id) else local
         stream, key = str(it["stream_id"]), str(self._item_key(it))
         title = title_override or self.channel_display_name(it)
         name = str(it.get("name") or "")
@@ -157,7 +169,7 @@ class _RecNowServerMixin:
                 self._rnow_jobs = dict(self._rnow_jobs)
                 self._rnow_jobs[jid] = {"title": title, "start": float(start),
                                         "stop": float(getattr(job, "stop", 0) or stop),
-                                        "key": key}
+                                        "key": key, "source": local}
                 self._rnow_watch()
             log.info("recordings: recording now on the server - %s", for_log(title))
             hub_of(self).post("● " + tr("hs_rec_now_started", title=title, length=length),
@@ -168,7 +180,8 @@ class _RecNowServerMixin:
                 look(force=True)
 
         def here() -> None:
-            self._record_now(it, minutes, title_override, where=HERE)
+            if local == self._rnow_source(None) or self._rnow_playing(key, local):
+                self._record_now(it, minutes, title_override, where=HERE, source=local)
 
         def done(got: tuple[str, Any]) -> None:
             if got[0] == "ok":
@@ -186,7 +199,7 @@ class _RecNowServerMixin:
                 hub_of(self).post(tr("hs_rec_now_failed", why=why), level="warning",
                                   action=here, action_label=tr("hs_rec_here_btn"), decide=True)
         from .mw_home_server import _try
-        run_async(self.pool, _try(lambda: sl.add_job(paired, source, stream, title, start, stop,
+        run_async(self.pool, _try(lambda: sl.add_job(paired, remote, stream, title, start, stop,
                                                      channel=name)),
                   done, lambda _m: done(("err", sl.BAD_ANSWER)))
 
@@ -195,14 +208,13 @@ class _RecNowServerMixin:
         as the recorder's jobs look (``PREFIX`` before the server's id; the
         one of what plays ``inplayer``)."""
         now = time.time()
-        playing = str(getattr(self, "_playing_key", None))
         out = []
         for jid, j in list(self._rnow_jobs.items()):
             if j["stop"] <= now:
                 continue
             out.append({"id": PREFIX + jid, "title": j["title"], "start": j["start"],
                         "stop": j["stop"], "status": "recording", "server": True,
-                        "inplayer": j["key"] == playing})
+                        "inplayer": self._rnow_playing(j["key"], j["source"])})
         return out
 
     def _rnow_stop(self, jid: str) -> bool:

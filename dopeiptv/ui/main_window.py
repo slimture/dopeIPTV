@@ -4189,14 +4189,19 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._hs_follow_check()
             return
         src = getattr(self, "_playing_src", None)
-        if (not live and src and src[0] and not getattr(self, "_failover_source", None)
+        # A previous attempt can have prepared another source but stopped
+        # at a playback guard. Only the key actually playing counts.
+        other = getattr(self, "_failover_row_for", None)
+        from_other = other is not None and other(lp.get("key")) is not None
+        if (not live and src and src[0] and not from_other
                 and src[0] != str((self._active_source() or {}).get("id") or "")):
             # Browsing a second catalogue must never resolve the first
             # catalogue's stream id against it, even if the ids coincide.
             origin = self.playlist_store.get(src[0]) if self.playlist_store else None
             if (origin and lp.get("item") and lp.get("url")
                     and not getattr(self, "_playing_catchup", False)):
-                self._play_other_source(origin, lp["item"], lp["url"], lp.get("title") or "")
+                self._play_other_source(origin, lp["item"], lp["url"], lp.get("title") or "",
+                                        reconnect=True)
             else:
                 self._show_stream_error(tr("status_stream_dropped"))
             return
@@ -4233,9 +4238,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         elif lp.get("url"):
             # Another source's channel (failover, the Search page) was kept
             # out of Recently viewed when it started: its reconnect too.
-            other = getattr(self, "_failover_row_for", None)
-            kw = ({"record": False}
-                  if other is not None and other(lp.get("key")) is not None else {})
+            kw = {"record": False} if from_other else {}
             self._start_playback(lp["url"], lp["title"], lp.get("icon_url"),
                                  lp.get("key"), "live", **kw)
 
