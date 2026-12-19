@@ -324,9 +324,25 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
    over the downloads and a warm band for a tip - the tokens above, each
    theme its own. */
 .views, .srv-stage, .split-pic { position: relative; isolation: isolate; }
+/* The glow's soft edge is a fade, not a blur: a box blurred by 70 px is the
+   box with each edge faded over 280 px - the same picture, but Chrome drew a
+   blur again for every strip that scrolled into view, and its scrolling
+   stuttered. The box grows by twice the blur (margin) and fades in both
+   directions as a Gaussian does; a small box fades from its middle. */
 .views::before, .srv-stage::before, .split-pic::before { content: ""; position: absolute; z-index: -1;
-  inset: 4% 1% 13%; background: linear-gradient(124deg, var(--glow-1), var(--glow-2));
-  filter: blur(70px); opacity: var(--glow-op); pointer-events: none; }
+  inset: 4% 1% 13%; margin: -140px; background: linear-gradient(124deg, var(--glow-1), var(--glow-2));
+  opacity: var(--glow-op); pointer-events: none;
+  --fade: transparent, rgb(0 0 0 / .07) min(35px, 6.25%), rgb(0 0 0 / .16) min(70px, 12.5%),
+    rgb(0 0 0 / .31) min(105px, 18.75%), rgb(0 0 0 / .5) min(140px, 25%), rgb(0 0 0 / .69) min(175px, 31.25%),
+    rgb(0 0 0 / .84) min(210px, 37.5%), rgb(0 0 0 / .93) min(245px, 43.75%), #000 min(280px, 50%),
+    #000 max(calc(100% - 280px), 50%), rgb(0 0 0 / .93) max(calc(100% - 245px), 56.25%),
+    rgb(0 0 0 / .84) max(calc(100% - 210px), 62.5%), rgb(0 0 0 / .69) max(calc(100% - 175px), 68.75%),
+    rgb(0 0 0 / .5) max(calc(100% - 140px), 75%), rgb(0 0 0 / .31) max(calc(100% - 105px), 81.25%),
+    rgb(0 0 0 / .16) max(calc(100% - 70px), 87.5%), rgb(0 0 0 / .07) max(calc(100% - 35px), 93.75%), transparent;
+  -webkit-mask: linear-gradient(to right, var(--fade)), linear-gradient(to bottom, var(--fade));
+  -webkit-mask-composite: source-in;
+  mask: linear-gradient(to right, var(--fade)), linear-gradient(to bottom, var(--fade));
+  mask-composite: intersect; }
 .views::before { inset: 4% 1% 24%; }
 #server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--srv-2) 52%, var(--band-srv) 88%); }
 #server.srv .srv-tag, #server.srv .srv-list .ic, #server.srv .textlink:not(.quiet) { color: var(--srv-accent); }

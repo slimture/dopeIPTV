@@ -77,3 +77,20 @@ def test_built_is_pulled_up_only_right_after_the_band():
                     f"'{s}' pulls #built up with a negative margin: only right after "
                     "the band (#support + #built) - without it the row lands on the edge "
                     "of the section before")
+
+
+def test_nothing_on_the_page_is_blurred_as_chrome_scrolls_it():
+    # A blur filter on a large box - the glows behind the pictures - was
+    # drawn again by Chrome and Brave for every strip that scrolled into
+    # view, and their scrolling stuttered (Safari and Firefox were smooth).
+    # The glows fade at their edges instead; a blur stays only on what is
+    # small (a heart's drop shadow), and the header's backdrop blur is off
+    # in Chromium (nav.js marks it .cr).
+    for sel, body in _rules(_css()):
+        for m in re.finditer(r"(?<![-\w])filter:\s*([^;]+)", body):
+            assert "blur(" not in m.group(1), (sel, m.group(1))
+        if re.search(r"(?<![-\w])backdrop-filter:\s*[^;]*blur\(", body):
+            off = [s for s, b in _rules(_css()) if s.startswith(".cr ") and "backdrop-filter: none" in b]
+            assert any(sel.split(",")[0].strip() in s for s in off), sel
+    glow = [b for s, b in _rules(_css()) if ".views::before" in s and "mask:" in b]
+    assert glow and "margin: -140px" in glow[0] and "mask-composite: intersect" in glow[0]
