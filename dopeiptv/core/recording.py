@@ -421,7 +421,16 @@ def episodes_on_disk(root: str, most: int = EPISODES_SCAN_MAX) -> set[tuple[str,
             if seen > most:
                 return out
             info = _read_info_file(os.path.join(dirpath, n))[0]
-            if info.get("episode"):
+            if not info.get("episode"):
+                continue
+            # The sidecar is written at start. An empty or removed file
+            # must not suppress a later airing of the episode.
+            video = os.path.join(dirpath, n.removesuffix(".info.json"))
+            try:
+                details = os.lstat(video)
+            except OSError:
+                continue
+            if stat.S_ISREG(details.st_mode) and details.st_size > 0:
                 out.add((norm(info["programme"]), info["episode"]))
     return out
 

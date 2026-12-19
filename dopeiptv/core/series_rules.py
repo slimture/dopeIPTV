@@ -369,8 +369,14 @@ def episodes_of_jobs(jobs: Iterable[dict],
     is not had."""
     out: dict[str, set[str]] = {}
     for j in jobs:
-        if (isinstance(j, dict) and j.get("rule") and j.get("status") in statuses
-                and isinstance(j.get("episode"), str) and j["episode"]):
+        if not isinstance(j, dict) or not j.get("rule"):
+            continue
+        # A writer still draining counts against duplicate bookings, but
+        # cannot enter the rule's permanent memory until it succeeds.
+        status = j.get("status")
+        if status == "done" and j.get("_validating"):
+            status = "recording"
+        if status in statuses and isinstance(j.get("episode"), str) and j["episode"]:
             out.setdefault(str(j["rule"]), set()).add(j["episode"])
     return out
 

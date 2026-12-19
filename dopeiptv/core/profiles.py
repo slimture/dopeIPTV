@@ -703,9 +703,17 @@ class ProfileStore:
                 if len(self.items) >= MAX_PROFILES:
                     continue
                 name = p.name
-                n = 2
-                while self.name_taken(name):
-                    name, n = clean_name(f"{p.name} {n}"), n + 1
+                if self.name_taken(name):
+                    # Keep the number even on a full-length name. The original
+                    # might itself end in " 2", so try one more number than
+                    # there are names in use.
+                    for n in range(2, len(self.items) + 3):
+                        suffix = f" {n}"
+                        name = p.name[:MAX_NAME - len(suffix)].rstrip() + suffix
+                        if not self.name_taken(name):
+                            break
+                    else:
+                        continue
                 # PINs and allowed categories are local to each computer.
                 # Start with no allowed categories while the grown-up
                 # reviews this computer's choices.

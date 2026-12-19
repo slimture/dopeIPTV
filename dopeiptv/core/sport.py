@@ -48,7 +48,7 @@ SECTIONS = (NOW, TODAY, TOMORROW)
 class Event:
     """One sport programme: its title, when it airs (the guide's times plus
     its offset, seconds since the epoch), the channels it is on (the lists'
-    rows, the first to play) and the first one's guide entry."""
+    rows, the first to play) and the first one's guide entry in clock time."""
     title: str
     start: float
     stop: float
@@ -105,8 +105,10 @@ def events(airings: Iterable[tuple[dict, dict]], now: float | None = None,
             order.append(key)
         elif len(got[3]) < CHANNELS_MOST and not any(c is ch for c in got[3]):
             got[3].append(ch)
-            got[2] = max(got[2], stop)
-    out = [Event(t, s, e, tuple(chs), dict(p)) for t, s, e, chs, p in
+    # The menu acts on the first channel. Its own end (a simulcast may
+    # run longer) and the guide offset must agree with the times shown.
+    out = [Event(t, s, e, tuple(chs), dict(p, start_timestamp=s, stop_timestamp=e))
+           for t, s, e, chs, p in
            (found[k] for k in order)]
     out.sort(key=lambda ev: (not ev.on_now(now), ev.start, fold(ev.title)))
     return out[:max(0, most)]
@@ -132,6 +134,6 @@ def sections(evs: Iterable[Event], now: float | None = None) -> list[tuple[str, 
 
 
 def changed(old: list[Event], new: list[Event]) -> bool:
-    """Whether the view must be laid out again: an event came, went or moved."""
-    return [(e.title, e.start, e.stop, len(e.channels)) for e in old] != \
-        [(e.title, e.start, e.stop, len(e.channels)) for e in new]
+    """Include the channel rows in order: a filter can leave the identical
+    schedule on another channel or source, which Enter must then tune."""
+    return old != new

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from dopeiptv.core import series_plan
 from dopeiptv.core import series_rules as sr
 from dopeiptv.core.recording import RecordingManager, episodes_on_disk, read_info
@@ -159,6 +161,62 @@ def test_schedule_keeps_the_episode_on_the_job_and_records_each_once():
                                 _Settings(), later=False, max_connections=None,
                                 name_of=lambda c: c["name"], extra_of=lambda c: {}, now=NOW)
     assert [p.airing.episode for p in done.added] == ["3:1"]
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_empty_or_removed_video_does_not_block_the_next_airing(tmp_path, removed):
+    video = tmp_path / "Show.ts"
+    video.touch()
+    rm = RecordingManager.__new__(RecordingManager)
+    rm._info_at_start(str(video), {"title": "Show", "episode": "2:5", "channel": "One"}, NOW)
+    if removed:
+        rm._drop_empty(str(video))
+    assert video.exists() is not removed
+    assert read_info(str(video))["episode"] == "2:5"
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    rule = store.add(sr.make_rule("Show", channel=CH, new_only=True))
+    airing = _air(rule["id"], "Show", NOW + H, "2:5")
+    found = series_plan.Airings([airing])
+    found.on_disk = episodes_on_disk(str(tmp_path))
+    result = series_plan.schedule(found, _Rec(), store, s, later=False, max_connections=1,
+                                  name_of=lambda c: c["name"], extra_of=lambda c: {}, now=NOW)
+    assert [plan.airing for plan in result.added] == [airing]
+    assert video.exists() is not removed and read_info(str(video))["episode"] == "2:5"
+
+
+def test_a_link_to_another_video_is_not_a_recorded_episode(tmp_path):
+    video = tmp_path / "Show.ts"
+    target = tmp_path / "Other.ts"
+    target.write_bytes(b"other")
+    try:
+        video.symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    rm = RecordingManager.__new__(RecordingManager)
+    rm._info_at_start(str(video), {"title": "Show", "episode": "2:5", "channel": "One"}, NOW)
+    assert not episodes_on_disk(str(tmp_path))
+    assert target.read_bytes() == b"other"
+
+
+def test_pending_validation_blocks_duplicates_without_becoming_a_permanent_success():
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    rid = store.add(sr.make_rule("Show", channel=CH, new_only=True))["id"]
+    rec = _Rec()
+    job = rec.add_job("url", "Show", NOW - H, NOW - 60,
+                      extra={"rule": rid, "episode": "2:5", "status": "done", "_validating": True})
+    airing = _air(rid, "Show", NOW + 30 * H, "2:5")
+
+    def schedule():
+        return series_plan.schedule(series_plan.Airings([airing]), rec, store, s,
+                                    later=False, max_connections=1, name_of=lambda c: c["name"],
+                                    extra_of=lambda c: {}, now=NOW)
+
+    assert not schedule().added and not store.episodes(rid)
+    job.pop("_validating")
+    job["status"] = "failed"
+    assert [plan.airing for plan in schedule().added] == [airing]
 
 
 def test_a_recordings_episode_is_kept_in_its_sidecar_and_found_on_the_disk(tmp_path):

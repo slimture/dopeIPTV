@@ -587,6 +587,42 @@ def _ctx(main, resume, playlists, reg, platform=sys.platform):
     return ctx
 
 
+@pytest.mark.parametrize("name, expected", [
+    ("Lisa", "Lisa 2"),
+    ("Å" * 22, "Å" * 22 + " 2"),
+    ("Å" * 23, "Å" * 22 + " 2"),
+    ("Å" * 24, "Å" * 22 + " 2"),
+    ("Å" * 21 + "  XY", "Å" * 21 + " 2"),
+    ("Å" * 22 + " 2", "Å" * 22 + " 9"),
+])
+def test_synced_names_leave_room_for_the_number(tmp_path, monkeypatch, name, expected):
+    store = ProfileStore(_ini(tmp_path / "profiles.ini"))
+    local = store.add(name.lower(), pid=MAIN_ID)
+    store.set_pin(local.id, "1234")
+    if name.endswith(" 2"):
+        # The incoming name itself ends in the first suffix. Only one slot left.
+        for n in range(3, 9):
+            store.add("å" * 22 + f" {n}")
+
+    taken = store.name_taken
+    checks = 0
+
+    def bounded(candidate, but=""):
+        nonlocal checks
+        checks += 1
+        assert checks <= profiles.MAX_PROFILES + 1, "sync kept trying the same name"
+        return taken(candidate, but)
+
+    monkeypatch.setattr(store, "name_taken", bounded)
+    assert store.merge_public([{"id": "remote", "name": name, "kids": True}])
+    store.reload()
+    assert store.active_id == local.id and store.get(local.id).name == local.name
+    assert store.verify(local.id, "1234")
+    kid = store.get("remote")
+    assert kid.name == expected == profiles.clean_name(kid.name)
+    assert kid.kids and kid.needs_setup and kid.allow_only and not kid.has_pin
+
+
 def test_settings_sync_carries_every_profile(tmp_path):
     a = _computer(tmp_path, "a")
     a_reg = a[3]

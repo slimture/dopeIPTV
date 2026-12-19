@@ -54,6 +54,33 @@ def test_the_guide_offset_moves_what_is_on_now():
     assert (start, stop) == (now - 600, now - 600 + sport.AHEAD_S)
 
 
+def test_sport_refresh_keeps_the_channel_and_source_behind_the_row_current():
+    a = {"name": "One", "stream_id": 1, "_xs": "first"}
+    b = dict(a, stream_id=2)
+    p = _p("Cup", 900, 1200)
+
+    def rows(*channels):
+        return sport.events([(ch, p) for ch in channels], now=1000)
+
+    assert not sport.changed(rows(a), rows(dict(a)))
+    assert sport.changed(rows(a), rows(b))
+    assert sport.changed(rows(a), rows(dict(a, _xs="second")))
+    assert sport.changed(rows(a, b), rows(b, a))
+    assert sport.changed(rows(a, b), rows(a, dict(b, _xs="second")))
+
+
+def test_sport_actions_use_the_first_channels_clock_without_changing_the_guide():
+    first = _p("Cup", 1000, 1300)
+    second = _p("Cup", 1000, 1500)
+    for delay in (-120, 0, 120):
+        ev, = sport.events([({"name": "One"}, first), ({"name": "Two"}, second)],
+                           now=500, delay_s=delay)
+        assert ev.channel["name"] == "One"
+        assert (ev.start, ev.stop) == (1000 + delay, 1300 + delay)
+        assert ev.entry == _p("Cup", ev.start, ev.stop)
+    assert first == _p("Cup", 1000, 1300) and second == _p("Cup", 1000, 1500)
+
+
 def test_sections_by_the_local_calendar():
     noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
     ch = {"name": "A"}
@@ -208,6 +235,47 @@ d2.grid._set_sport(True)
 assert d2.grid.sport_list.model_.rowCount() == 0
 d2.close()
 g._loaded = True
+
+# Two channels carry the same guide. Changing only the filter must also
+# change which channel Enter and the programme menu act on.
+copies = [dict(ROWS[0], name="One HD", stream_id=11, tvg_shift=120),
+          dict(ROWS[0], name="One SD", stream_id=12, tvg_shift=120)]
+d3 = eg.EpgGridDialog(w, copies)
+grid = d3.grid
+grid.filter.setText("HD")
+grid.sport_btn.click()
+lst = grid.sport_list
+assert until(lambda: lst.model_.rowCount() == 2)
+assert lst.step(1) and lst.current_event().channel["stream_id"] == 11
+grid.filter.setText("SD")
+assert until(lambda: grid._sport_events and grid._sport_events[0].channel["stream_id"] == 12)
+grid._tune = lambda ch: tuned.append(ch["stream_id"])
+lst.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+assert tuned[-1] == 12, tuned
+
+# The provider's time has passed but the match is still to come on the
+# clock. Count both the playlist shift and the guide offset exactly once.
+w.settings.setValue("epg_delay_min", 15)
+grid._sport_refresh()
+start, end = int(now) - 600 + 120 + 900, int(now) + 3000 + 120 + 900
+assert until(lambda: lst.model_.event_at(1).start == start)
+actions, bookings, boxes = {}, [], []
+eg.popup_menu_over_video = lambda m, pos: actions.update({a.text(): a for a in m.actions()})
+w._box_record_action = lambda m, ch, title, a, b: boxes.append((ch["stream_id"], a, b))
+w.rec.add_job = lambda url, title, a, b, **kw: bookings.append((url, a, b))
+assert lst.step(1)
+lst.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+actions[tr("reminder_add")].trigger()
+assert w.reminders.has(12, start) and w.reminders.all()[0]["stop"] == end
+assert boxes == [(12, start, end)], boxes
+actions[tr("rec_record_programme")].trigger()
+assert bookings == [("http://tv.invalid/12.ts", start, end)], bookings
+actions.clear()
+lst.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+actions[tr("reminder_remove")].trigger()
+assert not w.reminders.has(12, start)
+w.settings.setValue("epg_delay_min", 0)
+d3.close()
 
 # TV mode: its guide has no Sport button; Home has a Sport shelf.
 if w.player is not None:
