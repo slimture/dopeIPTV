@@ -84,7 +84,10 @@ var iptvHit = (function () {
   var INPUT = ["pointermove", "pointerdown", "touchstart", "wheel", "keydown"];
   function send(q) {
     try {
-      var url = "/hit?p=" + encodeURIComponent(location.pathname) + "&" + q;
+      // The page as counted: its path, or what it says it is - the page
+      // for an address that is none says /404/, never what was typed.
+      var page = document.documentElement.getAttribute("data-stats-page") || location.pathname;
+      var url = "/hit?p=" + encodeURIComponent(page) + "&" + q;
       if (navigator.sendBeacon && navigator.sendBeacon(url)) { return; }
       if (window.fetch) { fetch(url, { method: "POST", keepalive: true, credentials: "same-origin" }); }
     } catch (e) { /* counting never gets in the way */ }

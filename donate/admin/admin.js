@@ -62,9 +62,12 @@
     if (m < 60) { return m + " min" + (r ? " " + r + " s" : ""); }
     return Math.floor(m / 60) + " h " + (m % 60) + " min";
   }
-  const PAGE_NAMES = { "/": "Home", "/help/": "Help", "/features/": "Features", "/support/": "Support (tips)",
-    "/transparency/": "Behind the scenes", "/apple/": "Apple apps", "/apple/privacy/": "Apple apps' privacy",
-    "/privacy/": "Privacy", "/terms/": "Terms", "/payments/": "Payment terms", "/about/": "About" };
+  const PAGE_NAMES = { "/": "Home", "/help/": "Help", "/features/": "Features", "/server/": "Home server",
+    "/support/": "Support (tips)", "/transparency/": "Behind the scenes", "/apple/": "Apple apps",
+    "/apple/support/": "Apple apps' help", "/apple/privacy/": "Apple apps' privacy",
+    "/apple/source/": "Apple apps' FFmpeg source", "/apple/waitlist": "Apple waiting list (sent)",
+    "/apple/leave": "Apple waiting list (left)", "/privacy/": "Privacy", "/terms/": "Terms",
+    "/payments/": "Payment terms", "/about/": "About", "/404/": "Page not found" };
 
   let days = 30, data = null, tab = "home";
   try {

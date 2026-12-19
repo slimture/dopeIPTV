@@ -283,12 +283,19 @@ MAX_VISIT_EVENTS = 200
 SUPPORT_EVENTS = {"support": "donate", "supported": "donated"}
 MAX_VISIT_DOWNLOADS = 200
 
-#: The pages counted: what /hit's p says, as kept. Only / and /help/ are
-#: also counted as page requests (the content server logs those alone); every
+#: The pages counted: what /hit's p says, as kept - every page the site
+#: shows (test_stats_pages.py holds it to what sync-releases.sh renders):
+#: its own, the waiting list's answers (/apple/waitlist after the form,
+#: /apple/leave from a removal link - never its code: p is the path alone)
+#: and the page for an address that is none, as /404/ whatever was asked
+#: (nav.js reads the page's data-stats-page) - never the address itself,
+#: which a visitor typed and may hold anything. Only / and /help/ are also
+#: counted as page requests (the content server logs those alone); every
 #: page tells its view itself (nav.js). The support page's tip dialog and a
 #: tip paid count there as on the front page (SUPPORT_EVENTS).
-PAGES = {p: p for p in ("/", "/help/", "/features/", "/support/", "/transparency/", "/apple/",
-                        "/apple/privacy/", "/privacy/", "/terms/", "/payments/", "/about/")}
+PAGES = {p: p for p in ("/", "/help/", "/features/", "/server/", "/support/", "/transparency/", "/apple/",
+                        "/apple/support/", "/apple/privacy/", "/apple/source/", "/apple/waitlist",
+                        "/apple/leave", "/privacy/", "/terms/", "/payments/", "/about/", "/404/")}
 BOTS = re.compile(r"bot|crawl|spider|slurp|curl|wget|python|httpclient|go-http|java/|okhttp|"
                   r"facebookexternalhit|embedly|preview|monitor|uptime|headless|scrapy|"
                   r"lighthouse|pingdom|feedfetcher|validator|scanner|semrush|ahrefs|"
