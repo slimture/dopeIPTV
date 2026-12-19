@@ -714,7 +714,9 @@ def test_real_mpv_ends_it_when_the_picture_is_on(app):
         p._ld_begin("tiny", (None, False))
         core.play(path)
         deadline = time.monotonic() + 10
-        while p._ld_phase == "start" and time.monotonic() < deadline:
+        # Qt can deliver the player's slot and our observer on separate
+        # passes through processEvents. Both have to see the restart.
+        while (p._ld_phase == "start" or "playback-restart" not in said) and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(0.01)
         assert p._ld_phase is None, said
@@ -994,14 +996,19 @@ def test_real_mpv_a_playlist_is_one_start(app, tmp_path):
     p.video = SimpleNamespace(mpv=core)
     said: list = []
     phases: list = []
-    p._ld_event.connect(lambda name, value: said.append((name, value)))
-    p._ld_event.connect(lambda _n, _v: phases.append(p._ld_phase))
+
+    def observe(name, value):
+        said.append((name, value))
+        phases.append(p._ld_phase)
+
+    p._ld_event.connect(observe)
     try:
         p._ld_hook(core)
         p._ld_begin("tiny", (None, False))
         core.play(str(playlist))
         deadline = time.monotonic() + 10
-        while p._ld_phase == "start" and time.monotonic() < deadline:
+        while (p._ld_phase == "start" or not any(name == "playback-restart" for name, _ in said)
+               ) and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(0.01)
         names = [n for n, _v in said]

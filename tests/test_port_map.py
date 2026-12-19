@@ -565,18 +565,24 @@ def test_a_moved_port_is_asked_first_again_and_kept_from_a_run_before():
 
     def renewer(_m):
         raise pm.PortMapError(pm.NONE)      # the router forgot it: opened again
-    keeper = pm.RouterPort(3676, 3676, {"v4": m.to_dict()}, None, v6=lambda: [],
+    # The opener records the requested port before it returns. Only the
+    # callback sees a published mapping after the failed renewal.
+    reopened = threading.Event()
+
+    def changed(_state, port):
+        if port:
+            reopened.set()
+
+    keeper = pm.RouterPort(3676, 3676, {"v4": m.to_dict()}, changed, v6=lambda: [],
                            opener=_taken_until({3679}, asked), renewer=renewer,
-                           move=pm.MOVE_TRIES)
+                           closer=lambda _m: None, move=pm.MOVE_TRIES)
     assert keeper.state()["moved_from"] == 3676, "a kept move is one"
     old_least = pm.RENEW_LEAST
     pm.RENEW_LEAST = 0
     try:
         keeper.start()
-        until = time.monotonic() + 3
-        while time.monotonic() < until and not asked:
-            time.sleep(0.02)
-        st = _settled(keeper)
+        assert reopened.wait(3)
+        st = keeper.state()
     finally:
         pm.RENEW_LEAST = old_least
         keeper.stop()

@@ -38,6 +38,7 @@ s.setValue("playlists", json.dumps([
     {"id": "x", "name": "XtreamUniqueSource", "kind": "xtream", "server": "http://x.invalid",
      "username": "u", "password": "p"}]))
 s.setValue("active_playlist", "x")
+s.setValue("check_updates", "false")
 import traceback
 errors = []
 
@@ -65,7 +66,14 @@ class Slow:
     # The account behind the source: answered only once the windows are gone.
     def account_info(self):
         asked.append(1)
-        gate.wait(30)
+        # Tell Qt this worker is deliberately sleeping. Even a single-core
+        # runner must still be able to run the channel lookup below.
+        w.pool.releaseThread()
+        try:
+            if not gate.wait(30):
+                errors.append("account reply escaped before its window was gone")
+        finally:
+            w.pool.reserveThread()
         return {"user_info": {"status": "Active"}}
 
 
@@ -129,7 +137,11 @@ def reopened(dialog):
 
 
 QDialog.exec = search
-w.open_settings(at_page="playback")
+try:
+    w.open_settings(at_page="playback")
+except BaseException:
+    gate.set()
+    raise
 QDialog.exec = reopened
 w.open_settings()
 end = time.monotonic() + 10
