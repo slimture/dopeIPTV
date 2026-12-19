@@ -1918,7 +1918,7 @@ var reviewWork = (function () {
   "use strict";
   var words = document.getElementById("review-i18n");
   if (!words || !window.fetch || typeof HTMLDialogElement !== "function") { return; }
-  var T = words.dataset, dlg = null, el = {}, opened = 0, stars = 0;
+  var T = words.dataset, dlg = null, el = {}, unlockTimer = null, stars = 0, sending = false;
   var STAR = "M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5-4.8-4.5 6.5-.8z";
   function mk(tag, cls, text) {
     var n = document.createElement(tag);
@@ -1941,14 +1941,19 @@ var reviewWork = (function () {
     el.stars.forEach(function (b, i) { b.classList.toggle("is-on", i < n); });
   }
   function pick(n, focus) {
+    if (sending) { return; }
     stars = n;
+    var question = T["q" + n] || T.words || T.ph;
+    el.question.textContent = question;
+    el.text.placeholder = n && T.words ? T.words : T.ph;
+    el.text.setAttribute("aria-label", n && T.words ? question + " " + T.words : question);
     el.stars.forEach(function (b, i) {
       b.setAttribute("aria-checked", i + 1 === n ? "true" : "false");
       b.tabIndex = (n ? i + 1 === n : i === 0) ? 0 : -1;
     });
     paint(n);
     if (focus && n) { el.stars[n - 1].focus(); }
-    el.send.disabled = !stars;
+    updateSend();
   }
   function keys(e) {
     var rtl = window.getComputedStyle(el.row).direction === "rtl", k = e.key, n = null;
@@ -1960,12 +1965,37 @@ var reviewWork = (function () {
     e.preventDefault();
     pick(Math.max(1, Math.min(5, n)), true);
   }
+  function topicGroup() {
+    var group = mk("div", "rvd-topics");
+    var title = mk("p", "fbs-label", T.topics), note = mk("p", "rvd-note", T.topicsPrivate);
+    title.id = "rvd-topics"; note.id = "rvd-note";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", title.id);
+    group.setAttribute("aria-describedby", note.id);
+    var row = mk("div", "fbs-chips");
+    el.topics = [
+      ["picture", T.topicPicture], ["stability", T.topicStability], ["design", T.topicDesign],
+      ["server", T.topicServer], ["features", T.topicFeatures], ["usability", T.topicUsability]
+    ].map(function (topic) {
+      var b = mk("button", "dn-chip rvd-topic", topic[1]);
+      b.type = "button";
+      b.value = topic[0];
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", function () {
+        b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+      });
+      row.append(b);
+      return b;
+    });
+    group.append(title, row, note);
+    return group;
+  }
   function build() {
     dlg = mk("dialog", "dn rvd");
     dlg.setAttribute("aria-labelledby", "rvd-title");
     var head = mk("div", "dn-head"), ht = mk("div");
     var h = mk("h2", "", T.title); h.id = "rvd-title";
-    ht.append(h, mk("p", "", T.intro));
+    ht.append(h);
     var x = mk("button", "dn-x", "×"); x.type = "button"; x.setAttribute("aria-label", T.close);
     x.addEventListener("click", close);
     head.append(ht, x);
@@ -1987,9 +2017,19 @@ var reviewWork = (function () {
     });
     el.row.addEventListener("mouseleave", function () { paint(stars); });
     el.row.addEventListener("keydown", keys);
+    el.question = mk("label", "rvd-question");
+    el.question.htmlFor = "rvd-text";
+    el.question.setAttribute("aria-live", "polite");
+    // Reserve the tallest translation at this width so changing the rating
+    // leaves both the stars and the rest of the form where they were.
+    var prompt = mk("div", "rvd-prompt");
+    prompt.append(el.question);
+    [T.words, T.q1, T.q2, T.q3, T.q4, T.q5].forEach(function (question) {
+      prompt.append(mk("span", "", question));
+    });
+    var intro = mk("p", "rvd-intro", T.intro);
     el.text = mk("textarea", "dn-input fbs-text");
-    Object.assign(el.text, { rows: 4, maxLength: 1000, placeholder: T.ph });
-    el.text.setAttribute("aria-label", T.ph);
+    Object.assign(el.text, { id: "rvd-text", rows: 4, maxLength: 1000 });
     var nameRow = mk("label", "dn-other rvd-name");
     el.name = mk("input", "dn-input");
     Object.assign(el.name, { type: "text", maxLength: 40, autocomplete: "off", spellcheck: false });
@@ -2002,7 +2042,8 @@ var reviewWork = (function () {
     el.err = mk("p", "dn-error"); el.err.hidden = true; el.err.setAttribute("role", "alert");
     el.send = mk("button", "btn primary fbs-send", T.send); el.send.type = "button";
     el.send.addEventListener("click", send);
-    el.form.append(label, el.row, el.text, nameRow, trap, el.err, mk("p", "rvd-consent", T.consent), el.send);
+    el.form.append(label, el.row, prompt, intro, el.text, topicGroup(), nameRow, trap,
+                   el.err, mk("p", "rvd-consent", T.consent), el.send);
     el.done = mk("div", "dn-step fbs-done"); el.done.hidden = true;
     el.done.append(mk("p", "fbs-thanks", T.sent));
     var body = mk("div", "dn-body");
@@ -2015,30 +2056,52 @@ var reviewWork = (function () {
   function open() {
     if (!dlg) { build(); }
     el.form.hidden = false; el.done.hidden = true; el.err.hidden = true;
-    opened = Date.now();
-    pick(stars, false);
     dlg.showModal();
+    // Keep the three-second wait visible. Fast selections must never
+    // clear the draft or show a thank-you without a submission.
+    clearTimeout(unlockTimer);
+    unlockTimer = setTimeout(function () { unlockTimer = null; updateSend(); }, 3000);
+    pick(stars, false);
     el.stars[stars ? stars - 1 : 0].focus();
   }
-  function close() { if (dlg && dlg.open) { dlg.close(); } }
-  function fail(text) { el.err.textContent = text; el.err.hidden = false; el.send.disabled = false; }
+  function close() {
+    clearTimeout(unlockTimer);
+    unlockTimer = null;
+    dlg.close();
+    updateSend();
+  }
+  function canSend() { return dlg.open && unlockTimer === null && !!stars && !sending; }
+  function updateSend() { el.send.disabled = !canSend(); }
+  function setSending(value) {
+    sending = value;
+    el.stars.concat(el.topics, el.text, el.name).forEach(function (control) { control.disabled = value; });
+    updateSend();
+  }
+  function fail(text) { el.err.textContent = text; el.err.hidden = false; setSending(false); }
   function thanked() {
+    setSending(false);
     el.form.hidden = true; el.done.hidden = false;
+    el.topics.forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
     el.text.value = ""; el.name.value = ""; pick(0, false);
   }
   function send() {
-    if (!stars) { return; }
+    if (!canSend()) { return; }
     // A robot: thanked, and nothing sent.
-    if (el.trap.value || Date.now() - opened < 3000) { thanked(); return; }
-    el.send.disabled = true; el.err.hidden = true;
-    var said = { stars: stars, text: el.text.value.trim(), name: el.name.value.trim() };
+    if (el.trap.value) { thanked(); return; }
+    setSending(true); el.err.hidden = true;
+    var said = { stars: stars, text: el.text.value.trim(), name: el.name.value.trim(),
+                 lang: document.documentElement.lang || "en", from: "site", version: "site",
+                 os: "Web", consent: true, hp: el.trap.value };
+    var topics = el.topics.filter(function (b) {
+      return b.getAttribute("aria-pressed") === "true";
+    }).map(function (b) { return b.value; });
+    if (topics.length) { said.topics = topics; }
     reviewWork(said.stars, said.text, said.name)
       .then(function (work) {
+        said.work = work;
         return fetch("/reviews/send", { method: "POST", credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stars: said.stars, text: said.text, name: said.name,
-                                 lang: document.documentElement.lang || "en", from: "site", version: "site",
-                                 os: "Web", consent: true, hp: el.trap.value, work: work }) });
+          body: JSON.stringify(said) });
       })
       .then(function (r) {
         if (r.ok) { thanked(); return; }

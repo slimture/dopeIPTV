@@ -3,9 +3,9 @@ the site's front page, shown on the front page only once an admin has let
 them.
 
 The app and the front page's "Write a review" send POST /reviews/send
-(donate.py): stars 1-5, the words (at most TEXT_MAX), a name if they give
-one (one line, at most NAME_MAX), the language they read the site or the
-app in, whether it came from the app or the site, the app's version and
+(donate.py): stars 1-5, optional topics for the admin, the words (at most
+TEXT_MAX), a name if they give one (one line, at most NAME_MAX), the
+language, where it came from (app or site), the app's version and
 the system's name - and "consent": true, the box under the words that says
 they may be shown. Nothing else is kept: no address, no IP, no user agent,
 no cookie, no account. donate.py's limits hold the sender's network
@@ -84,6 +84,7 @@ _SPENT: dict[str, None] = {}
 _SURROGATE = re.compile("[\ud800-\udfff]")
 SYSTEMS = ("Linux", "Windows", "macOS", "Web")
 SOURCES = ("app", "site")
+TOPICS = ("picture", "stability", "design", "server", "features", "usability")
 BUILDS = feedback.BUILDS
 #: The site's languages (site/lang/*.json); any other is English.
 LANGS = ("ar", "de", "el", "en", "es", "fa", "fr", "he", "hi", "hr", "id", "it", "ja", "ko", "nl", "pl",
@@ -194,6 +195,15 @@ def _stars(row: dict) -> int:
     return s if type(s) is int and 1 <= s <= 5 else 0
 
 
+def _topics(value: object) -> list[str] | None:
+    """Selected IDs in display order. Unknown or repeated entries leave
+    fewer matches than entries and invalidate the selection."""
+    if not isinstance(value, list) or len(value) > len(TOPICS):
+        return None
+    selected = [topic for topic in TOPICS if topic in value]
+    return selected if len(selected) == len(value) else None
+
+
 def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
            public_path: str = "", kept: list | None = None) -> tuple[int, dict]:
     """One review; (status, answer). *build*: what the request's
@@ -204,6 +214,9 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
     already today), so the caller reads no file to know."""
     stars = body.get("stars")
     if body.get("consent") is not True or type(stars) is not int or not 1 <= stars <= 5:
+        return 400, {"error": "bad"}
+    topics = _topics(body.get("topics", []))
+    if topics is None:
         return 400, {"error": "bad"}
     text, name = body.get("text", ""), body.get("name", "")
     if not isinstance(text if text is not None else "", str) or not isinstance(name if name is not None else "", str):
@@ -217,6 +230,8 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
            "version": version if _VERSION.match(version) else "?",
            "os": body.get("os") if body.get("os") in SYSTEMS else "",
            "build": build if build in BUILDS else "unknown"}
+    if topics:
+        row["topics"] = topics
     if today > NET_DAY_MOST:
         return 429, {"error": "busy"}
     path = _paths(stats_dir)[0]
@@ -269,10 +284,14 @@ def view(stats_dir: str) -> dict:
     for r in sorted(rows, key=lambda r: -_t(r)):
         st = state.get(r["id"], "waiting")
         counts[st] += 1
-        out.append({"id": r["id"], "t": _t(r), "stars": _stars(r), "text": str(r.get("text") or ""),
-                    "name": str(r.get("name") or ""), "lang": str(r.get("lang") or "en"),
-                    "from": str(r.get("from") or "app"), "version": str(r.get("version") or "?"),
-                    "os": str(r.get("os") or ""), "build": str(r.get("build") or "unknown"), "state": st})
+        review = {"id": r["id"], "t": _t(r), "stars": _stars(r), "text": str(r.get("text") or ""),
+                  "name": str(r.get("name") or ""), "lang": str(r.get("lang") or "en"),
+                  "from": str(r.get("from") or "app"), "version": str(r.get("version") or "?"),
+                  "os": str(r.get("os") or ""), "build": str(r.get("build") or "unknown"), "state": st}
+        topics = _topics(r.get("topics", []))
+        if topics:
+            review["topics"] = topics
+        out.append(review)
     return {"reviews": out, "counts": counts, "rating": rating(judged(rows, state))}
 
 

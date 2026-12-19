@@ -1284,6 +1284,8 @@
   // ones read, shown or hidden - as the site's. A service without the reviews (404) is said quietly, on the page
   // and on Home, and not asked again until the page is loaded anew.
   const RV_STATES = [["waiting", "Waiting"], ["shown", "On the site"], ["hidden", "Hidden"]];
+  const RV_TOPICS = { picture: "Picture quality", stability: "Stability", design: "Design",
+                      server: "Home server", features: "Features", usability: "Ease of use" };
   let rvRes = null, rvAsk = null, rvAt = 0, rvOff = false, rvState = "waiting", rvInSummary = false;
   const rvSaid = new Map();                      // a review's word after a click that failed
   function rvBadge(n) {
@@ -1339,6 +1341,17 @@
       : "from the app" + (r.os ? " · " + r.os : "") + (r.version ? " · " + r.version : "");
     return (r.name || "No name") + " · " + where + " · " + (short ? K.since(r.t) : when.format(new Date(r.t * 1000)));
   }
+  // Both Home and Reviews keep the private topics separate from the public comment.
+  function rvDetails(r, short) {
+    const topics = Array.isArray(r.topics) ? Object.keys(RV_TOPICS).filter((id) => r.topics.includes(id)) : [];
+    const by = mk("div", short ? "meta" : "by");
+    if (topics.length) {
+      by.append(mk("div", "", "Private topics · " + topics.map((id) => RV_TOPICS[id]).join(", ")));
+    }
+    by.append(byLine(r, short));
+    const empty = topics.length ? "No comment." : "No words - stars only.";
+    return [mk("p", short ? "p" : "txt" + (r.text ? "" : " none"), r.text || empty), by];
+  }
   function rvFilters() {
     const c = (rvRes && rvRes.counts) || {};
     $("rv-filters").replaceChildren(...RV_STATES.map(([v, name]) => {
@@ -1382,8 +1395,7 @@
       acts.append(rvAct(r, "Delete…", "danger", () => rvPost("/admin/review-delete", { id: r.id }),
                         () => window.confirm("Delete this review for good? It leaves the list and the rating, and " +
                                              "cannot be brought back - for spam. To keep it off the site, Hide is enough.")));
-      el.append(top, mk("p", "txt" + (r.text ? "" : " none"), r.text || "No words - stars only."),
-                mk("div", "by", byLine(r)), acts);
+      el.append(top, ...rvDetails(r), acts);
       const said = rvSaid.get(r.id);
       if (said) { el.append(mk("p", "said", said)); }
       return el;
@@ -1449,5 +1461,6 @@
     mark: (id, state) => rvPost("/admin/review-mark", { id: id, state: state }),
     del: (id) => rvPost("/admin/review-delete", { id: id }),
     byLine: byLine,
+    details: rvDetails,
   };
 }());

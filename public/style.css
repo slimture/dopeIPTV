@@ -323,6 +323,9 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
    teal light over the home server, a warm one over music, a calm blue one
    over the downloads and a warm band for a tip - the tokens above, each
    theme its own. */
+/* The glows must not widen the mobile viewport and push the review
+   dialog's Send button off screen. Keep the vertical page scroll. */
+.front > main { overflow-x: clip; }
 .views, .srv-stage, .split-pic { position: relative; isolation: isolate; }
 /* The glow's soft edge is a fade, not a blur: a box blurred by 70 px is the
    box with each edge faded over 280 px - the same picture, but Chrome drew a
@@ -2537,6 +2540,22 @@ footer { background: var(--bg); border-top: 1px solid var(--line); margin-top: 0
 .rvd-star:focus { outline: none; }
 .rvd-star:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 @media (hover: hover) { .rvd-star:hover { background: var(--surface-2); } }
+.rvd-prompt { display: grid; font-size: 15px; font-weight: 650; line-height: 1.4; }
+.rvd-prompt > * { grid-area: 1 / 1; align-self: end; }
+.rvd-prompt span { visibility: hidden; }
+.rvd-intro { margin: -8px 0 -4px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.rvd-topics { display: grid; gap: 7px; }
+.rvd-topics .fbs-label, .rvd-note { margin: 0; }
+.rvd-note { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.rvd-topics .fbs-chips { gap: 6px; }
+.dn-chip.rvd-topic { display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  font-size: 13px; font-weight: 600; line-height: 1.3; padding: 6px 10px; border-radius: 20px; }
+.rvd-topic::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; flex: none;
+  border: 1px solid var(--faint); border-radius: 3px; }
+.rvd-topic[aria-pressed="true"] { background: var(--btn); border-color: var(--btn); color: var(--accent-ink); }
+.rvd-topic[aria-pressed="true"]::before { border: solid currentColor; border-width: 0 2px 2px 0;
+  border-radius: 0; transform: translateY(-1px) rotate(45deg) scaleX(.55); }
+.rvd-topic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rvd-name .dn-input { font-weight: 500; }
 .rvd-consent { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 

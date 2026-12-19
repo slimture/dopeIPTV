@@ -772,6 +772,11 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "      <p class=\"rv-note\">\(t("rv_note") | h)</p>\n"
     + "      <div id=\"review-i18n\" hidden"
     + ([[["title", "rv_write"], ["intro", "rv_intro"], ["stars", "rv_stars"], ["of5", "rv_of5"], ["ph", "rv_ph"],
+         ["words", "rv_words"], ["q1", "rv_q1"], ["q2", "rv_q2"], ["q3", "rv_q3"], ["q4", "rv_q4"], ["q5", "rv_q5"],
+         ["topics", "rv_topics"], ["topics-private", "rv_topics_private"],
+         ["topic-picture", "rv_topic_picture"], ["topic-stability", "rv_topic_stability"],
+         ["topic-design", "rv_topic_design"], ["topic-server", "rv_topic_server"],
+         ["topic-features", "rv_topic_features"], ["topic-usability", "rv_topic_usability"],
          ["name", "rv_name"], ["consent", "rv_consent"], ["send", "rv_send"], ["sent", "rv_sent"],
          ["busy", "rv_busy"], ["failed", "fbs_failed"], ["close", "tip_close"]][]
         | . as [$k, $key] | " data-\($k)=\"\(t($key) | h)\""] | add)

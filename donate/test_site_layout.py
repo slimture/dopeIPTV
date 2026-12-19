@@ -94,3 +94,8 @@ def test_nothing_on_the_page_is_blurred_as_chrome_scrolls_it():
             assert any(sel.split(",")[0].strip() in s for s in off), sel
     glow = [b for s, b in _rules(_css()) if ".views::before" in s and "mask:" in b]
     assert glow and "margin: -140px" in glow[0] and "mask-composite: intersect" in glow[0]
+
+
+def test_the_glows_cannot_push_the_review_sheet_outside_a_phone_screen():
+    # A 390px mobile viewport grew to 509px, with Send below the screen.
+    assert any(s == ".front > main" and "overflow-x: clip" in b for s, b in _rules(_css()))

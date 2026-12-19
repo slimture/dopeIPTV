@@ -159,13 +159,19 @@ TestFlight sends the invitations. The privacy policy's section on it
 (`site/legal/*/privacy.html`, `#vantelistan` / `#waitlist`) says what the
 code does.
 
-Reviews (`donate/reviews.py`) are the service's too: the app and the
-front page's "Write a review" (`public/nav.js`) post to `/reviews/send` -
-stars, words, a name if given, the language, app or site, the version and
-the system; no address, no IP. They are kept beside the statistics
+The app and the front page's "Write a review" (`public/nav.js`) post to
+`/reviews/send` only when the user presses Send. The review includes the
+stars, any selected topics, words and name, the language, app or site,
+version, system and build type. The service (`donate/reviews.py`) keeps
+no address or IP with it. Reviews are kept beside the statistics
 (`<STATS_DIR>/reviews.jsonl`, an admin's word on each in
 `reviews-state.json`) and read, shown, hidden or deleted on the admin
-page. What the front page may show - the shown ones, and the average over
+page. The optional `topics` array holds IDs from `reviews.TOPICS`. The
+admin page shows them separately from the comment, even when it is blank.
+They are deleted with the review and never appear in notifications or
+the public `reviews.json`.
+
+What the front page may show - the shown ones, and the average over
 every review an admin has read, shown or hidden (never one still waiting,
 so no robot moves it) - the service writes to the site's own `reviews.json`
 (`REVIEWS_JSON` in its config, `<site>/reviews.json` by default; never in

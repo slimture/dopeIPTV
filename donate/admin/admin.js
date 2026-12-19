@@ -1322,7 +1322,7 @@
     if (!r) { homeReleases(); return; }
     const box = mk("div", "item");
     const t = mk("div", "t");
-    t.append(stars(r.stars), mk("span", "p", r.text || "No words - stars only."), mk("span", "meta", RV.byLine(r, true)));
+    t.append(stars(r.stars), ...RV.details(r, true));
     box.append(t);
     const acts = mk("div", "row-btns");
     const said = mk("span", "muted");

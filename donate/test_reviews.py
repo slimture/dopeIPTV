@@ -562,7 +562,10 @@ def _words(code):
 
 SHOTS = [f"en/hero-{n}" for n in range(1, 6)] + [
     f"en/feat-{k}" for k in ("c1", "c3", "c4", "mv", "lf", "music", "tv")] + ["en/srv"]
+RV_TOPICS = ("picture", "stability", "design", "server", "features", "usability")
 RV_KEYS = ("rv_h", "rv_avg", "rv_avg_sr", "rv_of5", "rv_anon", "rv_none", "rv_write", "rv_note", "rv_intro",
+           "rv_words", "rv_q1", "rv_q2", "rv_q3", "rv_q4", "rv_q5",
+           "rv_topics", "rv_topics_private", *(f"rv_topic_{k}" for k in RV_TOPICS),
            "rv_stars", "rv_ph", "rv_name", "rv_consent", "rv_send", "rv_sent", "rv_busy")
 
 
@@ -722,8 +725,11 @@ def test_the_dialogs_words_go_with_the_page(release):
     w = _words("sv")
     sec = _section(_front(release, "sv", SAMPLE))
     box = re.search(r'<div id="review-i18n" hidden([^>]*)>', sec).group(1)
-    data = dict(re.findall(r'data-([a-z0-9]+)="([^"]*)"', box))
+    data = dict(re.findall(r'data-([a-z0-9-]+)="([^"]*)"', box))
     assert data == {"title": w["rv_write"], "intro": w["rv_intro"], "stars": w["rv_stars"], "of5": w["rv_of5"],
+                    "words": w["rv_words"], **{f"q{n}": w[f"rv_q{n}"] for n in range(1, 6)},
+                    "topics": w["rv_topics"], "topics-private": w["rv_topics_private"],
+                    **{f"topic-{k}": w[f"rv_topic_{k}"] for k in RV_TOPICS},
                     "ph": w["rv_ph"], "name": w["rv_name"], "consent": w["rv_consent"], "send": w["rv_send"],
                     "sent": w["rv_sent"], "busy": w["rv_busy"], "failed": w["fbs_failed"],
                     "close": w["tip_close"]}
@@ -739,6 +745,8 @@ def test_every_language_has_the_words_and_its_own_stop():
         assert "%AVG%" in w["rv_avg"] and "%N%" in w["rv_avg"], code
         assert "%AVG%" in w["rv_avg_sr"] and "%N%" in w["rv_avg_sr"], code
         assert "%N%" in w["rv_of5"], code
+        assert len({w[f"rv_q{n}"] for n in range(1, 6)}) == 5, code
+        assert len({w[f"rv_topic_{k}"] for k in RV_TOPICS}) == len(RV_TOPICS), code
         assert "dopeiptv.org" in w["rv_consent"], code
         # The front page's h2 is a sentence with the language's own stop.
         stop = w["srv_h2"][-1]
@@ -750,6 +758,129 @@ def test_every_language_has_the_words_and_its_own_stop():
     sv, en = _words("sv"), _words("en")
     assert (sv["rv_h"], sv["rv_write"]) == ("Vad folk säger.", "Skriv ett omdöme")
     assert en["rv_consent"] == "Your stars, your words and the name you give may be shown on dopeiptv.org."
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node")
+def test_picking_stars_and_optional_topics_preserves_the_review_until_success():
+    with open(os.path.join(ROOT, "public", "nav.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    start = js.index("var T = words.dataset", js.index('document.getElementById("review-i18n")'))
+    functions = js[start:js.index('document.addEventListener("click"', start)]
+    harness = """
+const assert = require("node:assert/strict");
+const words = {dataset: JSON.parse(process.argv[1])};
+const topics = JSON.parse(process.argv[2]);
+let now = 0;
+const timers = new Map();
+function setTimeout(fn, delay){timers.set(fn, now + delay); return fn;}
+function clearTimeout(fn){timers.delete(fn);}
+function advance(ms){
+  now += ms;
+  for (const [fn, at] of timers) {
+    if (at <= now) {timers.delete(fn); fn();}
+  }
+}
+function element(){
+  return {
+    value: "", classList: {toggle(){}}, append(){}, focus(){},
+    showModal(){this.open = true;}, close(){this.open = false;},
+    setAttribute(k,v){this[k] = v;}, getAttribute(k){return this[k];},
+    addEventListener(name,fn){this[name] = fn;}
+  };
+}
+const document = {
+  body: {appendChild(){}}, documentElement: {lang:"sv"}, createElement: element, createElementNS: element
+};
+const window = {getComputedStyle(){return {direction: "ltr"};}};
+const posts = [], workArgs = [];
+function reviewWork(...args){workArgs.push(args); return Promise.resolve(42);}
+function fetch(url,options){
+  assert.equal(url, "/reviews/send");
+  posts.push(JSON.parse(options.body));
+  return Promise.resolve({ok: posts.length > 1, status: posts.length === 1 ? 429 : 200});
+}
+""" + functions + """
+open();
+const chosen = () => el.topics.filter(b => b["aria-pressed"] === "true").map(b => b.value);
+assert.deepEqual(el.topics.map(b => b.value), topics);
+assert.ok(el.topics.every(b => b["aria-pressed"] === "false" && b.type === "button" && b.textContent));
+el.text.value = "Min kommentar";
+el.name.value = "Moa";
+el.topics[5].click();
+el.topics[1].click();
+el.topics[3].click();
+el.topics[1].click();
+send();
+assert.deepEqual(workArgs, []);
+assert.equal(el.send.disabled, true);
+assert.equal(el.question.textContent, T.words);
+for (let n = 1; n <= 5; n++) {
+  pick(n, false);
+  paint(6 - n);
+  assert.equal(el.question.textContent, T["q" + n]);
+  assert.ok(el.text["aria-label"].includes(T.words));
+  assert.equal(el.text.placeholder, T.words);
+  assert.equal(el.send.disabled, true);
+}
+keys({key: "ArrowLeft", preventDefault(){}});
+assert.equal(el.question.textContent, T.q4);
+// Fast taps and the previous opening's timer must never submit or clear a draft.
+send();
+advance(2000);
+close();
+open();
+advance(2999);
+assert.equal(el.send.disabled, true);
+send();
+assert.equal(el.done.hidden, true);
+assert.equal(el.form.hidden, false);
+assert.equal(el.text.value, "Min kommentar");
+assert.equal(el.name.value, "Moa");
+assert.deepEqual(chosen(), ["server", "usability"]);
+assert.deepEqual(workArgs, []);
+advance(1);
+assert.equal(el.send.disabled, false);
+const wait = () => new Promise(resolve => setImmediate(resolve));
+async function submit(){
+  send();
+  assert.ok(el.send.disabled && el.text.disabled && el.name.disabled);
+  assert.ok(el.stars.concat(el.topics).every(b => b.disabled));
+  pick(2, false);
+  send();
+  await wait();
+}
+(async function(){
+  await submit();
+  assert.deepEqual(workArgs, [[4, "Min kommentar", "Moa"]]);
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].topics, ["server", "usability"]);
+  assert.equal(el.err.textContent, T.busy);
+  assert.deepEqual(chosen(), posts[0].topics);
+  assert.equal(el.text.value, "Min kommentar");
+  assert.equal(el.name.value, "Moa");
+  assert.ok(!el.send.disabled && !el.text.disabled && !el.name.disabled);
+  assert.ok(el.stars.concat(el.topics).every(b => !b.disabled));
+  el.topics.filter(b => b["aria-pressed"] === "false").reverse().forEach(b => b.click());
+  await submit();
+  assert.deepEqual(posts[1].topics, topics);
+  close();
+  open();
+  advance(3000);
+  assert.deepEqual(chosen(), []);
+  assert.equal(el.text.value, "");
+  assert.equal(el.name.value, "");
+  assert.equal(el.send.disabled, true);
+  pick(1, false);
+  assert.equal(el.send.disabled, false);
+  await submit();
+  assert.equal(posts.length, 3);
+  assert.deepEqual(posts[2], {stars:1, text:"", name:"", lang:"sv", from:"site",
+    version:"site", os:"Web", consent:true, hp:"", work:42});
+})().catch(err => {console.error(err); process.exitCode = 1;});
+"""
+    t = {re.sub(r"_(.)", lambda m: m[1].upper(), k[3:]): v
+         for k, v in _words("sv").items() if k.startswith("rv_")}
+    subprocess.run(["node", "-e", harness, json.dumps(t), json.dumps(RV_TOPICS)], check=True, timeout=15)
 
 
 def test_the_dialog_sends_what_the_service_takes_and_nothing_more():
