@@ -1,10 +1,19 @@
-"""The Apple app's pages keep their visitor among them (render.jq nav,
-site_footer's apple_foot_cols, page_legal's tabs): the app opens its privacy
-policy and its support, and from there the logo, the menu, the language
-picker, the privacy policy's tabs and the footer lead only to the Apple
-part - the app, its help, its privacy policy, FFmpeg's source, its App
-Store page once there is one - and to who makes it. Never to the computer
-app's pages or the site's own rules. The site's other pages are as before."""
+"""The Apple app's pages keep their visitor among them - one the app sent
+(render.jq nav, site_footer's apple_foot_cols, page_legal's tabs): the app
+opens its privacy policy and FFmpeg's source in Safari, and from there the
+logo, the menu, the language picker, the privacy policy's tabs and the
+footer lead only to the Apple part - the app, its help, its privacy policy,
+FFmpeg's source, its App Store page once there is one - and to who makes
+it. Never to the computer app's pages or the site's own rules.
+
+Who came from the rest of the site, a search or another site gets the
+whole site's header and footer on them instead: both are in the page, the
+Apple part's marked ap-mine and the site's ap-site, and public/apple-way.js
+puts ap-full on <html> for them before the page is drawn (style.css shows
+one). A visitor no page sent, one from Apple's own sites, or one whose
+address says ?app=1 - which the Apple part's links then get - is kept to
+the Apple part; without the script, everyone is. The site's other pages are
+as before."""
 import json
 import os
 import re
@@ -78,6 +87,29 @@ def _links(html):
     return re.findall(r'href="([^"]*)"', html)
 
 
+def _without(html, mark):
+    """*html* without what is marked *mark* (ap-mine, ap-site): what a
+    visitor sees when the other part shows."""
+    for pat in (r'<a [^>]*class="[^"]*\b%s\b[^"]*"[^>]*>.*?</a>\n?',
+                r'<details class="foot-col %s" open>.*?</details>\n?',
+                r'<div class="navmenu-foot %s">.*?</div>\n?',
+                r'<p class="foot-ver %s">.*?</p>\n?'):
+        html = re.sub(pat % mark, "", html, flags=re.S)
+    return html
+
+
+def apple_part(html):
+    """An Apple page as a visitor the app sent sees it: the Apple part."""
+    return re.sub(r' data-site-href="[^"]*"', "", _without(html, "ap-site"))
+
+
+def site_part(html):
+    """An Apple page as a visitor from the rest of the site sees it: the
+    site's part, the logos leading to the front page (apple-way.js)."""
+    html = _without(html, "ap-mine")
+    return re.sub(r'href="[^"]*" data-site-href="([^"]*)"', r'href="\1"', html)
+
+
 def _around(page):
     """The header with its menu and language picker, the privacy policy's
     tabs, and the footer: what leads elsewhere around a page's own text."""
@@ -91,7 +123,7 @@ def _around(page):
 @pytest.mark.parametrize("store", ["", STORE])
 def test_an_apple_page_leads_only_to_the_apple_part(release, tmp_path, lang, store):
     for page, path in APPLE_PAGES.items():
-        html = _render(release, tmp_path, page, lang, store)
+        html = apple_part(_render(release, tmp_path, page, lang, store))
         for href in _links(_around(html)):
             inside = href.startswith("/apple/") or href == "#top"
             assert inside or href in COMPANY or (store and href == store), (page, lang, href)
@@ -109,12 +141,114 @@ def test_an_apple_page_leads_only_to_the_apple_part(release, tmp_path, lang, sto
 
 def test_the_logo_leads_to_the_apple_page(release, tmp_path):
     for page in APPLE_PAGES:
-        html = _render(release, tmp_path, page)
+        html = apple_part(_render(release, tmp_path, page))
         brand = re.search(r'<a class="brand" href="([^"]*)"', html).group(1)
         assert brand == ("#top" if page == "apple" else "/apple/"), page
         assert '<a class="foot-mark" href="/apple/">' in html
         # The computer app's version is not the Apple app's.
-        assert 'class="foot-ver"' not in html
+        assert 'class="foot-ver' not in html
+
+
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_who_came_from_the_site_gets_the_whole_sites_header_and_footer(release, tmp_path, lang):
+    for page in APPLE_PAGES:
+        html = site_part(_render(release, tmp_path, page, lang))
+        assert re.search(r'<a class="brand" href="/"', html), page
+        bar = _part(html, '<nav class="links">', '<details class="langpick"')
+        assert _links(bar) == ["/#features", "/apple/", "/help/", "/support/", "/support/"], page
+        assert re.search(r'class="navlink ap-site" href="/apple/" aria-current="page"', bar)
+        menu = _part(html, '<details class="navmenu"', "</details>")
+        for there in ("/#features", "/#download", "/help/", "/apple/", "/server/", "/support/",
+                      "/privacy/", "/transparency/", "/terms/"):
+            assert f'href="{there}"' in menu, (page, there)
+        assert "/apple/support/" not in menu and "/apple/source/" not in menu
+        assert 'class="btn primary ap-site" href="/#download"' in html
+        foot = _part(html, "<footer>", "</footer>")
+        assert '<a class="foot-mark" href="/">' in foot and 'class="foot-ver ap-site">v2.0.2<' in foot
+        for there in ("/#features", "/#download", "/help/", "/server/", "/apple/", "/about/",
+                      "/privacy/", "/transparency/", "/terms/", "/payments/", "/support/"):
+            assert f'href="{there}"' in foot, (page, there)
+        assert "/apple/source/" not in foot
+        # The language picker stays on the page either way.
+        assert f'href="{APPLE_PAGES[page]}?lang=sv"' in html
+
+
+def test_the_apple_pages_load_the_choice_first_and_the_others_not(release, tmp_path):
+    css = open(os.path.join(ROOT, "public", "style.css"), encoding="utf-8").read()
+    assert "html:not(.ap-full) .ap-site, html.ap-full .ap-mine { display: none !important; }" in css
+    for page in APPLE_PAGES:
+        html = _render(release, tmp_path, page)
+        head = html[:html.index("</head>")]
+        # In <head>, before the style sheet and without defer: nothing
+        # changes on screen once it is drawn.
+        assert re.search(r'<script src="/apple-way\.js"></script>\n<link rel="stylesheet"', head), page
+        # Every link of the site's part is marked, none left over.
+        assert "ap-site" in html and "ap-mine" in html
+    for page in ("index", "help", "server", "privacy"):
+        html = _render(release, tmp_path, page)
+        assert "apple-way.js" not in html and "ap-site" not in html and "data-site-href" not in html
+    sync = open(os.path.join(ROOT, "sync-releases.sh"), encoding="utf-8").read()
+    assert "/apple-way.js; do" in sync
+
+
+_HARNESS = r"""
+const vm = require("vm"), fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+const cases = JSON.parse(process.argv[2]);
+const out = cases.map(([page, referrer, hrefs]) => {
+  const loc = new URL("https://dopeiptv.org" + page);
+  const root = { className: "" }, on = {};
+  const links = hrefs.map(([href, site, target]) => ({
+    attrs: Object.assign({ href }, site ? { "data-site-href": site } : {}),
+    target: target || "",
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    get href() { return new URL(this.attrs.href, loc).href; },
+    get search() { return new URL(this.attrs.href, loc).search; },
+  }));
+  const document = { documentElement: root, referrer, addEventListener: (t, f) => { on[t] = f; },
+                     querySelectorAll: () => links };
+  vm.runInNewContext(src, { document, location: { search: loc.search, href: loc.href, origin: loc.origin }, URL });
+  if (on.DOMContentLoaded) { on.DOMContentLoaded(); }
+  return [root.className, links.map((l) => l.attrs.href)];
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node")
+def test_the_app_keeps_its_visitor_and_the_site_lets_them_go():
+    """apple-way.js run as a browser would: kept to the Apple part when no
+    page sent them (the app, App Review), Apple's sites did, or the address
+    says ?app=1 - and then its links say ?app=1 too, so it stays so from
+    page to page; the whole site for one from dopeiptv.org, a search or
+    another site, the logos leading to the front page."""
+    links = [["#top", "/"], ["/apple/", "/"], ["/apple/support/"], ["/apple/privacy/?lang=sv"],
+             ["/privacy/"], ["https://solecraft.se/"], ["/apple/source/9.1/f.tar.xz", None, "_blank"]]
+    kept_links = ["#top", "/apple/?app=1", "/apple/support/?app=1", "/apple/privacy/?lang=sv&app=1",
+                  "/privacy/", "https://solecraft.se/", "/apple/source/9.1/f.tar.xz"]
+    full_links = ["/", "/", "/apple/support/", "/apple/privacy/?lang=sv", "/privacy/",
+                  "https://solecraft.se/", "/apple/source/9.1/f.tar.xz"]
+    cases = [
+        ("/apple/privacy/", "", links),                                  # the app
+        ("/apple/support/", "https://appstoreconnect.apple.com/", links),  # Apple's own
+        ("/apple/", "https://apps.apple.com/se/app/x/id1", links),
+        ("/apple/support/?app=1", "https://dopeiptv.org/apple/privacy/?app=1", links),  # kept on
+        ("/apple/", "https://dopeiptv.org/", links),                     # the site
+        ("/apple/support/", "https://dopeiptv.org/apple/", links),       # on from there
+        ("/apple/", "https://www.google.com/", links),                   # a search
+        ("/apple/", "https://notapple.com/", links),
+        ("/apple/", "https://evil.example/?x=.apple.com", links),
+    ]
+    run = subprocess.run(["node", "-e", _HARNESS, os.path.join(ROOT, "public", "apple-way.js"),
+                          json.dumps(cases)], capture_output=True, text=True, timeout=30, check=True)
+    got = json.loads(run.stdout)
+    for (page, ref, _), (cls, hrefs) in zip(cases, got):
+        full = cls == "ap-full"
+        expect_full = ref.startswith("https://dopeiptv.org/") and "app=1" not in page or \
+            ref in ("https://www.google.com/", "https://notapple.com/", "https://evil.example/?x=.apple.com")
+        assert full == expect_full, (page, ref, cls)
+        assert hrefs == (full_links if full else kept_links), (page, ref, hrefs)
 
 
 def test_the_apple_privacy_policys_tabs_are_its_own(release, tmp_path):

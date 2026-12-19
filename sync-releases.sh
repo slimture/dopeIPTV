@@ -562,7 +562,7 @@ snapshot() {  # snapshot /name.ext: the copy's address, made if it is new
     if [ -f "$ASSETS/$name" ]; then rm -f "$tmp"; else mv -f "$tmp" "$ASSETS/$name"; fi
     printf '/assets/%s' "$name"
 }
-asset_urls=$(for p in /style.css /nav.js /app.js /help.js /features.js /events.js /transparency.js; do
+asset_urls=$(for p in /style.css /nav.js /app.js /help.js /features.js /events.js /transparency.js /apple-way.js; do
     printf '%s\t%s\n' "$p" "$(snapshot "$p")"
 done | jq -R 'split("\t") | {key: .[0], value: .[1]}' | jq -cs from_entries)
 # The app's pictures, per language: public/screenshots/<lang>/<name>.webp,

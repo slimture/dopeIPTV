@@ -13,6 +13,8 @@ import subprocess
 
 import pytest
 
+from test_apple_nav import apple_part
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SITE = os.path.join(ROOT, "site")
@@ -124,10 +126,12 @@ def test_the_page_says_it_and_shows_each_files_checksum(release, tmp_path):
     assert "12.6 MB" in page and "FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8" in page
     assert 'href="https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"' in page
     # The menu marks the Apple app's row, the language picker stays here.
-    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/"[^>]*>', page).group(0)
+    assert 'aria-current="page"' in re.search(r'class="navlink ap-mine" href="/apple/"[^>]*>', page).group(0)
     assert 'href="/apple/source/?lang=sv"' in page
-    # Nothing that follows what a visitor does: no page events, nothing from elsewhere.
-    assert "events.js" not in page
+    # Counted as every page of the site is - its view and what is done on
+    # it (events.js: a link to another site followed, the language) - and
+    # nothing from elsewhere.
+    assert "events.js" in page
     assert not re.search(r'<script[^>]+src="https?://', page)
 
 
@@ -201,7 +205,7 @@ def test_it_asks_for_nothing(release, tmp_path):
     """An Apple app's page: no heart, no Support us, no payment terms, as the
     other Apple pages (Apple's rules keep an app from leading to a way to pay
     other than its own)."""
-    page = _render(release, tmp_path, tips="on")
+    page = apple_part(_render(release, tmp_path, tips="on"))
     assert "<footer>" in page
     for word in ('href="/support/"', 'href="/payments/"', 'class="navheart"', 'id="tip-i18n"'):
         assert word not in page, word

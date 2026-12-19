@@ -120,6 +120,11 @@ header.bar { position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(18
   .cr .supband-big { top: auto; right: 14px; bottom: 14px; width: 150px; height: 150px; }
 }
 .bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+/* The Apple app's pages hold two headers' and footers' links: the Apple
+   part's (.ap-mine), for a visitor the app sent, and the whole site's
+   (.ap-site), for one who came from the rest of the site - apple-way.js
+   puts .ap-full on <html> for them before the page is drawn. */
+html:not(.ap-full) .ap-site, html.ap-full .ap-mine { display: none !important; }
 /* The bar and the footer as wide as the front page's two columns, on
    every page alike. */
 /* The front page is wider than the others; its bar and footer line up with it. */

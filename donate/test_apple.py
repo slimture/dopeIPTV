@@ -15,6 +15,8 @@ import subprocess
 
 import pytest
 
+from test_apple_nav import apple_part, site_part
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SITE = os.path.join(ROOT, "site")
@@ -291,13 +293,13 @@ def test_a_row_that_does_not_fit_steps_with_a_mouse():
 
 def test_its_support_page(release, tmp_path):
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
-    page = _render(release, "apple-support", tmp=str(tmp_path))
+    page = apple_part(_render(release, "apple-support", tmp=str(tmp_path)))
     assert f"<h1>{en['aps_h']}</h1>" in page
     assert '<link rel="canonical" href="https://dopeiptv.org/apple/support/">' in page
     # The Apple pages' own menu: the app, its help - this page, marked - and
     # its privacy policy, nothing of the computer app's; the language picker
     # stays on this page.
-    assert 'aria-current="page"' in re.search(r'class="navlink navhelp" href="/apple/support/"[^>]*>', page).group(0)
+    assert 'aria-current="page"' in re.search(r'class="navlink navhelp ap-mine" href="/apple/support/"[^>]*>', page).group(0)
     bar = page[page.index('<nav class="links">'):page.index('</nav>')]
     assert 'href="/server/"' not in bar and '#features"' not in bar and '#download"' not in bar
     assert 'href="/apple/support/?lang=sv"' in page
@@ -314,10 +316,10 @@ def test_its_support_page(release, tmp_path):
 
 
 def test_its_privacy_policy_keeps_its_own_address_in_the_language_picker(release, tmp_path):
-    page = _render_legal(release, tmp_path)
+    page = apple_part(_render_legal(release, tmp_path))
     assert 'href="/apple/privacy/?lang=sv"' in page
     # The Apple pages' own menu, this page marked in it.
-    assert 'aria-current="page"' in re.search(r'class="navlink" href="/apple/privacy/"[^>]*>', page).group(0)
+    assert 'aria-current="page"' in re.search(r'class="navlink ap-mine" href="/apple/privacy/"[^>]*>', page).group(0)
 
 
 def _render_legal(release, tmp_path, tips=""):
@@ -340,16 +342,21 @@ def _render_legal(release, tmp_path, tips=""):
 
 def test_the_apple_pages_ask_for_nothing(release, tmp_path):
     """With tips on, every page has the heart, Support us and the payment
-    terms - but the Apple app's pages none of them, nor the tip dialog's
-    words: the app links to them, and Apple's rules keep an app from leading
-    to a way to pay other than its own."""
+    terms - but the Apple app's pages none of them for a visitor the app
+    sent, nor the tip dialog's words anywhere on them: the app links to
+    them, and Apple's rules keep an app from leading to a way to pay other
+    than its own. Who came from the rest of the site sees the site's own
+    header and footer there, with them (test_apple_nav.py)."""
     asks = ('href="/support/"', 'href="/payments/"', 'class="navheart"', 'id="tip-i18n"')
     home = _render(release, "index", tips="on")
     for word in asks:
         assert word in home, word
     pages = [_render(release, "apple", tips="on"), _render(release, "apple-support", tips="on"),
              _render_legal(release, tmp_path, tips="on")]
-    for page in pages:
+    for whole in pages:
+        assert 'id="tip-i18n"' not in whole
+        assert 'href="/support/"' in site_part(whole)
+        page = apple_part(whole)
         assert "<footer>" in page
         for word in asks:
             assert word not in page, word

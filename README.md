@@ -260,11 +260,18 @@ content (`foot_nocontent`).
   given: `apps` and `paths` in `site/legal.json`, its own date there
   (`page.apple-privacy.updated` and its `sv`/`en` `updated`), nginx's
   `location = /apple/privacy/` in the server's configuration. The app
-  opens it and its support, so every Apple page keeps its visitor in the
-  Apple part: the logo leads to `/apple/`, the menu, the language picker,
-  this page's tabs and the footer only to the app, its help, its privacy
-  policy, FFmpeg's source and its App Store page (render.jq `nav`,
-  `apple_foot_cols`, `page_legal`; `donate/test_apple_nav.py`).
+  opens it and FFmpeg's source in Safari, so every Apple page keeps a
+  visitor the app sent in the Apple part: the logo leads to `/apple/`, the
+  menu, the language picker, this page's tabs and the footer only to the
+  app, its help, its privacy policy, FFmpeg's source and its App Store page
+  (render.jq `nav`, `apple_foot_cols`, `page_legal`). Who came from the
+  rest of the site, a search or another site gets the whole site's header
+  and footer there instead: both are in the page (`.ap-mine`, `.ap-site`),
+  and `public/apple-way.js` - in `<head>`, before the page is drawn - puts
+  `ap-full` on `<html>` unless no page sent them, Apple's own sites did or
+  the address says `?app=1`, which the Apple part's links then carry. It
+  stores and sends nothing; without it, the Apple part
+  (`donate/test_apple_nav.py`).
 - What the privacy policy says is what the code does: the statistics
   (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
   waiting list (`donate/waitlist.py`), sync,

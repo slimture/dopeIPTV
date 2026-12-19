@@ -324,24 +324,29 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # The Apple app's pages have a menu of their own: the app, its help and
     # its privacy policy - nothing of the computer app's (its features, the
     # home server, its download). The app opens them (its privacy policy,
-    # its support), so the logo, the menu, the language and the footer keep
-    # their visitor among them: the logo leads to /apple/.
+    # FFmpeg's source) in Safari, so for a visitor no page sent - and one
+    # from Apple's own sites - the logo, the menu, the language and the
+    # footer keep them among the Apple pages: the logo leads to /apple/.
+    # Who came from the rest of the site, a search or another site gets the
+    # whole site's instead: both are in the page, the Apple part's marked
+    # .ap-mine and the site's .ap-site, and public/apple-way.js says before
+    # the page is drawn which shows (style.css). Without it, the Apple part.
     | ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) as $apple
     | (if $home or $current == "apple" then "#top" elif $apple then "/apple/" else "/" end) as $brand
     | (if $current == "apple-source" then "apple" else $current end) as $current
-    | (if $apple then
-         [["/apple/", "iPhone & Apple TV", "apple"],
-          ["/apple/support/", t("nav_help"), "apple-support"],
-          ["/apple/privacy/", t("foot_privacy"), "apple-privacy"]]
-       else
-         [[$base + "#features", t("nav_features"), "features"],
-          [$base + "#download", t("nav_download"), ""],
-          ["/server/", t("chip_server"), "server"],
-          ["/apple/", "iPhone & Apple TV", "apple"],
-          ["/help/", t("nav_help"), "help"]] end) as $links
+    | [["/apple/", "iPhone & Apple TV", "apple"],
+       ["/apple/support/", t("nav_help"), "apple-support"],
+       ["/apple/privacy/", t("foot_privacy"), "apple-privacy"]] as $applelinks
+    | [[$base + "#features", t("nav_features"), "features"],
+       [$base + "#download", t("nav_download"), ""],
+       ["/server/", t("chip_server"), "server"],
+       ["/apple/", "iPhone & Apple TV", "apple"],
+       ["/help/", t("nav_help"), "help"]] as $sitelinks
     # No GitHub here: a word most visitors do not know, in the one row every
     # one of them reads. The footer has it for whoever looks for the source.
     | def cur($key): $key != "" and $key == $current;
+    # On an Apple page the site's own links mark the Apple app's as current.
+    def scur($key): if $apple then $key == "apple" else cur($key) end;
     # The bar's links are the menu's, in its order and words (README, "One
     # look everywhere"): Features, Help, then Support, gathered at the end
     # with the language and the blue Download button - one group, the logo
@@ -352,11 +357,16 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # The home server is not in the bar: dopeIPTV is a player first, and
     # the server has its section on the front page, the menu's last row
     # and the footer.
-    ([$links[] | select(.[2] | IN("features", "apple", "help", "apple-support", "apple-privacy")) | . as [$href, $label, $key]
+    def navlink($cls; $iscur):
+      . as [$href, $label, $key]
       | ($key | IN("help", "apple-support")) as $help
-      | "      <a class=\"navlink\(if $help then " navhelp" else "" end)\" href=\"\($href | h)\"\(if cur($key) then " aria-current=\"page\"" else "" end)>"
+      | "      <a class=\"navlink\(if $help then " navhelp" else "" end)\($cls)\" href=\"\($href | h)\"\(if $iscur then " aria-current=\"page\"" else "" end)>"
         + (if $help then "<svg class=\"help-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/></svg>" else "" end)
-        + "\($label | h)</a>\n"]
+        + "\($label | h)</a>\n";
+    ([$sitelinks[] | select(.[2] | IN("features", "apple", "help"))] as $barsite
+     | if $apple then
+         [$applelinks[] | navlink(" ap-mine"; cur(.[2]))] + [$barsite[] | navlink(" ap-site"; scur(.[2]))]
+       else [$barsite[] | navlink(""; cur(.[2]))] end
      | add) as $navlinks
     # The menu's rows: an icon in a tinted square and the words (no chevron:
     # it reads as a submenu, and each row goes straight to its page).
@@ -375,32 +385,35 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      apple: apple_icon("devices")} as $ICON
     | def mcur($key): if cur($key) then " is-current" else "" end;
     def macur($key): if cur($key) then " aria-current=\"page\"" else "" end;
-    (if $apple then
-       mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
-       + mrow(mcur("apple-support"); "/apple/support/"; t("nav_help"); $ICON.help; macur("apple-support"))
-       + mrow(mcur("apple-privacy"); "/apple/privacy/"; t("foot_privacy"); $ICON.privacy; macur("apple-privacy"))
-     else
-     mrow(mcur("features"); $base + "#features"; t("nav_features"); $ICON.features; macur("features"))
-     + mrow(" menu-desk"; $base + "#download"; t("nav_download"); $ICON.download; "")
-     + mrow(" menu-phone"; "/#download"; t("menu_send_link"); $ICON.send;
+    def scls($key): if $apple then (if $key == "apple" then " is-current" else "" end) + " ap-site" else mcur($key) end;
+    def sacur($key): if scur($key) then " aria-current=\"page\"" else "" end;
+    def sx: if $apple then " ap-site" else "" end;
+    ((if $apple then
+       mrow(mcur("apple") + " ap-mine"; "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
+       + mrow(mcur("apple-support") + " ap-mine"; "/apple/support/"; t("nav_help"); $ICON.help; macur("apple-support"))
+       + mrow(mcur("apple-privacy") + " ap-mine"; "/apple/privacy/"; t("foot_privacy"); $ICON.privacy; macur("apple-privacy"))
+     else "" end)
+     + mrow(scls("features"); $base + "#features"; t("nav_features"); $ICON.features; sacur("features"))
+     + mrow(" menu-desk" + sx; $base + "#download"; t("nav_download"); $ICON.download; "")
+     + mrow(" menu-phone" + sx; "/#download"; t("menu_send_link"); $ICON.send;
             " data-send-link data-copied=\"\(t("dl_phone_copied") | h)\"")
-     + mrow(mcur("help"); "/help/"; t("nav_help"); $ICON.help; macur("help"))
+     + mrow(scls("help"); "/help/"; t("nav_help"); $ICON.help; sacur("help"))
      # The Apple app's page, as long as the app is apart from this one.
-     + mrow(mcur("apple"); "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
-     + mrow(mcur("server"); "/server/"; t("chip_server"); $ICON.server; macur("server")) end) as $menuitems
+     + mrow(scls("apple"); "/apple/"; t("apple_short"); $ICON.apple; sacur("apple"))
+     + mrow(scls("server"); "/server/"; t("chip_server"); $ICON.server; sacur("server"))) as $menuitems
     # Support: a quiet link beside the others, to the support page.
-    | "      <a class=\"navlink navsupport\" href=\"/support/\"\(if $current == "support" then " aria-current=\"page\"" else "" end)><svg class=\"heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_nav") | h)</a>\n" as $navsupport
-    | mrow(" navsupport" + mcur("support"); "/support/"; t("support_nav"); $ICON.heart; macur("support")) as $menusupport
+    | "      <a class=\"navlink navsupport\(sx)\" href=\"/support/\"\(if $current == "support" then " aria-current=\"page\"" else "" end)><svg class=\"heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_nav") | h)</a>\n" as $navsupport
+    | mrow(" navsupport" + mcur("support") + sx; "/support/"; t("support_nav"); $ICON.heart; macur("support")) as $menusupport
     # Under the rows, small: feedback and the rules, without scrolling to
     # the footer - on the Apple app's pages its own: FFmpeg's source, the
     # one of them the rows have no place for.
-    | (if $apple then
-         "          <div class=\"navmenu-foot\"><a href=\"/apple/source/\">\(t("apple_ffmpeg_link") | h)</a></div>\n"
-       else
-         "          <div class=\"navmenu-foot\"><a href=\"#feedback\" data-feedback>\(t("foot_feedback") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/privacy/\">\(t("foot_privacy") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/transparency/\">\(t("foot_transparency") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/terms/\">\(t("foot_terms") | h)</a></div>\n" end) as $menufoot
+    | ((if $apple then
+         "          <div class=\"navmenu-foot ap-mine\"><a href=\"/apple/source/\">\(t("apple_ffmpeg_link") | h)</a></div>\n"
+       else "" end)
+      + ("          <div class=\"navmenu-foot\(sx)\"><a href=\"#feedback\" data-feedback>\(t("foot_feedback") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/privacy/\">\(t("foot_privacy") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/transparency/\">\(t("foot_transparency") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/terms/\">\(t("foot_terms") | h)</a></div>\n")) as $menufoot
     # ...and on a phone, where the links fold into the menu, a heart of its
     # own in the header, one tap from anywhere.
-    | "      <a class=\"navheart\" href=\"/support/\" aria-label=\"\(t("support_nav") | h)\" title=\"\(t("support_nav") | h)\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg></a>\n" as $navheart
+    | "      <a class=\"navheart\(sx)\" href=\"/support/\" aria-label=\"\(t("support_nav") | h)\" title=\"\(t("support_nav") | h)\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg></a>\n" as $navheart
     | (if ($avail | length) > 1 then
          "      <details class=\"langpick\" id=\"langPick\" name=\"hdrmenu\">\n"
          + "        <summary aria-label=\"\(t("lang_label") | h)\" title=\"\($S.names[$lang] // $lang | h)\">\n"
@@ -415,13 +428,17 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          + "      </details>\n"
        else "" end) as $langpick
     | ($navtpl
+       # Support: on the site's pages, and in the site's part of an Apple
+       # page - never in the Apple part's, which the app opens.
+       | ($ASKS or ($apple and $SUPPORT_ON)) as $asks
        | expand({brand_href: $brand, nav_base: $base};
-                {navlinks: ($navlinks + (if $ASKS then $navsupport + $navheart else "" end)),
+                {navlinks: ($navlinks + (if $asks then $navsupport + $navheart else "" end)),
+                 brand_site: (if $apple then " data-site-href=\"/\"" else "" end),
                  langpick: $langpick,
-                 # The computer app's download, on every page but the Apple app's.
-                 navbtn: (if $apple then "" else
-                   "      <a class=\"btn primary\" href=\"\($base | h)#download\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14\"/></svg>\(t("nav_download_btn") | h)</a>\n" end),
-                 menuitems: ($menuitems + (if $ASKS then $menusupport else "" end) + $menufoot)}))
+                 # The computer app's download: never in the Apple part.
+                 navbtn: (
+                   "      <a class=\"btn primary\(sx)\" href=\"\($base | h)#download\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14\"/></svg>\(t("nav_download_btn") | h)</a>\n"),
+                 menuitems: ($menuitems + (if $asks then $menusupport else "" end) + $menufoot)}))
       + tip_i18n + feedback_i18n;
   # Every page's footer, one for all: dopeIPTV and what it is, the links in
   # three small groups, and under a hairline who makes it, where to reach
@@ -430,13 +447,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # <details> open in the page: a computer, and a browser without nav.js,
   # show every link; on a phone nav.js folds them, a tap on a name opening
   # its group.
-  def foot_group($head; $links):
-    "      <details class=\"foot-col\" open>\n"
+  def foot_group($head; $links; $cls):
+    "      <details class=\"foot-col\($cls)\" open>\n"
     + "        <summary><h2 class=\"foot-h\">\($head | h)</h2></summary>\n"
     + "        <ul>\n"
     + ([$links[] | "          <li><a href=\"\(.[0] | h)\"\(.[2] // "")>\(.[1] | h)</a></li>\n"] | add)
     + "        </ul>\n"
     + "      </details>\n";
+  def foot_group($head; $links): foot_group($head; $links; "");
   # The Apple app's pages have one of their own (nav's $apple): the app, its
   # help, its App Store page once there is one, its privacy policy and
   # FFmpeg's source - nothing of the computer app's or of the site's own
@@ -444,32 +462,35 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def apple_foot_cols:
     foot_group(t("foot_h_app");
         [["/apple/", t("apple_short")], ["/apple/support/", t("nav_help")]]
-        + (if $APPLE_STORE == "" then [] else [[$APPLE_STORE, "App Store", " rel=\"noopener\""]] end))
+        + (if $APPLE_STORE == "" then [] else [[$APPLE_STORE, "App Store", " rel=\"noopener\""]] end); " ap-mine")
     + foot_group(t("foot_h_legal");
-        [["/apple/privacy/", t("foot_privacy")], ["/apple/source/", t("apple_ffmpeg_link")]]);
+        [["/apple/privacy/", t("foot_privacy")], ["/apple/source/", t("apple_ffmpeg_link")]]; " ap-mine");
+  # The site's own, everywhere else - and on an Apple page for who came
+  # from the rest of the site (nav's $apple): *cls* " ap-site" there.
+  def site_foot_cols($cls; $asks):
+    foot_group(t("foot_h_app");
+        [["/#features", t("nav_features")], ["/#download", t("nav_download")], ["/help/", t("nav_help")],
+         ["/server/", t("chip_server")], ["/apple/", t("apple_short")],
+         ["https://github.com/slimture/dopeIPTV/releases", t("footer_releases")],
+         ["https://github.com/slimture/dopeIPTV", "GitHub"]]; $cls)
+    + foot_group(t("foot_h_contact");
+        [["#feedback", t("foot_feedback"), " data-feedback"], ["/about/", t("foot_about")]]
+        + (if $asks then [["/support/", t("support_nav")]] else [] end); $cls)
+    + foot_group(t("foot_h_legal");
+        [["/privacy/", t("foot_privacy")], ["/transparency/", t("foot_transparency")],
+         ["/terms/", t("foot_terms")], ["/payments/", t("foot_payments")]]; $cls);
   def site_footer:
     "<footer>\n"
     + "  <div class=\"wrap\">\n"
     + "    <div class=\"foot-top\">\n"
     + "      <div class=\"foot-brand\">\n"
-    + "        <a class=\"foot-mark\" href=\"\(if $APPLE_PAGE then "/apple/" else "/" end)\"><svg class=\"logo\" viewBox=\"0 0 100 100\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"100\" height=\"100\" rx=\"22\"/><path d=\"M38 28v44l36-22z\"/></svg><b>dopeIPTV</b></a>\n"
+    + "        <a class=\"foot-mark\" href=\"\(if $APPLE_PAGE then "/apple/\" data-site-href=\"/" else "/" end)\"><svg class=\"logo\" viewBox=\"0 0 100 100\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"100\" height=\"100\" rx=\"22\"/><path d=\"M38 28v44l36-22z\"/></svg><b>dopeIPTV</b></a>\n"
     + "        <p class=\"foot-tag\">\(t("foot_tagline") | h)</p>\n"
     + (($R.version // "" | tostring) as $v
-       | if ($v | truthy) and ($APPLE_PAGE | not) then "        <p class=\"foot-ver\">v\($v | h)</p>\n" else "" end)
+       | if ($v | truthy) then "        <p class=\"foot-ver\(if $APPLE_PAGE then " ap-site" else "" end)\">v\($v | h)</p>\n" else "" end)
     + "      </div>\n"
     + "      <nav class=\"foot-cols\">\n"
-    + (if $APPLE_PAGE then apple_foot_cols else
-      foot_group(t("foot_h_app");
-        [["/#features", t("nav_features")], ["/#download", t("nav_download")], ["/help/", t("nav_help")],
-         ["/server/", t("chip_server")], ["/apple/", t("apple_short")],
-         ["https://github.com/slimture/dopeIPTV/releases", t("footer_releases")],
-         ["https://github.com/slimture/dopeIPTV", "GitHub"]])
-    + foot_group(t("foot_h_contact");
-        [["#feedback", t("foot_feedback"), " data-feedback"], ["/about/", t("foot_about")]]
-        + (if $ASKS then [["/support/", t("support_nav")]] else [] end))
-    + foot_group(t("foot_h_legal");
-        [["/privacy/", t("foot_privacy")], ["/transparency/", t("foot_transparency")],
-         ["/terms/", t("foot_terms")], ["/payments/", t("foot_payments")]]) end)
+    + (if $APPLE_PAGE then apple_foot_cols + site_foot_cols(" ap-site"; $SUPPORT_ON) else site_foot_cols(""; $ASKS) end)
     + "      </nav>\n"
     + "    </div>\n"
     + "    <div class=\"foot-base\">\n"
@@ -487,6 +508,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      featjs: ($asset_urls["/features.js"] // "/features.js" | h),
      # Without a hash (an older sync-releases.sh) still the file, not "null".
      eventsjs: ($asset_urls["/events.js"] // "/events.js" | h),
+     # The Apple pages decide, before they are drawn, whose header and
+     # footer show (public/apple-way.js; nav's $apple).
+     apple_way: (if $APPLE_PAGE then "<script src=\"\($asset_urls["/apple-way.js"] // "/apple-way.js" | h)\"></script>\n" else "" end),
      year: $year, footer: site_footer};
 
 # -- index.php ----------------------------------------------------------------
