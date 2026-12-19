@@ -52,6 +52,26 @@ def mb_value(mb: int) -> tuple[str, str]:
     return (f"{mb:g}", "MB") if mb > 0 else ("", "GB")
 
 
+def _dependent_rows(card, main, rows, visible, changed) -> None:
+    """Keep the controlling row reachable by its hidden settings' names.
+
+    The card already knows the translated names, English and aliases.
+    Search returns to the individual rows as soon as they are available.
+    """
+    words = dict(card.rows)
+    collapsed = " ".join(words[row] for row in (main, *rows))
+    for row in rows:
+        row.search_fallback = main
+        card.shown_if(row, visible)
+
+    def update() -> None:
+        card.set_search(main, words[main] if visible() else collapsed)
+        card.refresh()
+
+    changed.connect(update)
+    update()
+
+
 def build_playback(ctx: SettingsContext) -> None:
     """Playback: how a stream plays and what plays next, the stream and
     its buffer, yt-dlp's sites, and rewinding live TV."""
@@ -127,17 +147,16 @@ def build_playback(ctx: SettingsContext) -> None:
     # player's own memory instead only under Nerd > Player
     # (core/local_buffer.own_buffer).
     c = play.card(tr("set_card_rewind"))
-    c.row(tr("setting_live_rewind"), rewind_box,
-          tr("setting_live_rewind_hint"))
+    rewind_row = c.row(tr("setting_live_rewind"), rewind_box,
+                       tr("setting_live_rewind_hint"))
 
     def kept() -> bool:
-        return own_buffer(win.settings)
+        return rewind_box.currentData() != "0" and own_buffer(win.settings)
     space_box = win._combo(
         [(v, tr("opt_gigabytes", n=v)) for v in DVR_SPACE_GB],
         str(win.settings.value("live_rewind_space_gb", "2")))
     space_row = c.row(tr("setting_dvr_space"), space_box,
                       tr("setting_dvr_space_hint"))
-    c.shown_if(space_row, kept)
     # Where it is, what it takes now, and that it is only for now.
     dvr_dir = dvr_base()
     where_btn = QPushButton(tr("btn_open_folder"))
@@ -152,7 +171,8 @@ def build_playback(ctx: SettingsContext) -> None:
         return tr("setting_dvr_where") + " · " + tr("dvr_where_now", size=size)
     where_row = c.row(where_text("…"), where_btn,
                       tr("setting_dvr_where_hint") + "\n" + str(dvr_dir))
-    c.shown_if(where_row, kept)
+    _dependent_rows(c, rewind_row, (space_row, where_row), kept, rewind_box.currentIndexChanged)
+    space_shown = space_box.currentData()
 
     def show_dvr_size(total: int) -> None:
         if not sip.isdeleted(where_row.label):
@@ -170,6 +190,7 @@ def build_playback(ctx: SettingsContext) -> None:
                   or tr("set_reason_unknown")))
 
     def commit_playback(put, changed: set, final: bool) -> None:
+        nonlocal space_shown
         put("stream_format", fmt_box.currentData())
         # Stored inverted: the switch asks whether to *show* the
         # prompt.
@@ -185,7 +206,9 @@ def build_playback(ctx: SettingsContext) -> None:
         put("auto_reconnect_live", flag(autorecon_box))
         put("cache_secs", buf_box.currentData())
         put("live_rewind_minutes", rewind_box.currentData())
-        put("live_rewind_space_gb", space_box.currentData())
+        space = space_box.currentData()
+        if space != space_shown and put("live_rewind_space_gb", space) is not False:
+            space_shown = space
     ctx.page_commits["playback"] = commit_playback
 
 
@@ -213,7 +236,7 @@ def build_audio(ctx: SettingsContext) -> None:
         win.settings.value("sub_mode", "auto"))
     slang_box = win._combo(LANGS, win.settings.value("sub_lang", ""))
     slang2_box = win._combo(LANGS, win.settings.value("sub_lang2", ""))
-    c = subs_card = audio.card(tr("sec_audio_subs"))
+    c = audio.card(tr("sec_audio_subs"))
     c.row(tr("setting_audio_lang"), alang_box, tr("set_next_stream_note"),
           badge=own())
     # Night mode for the sound, beside its language (it was on Playback):
@@ -223,16 +246,32 @@ def build_audio(ctx: SettingsContext) -> None:
     # Each channel's own volume, learnt by itself (core/channel_volume.py).
     chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
                          tr("setting_channel_volume_hint"))
-    c.row(tr("setting_subtitles"), sub_box, badge=own())
-    subs_on = lambda: sub_box.currentData() != "off"  # noqa: E731
-    c.shown_if(c.row(tr("setting_sub_lang"), slang_box,
-                     tr("setting_sub_lang_ttx_hint"), badge=own()), subs_on)
-    c.shown_if(c.row(tr("setting_sub_lang_fallback"), slang2_box, badge=own()),
-               subs_on)
+    off_hint = tr("settings_subtitles_off_hint")
+    sub_row = c.row(tr("setting_subtitles"), sub_box, off_hint, badge=own())
+    lang_row = c.row(tr("setting_sub_lang"), slang_box, tr("setting_sub_lang_ttx_hint"), badge=own())
+    fallback_row = c.row(tr("setting_sub_lang_fallback"), slang2_box, badge=own())
     sub_live_box = c.toggle(tr("setting_sub_live"), is_on("sub_live", "true"),
                             tr("setting_sub_live_hint"), badge=own())
-    c.shown_if(sub_live_box, subs_on)
-    sub_box.currentIndexChanged.connect(lambda _i: subs_card.refresh())
+
+    def subs_on() -> bool:
+        return sub_box.currentData() != "off"
+
+    def sub_hint() -> None:
+        hint = "" if subs_on() else off_hint
+        sub_row.hint_label.setText(hint)
+        sub_row.hint_label.setVisible(bool(hint))
+        sub_box.setAccessibleDescription(hint)
+
+    sub_box.currentIndexChanged.connect(sub_hint)
+    sub_hint()
+    _dependent_rows(c, sub_row, (lang_row, fallback_row, c.rows[-1][0]), subs_on,
+                    sub_box.currentIndexChanged)
+
+    def sub_values() -> dict:
+        return {"sub_lang": slang_box.currentData(), "sub_lang2": slang2_box.currentData(),
+                "sub_live": flag(sub_live_box)}
+
+    subs_shown = sub_values()
     sub_size_box = win._combo(
         [(v, tr("opt_percent", n=v)) for v in SUB_SCALES],
         str(win.settings.value("sub_scale", "100")))
@@ -373,9 +412,11 @@ def build_audio(ctx: SettingsContext) -> None:
             lp = getattr(win, "_last_playback", None) or {}
             win._np_level(lp.get("url"), False)
         put("sub_mode", sub_box.currentData())
-        put("sub_lang", slang_box.currentData())
-        put("sub_lang2", slang2_box.currentData())
-        put("sub_live", flag(sub_live_box))
+        # A hidden row must not replace a stored preference with the
+        # dropdown's default. Keep edits made just before switching off.
+        for key, value in sub_values().items():
+            if value != subs_shown[key] and put(key, value) is not False:
+                subs_shown[key] = value
         put("sub_scale", sub_size_box.currentData())
         put("sub_color", sub_color_box.currentData())
         put("sub_background", flag(sub_box_box))
@@ -484,6 +525,11 @@ def build_guide(ctx: SettingsContext) -> None:
         put("epg_delay_min", epg_delay_box.value())
         if "epg_delay_min" in changed:
             win.xmltv.delay_minutes = win._epg_delay_minutes()
+            from .epg_grid import EpgGrid
+            for grid in win.findChildren(EpgGrid):
+                if grid.filter.stale():
+                    grid._build()
+            win._search_rules_check()
     ctx.page_commits["guide"] = commit_guide
 
 
@@ -678,14 +724,13 @@ def build_recording(ctx: SettingsContext) -> None:
     # Saved as MP4 once a recording ended well (core/rec_mp4.py).
     mp4_box = c.toggle(tr("rec_mp4_setting"), rec_mp4.enabled(win.settings),
                        tr("rec_mp4_hint"))
+    mp4_row = c.rows[-1][0]
     # Teletext and DVB subtitles cannot go in an MP4: such a
     # recording may stay a .ts (only asked while recordings become
     # MP4s).
     keep_subs_box = c.toggle(tr("rec_mp4_keep_subs"), rec_mp4.keep_subs(win.settings),
                              tr("rec_mp4_keep_subs_hint"))
-    mp4_card = c
-    c.shown_if(c.rows[-1][0], mp4_box.isChecked)
-    mp4_box.toggled.connect(lambda _on: mp4_card.refresh())
+    _dependent_rows(c, mp4_row, (c.rows[-1][0],), mp4_box.isChecked, mp4_box.toggled)
     # The adverts found by comskip where it is installed (core/comskip.py):
     # never downloaded, the recording never changed.
     from ..core import comskip
@@ -775,11 +820,10 @@ def build_recording(ctx: SettingsContext) -> None:
     series_card.shown_if(
         series_card.widget(rule_list, tr("set_card_series")),
         lambda: rule_list.count() > 0)
-    series_card.layout_row(hbox(rule_add, rule_edit, rule_del))
+    series_card.buttons(rule_add, rule_edit, rule_del)
     if box_rules.active:
         series_card.shown_if(
-            series_card.layout_row(hbox(*box_rules.buttons.values()),
-                                   tr("set_card_series")),
+            series_card.buttons(*box_rules.buttons.values(), search=tr("set_card_series")),
             lambda: box_rules.present)
         series_card.shown_if(series_card.widget(box_rules.status, tr("set_card_series")),
                              lambda: bool(box_rules.status.text()))

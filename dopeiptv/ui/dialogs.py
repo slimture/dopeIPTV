@@ -144,6 +144,82 @@ SATIP_KEYS = ("m3u", "transport", "http_port", "tuners", "description")
 SATIP_HTTP_PORT = 8875
 
 
+def _guide_path(text: str) -> bool:
+    """File names belong in the picker. Never promote pasted text to a file."""
+    return bool(re.match(r"^(?:file:|[a-z]:[\\/]|[/\\]|~[/\\])", text.strip(), re.I))
+
+
+class GuideFilePicker(QWidget):
+    """The explicit device-only choice, separate from a playlist's URL."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, address: QLineEdit, path: str = "") -> None:
+        super().__init__()
+        self.address = address
+        self.path = path
+        self.pick = QPushButton(tr("onb_choose_file"))
+        self.pick.setAccessibleName(f"{tr('guide_file_label')} · {tr('onb_choose_file')}")
+        self.pick.setToolTip(tr("guide_file_hint"))
+        self.pick.clicked.connect(self._pick)
+        self.clear = QPushButton(tr("btn_clear"))
+        self.clear.setAccessibleName(f"{tr('guide_file_label')} · {tr('btn_clear')}")
+        self.clear.clicked.connect(lambda: self._set(""))
+        self.filename = QLabel()
+        self.filename.setTextFormat(Qt.TextFormat.PlainText)
+        self.filename.setWordWrap(True)
+        self.filename.setMinimumWidth(0)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(4)
+        box.addWidget(self.filename)
+        row = QHBoxLayout()
+        row.addWidget(self.pick)
+        row.addWidget(self.clear)
+        row.addStretch(1)
+        box.addLayout(row)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        import ntpath
+        self.address.setEnabled(not self.path)
+        self.clear.setVisible(bool(self.path))
+        self.filename.setVisible(bool(self.path))
+        name = ntpath.basename(self.path)
+        self.filename.setText(self.filename.fontMetrics().elidedText(
+            name, Qt.TextElideMode.ElideMiddle, 200))
+        self.filename.setAccessibleName(name)
+
+    def _pick(self) -> None:
+        from ..core import guide_files
+        from . import file_pick
+        path = file_pick.open_file(self, tr("guide_file_label"),
+                                   filters="XMLTV (*.xml *.xmltv *.gz *.XML *.XMLTV *.GZ)")
+        if not path:
+            return
+        if not guide_files.valid(path):
+            message_box.warning(self, tr("guide_file_label"), tr("guide_file_hint"))
+            return
+        self._set(path)
+
+    def _set(self, path: str) -> None:
+        # A previous attempt to paste the file into the URL must not leak
+        # through a synced playlist. Keep an actual web URL for later.
+        if path and _guide_path(self.address.text()):
+            self.address.clear()
+        self.path = path
+        self._refresh()
+        self.changed.emit()
+
+
+def save_guide_choice(dialog, settings, playlist: dict) -> None:
+    """Only once Add was accepted and the new source has its permanent id."""
+    picker = getattr(dialog, "guide_file", None)
+    if picker is not None and picker.path:
+        from ..core import guide_files
+        guide_files.choose(settings, playlist, picker.path)
+
+
 class SourceFields:
     """A source's connection fields and what they mean - name, kind,
     address, login, MAC, guide address, refresh, a media server's sign-in,
@@ -206,6 +282,10 @@ class SourceFields:
         self.mac.setPlaceholderText("00:1A:79:12:34:56")
         self.epg_url = QLineEdit(playlist.get("epg_url", ""))
         self.epg_url.setPlaceholderText(tr("playlist_epg_placeholder"))
+        self._initial_guide_url = self.epg_url.text()
+        from ..core import guide_files
+        self._saved_guide = guide_files.chosen(getattr(self, "_settings", None), playlist)
+        self.guide_file = GuideFilePicker(self.epg_url, self._saved_guide)
         self.refresh = QComboBox()
         for value, key in self.REFRESH_OPTIONS:
             self.refresh.addItem(tr(key), value)
@@ -454,6 +534,9 @@ class SourceFields:
         """Why the form cannot be stored as it is - (title, what to say,
         which part: "rewrite", "mirrors" or "") - or None when it can. A
         media server not signed in to cannot."""
+        if (_guide_path(self.epg_url.text()) and not self.guide_file.path
+                and (not self._pid or self.epg_url.text() != self._initial_guide_url)):
+            return tr("guide_file_label"), tr("guide_file_need_picker"), "guide"
         # Nerd: a rewrite rule that cannot work is refused here, not
         # stored to be skipped at every channel ...
         p = self.nerd_panel
@@ -632,6 +715,7 @@ class PlaylistDialog(SourceFields, QDialog):
         form.addRow(self._satip_lbl, self.satip_m3u)
         form.addRow(self.dvb)
         form.addRow(tr("playlist_custom_epg_url"), self.epg_url)
+        form.addRow(tr("guide_file_label"), self.guide_file)
         form.addRow(tr("playlist_auto_refresh"), self.refresh)
         lay.addLayout(form)
         lay.addStretch(1)

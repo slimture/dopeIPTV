@@ -35,7 +35,7 @@ from ..services.coverart import CoverArtService
 from ..core.series_rules import SeriesRuleStore
 from ..media.players import launch_player
 from ..core.contest import ContestWatch
-from ..core import agent_fallback, library, privacy
+from ..core import agent_fallback, guide_files, library, privacy
 from ..core.names import collapse_repeats
 from ..core.privacy import for_log, url_for_log
 from ..core.health import StreamHealth
@@ -255,7 +255,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # each is hundreds of MB and they were never cleaned up.
         try:
             keep = [p.get("id") for p in playlists.items] if playlists else []
-            n = prune_epg_caches(keep)
+            local = ({p["id"]: path for p in playlists.items
+                      if (path := guide_files.chosen(settings, p))} if playlists else None)
+            n = prune_epg_caches(keep, local_files=local)
             log.info("EPG cache prune: kept %d playlist(s) %s, removed %d "
                      "orphaned file(s)", len(keep), keep, n)
         except Exception as e:
@@ -325,7 +327,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             client, (active_pl or {}).get("epg_url") or None,
             cache_path=epg_cache_path(pid) if pid else None,
             progress_cb=self._guide_progress(0), trim=True,
-            extra=self._guide_extra(active_pl))
+            extra=self._guide_extra(active_pl), local_file=guide_files.chosen(settings, active_pl))
         self.xmltv.delay_minutes = self._epg_delay_minutes()
         # The household's profiles (core/profiles.py); each store below is
         # the profile's in use, pinned to it.
@@ -1381,6 +1383,20 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if secs and time.time() - self._last_playlist_refresh >= secs:
             self.refresh_playlist()
 
+    def _replace_guide(self) -> None:
+        """A fresh guide for the connected source, keeping the same client."""
+        pl = self.playlist_store.active() if self.playlist_store else None
+        pid = (pl or {}).get("id")
+        self.xmltv = XmltvGuide(
+            self.client, (pl or {}).get("epg_url") or None,
+            cache_path=epg_cache_path(pid) if pid else None,
+            progress_cb=self._guide_progress(0), trim=True,
+            extra=self._guide_extra(pl), local_file=guide_files.chosen(self.settings, pl))
+        # The new guide keeps the guide offset (Settings, and a source's own
+        # with Nerd); a refresh used to drop it until the app restarted.
+        self.xmltv.delay_minutes = self._epg_delay_minutes()
+        self._info_cache.clear()
+
     def refresh_playlist(self, *, force: bool = True) -> None:
         """Reload the active playlist. With *force* (the Refresh button / auto-
         refresh timer) the guide is re-fetched from the network; with
@@ -1407,17 +1423,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if force:
             self._search_source_refreshed()   # the Search page reads it anew
         self._clear_ts_broken()   # re-trust the provider's tv_archive flags
-        pl = self.playlist_store.active() if self.playlist_store else None
-        pid = (pl or {}).get("id")
-        self.xmltv = XmltvGuide(
-            self.client, (pl or {}).get("epg_url") or None,
-            cache_path=epg_cache_path(pid) if pid else None,
-            progress_cb=self._guide_progress(0), trim=True,
-            extra=self._guide_extra(pl))
-        # The new guide keeps the guide offset (Settings, and a source's own
-        # with Nerd); a refresh used to drop it until the app restarted.
-        self.xmltv.delay_minutes = self._epg_delay_minutes()
-        self._info_cache.clear()
+        self._replace_guide()
         # Name the wait after what the user did (refresh the playlist), not the
         # guide reload that happens to be the slow part of it. Shown in the top
         # loading strip only (the bottom line stays the channel count).

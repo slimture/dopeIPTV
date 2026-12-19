@@ -64,11 +64,14 @@ def build_sources(ctx: SettingsContext) -> None:
     remove_btn = QPushButton(tr("btn_remove"))
     use_btn = QPushButton(tr("btn_use"), objectName="Primary")
     c = pl_card = playlists.card()
-    pl_row = c.widget(pl_list, tr("tab_playlists"))
+    # Keep both the list and Add reachable by source type before the
+    # first source has been saved, including in the command palette.
+    kinds = " ".join(KIND_NAMES.values())
+    pl_row = c.widget(pl_list, f"{tr('tab_playlists')} {kinds}")
     # As tall as its playlists: a fixed 200 px left one playlist
     # above an empty well.
     fit_to_rows(pl_list, most=6)
-    c.layout_row(hbox(add_btn, edit_btn, remove_btn, None, use_btn))
+    c.buttons(add_btn, edit_btn, remove_btn, trailing=use_btn, search=kinds)
     c.note(tr("pl_drag_hint"))
     # Account status for the selected Xtream provider (expiry,
     # connections). Follows the list selection so you can check any
@@ -93,6 +96,22 @@ def build_sources(ctx: SettingsContext) -> None:
                tr("nerd_card_udpxy"), tr("nerd_card_failover"),
                tr("nerd_card_chno")], "boxes")
 
+    def connected_id():
+        # A saved choice also exists while exploring or watching the demo.
+        if store and not getattr(win, "_no_own_source", lambda: False)():
+            return store.active_id
+        return None
+
+    # Removing a source changes the saved choice before the replacement
+    # has connected. Wait for the success callback before marking it in use.
+    using = connected_id()
+
+    def in_use(pid) -> bool:
+        return bool(pid and pid == using and pid == connected_id())
+
+    def can_use(pid) -> bool:
+        return bool(store and pid and store.get(pid) is not None and not in_use(pid))
+
     def reload_pl_list():
         pl_list.clear()
         # The sidebar switcher chip appears/disappears with the
@@ -106,7 +125,7 @@ def build_sources(ctx: SettingsContext) -> None:
             pl_list.setDragDropMode(
                 QAbstractItemView.DragDropMode.NoDragDrop)
             return
-        words = [tr("tab_playlists")]
+        words = [tr("tab_playlists"), kinds]
         for p in store.playlists():
             item = QListWidgetItem(p.get("name", ""))
             item.setData(Qt.ItemDataRole.UserRole, p["id"])
@@ -114,7 +133,7 @@ def build_sources(ctx: SettingsContext) -> None:
                 "name": p.get("name", ""),
                 "server": p.get("server", ""),
                 "kind": p.get("kind") or "xtream",
-                "active": p["id"] == store.active_id,
+                "active": in_use(p["id"]),
                 "opens": True})
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
             pl_list.addItem(item)
@@ -136,16 +155,30 @@ def build_sources(ctx: SettingsContext) -> None:
                 pl_list.setCurrentRow(i)
                 return
 
-    def refresh_account(pid):
-        pl = store.get(pid) if (store and pid) else None
-        has = pl is not None
+    def update_buttons(pid) -> None:
+        has = bool(store and pid and store.get(pid) is not None)
         for b in (edit_btn, remove_btn):
             b.setEnabled(has)
-        # Use: another source - or the one marked active while the window
-        # has none of its own in use (explore, the demo).
-        none = getattr(win, "_no_own_source", lambda: False)()
-        use_btn.setEnabled(has and (pid != store.active_id or none))
-        refresh_pl_btn.setEnabled(has and pid == store.active_id)
+        use_btn.setEnabled(can_use(pid))
+        refresh_pl_btn.setEnabled(has and in_use(pid))
+
+    def connected() -> None:
+        # Switching is asynchronous. Keep the current selection and avoid
+        # another account lookup if the user moved on during the login.
+        nonlocal using
+        if sip.isdeleted(pl_list):
+            return
+        using = connected_id()
+        for i in range(pl_list.count()):
+            item = pl_list.item(i)
+            info = item.data(PlaylistDelegate.ROLE)
+            info["active"] = in_use(item.data(Qt.ItemDataRole.UserRole))
+            item.setData(PlaylistDelegate.ROLE, info)
+        update_buttons(selected_pid())
+
+    def refresh_account(pid):
+        update_buttons(pid)
+        pl = store.get(pid) if (store and pid) else None
         if not pl or playlists.on_visit is not None:
             account_lbl.setText(tr("account_unavailable"))
             return
@@ -194,18 +227,15 @@ def build_sources(ctx: SettingsContext) -> None:
             # The app went on showing the removed provider until the
             # next start: move to the one that is active now.
             if was_active and store.active_id:
-                win.switch_playlist(store.active_id)
-                reload_pl_list()
+                win.switch_playlist(store.active_id, then=connected)
             select_pid(store.active_id)
 
     def use_playlist():
         pid = selected_pid()
-        if store and pid and pid != store.active_id:
-            win.switch_playlist(pid)
-            reload_pl_list()
-            select_pid(pid)
+        if can_use(pid):
+            win.switch_playlist(pid, then=connected)
 
-    shared["sources"] = {"reload": reload_pl_list, "select": select_pid}
+    shared["sources"] = {"reload": reload_pl_list, "select": select_pid, "connected": connected}
     add_btn.clicked.connect(lambda _c=False: add_playlist())
     edit_btn.clicked.connect(edit_playlist)
     remove_btn.clicked.connect(remove_playlist)
@@ -327,7 +357,7 @@ def build_local(ctx: SettingsContext) -> None:
                      lambda: loc_list.count() == 0)
     folders.shown_if(folders.widget(loc_list, tr("set_card_folders")),
                      lambda: loc_list.count() > 0)
-    folders.layout_row(hbox(loc_add, loc_share, loc_del))
+    folders.buttons(loc_add, loc_share, loc_del)
 
     def loc_empty_state() -> None:
         folders.refresh()

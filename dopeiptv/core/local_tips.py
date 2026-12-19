@@ -78,7 +78,8 @@ def _signals(rows: Iterable[dict], mode: str, source: str) -> set[str]:
 
 
 def picks(rows: list, mode: str, favorites: list, history: list, resume: list,
-          keep: Callable[[dict], bool], source: str) -> list[Tip]:
+          keep: Callable[[dict], bool], source: str, *,
+          status: Callable[[dict], str] | None = None) -> list[Tip]:
     """Resolve signals by exact id against this list, never old names or metadata.
 
     A series counts once even if its episodes fill History. Ignore ambiguous
@@ -123,8 +124,10 @@ def picks(rows: list, mode: str, favorites: list, history: list, resume: list,
                 score += points
                 if points > best:
                     best, reason, label = points, tag[0], text
-            if score:
+            # A watched favourite still informs the ranking. Exclude
+            # watched and started candidates before taking the best 100.
+            if score and (status is None or status(item) == "unseen"):
                 yield score, -i, Tip(item, reason, label)
 
-    # Leave enough candidates for the UI's local watched marks and deduplication.
+    # Leave enough candidates for the UI to deduplicate display names.
     return [t for _, _, t in heapq.nlargest(100, ranked(), key=lambda p: p[:2])]

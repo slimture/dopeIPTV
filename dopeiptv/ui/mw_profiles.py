@@ -453,7 +453,8 @@ class _ProfilesMixin:
         what plays stops, the profile's own is read, the window goes to its
         start place (where it left off, or Mine), and the lists, the sidebar
         and the guide show it - no restart. False when it
-        cannot be (no such profile, or a window without profiles)."""
+        cannot be (no such profile, a window without profiles or a
+        Settings editor that must be finished first)."""
         store = self.profiles
         target = store.get(pid)
         if target is None or target.needs_setup:
@@ -463,11 +464,17 @@ class _ProfilesMixin:
             return False
         if pid == profiles.active_id():
             return True
+        finish = getattr(self, "_settings_before_profile_switch", None)
+        if finish is not None and not finish():
+            return False
         log.info("profiles: switching profile")
         self._profile_stop_all()
         self._stats_save()
         self._stats_log = None
         self._profile_gen += 1
+        # A palette can still show the last profile's Settings results.
+        getattr(self, "_palette_retranslate", lambda: None)()
+        self._palette_last = ""
         getattr(self, "_mu_profile_changed", lambda: None)()
         store.set_active(pid)
         profiles.activate(pid)
@@ -939,6 +946,8 @@ class _ProfilesMixin:
                                          f"{max(1, math.ceil(wait))} s")
                 raise ValueError("this profile has a PIN")
         if not self.switch_profile(p.id):
+            if getattr(self, "_settings_before_profile_switch", None) is not None:
+                raise ValueError("finish editing Settings before switching profiles")
             raise ValueError("profiles are not available")
         # Picked, as in the picker (_profile_pick): nothing is held back any
         # more - Settings, TV mode's keys.

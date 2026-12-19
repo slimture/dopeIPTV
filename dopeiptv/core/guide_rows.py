@@ -1,4 +1,4 @@
-"""The guide's channel rows read from their names, no Qt (ui/epg_grid.py).
+"""The guide's channel rows and programme title search, no Qt (ui/epg_grid.py).
 
 ``section_heading``: a provider's list often has "channels" that are only
 headings - "-= Sweden =-", "#### SE ####", "--- Sports ---" - with nothing
@@ -13,9 +13,18 @@ or a few between runs of decoration counts, so a real channel ("SE| SVT1",
 
 from __future__ import annotations
 
+import heapq
 import re
 import unicodedata
-from collections.abc import Callable
+from bisect import bisect_left
+from collections.abc import Callable, Sequence
+from functools import lru_cache
+
+from .palette_match import fold, words
+
+#: Keep only the best matches, even for a single letter across a whole week.
+TITLE_LIMIT = 300
+_MAX_PROG = 86_400  # Same look-back as XmltvGuide.programmes_in.
 
 # What decorates a heading: lines, hashes, stars, arrows, bullets.
 _DECOR = frozenset("-=#*~_+|.:•·●○◉■□▪▫◆◇♦★☆✦✧✪✯▬═━─—–<>«»^/\\[](){}")
@@ -102,6 +111,56 @@ def with_programmes(channels: list[dict], has_programmes: Callable[[dict], bool]
         elif (matches or heading is not None) and section_heading(name) is not None:
             heading = ch if matches else None
     return rows
+
+
+def title_hits(guide: object, channels: Sequence[dict], query: str, start: float,
+               stop: float, now: float, cancelled: Callable[[], bool]
+               ) -> list[tuple[int, float, str]]:
+    """(Channel index, start, title) for airings overlapping [start, stop).
+    Read only the schedules in memory, in the same time as the board, with
+    each channel's tvg-shift already applied. On air first, then upcoming,
+    then past, nearest first. Keep channel and schedule order for ties."""
+    schedule = getattr(guide, "schedule", None)
+    terms = words(query)
+    if not callable(schedule) or not terms or stop <= start:
+        return []
+
+    @lru_cache(maxsize=16_384)
+    def matches(title: str) -> bool:
+        # A repeat, often on many channels, needs just the one fold.
+        text = fold(title)
+        return all(term in text for term in terms)
+
+    best: list[tuple[int, float, int, int, float, str]] = []
+    for ci, channel in enumerate(channels):
+        if cancelled():
+            return []
+        sched = schedule(channel)
+        if not sched:
+            continue
+        starts, stops, titles = sched[:3]
+        lo = bisect_left(starts, start - _MAX_PROG)
+        hi = bisect_left(starts, stop)
+        for j in range(lo, hi):
+            if j % 256 == 0 and cancelled():
+                return []
+            if stops[j] <= start or not matches(titles[j]):
+                continue
+            stamp = starts[j]
+            # The heap's smallest item is the one to drop. Even a match
+            # on the very last channel can displace an earlier one.
+            if stamp > now:
+                rank, when = 1, -stamp
+            elif stops[j] <= now:
+                rank, when = 0, stamp
+            else:
+                rank, when = 2, 0
+            item = (rank, when, -ci, -j, stamp, titles[j])
+            if len(best) < TITLE_LIMIT:
+                heapq.heappush(best, item)
+            elif item > best[0]:
+                heapq.heapreplace(best, item)
+    return [(-ci, stamp, title) for _, _, ci, _, stamp, title in sorted(best, reverse=True)]
 
 
 # What says a stream's quality, not which channel it is.

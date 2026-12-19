@@ -238,6 +238,8 @@ _LEFT_OUT = frozenset({
     # The speech model subtitles are made with: one this computer has
     # downloaded (core/whisper.py).
     "whisper_model",
+    # Only this computer's file picker can authorise a local XMLTV file.
+    "epg_local_files",
 })
 # update_*: the update channel and what its check last found; ts_*: what a
 # source's timeshift probe learned; "_": the files' own markers;

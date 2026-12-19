@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import io
 import os
 import re
@@ -363,7 +364,24 @@ def epg_cache_path(playlist_id: str | None) -> str:
     return str(_epg_cache_dir() / f"epg_{file_part(playlist_id or 'default')}.xml")
 
 
-def prune_epg_caches(keep_ids) -> int:
+def _desktop_cache(path: Path, local_file: str) -> Path:
+    """The desktop's local guide must never be the file server mode
+    reads or writes. A new selection also starts with its own cache."""
+    digest = hashlib.sha256(os.fsencode(path.name) + b"\0" + os.fsencode(local_file)).hexdigest()
+    return path.with_name(f"localguide_{digest}.xml")
+
+
+def desktop_cache_path(path: str, local_file: str) -> str:
+    """Resolve the same guide cache for active and inactive desktop sources."""
+    return str(_desktop_cache(Path(path), local_file)) if local_file else path
+
+
+def _cache_key(path: str | Path) -> str:
+    """Compare file-picker and cache names without probing a mapped drive."""
+    return os.path.normcase(os.path.abspath(path)).casefold()
+
+
+def prune_epg_caches(keep_ids, local_files: dict[str, str] | None = None) -> int:
     """Delete cached EPG guides (compressed XMLTV + parsed index) for
     playlists that no longer exist. Each playlist caches its whole guide -
     often hundreds of MB - under epg_<id>.xml, and removing a playlist never
@@ -374,8 +392,22 @@ def prune_epg_caches(keep_ids) -> int:
     if not d.exists():
         return 0
     keep = {file_part(i) for i in keep_ids if i} | {"default"}
+    protected = {_cache_key(p) for p in (local_files or {}).values() if p}
     removed = 0
+    if local_files is not None:
+        selected = {_desktop_cache(Path(epg_cache_path(pid)), path).name
+                    for pid, path in local_files.items() if path}
+        for f in d.glob("localguide_*.xml*"):
+            match = re.fullmatch(r"(localguide_[0-9a-f]{64}\.xml)(?:\.idx|\.pkl|\.texts)?", f.name)
+            if match and match[1] not in selected and _cache_key(f) not in protected:
+                try:
+                    f.unlink()
+                    removed += 1
+                except OSError:
+                    pass
     for f in d.glob("epg_*.xml*"):
+        if _cache_key(f) in protected:
+            continue
         name = f.name[4:]  # drop the "epg_" prefix
         for suffix in (".xml" + _INDEX_SUFFIX, ".xml" + _OLD_INDEX_SUFFIX, ".xml" + _TEXTS_PART,
                        ".xml" + TEXTS_SUFFIX, ".xml"):
@@ -393,6 +425,9 @@ def prune_epg_caches(keep_ids) -> int:
     # The provider's lists, kept here too (make_client): the folder with a
     # file per list, and the single file older versions wrote.
     for f in d.glob("lists_*"):
+        prefix = _cache_key(f) + os.sep
+        if any(p.startswith(prefix) for p in protected):
+            continue
         for suffix in (".json", ".d"):
             if f.name.endswith(suffix):
                 pid = f.name[len("lists_"):-len(suffix)]
@@ -422,6 +457,80 @@ def refuse_entities(data: bytes) -> None:
     safe_xml.refuse_dtd(data, "XMLTV")
 
 
+# Literal C0 bytes XML 1.0 forbids. Keep tabs, line feeds and carriage
+# returns. A space cannot join two halves of a name or a UTF-8 character.
+_CONTROLS = bytes(i if i >= 32 or i in (9, 10, 13) else 32 for i in range(256))
+_BAD_CONTROLS = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]++")
+# Only comments, CDATA, processing instructions and declarations can
+# contain a literal '<'. Skip entire stretches of ordinary tags at once.
+_SPECIAL = re.compile(rb"<[!?]")
+# Look for a tag's closing '>' outside quoted attributes. Match only
+# from a known '<' to the next control, never across the whole guide.
+_TAG_END = re.compile(rb"""(?:[^>"']++|"[^"]*+"|'[^']*+')*+>""")
+
+
+class _GuideInput(io.BytesIO):
+    """Filter the slices ElementTree reads, never a second guide-sized copy.
+
+    A backspace copied into one description (even an expired programme)
+    would otherwise discard the whole guide. UTF-16 and UTF-32 have a BOM
+    or zero bytes in the first code units: leave them to the XML parser.
+    """
+
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self._data = data
+        self._checked = 0
+        self._wide = data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\0" in data[:4]
+        self._check = safe_xml.Prolog("XMLTV")
+
+    def _check_text(self, start: int, stop: int) -> None:
+        # Never turn a broken tag into valid markup, merge channel IDs,
+        # or mend an XML declaration. Only examine slices with controls.
+        # Walk forward once, even across read boundaries. Inside CDATA
+        # and comments '<' is text: skip to the actual terminator, which
+        # may be several controls or several reads ahead.
+        data = self._data
+        for bad in _BAD_CONTROLS.finditer(data, start, stop):
+            while self._checked <= bad.start():
+                special = _SPECIAL.search(data, self._checked, bad.start())
+                if special is None:
+                    left = data.rfind(b"<", self._checked, bad.start())
+                    if left >= 0 and not _TAG_END.match(data, left, bad.start()):
+                        raise ET.ParseError("invalid control character in XMLTV markup")
+                    self._checked = bad.end()
+                    break
+                left = special.start()
+                if data.startswith((b"<![CDATA[", b"<!--"), left):
+                    comment = data.startswith(b"<!--", left)
+                    end = data.find(b"-->" if comment else b"]]>", left + (4 if comment else 9))
+                    if end < 0:
+                        raise ET.ParseError("unterminated XMLTV comment or CDATA")
+                    self._checked = end + 3
+                elif data.startswith(b"<?", left):
+                    end = data.find(b"?>", left + 2, bad.start())
+                    if end < 0:
+                        raise ET.ParseError("invalid control character in XMLTV instruction")
+                    self._checked = end + 2
+                else:
+                    tag = _TAG_END.match(data, left, bad.start())
+                    if tag is None:
+                        raise ET.ParseError("invalid control character in XMLTV markup")
+                    self._checked = tag.end()
+
+    def read(self, size: int | None = -1) -> bytes:
+        part = super().read(size)
+        if not self._wide:
+            clean = part.translate(_CONTROLS)
+            if clean != part:
+                self._check_text(self.tell() - len(part), self.tell())
+                part = clean
+        # Check exactly the bytes the parser sees, including long prologs.
+        if not self._check.done:
+            self._check.feed(part, final=not part)
+        return part
+
+
 def parse_xmltv(data: bytes, keep_past_days: int
                 ) -> tuple[dict[str, Schedule], dict[str, str]]:
     """XMLTV (plain or gzipped) -> (schedules by channel id, channel id by
@@ -444,7 +553,9 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
             data = gunzip_gently(data)
         except zlib.error:
             pass
-    refuse_entities(data)           # caught by ensure_loaded
+    # Validate the original prolog first. _GuideInput also checks the
+    # exact bytes given to ElementTree after repairing text controls.
+    refuse_entities(data)
     cutoff = (datetime.now().astimezone().timestamp()
               - keep_past_days * 86400)
     rows: dict[str, list[tuple]] = {}
@@ -466,7 +577,7 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
             got = text_pool[s] = tagless.plain(s)
         return got
 
-    for _, el in ET.iterparse(io.BytesIO(data)):
+    for _, el in ET.iterparse(_GuideInput(data)):
         if el.tag == "channel":
             cid = (el.get("id") or "").strip().lower()
             if cid:
@@ -837,7 +948,8 @@ class XmltvGuide:
                  cache_path: str | None = None,
                  progress_cb: Callable[[int], None] | None = None,
                  trim: bool = False,
-                 extra: Callable[[Callable[[int], None] | None], bytes] | None = None) -> None:
+                 extra: Callable[[Callable[[int], None] | None], bytes] | None = None,
+                 *, local_file: str = "") -> None:
         self.client = client
         #: Another guide added to the source's own, as XMLTV - Schedules
         #: Direct's (providers/schedules_direct.guide_part); None for none.
@@ -848,7 +960,12 @@ class XmltvGuide:
         # Every channel the guide holds, kept or not (channel_ids).
         self._all_ids: frozenset[str] = frozenset()
         self.custom_url = custom_url
+        # Only core.guide_files.chosen on the desktop supplies this. Never
+        # infer a file from custom_url or a playlist's own url-tvg.
+        self.local_file = local_file
         self.cache_path = Path(cache_path) if cache_path else None
+        if self.local_file and self.cache_path:
+            self.cache_path = _desktop_cache(self.cache_path, self.local_file)
         self.progress_cb = progress_cb
         self._lock = threading.Lock()
         self._loaded = False
@@ -867,6 +984,9 @@ class XmltvGuide:
         # with the titles tuple they were read with, so a schedule replaced
         # since never takes another's.
         self._meta: dict[str, Facts] = {}
+        # A new token whenever schedules are published. Readers can
+        # recognise a refresh without retaining the previous guide.
+        self.revision = object()
         self.delay_minutes = 0
         self._ends_at: float | None = None
         self._last_try = 0.0
@@ -905,7 +1025,7 @@ class XmltvGuide:
         does not load Live TV (core/source_load.py)."""
         if self.live_unloaded():
             return False
-        if self.custom_url or self.extra is not None:
+        if self.local_file or self.custom_url or self.extra is not None:
             return True
         c = self.client
         if c is None:
@@ -970,25 +1090,35 @@ class XmltvGuide:
         except OSError:
             pass
 
-    def clear_cache(self) -> None:
+    def clear_cache(self, *, local_files: dict[str, str] | None = None) -> bool:
         """Delete the on-disk EPG cache (compressed guide + parsed index) and
         forget the loaded guide, so the next load re-fetches from the provider.
-        Backs Settings' 'Clear EPG cache' - useful when a guide went stale or
-        a provider changed its XMLTV."""
-        for p in (self.cache_path, self._index_path(), self._index_path(_OLD_INDEX_SUFFIX),
-                  self._index_path(TEXTS_SUFFIX)):
-            try:
-                if p is not None and p.exists():
-                    p.unlink()
-            except OSError:
-                pass
+        False if the cache itself was selected as a guide file: neither
+        remove it nor overwrite it with an immediate refresh."""
+        protected = {_cache_key(p) for p in (local_files or {}).values() if p}
+        if self.local_file:
+            protected.add(_cache_key(self.local_file))
+        if self.cache_path and _cache_key(self.cache_path) in protected:
+            return False
+        # A load can be writing both the guide and its index. Wait for
+        # that writer before unlinking, on the worker calling us.
         with self._lock:
+            for p in (self.cache_path, self._index_path(), self._index_path(_OLD_INDEX_SUFFIX),
+                      self._index_path(TEXTS_SUFFIX)):
+                try:
+                    if p is not None and p.exists():
+                        p.unlink()
+                except OSError:
+                    pass
             self._by_id = {}
             self._by_name = {}
+            self._meta = {}
             self._all_ids = frozenset()
             self._loaded = False
             self._failed = False
             self._ends_at = None
+            self.revision = object()
+        return True
 
     def _effective_url(self) -> str:
         """The XMLTV URL to fetch: an explicit per-playlist URL wins, else the
@@ -1010,6 +1140,10 @@ class XmltvGuide:
     def _get(self, url: str, **kw: Any) -> Any:
         """A guide's GET on the source's route (Nerd: its own DNS, IP
         version, pinned certificate); requests.get while that is off."""
+        # A pasted or imported path is never a grant. Do not let a
+        # request error quote it to the log either.
+        if not url.lstrip().lower().startswith(("http://", "https://")):
+            raise ValueError("the guide address must use HTTP or HTTPS")
         from ..core.net_adapter import getter
         return getter(getattr(self.client, "net_route", None))(url, **kw)
 
@@ -1024,7 +1158,8 @@ class XmltvGuide:
         keep, and the added guide alone is the guide, so that something
         shows. A source with no guide of its own (NoGuideSource) has the
         added one alone."""
-        if self.extra is None or self.live_unloaded():
+        from ..core import offline
+        if self.extra is None or self.live_unloaded() or (self.local_file and offline.on()):
             return self._download_own()
         own: bytes | None = None
         added: bytes | None = None
@@ -1051,6 +1186,13 @@ class XmltvGuide:
             return added
         if own[:2] == b"\x1f\x8b":
             own = gunzip_gently(own)
+        if self.local_file:
+            # Check the original prolog before the merge strips it. Only
+            # convert a wide file when writing a combined UTF-8 guide.
+            refuse_entities(own)
+            if own.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\0" in own[:4]:
+                encoding = "utf-16-be" if own.startswith((b"\xfe\xff", b"\0")) else "utf-16-le"
+                own = own.decode(encoding).encode("utf-8")
         return (b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>' + _tv_body(own) + b"\n"
                 + _tv_body(added) + b"</tv>\n")
 
@@ -1064,6 +1206,21 @@ class XmltvGuide:
     def _download_own(self) -> bytes:
         if self.live_unloaded():
             raise NoGuideSource("Live TV is not loaded for this source")
+        if self.local_file:
+            from ..core import guide_files
+            data = guide_files.read(self.local_file, GUIDE_DOWNLOAD_MAX)
+            if data[:2] == b"\x1f\x8b":
+                data = gunzip_gently(data)
+            # This copy is already inflated. Check the same head and
+            # tail in either XML byte order, without decoding the guide
+            # or changing the bytes passed to the DTD check and parser.
+            if not any(data.find("<tv".encode(enc), 0, 8192) >= 0
+                       and data.find("</tv>".encode(enc), -WHOLE_TAIL) >= 0
+                       for enc in ("ascii", "utf-16-le", "utf-16-be")):
+                raise ValueError("the file is not a complete XMLTV guide")
+            if self.progress_cb:
+                self.progress_cb(100)
+            return data
         url = self._effective_url()
         own = getattr(self.client, "own_guide", None)
         if not url and callable(own):
@@ -1200,6 +1357,14 @@ class XmltvGuide:
             age = self._cache_age()
             if (age is not None and not self._loaded
                     and self._load_from_disk()):
+                # The XMLTV generator may have replaced the file since
+                # the last start. Check here on the worker, never from
+                # stale() on the UI thread (a mapped drive may be away).
+                if self.local_file and self.cache_path and not force:
+                    try:
+                        force = os.lstat(self.local_file).st_mtime_ns > self.cache_path.stat().st_mtime_ns
+                    except OSError:
+                        pass        # the last good copy can still be used
                 # A stale guide - or the one a refresh replaces - stands in
                 # while the new one downloads.
                 if not force and age <= self.CACHE_TTL \
@@ -1320,6 +1485,7 @@ class XmltvGuide:
         kept = {cid: sched for cid, sched in by_id.items() if cid in wanted}
         self._by_id = kept
         self._meta = {cid: m for cid, m in self._meta.items() if cid in kept}
+        self.revision = object()
         log.info("EPG: kept the programmes of %d of %d channels - the source's own",
                  len(kept), len(by_id))
 
@@ -1382,6 +1548,7 @@ class XmltvGuide:
         if loaded is None:
             return False
         self._by_id, self._by_name, self._meta = loaded
+        self.revision = object()
         return True
 
     def _write_index(self) -> None:
@@ -1433,6 +1600,7 @@ class XmltvGuide:
                          "in the app", code, said)
             return False
         self._by_id, self._by_name, self._meta = loaded
+        self.revision = object()
         p = self._index_path()
         if p is not None:
             try:
@@ -1678,34 +1846,44 @@ class XmltvGuide:
 
     def airings_where(self, items, win_start: float, win_stop: float, genre: str,
                       limit: int = 5000,
-                      keep: Callable[[dict], bool] | None = None) -> list[tuple[dict, dict]]:
+                      keep: Callable[[dict], bool] | None = None, *,
+                      fallback: Callable[[str, str], bool] | None = None) -> list[tuple[dict, dict]]:
         """Every programme of the broad *genre* (core/genres.py, from the
         categories its guide gives it) on the air within [win_start,
         win_stop) on the channels of *items*, as (channel item, programme)
         in the channels' order and air order - the Sport view
-        (core/sport.py). A programme its guide gives no category never
-        counts. Only a guide already in memory - this never loads one. At
+        (core/sport.py). Only a display that passes *fallback* also checks
+        the title and subtitle when the guide names no recognised genre.
+        Only a guide already in memory - this never loads one. At
         most *limit* matches, after applying *keep* to each guide entry."""
         if not self._loaded:
             return []
+        from functools import lru_cache
+
         from ..core import genres
         out: list[tuple[dict, dict]] = []
-        judged: dict[str, bool] = {}
+        # Simulcasts and repeats often share titles. Keep these decisions
+        # local to one scan. Identical XMLTV facts can have different titles.
+        if fallback is not None:
+            fallback = lru_cache(maxsize=4096)(fallback)
+        judged: dict[str, tuple[str | None, str]] = {"": (None, "")}
         for item in items:
             sched, facts = self._found(item)
-            if not sched or not facts:
+            if not sched or (not facts and fallback is None):
                 continue
             starts, stops = sched[0], sched[1]
             n = len(starts)
             j = bisect_left(starts, win_start - self._MAX_PROG_SECS)
             while j < n and starts[j] < win_stop:
-                text = facts[j]
-                if text and stops[j] > win_start:
-                    hit = judged.get(text)
-                    if hit is None:
-                        hit = judged[text] = (
-                            genres.genre_of_entry(epg_meta.entry_fields(text)) == genre)
-                    if hit:
+                text = facts[j] if facts else ""
+                if stops[j] > win_start and (text or fallback is not None):
+                    info = judged.get(text)
+                    if info is None:
+                        fields = epg_meta.entry_fields(text)
+                        info = judged[text] = (genres.genre_of_entry(fields), fields.get("subtitle", ""))
+                    actual, subtitle = info
+                    if actual == genre or (fallback is not None and actual in (None, genres.OTHER)
+                                           and fallback(sched[2][j], subtitle)):
                         entry = self._entry(sched, j, facts)
                         if keep is not None and not keep(entry):
                             j += 1
@@ -1718,3 +1896,4 @@ class XmltvGuide:
 
     def _parse(self, data: bytes) -> None:
         self._by_id, self._by_name, self._meta = parse_xmltv_full(data, self.KEEP_PAST_DAYS)
+        self.revision = object()

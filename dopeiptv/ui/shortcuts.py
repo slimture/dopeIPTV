@@ -1,4 +1,4 @@
-"""Keyboard shortcuts in Settings: a card on the Advanced page with every
+"""Keyboard shortcuts in Settings: a card on the Shortcuts page with every
 action and its key, for everyone (core/shortcut_keys.py holds the rules).
 
 A key is a button: click it and press the new combination - Esc gives up,
@@ -239,14 +239,20 @@ class ShortcutEditor(QObject):
     changed = pyqtSignal()
 
     def __init__(self, card, stored: str, parent: QWidget) -> None:
-        from .settings_ui import hbox
+        from .settings_ui import Chip, hbox
         super().__init__(parent)
+        self._card = card
         self.overrides = shortcut_keys.tidy(shortcut_keys.parse(stored))
         self.keys: dict[str, KeyButton] = {}
         self.clears: dict[str, _RowButton] = {}
         self.resets: dict[str, _RowButton] = {}
         self.lines: dict[str, QLabel] = {}
+        self.rows: dict[str, QWidget] = {}
         card.note(tr("sc_card_intro"))
+        self.modified = Chip(tr("shortcuts_changed"), False)
+        self.modified.setAutoDefault(False)
+        self.modified.toggled.connect(card.refresh)
+        card.layout_row(hbox(self.modified), tr("shortcuts_changed"))
         for sid, default, label_key in shortcut_keys.ACTIONS:
             label = tr(label_key)
             key = KeyButton(sid, label)
@@ -264,13 +270,10 @@ class ShortcutEditor(QObject):
             row.addWidget(key, 1)
             row.addWidget(clear)
             row.addWidget(reset)
-            # Found by the card's name too, in the language shown, as the
-            # one row of the old editor was.
-            shown = card.row(label, row, search=f"{tr('sc_title')} keyboard shortcut key hotkey",
-                             below=line)
-            if sid in shortcut_keys.NERD_ONLY:
-                card.shown_if(shown, _nerd_on)       # Nerd's own keys, only while it is on
+            shown = card.row(label, row, below=line)
+            self.rows[sid] = shown
             self.keys[sid], self.clears[sid], self.resets[sid], self.lines[sid] = key, clear, reset, line
+            card.shown_if(shown, lambda sid=sid: self._visible(sid))
         self.reset_all_btn = QPushButton(tr("sc_reset"))
         self.reset_all_btn.clicked.connect(self.reset_all)
         card.layout_row(hbox(self.reset_all_btn), f"{tr('sc_title')} keyboard shortcuts")
@@ -286,13 +289,33 @@ class ShortcutEditor(QObject):
 
     # -- the rows ----------------------------------------------------------------------
 
+    def _visible(self, sid: str) -> bool:
+        if sid in shortcut_keys.NERD_ONLY and not _nerd_on():
+            return False
+        # A Settings search takes precedence, including a whole-page
+        # match. Clearing it restores the temporary filter.
+        return (not self.modified.isChecked() or bool(self._card._needle)
+                or self.keys[sid].sequence() != shortcut_keys.DEFAULTS[sid])
+
     def _show_all(self) -> None:
+        from .settings_ui import findable
         eff = self.current()
-        for sid, default, _label in shortcut_keys.ACTIONS:
+        has_changes = False
+        for sid, default, label in shortcut_keys.ACTIONS:
             self.keys[sid].set_sequence(eff[sid])
             self.clears[sid].setEnabled(bool(eff[sid]))
-            self.resets[sid].setEnabled(eff[sid] != default)
+            modified = eff[sid] != default
+            self.resets[sid].setEnabled(modified)
+            if modified and (sid not in shortcut_keys.NERD_ONLY or _nerd_on()):
+                has_changes = True
+            words = findable(tr(label), tr("sc_title"), "keyboard shortcut key hotkey",
+                             tr("shortcuts_changed") if modified else "")
+            self._card.set_search(self.rows[sid], f"{words} {native(eff[sid])} {eff[sid]}")
+        if not has_changes:
+            self.modified.setChecked(False)
+        self.modified.setEnabled(has_changes)
         self.reset_all_btn.setEnabled(bool(self.overrides))
+        self._card.refresh()
 
     def _say(self, sid: str, text: str, level: str = "") -> None:
         from .theme import P

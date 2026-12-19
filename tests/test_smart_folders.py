@@ -26,6 +26,16 @@ def test_combined_conditions_preserve_rows_and_require_matching_details():
     assert sf.filter_rows(SHORT, items, "vod")[0] == []
 
 
+def test_language_code_is_not_a_substring_of_another_language_or_region():
+    rows = [{"language": "Svenska"}, {"languages": ["sv", "en-GB"]},
+            {"_info": {"language": "ENG"}}, {"language": "English"},
+            {"original_language": "pt-BR"}, {"language": "fr/en_US"}, {}]
+    rule = sf.Rule(SCOPE, "English", language="en")
+    assert sf.filter_rows(rule, rows, "vod") == (rows[1:4] + [rows[5]], 1)
+    assert sf.filter_rows(replace(rule, language="sv"), rows, "series") == (rows[:2], 1)
+    assert sf.filter_rows(replace(rule, language="br"), rows, "vod") == ([], 1)
+
+
 def test_episode_length_and_total_length_are_different():
     show = {"episode_run_time": "35", "runtime": 980}
     rule = sf.Rule(SCOPE, minutes=40)

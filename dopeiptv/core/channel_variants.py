@@ -158,10 +158,9 @@ def _identity(row: dict, station: str, *, category: str | None = None) -> tuple:
         raise ValueError
     # In a cross-source comparison only, ids are source-local. Require
     # matching category names instead of comparing their numeric ids.
-    prefix = ("_xs", "source_id", "source", "playlist_id", "category_id")
+    prefix = ("_xs", "source_id", "source", "playlist_id", "category_id", "category_name")
     local = tuple(_text(row.get(key)) for key in prefix) if category is None else (category,)
     fields = local + tuple(_text(row.get(field)) for field in (
-        "category_name",
         "language", "lang", "tvg_language", "tvg-language", "audio_language",
         "country", "tvg_country", "tvg-country", "region",
     ))
@@ -255,6 +254,7 @@ class SourceRow:
     category: str
     original: dict
     shown: dict
+    guide_delay: int
 
 
 def compare(rows: Iterable[SourceRow]) -> tuple[list[Group], Evidence, dict[str, dict]]:
@@ -273,16 +273,23 @@ def compare(rows: Iterable[SourceRow]) -> tuple[list[Group], Evidence, dict[str,
             if not _STREAM.fullmatch(sid) or sid != str(row["stream_id"]):
                 continue
             counts[member.priority, sid] += 1
-            if not isinstance(row.get("name"), str):
+            if not isinstance(row.get("name"), str) or type(member.guide_delay) is not int:
                 continue
             name = _text(row["name"])
             station = _parts(name)[0]
-            category = _text(member.category or row.get("category_name")).casefold()
+            # M3U supplies the group on the row, Xtream often only in
+            # the category list. When both say, the two must agree.
+            raw = _text(row.get("category_name")).casefold()
+            category = _text(member.category).casefold() or raw
+            if raw and raw != category:
+                continue
             if (not category or not station or "://" in name or not any(c.isalnum() for c in station)
                     or row.get("_header") or row.get("stream_type") not in (None, "", "live")
                     or section_heading(name) is not None or section_heading(station) is not None):
                 continue
-            identity = _identity(row, station, category=category)
+            # Compare the source's guide adjustment in addition to the
+            # channel's own tvg-shift. Neither cancels the other.
+            identity = _identity(row, station, category=category) + (member.guide_delay,)
         except ValueError:
             continue
         if any(g.casefold() in _NO_GUIDE for g in identity[:2]):

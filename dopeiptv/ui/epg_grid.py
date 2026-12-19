@@ -345,8 +345,8 @@ class EpgGrid(QWidget):
         self.scope_lbl.setTextFormat(Qt.TextFormat.PlainText)     # a category's name
         self.scope_lbl.setObjectName("GuideScope")
         top.addWidget(self.scope_lbl)
-        self.filter = QLineEdit(placeholderText=tr("epg_filter_channels"))
-        self.filter.setAccessibleName(tr("epg_filter_channels"))
+        from .guide_filter import GuideFilter
+        self.filter = GuideFilter(self)
         self.filter.setObjectName("Search")
         self.filter.setClearButtonEnabled(True)
         # Bound methods, not lambdas, for every signal of this guide's own
@@ -509,7 +509,7 @@ class EpgGrid(QWidget):
         self.sport_list = None
         self._sport_gen = 0
         self._sport_state = None
-        self._sport_profile = getattr(window, "_profile_gen", 0)
+        self._guide_profile = getattr(window, "_profile_gen", 0)
         self._sport_events: list = []
 
         # Programme description panel: fed from the XMLTV desc of whatever
@@ -670,7 +670,7 @@ class EpgGrid(QWidget):
         the day has turned, or the future it reaches is nearly used up."""
         now = time.time()
         return (datetime.fromtimestamp(now).date() != self._built_day
-                or now > self._stop - self.FRESH_AHEAD_HOURS * 3600)
+                or now > min(self._stop, self.filter.normal[1]) - self.FRESH_AHEAD_HOURS * 3600)
 
     def _apply_compact(self, compact: bool) -> None:
         if compact == self._compact:
@@ -783,6 +783,8 @@ class EpgGrid(QWidget):
     def _start_timers(self) -> None:
         """The guide came (back) on screen: catch up with the clock and the
         channel playing, and run the timers again."""
+        if not self.sport_on() and (self.filter.text() or self.filter.stale()):
+            self._build()
         self._refresh.start()
         self._mark_now()
         self.refresh_playing()
@@ -1302,6 +1304,7 @@ class EpgGrid(QWidget):
 
     def _scroll_to_now(self) -> None:
         """Bring the current time back into view (after scrolling far back)."""
+        self.filter.restore()
         now_x = self._x(time.time())
         self.view.horizontalScrollBar().setValue(
             max(0, int(now_x - self.CH_COL_W - 40)))
@@ -1314,6 +1317,7 @@ class EpgGrid(QWidget):
     def _scroll_tonight(self) -> None:
         """Jump to prime time (20:00) today - the slot people actually plan
         their evening around."""
+        self.filter.restore()
         tonight = datetime.now().replace(hour=20, minute=0, second=0,
                                          microsecond=0).timestamp()
         x = self._x(max(self._start, min(tonight, self._stop)))
@@ -1385,6 +1389,7 @@ class EpgGrid(QWidget):
         if self.sport_list is not None:
             self.sport_list.setVisible(on)
             self.sport_controls.setVisible(on)
+        self.filter.set_sport(on)
         self._days.setVisible(not on)
         self.view.setVisible(not on)
         self.play_btn.setText(tr("sport_actions") if on else tr("epg_play_channel"))
@@ -1417,7 +1422,7 @@ class EpgGrid(QWidget):
         w = self.window
         src = getattr(w, "_active_source", lambda: None)()
         return (not getattr(w, "_profile_must_pick", False)
-                and self._sport_profile == getattr(w, "_profile_gen", 0)
+                and self._guide_profile == getattr(w, "_profile_gen", 0)
                 and self._guide_source == str((src or {}).get("id") or ""))
 
     def _sport_pending(self) -> None:
@@ -1484,7 +1489,8 @@ class EpgGrid(QWidget):
             chans = [ch for ch in channels if keep(ch) and (not channel_query
                      or channel_query in (ch.get("name") or "").lower())]
             airs = guide.airings_where(chans, start, stop, genres.SPORT, limit=5001,
-                                       keep=matches if term or watches else None)
+                                       keep=matches if term or watches else None,
+                                       fallback=sport.fixture)
             events = sport.events(airs[:5000], now, delay, most=sport.MOST + 1)
             partial = (len(airs) > 5000 or len(events) > sport.MOST
                        or any(e.truncated for e in events))
@@ -1601,13 +1607,21 @@ class EpgGrid(QWidget):
         self._fill_rows(preload=True)
 
     def _stop_timers(self, *_a) -> None:
+        self.filter.cancel()
         for timer in (self._refresh, self._epg_poll, self._guide_poll,
                       self._preload, self._preload_more, self._fit_timer):
             timer.stop()
 
     # -- build ---------------------------------------------------------------
 
+    def _guide_delay(self) -> int:
+        """Seconds from XMLTV time to air time. XMLTV already handles tvg-shift."""
+        return int(getattr(self.window.xmltv, "delay_minutes", 0) or 0) * 60
+
     def _build(self) -> None:
+        # Keep the same offset for filtered rows, lazy drawing and title hits.
+        self._delay_s = self._guide_delay()
+        restored = self.filter.prepare()
         self._clear_scene()
         self._selected = None
         self._build_gen += 1       # invalidates in-flight logo callbacks
@@ -1624,17 +1638,19 @@ class EpgGrid(QWidget):
         if filtered:
             self._filtered_playing = self._playing_channel()
             has = self.window.xmltv.has_programmes_in
+            start, stop = self._start - self._delay_s, self._stop - self._delay_s
             chans = with_programmes(self._all_channels,
-                                    lambda ch: has(ch, self._start, self._stop),
+                                    lambda ch: has(ch, start, stop),
                                     self._filtered_playing, self.filter.text().lower().strip())
         else:
             chans = self._matching_channels()
+        chans = self.filter.combine(chans)
         empty = filtered and not chans and bool(self._matching_channels())
         self.filtered_note.setVisible(empty)
         self.show_all_btn.setVisible(empty)
         self.view.setAccessibleName(self.filtered_note.text() if empty else tr("nav_guide"))
         if not self._refresh_pending:
-            self.info.setText(tr("epg_select_channel") if chans else "")
+            self.info.setText(tr("epg_select_channel") if chans else self.filter.empty_message())
         self._rows = [(ch, []) for ch in chans]
         # Known before any row is drawn, so the guide can open on (and jump
         # to) the channel being watched even when its row is far down.
@@ -1642,6 +1658,8 @@ class EpgGrid(QWidget):
             (i for i, ch in enumerate(chans) if self._is_playing(ch)), None)
         self._lay_out_board()
         self._pin()
+        if restored:
+            self._scroll_to_now()
         if hasattr(self, "playing_btn"):
             self.playing_btn.setVisible(self._playing_row is not None)
             self._fit_bar()
@@ -1738,16 +1756,18 @@ class EpgGrid(QWidget):
         """The gap above and below a card in its row."""
         return max(2, round(self.ROW_H * 0.05))
 
-    def _reselect(self, sel: dict, focus: tuple[int, int] | None) -> None:
-        """The selection again after a new scale: the same programme (or
-        channel) in its row as drawn now, outlined; it stays selected even
-        when it is too short to draw at this scale."""
+    def _reselect(self, sel: dict, focus: tuple[int, int] | None, *,
+                  after_search: bool = False) -> None:
+        """Find the same programme or channel after the board changes. Zoom
+        keeps even a programme too short to draw. Merging title results
+        restores the controls and scrolls to the chosen card if still there."""
         ch = sel["channel"]
         row = focus[0] if focus and focus[0] < len(self._rows) else None
         if row is None or self._rows[row][0] is not ch:
             row = next((i for i, (c, _b) in enumerate(self._rows)
                         if c is ch), None)
-        self._selected = sel
+        if not after_search:
+            self._selected = sel
         if row is None:
             return
         self._ensure_row(row)
@@ -1759,10 +1779,15 @@ class EpgGrid(QWidget):
                     bp is not None and p is not None
                     and bp["start_timestamp"] == p["start_timestamp"]
                     and bp.get("title") == p.get("title")):
+                if after_search:
+                    self._select_block(row, col)
+                    return
                 self._selected = b["data"]
                 self._focus = (row, col)
                 self._highlight_item(b["item"])
                 return
+        if after_search and p is not None:
+            return
         if blocks:
             ts = (time.time() if p is None
                   else (p["start_timestamp"] + p["stop_timestamp"]) / 2)
@@ -1770,7 +1795,10 @@ class EpgGrid(QWidget):
         cell = next((it for in_group, it in self._row_items.get(row, ())
                      if in_group and isinstance(it.data(0), dict)), None)
         if p is None and cell is not None:      # the channel's own cell
-            self._highlight_item(cell)
+            if after_search:
+                self._apply_selection(cell, sel)
+            else:
+                self._highlight_item(cell)
 
     # -- rows on demand --------------------------------------------------------
 
@@ -2011,9 +2039,22 @@ class EpgGrid(QWidget):
         out: list[tuple[dict, float, float]] = []
         left, right = self.CH_COL_W, self.CH_COL_W + self._grid_w
         prev_x2, prev_title = -1.0, None
-        for p in self.window.xmltv.programmes_in(ch, self._start, self._stop):
+        reveal = self.filter.reveal
+        priority = None
+        delay = self._delay_s
+        for p in self.window.xmltv.programmes_in(ch, self._start - delay, self._stop - delay):
+            if delay:
+                # The card and its actions share these air times.
+                p = dict(p, start_timestamp=p["start_timestamp"] + delay,
+                         stop_timestamp=p["stop_timestamp"] + delay)
             x1 = max(left, self._x(p["start_timestamp"]))
             x2 = min(right, self._x(p["stop_timestamp"]))
+            if reveal and reveal == (id(ch), p["start_timestamp"], p.get("title")):
+                # Only widen the clickable target. The programme's times
+                # stay exact for its details, reminders and recordings.
+                x1 = min(x1, right - 8)
+                priority = (p, x1, max(x2, x1 + 8))
+                continue
             if x2 - x1 < 2:
                 continue
             if x1 < prev_x2 - 1:
@@ -2031,6 +2072,10 @@ class EpgGrid(QWidget):
                     continue
             prev_x2, prev_title = x2, p.get("title")
             out.append((p, x1, x2))
+        if priority is not None:
+            out = [span for span in out if span[2] <= priority[1] or span[1] >= priority[2]]
+            out.append(priority)
+            out.sort(key=lambda span: span[1])
         return out
 
     def _cell_pad(self) -> int:
@@ -2527,11 +2572,13 @@ class EpgGrid(QWidget):
     def _tick(self) -> None:
         """30 s live refresh: roll the on-air card highlight forward, and
         follow a channel change made elsewhere (the guide on the page sits
-        beside the player). The block layout itself stays put."""
+        beside the player). Check for a new guide while filtering."""
         self._mark_now()
         self.refresh_playing()
         if self.sport_on():
             self._sport_refresh()
+        elif self.filter.stale():
+            self._build()
 
     def refresh_playing(self) -> None:
         """Mark the channel playing now: its row and the one it took over
@@ -2999,6 +3046,18 @@ class EpgGrid(QWidget):
         switch.setChecked(self._only_with_epg)
         switch.toggled.connect(self._only_with_epg_switched)
         self._genre_menu(m)
+        if self._own_guide_available():
+            m.addSeparator()
+            m.addAction(tr("virtual_channels"), self._own_guide)
+
+    def _own_guide_available(self) -> bool:
+        # A detached guide or a menu can outlive a profile or its unlocked session.
+        return (self._guide_profile == getattr(self.window, "_profile_gen", 0)
+                and bool(getattr(self.window, "_virtual_rows", lambda: [])()))
+
+    def _own_guide(self) -> None:
+        if self._own_guide_available():
+            self.window._virtual_manage()
 
     def _genre_menu(self, m: QMenu) -> None:
         """The genre colours in the guide's menu: their switch and, while

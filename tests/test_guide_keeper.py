@@ -155,3 +155,39 @@ def test_the_server_keeps_its_guides_and_the_window_its_own():
     from dopeiptv.services.home_server import Config
     srv = HomeServer(Host(), Config())
     assert isinstance(srv.guides, GuideKeeper)
+
+
+def test_desktop_file_leaves_the_provider_guide_on_the_server_schedule(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.mw_server import _WindowHost
+
+    clock = Clock()
+    win = SimpleNamespace(xmltv=XmltvGuide(None))
+    host = _WindowHost(win, None)
+    host.active = "s1"
+    host.snapshot = [{"id": host.active, "epg_url": "https://example.invalid/guide"}]
+    path = tmp_path / "epg_s1.xml"
+    keeper = GuideKeeper(host.sources, lambda pl: object(), kept=host.guides_kept,
+                         guide_path=lambda pid: str(path), clock=clock)
+    asked = []
+
+    def download(guide):
+        asked.append((guide.custom_url, guide.local_file, guide.cache_path))
+        return GUIDE
+
+    monkeypatch.setattr(XmltvGuide, "_download", download)
+    assert keeper.check() == 0 and not asked
+    win.xmltv = XmltvGuide(None, cache_path=str(path), local_file=str(tmp_path / "private.xml"))
+    assert keeper.check() == 1
+    assert asked == [("https://example.invalid/guide", "", path)]
+    assert not win.xmltv.cache_path.exists()
+    clock.t += 3700
+    assert keeper.check() == 0                    # still fresh
+    _age(path, 7 * 3600)
+    assert keeper.check() == 1                    # normal refresh
+    _age(path, 7 * 3600)
+    assert keeper.check() == 0                    # at most once an hour
+    win.xmltv = XmltvGuide(None, cache_path=str(path))
+    clock.t += 3700
+    assert keeper.check() == 0 and len(asked) == 2

@@ -38,7 +38,7 @@ def home(tmp_path, monkeypatch):
         settings=QSettings(str(tmp_path / "tv.ini"), QSettings.Format.IniFormat),
         pool=None, _profile_gen=1, _epg_delay_minutes=lambda: 10,
         client=SimpleNamespace(live_streams=lambda _: rows, held_live=lambda: rows),
-        xmltv=SimpleNamespace(is_loaded=lambda: True, airings_where=lambda channels, *_: [
+        xmltv=SimpleNamespace(is_loaded=lambda: True, airings_where=lambda channels, *_, fallback: [
             (ch, _entry(now - 300, now + 300 * ch["stream_id"])) for ch in channels]),
         _catalog_filter=lambda _: lambda ch: True,
         reminders=SimpleNamespace(has=lambda *_: False),
@@ -132,6 +132,17 @@ def test_hidden_ongoing_match_and_now_next_do_not_leak_details_or_progress(home)
     sport_watch.save(w.settings, Preferences())
     on, nxt, progress = tv_mode.now_next(w, _ch(2))
     assert progress is not None and "Cup 4–2" in on and "Cup 4–2" in nxt
+
+
+def test_tv_tile_also_protects_matches_without_categories(home):
+    _, w, now = home
+    sport_watch.save(w.settings, Preferences(spoilers=True))
+    w.xmltv.listings_for = lambda *_: [
+        _entry(now - 20, now + 600, title="Allsvenskan", subtitle="Malmö - Kalmar 2–1", categories=[]),
+        _entry(now + 600, now + 1200, title="AIK – Malmö FF", categories=["News"])]
+    on, nxt, progress = tv_mode.now_next(w, _ch(2))
+    assert tr("sport_hidden") in on and "Malmö" not in on and progress is None
+    assert "AIK" in nxt
 
 
 @pytest.mark.parametrize("change", ["source", "profile", "allowed", "prefs", "locked", "offset"])

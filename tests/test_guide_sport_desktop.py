@@ -60,7 +60,8 @@ channels = [dict(stream_id=i, name=f"SVT {i}") for i in (1, 2, 3)]
 guide = XmltvGuide(None)
 guide._loaded = True
 seen = []
-def scan(chans, a, b, genre, limit, keep):
+def scan(chans, a, b, genre, limit, keep, *, fallback):
+    assert fallback("Malmö FF – AIK", "")
     seen.append([ch["stream_id"] for ch in chans])
     out = []
     for ch in chans:

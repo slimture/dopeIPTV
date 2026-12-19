@@ -13,7 +13,6 @@ through it.
 
 from __future__ import annotations
 
-from functools import partial
 import sys
 from typing import TYPE_CHECKING
 
@@ -26,7 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import VERSION
-from ..core import optional_tools, places as _places
+from ..core import places as _places
 from ..core.recording import format_size
 from ..core.workers import (
     clear_directory, default_image_cache_dir, dir_size_bytes, run_async)
@@ -302,7 +301,7 @@ def build_privacy(ctx: SettingsContext) -> None:
     rtl = ctx.rtl
     c.link(tr("sync_title"), tr("set_page_sync_sub"),
            f"{tr('set_grp_accounts')} {'‹' if rtl else '›'} {tr('sync_nav')}",
-           lambda: ctx.shell.show_page("sync"),
+           lambda: ctx.shell.follow_link("sync"),
            search="sync synchronise computers")
 
 
@@ -315,6 +314,8 @@ def build_appearance(ctx: SettingsContext) -> None:
     """Appearance: the theme and its accent, the lists, and what the places
     show."""
     win, d, look = ctx.win, ctx.dialog, ctx.pages["appearance"]
+    from . import settings_appearance as appearance
+    appearance.header(ctx, look)
     meta = ctx.pages["metadata"]
     shell, rtl, flag, own, shared = ctx.shell, ctx.rtl, ctx.flag, ctx.own, ctx.shared
     restyle_dialog = ctx.restyle_dialog
@@ -371,36 +372,37 @@ def build_appearance(ctx: SettingsContext) -> None:
     shared["sync_pickers"] = sync_pickers
     sync_pickers()
 
-    def pick_theme(key: str) -> None:
-        win.settings.setValue("theme", key)
+    def set_look(key: str, value: str) -> None:
+        if not ctx.current_profile():
+            return
+        win.settings.setValue(key, value)
         restyle()
 
     def pick_accent(key: str) -> None:
+        if not ctx.current_profile():
+            return
         if key == ACCENT_CUSTOM:
             start = (win.settings.value("accent_custom", "")
                      or P["accent"])
             col = QColorDialog.getColor(
                 QColor(start), d, tr("accent_pick_title"),
                 QColorDialog.ColorDialogOption.DontUseNativeDialog)
+            if not ctx.current_profile():
+                return
             if not col.isValid():
                 accents.set_value(win.settings.value("accent", "blue"))
                 return
             hex_ = col.name().upper()
             win.settings.setValue("accent_custom", hex_)
             accents.tiles[-1].color = hex_
-        win.settings.setValue("accent", key)
-        restyle()
+        set_look("accent", key)
 
-    themes.picked.connect(pick_theme)
+    themes.picked.connect(lambda key: set_look("theme", key))
     accents.picked.connect(pick_accent)
     light_box.currentIndexChanged.connect(
-        lambda _i: (win.settings.setValue("theme_light",
-                                           light_box.currentData()),
-                    restyle()))
+        lambda _i: set_look("theme_light", light_box.currentData()))
     corner_box.currentIndexChanged.connect(
-        lambda _i: (win.settings.setValue("corner_style",
-                                           corner_box.currentData()),
-                    restyle()))
+        lambda _i: set_look("corner_style", corner_box.currentData()))
     density_box = win._combo(
         [("compact", tr("option_compact")), ("medium", tr("option_medium")),
          ("large", tr("option_large")), ("xlarge", tr("option_xlarge"))],
@@ -417,7 +419,7 @@ def build_appearance(ctx: SettingsContext) -> None:
          (category_order.AZ, tr("option_sort_az")),
          (category_order.ZA, tr("option_sort_za"))],
         category_order.order_of(win.settings.value(category_order.KEY, "")))
-    c = theme_card = look.card(tr("set_card_theme"))
+    c = theme_card = look.card(tr("set_card_theme"), section=appearance.COLORS)
     theme_mark = own()
     if theme_mark is not None:
         # The theme is the profile's own: said over its tiles.
@@ -451,6 +453,8 @@ def build_appearance(ctx: SettingsContext) -> None:
     c.shown_if(light_row, follow_box.isChecked)
 
     def follow(on: bool) -> None:
+        if not ctx.current_profile():
+            return
         win.settings.setValue("theme_follow_system",
                                "true" if on else "false")
         # theme_card, not c: c is the next card by the time it is
@@ -474,14 +478,14 @@ def build_appearance(ctx: SettingsContext) -> None:
         win._app_icon_refresh()
 
     icons.picked.connect(pick_icon)
-    c = look.card(tr("set_card_app_icon"))
+    c = look.card(tr("set_card_app_icon"), section=appearance.COLORS)
     c.widget(icons, " ".join([tr("set_card_app_icon"), "icon ikon logo dock taskbar"]
                              + [t.text() for t in icons.tiles]))
     # On a Mac it is kept on the app itself, for the Dock and Finder once it
     # is closed (app_icon.keep_on_bundle).
     c.note(tr("set_app_icon_hint_mac" if sys.platform == "darwin"
               else "set_app_icon_hint"))
-    c = look.card(tr("set_card_lists"))
+    c = look.card(tr("set_card_lists"), section=appearance.LISTS)
     c.row(tr("setting_list_size"), density_box)
     c.row(tr("setting_sort_by"), sort_box)
     c.row(tr("setting_cat_sort_by"), cat_sort_box)
@@ -500,7 +504,7 @@ def build_appearance(ctx: SettingsContext) -> None:
     # entries and its fold - each profile's own. Popular right now
     # keeps its one place on Posters & info: a row leads there.
     from .mw_places import PLACE_WORDS
-    c = look.card(tr("set_card_places_show"))
+    c = look.card(tr("set_card_places_show"), section=appearance.LISTS)
     just_box = c.toggle(tr("set_just_list"), _places.just_list(win.settings),
                         tr("set_just_list_hint"), badge=own())
 
@@ -528,8 +532,9 @@ def build_appearance(ctx: SettingsContext) -> None:
     chips_row(tr("set_rows_over_lists"), list(row_chips.values()))
     # "Posters & info": its "&" a letter on the button, not a mnemonic.
     c.link(tr("card_popular"), tr("set_popular_link_hint"), meta.title.replace("&", "&&"),
-           lambda: shell.show_page("metadata"),
+           lambda: shell.follow_link("metadata"),
            search=" ".join([tr("nav_movies"), tr("nav_series")]))
+    c = look.card(tr("appearance_sidebar"), section=appearance.SIDEBAR)
     gone = _places.hidden(win.settings)
     entry_chips = {p: Chip(tr(PLACE_WORDS[p]), p not in gone) for p in _places.HIDEABLE}
     chips_row(tr("set_sidebar_entries"), list(entry_chips.values()))
@@ -537,21 +542,7 @@ def build_appearance(ctx: SettingsContext) -> None:
     fold_box = c.toggle(tr("places_fold"), _places.folded(win.settings),
                         tr("set_places_fold_hint"), badge=own())
 
-    tool_labels = {
-        "sport": tr("genre_sport"), "channels": tr("variants_review").rstrip("…."),
-        "subtitles": tr("opt_sub_second"), "recording": tr("rec_find_showing").rstrip("…."),
-        "folders": tr("smart_title"), "tips": tr("local_tips"),
-        "virtual": tr("virtual_channels"), "multiview": tr("mv_sync_menu"),
-    }
-    tools = {name: Chip(tool_labels[name], optional_tools.enabled(win.settings, name))
-             for name in optional_tools.NAMES}
-    for name, tool in tools.items():
-        tool.setProperty("optionalTool", name)
-        if ctx.tool_changed is not None:
-            tool.toggled.connect(partial(ctx.tool_changed, name))
-    # Keep the scheduling consequence visible even on a single search hit.
-    c = look.card(tr("optional_tools"))
-    chips_row("", list(tools.values()), tr("optional_tools_hint"))
+    appearance.tools(ctx, look)
 
     def commit_appearance(put, changed: set, final: bool) -> None:
         put("view_density", density_box.currentData())
@@ -620,7 +611,7 @@ def build_parental(ctx: SettingsContext) -> None:
     lock_now_btn = QPushButton(tr("pin_lock_now"))
     c = par.card(tr("set_card_pin"))
     pin_row = c.row(tr("pin_none_set"), None)
-    c.layout_row(hbox(set_pin_btn, remove_pin_btn, lock_now_btn))
+    c.buttons(set_pin_btn, remove_pin_btn, lock_now_btn)
     c.note(tr("parental_hint"))
     c.note(tr("pin_hint_long"))
 
@@ -692,8 +683,7 @@ def build_advanced(ctx: SettingsContext) -> None:
     cache_row = caches.row(tr("settings_image_cache_label", size="…"),
                            clear_cache_btn,
                            tr("settings_image_cache_hint"))
-    caches.layout_row(hbox(loc_clear_lib, loc_clear_post,
-                           loc_clear_thumb), tr("nav_local"))
+    caches.buttons(loc_clear_lib, loc_clear_post, loc_clear_thumb, search=tr("nav_local"))
     loc_note = caches.note(tr("set_caches_hint"))
     c = maint
 

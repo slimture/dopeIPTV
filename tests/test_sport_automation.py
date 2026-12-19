@@ -108,6 +108,16 @@ def win(monkeypatch):
     return Window()
 
 
+def test_an_inferred_match_never_schedules_a_reminder_or_recording(win):
+    from dopeiptv.core import genres, sport
+    win.xmltv._meta.clear()
+    win.xmltv._by_id["sport"] = ([win.start], [win.start + 3600], ("Malmö FF – AIK",), ("",))
+    assert win.xmltv.airings_where(win.channels, win.start, win.start + 3600, genres.SPORT,
+                                   fallback=sport.fixture)
+    win._check_sport_watch()
+    assert not win.reminders.all() and not win.rec.jobs
+
+
 @pytest.mark.parametrize("delay", [-10, 10])
 def test_one_booking_for_two_watches_simulcasts_and_sources_even_after_deletion(win, delay):
     win.delay = delay

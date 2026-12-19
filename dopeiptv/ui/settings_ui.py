@@ -36,13 +36,13 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem,
     QPushButton, QScrollArea, QSizePolicy, QSlider, QSpacerItem, QSpinBox, QSplitter,
     QStackedWidget, QStyle, QStyleOptionViewItem,
-    QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
+    QStyledItemDelegate, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..core.log import log
 from ..core.palette_match import fold as _fold
 from ..core.palette_match import words as _words
-from ..i18n import english_of
+from ..i18n import english_of, tr
 from . import a11y
 from .theme import (
     P, THEMES, _luminance, _mix, corner_radius,
@@ -139,8 +139,50 @@ def all_found(terms: list[str], *where: str) -> bool:
     return all(any(t in w for w in where) for t in terms)
 
 
+def _row_terms(page: str, label: str) -> tuple[str, ...]:
+    """Local and technical words for the same control in both search views.
+
+    Keep the translation whole so findable also includes its English source.
+    Match a label on its own page, never a hint or the contents of a field.
+    """
+    if page == "audio":
+        if label == tr("setting_hwdec"):
+            return tr("set_terms_hwdec"), "GPU hwdec"
+        if label == tr("setting_subtitles"):
+            return tr("set_terms_subtitles"), "subs"
+    elif page == "playback":
+        if label == tr("setting_network_buffer"):
+            return (tr("set_terms_buffer"),)
+        if label == tr("setting_live_rewind"):
+            return tr("set_terms_rewind"), "timeshift DVR"
+    elif page == "multiview" and label == tr("mv_set_cells"):
+        return (tr("set_terms_multiview"),)
+    return ()
+
+
 #: The room under a section on its page.
 GAP = 4
+
+
+class _RowLayout(QHBoxLayout):
+    """Keep the field beside the label while the label still has room to read."""
+
+    def minimumSize(self) -> QSize:
+        size = super().minimumSize()
+        if self.count() == 2:
+            size.setWidth(max(self.itemAt(i).minimumSize().width() for i in (0, 1)))
+        return size
+
+    def setGeometry(self, rect: QRect) -> None:
+        if self.count() == 2:
+            label, field = self.itemAt(0), self.itemAt(1)
+            words = max(label.minimumSize().width(), min(140, label.sizeHint().width()))
+            stack = rect.width() < words + 16 + field.minimumSize().width()
+            direction = self.Direction.TopToBottom if stack else self.Direction.LeftToRight
+            if self.direction() != direction:
+                self.setDirection(direction)
+                self.setSpacing(6 if stack else 16)
+        super().setGeometry(rect)
 
 
 class SettingsCard(QFrame):
@@ -166,6 +208,8 @@ class SettingsCard(QFrame):
         #: Whether its heading shows with it - always, unless told (Home
         #: server's own server, named only beside the server it is paired with).
         self.title_if: Callable[[], bool] | None = None
+        self.section = 0
+        self.caption: QWidget | None = None
 
     def setVisible(self, visible: bool) -> None:  # noqa: N802 - Qt's name
         super().setVisible(visible)
@@ -198,15 +242,18 @@ class SettingsCard(QFrame):
         "Shared")."""
         w = QWidget()
         w.setObjectName("SettingsRow")
+        # A leading icon (e.g. the profile avatar) stays beside both lines.
+        h = _RowLayout()
+        h.setContentsMargins(0, 0, 0, 0)
         if below is None:
-            h = QHBoxLayout(w)
-            h.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+            outer = QHBoxLayout(w)
+            outer.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+            outer.setSpacing(16)
+            outer.addLayout(h)
         else:
             outer = QVBoxLayout(w)
             outer.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
             outer.setSpacing(6)
-            h = QHBoxLayout()
-            h.setContentsMargins(0, 0, 0, 0)
             outer.addLayout(h)
             outer.addWidget(below)
             a11y.name_fields(below, label)      # a field under the label (a list of addresses)
@@ -224,9 +271,14 @@ class SettingsCard(QFrame):
         if hint:
             w.hint_label = _muted(hint)
             text.addWidget(w.hint_label)
-        h.addLayout(text, 1)
         if badge is not None:
-            h.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            caption = QHBoxLayout()
+            caption.setSpacing(16)
+            caption.addLayout(text, 1)
+            caption.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            h.addLayout(caption, 1)
+        else:
+            h.addLayout(text, 1)
         if isinstance(control, QLayout):
             holder = QWidget()
             control.setContentsMargins(0, 0, 0, 0)
@@ -245,9 +297,12 @@ class SettingsCard(QFrame):
                 control.setMinimumWidth(max(control.minimumWidth(), 220))
                 control.setMaximumWidth(max(control.minimumWidth(), 320))
                 self._page.column.append(control)
-            h.addWidget(control, 1 if stretch_control else 0,
-                        Qt.AlignmentFlag.AlignVCenter)
-        return self._add(w, findable(label, hint, search))
+            alignment = Qt.AlignmentFlag.AlignVCenter
+            if not stretch_control:
+                alignment |= Qt.AlignmentFlag.AlignLeading
+            h.addWidget(control, 1 if stretch_control else 0, alignment)
+        terms = _row_terms(getattr(self._page, "key", ""), label)
+        return self._add(w, findable(label, hint, search, *terms))
 
     def toggle(self, label: str, checked: bool, hint: str = "",
                badge: QWidget | None = None) -> ToggleSwitch:
@@ -277,7 +332,22 @@ class SettingsCard(QFrame):
         words = [search] + [w.text() for w in holder.findChildren(QWidget)
                             if hasattr(w, "text") and callable(w.text)
                             and isinstance(w.text(), str)]
+        if getattr(self._page, "key", "") == "parental" and tr("pin_set_change") in words:
+            words.append(tr("set_terms_pin"))
         return self._add(holder, findable(*words))
+
+    def buttons(self, *buttons: QPushButton, trailing: QPushButton | None = None,
+                search: str = "") -> QWidget:
+        """A button row that wraps at the page edge, keeping search and tab order."""
+        flow = _Flow(8, False)
+        for button in buttons:
+            flow.flow.addWidget(button)
+        if trailing is not None:
+            flow.flow.addWidget(trailing)
+            flow.flow.trailing = trailing
+        layout = QVBoxLayout()
+        layout.addWidget(flow)
+        return self.layout_row(layout, search)
 
     def note(self, text: str) -> QLabel:
         lbl = _muted(text)
@@ -347,10 +417,14 @@ class SettingsCard(QFrame):
             if hit:
                 first = False
                 shown = True
+        if not terms and self.section and not self._page.section_visible(self.section):
+            shown = False
         set_shown(self, shown)
         title = self.property("_title")
         if title is not None:
             set_shown(title, shown and (self.title_if is None or bool(self.title_if())))
+            if self.caption is not None:
+                set_shown(self.caption, not title.isHidden())
         return shown
 
 
@@ -365,6 +439,7 @@ class SettingsPage(QScrollArea):
         #: Its name in the sidebar, when the title does not fit there.
         self.nav_title = nav_title or title
         self.subtitle = subtitle
+        self.tabs: QTabBar | None = None
         #: How its sidebar icon is drawn (set by whoever adds the page).
         self.icon_kind = ""
         self.icon_base = None
@@ -393,6 +468,7 @@ class SettingsPage(QScrollArea):
         head = QLabel(title)
         head.setTextFormat(Qt.TextFormat.PlainText)
         head.setObjectName("SettingsTitle")
+        self.heading = head
         self._col.addWidget(head)
         self._subtitle = None
         if subtitle:
@@ -468,11 +544,45 @@ class SettingsPage(QScrollArea):
         if self.path is not None:
             self.path.setVisible(on and self.crumb is None)
 
-    def card(self, title: str = "", bare: bool = False) -> SettingsCard:
+    def sections(self, overview: str, titles: list[str]) -> QTabBar:
+        """One set of controls shared by Overview, the tabs and global search."""
+        tabs = self.tabs = QTabBar()
+        tabs.setObjectName("SettingsSections")
+        tabs.setAccessibleName(self.title)
+        tabs.setExpanding(False)
+        tabs.setDrawBase(False)
+        tabs.setUsesScrollButtons(True)
+        tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        tabs.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        for title in [overview, *titles]:
+            tabs.addTab(as_label(title))
+        self._col.insertWidget(self._col.indexOf(self._tail) - 1, tabs)
+
+        def select() -> None:
+            self.apply_filter("")
+            self.verticalScrollBar().setValue(0)
+
+        tabs.currentChanged.connect(select)
+        return tabs
+
+    def section_visible(self, section: int) -> bool:
+        return not section or self.tabs is None or self.tabs.currentIndex() in (0, section)
+
+    def reveal_row(self, target: QWidget) -> QWidget:
+        if self.tabs is not None:
+            for card in self.cards:
+                if card.section and (card is target or card.isAncestorOf(target)):
+                    self.tabs.setCurrentIndex(card.section)
+                    break
+        return target
+
+    def card(self, title: str = "", bare: bool = False, *, section: int = 0,
+             caption: QWidget | None = None) -> SettingsCard:
         """A section under *title*; *bare*, one without a surface of its
         own, for what has its own (Home server's tiles)."""
         at = self._col.indexOf(self._tail)
         c = SettingsCard(self, bare)
+        c.section = section
         if title:
             # In the page's own type, not small capitals.
             head = QLabel(title)
@@ -481,7 +591,15 @@ class SettingsPage(QScrollArea):
             # A styled label indents its text by half an "x" unless told
             # not to, which set every heading off the rows under it.
             head.setIndent(0)
-            self._col.insertWidget(at, head)
+            if caption is None:
+                self._col.insertWidget(at, head)
+            else:
+                c.caption = caption
+                line = QHBoxLayout()
+                head.setWordWrap(True)
+                line.addWidget(head, 1)
+                line.addWidget(caption)
+                self._col.insertLayout(at, line)
             at += 1
             c.setProperty("_title", head)
         self._col.insertWidget(at, c)
@@ -502,11 +620,16 @@ class SettingsPage(QScrollArea):
         for c in self.cards:
             head = c.property("_title")
             context = own + (findable(head.text()) if head is not None else "")
+            if self.tabs is not None and c.section:
+                context += " " + findable(self.tabs.tabText(c.section))
             all_of = whole or (bool(terms) and all_found(terms, context))
             if c.apply_filter(needle, all_of, context):
                 shown = True
+        if self.tabs is not None:
+            set_shown(self.tabs, not needle)
         if self._subtitle is not None:
-            set_shown(self._subtitle, not needle)
+            set_shown(self._subtitle, not needle
+                      and (self.tabs is None or self.tabs.currentIndex() == 0))
         return shown or not needle
 
 
@@ -613,23 +736,27 @@ class SettingsNav(QListWidget):
 class _SideSplit(QSplitter):
     """The settings' splitter: a sidebar that gave way in a narrow window
     is as wide as it was asked to be again as soon as there is room
-    (``wanted``; the pages keep their least, their minimum width)."""
+    (``wanted`` is the saved width, even while the side gives way)."""
 
     def __init__(self) -> None:
         super().__init__(Qt.Orientation.Horizontal)
         self.wanted = 0
 
-    def resizeEvent(self, event: object) -> None:
-        super().resizeEvent(event)
-        sizes = self.sizes()
-        if self.wanted <= 0 or len(sizes) != 2 or sizes[0] >= self.wanted:
+    def fit_side(self) -> None:
+        side = self.widget(0)
+        if side is None or self.wanted <= 0:
             return
-        page = self.widget(1)
-        least = page.minimumWidth() if page is not None else 0
-        room = self.width() - self.handleWidth() - least
-        side = min(self.wanted, room)
-        if side > sizes[0]:
-            self.setSizes([side, max(1, sum(sizes) - side)])
+        width = min(self.wanted, side.maximumWidth())
+        if self.sizes()[0] != width:
+            self.setSizes([width, max(1, self.width() - self.handleWidth() - width)])
+
+    def resizeEvent(self, event: object) -> None:
+        side = self.widget(0)
+        if side is not None:
+            room = self.width() - self.handleWidth() - SettingsShell.PAGE_LEAST
+            side.setMaximumWidth(max(side.minimumWidth(), min(SettingsShell.SIDE_MAX, room)))
+        super().resizeEvent(event)
+        self.fit_side()
 
 
 class _SettingsSearch(QLineEdit):
@@ -648,10 +775,9 @@ class SettingsShell(QWidget):
 
     #: The sidebar's width as it opens, and how narrow and wide it is let be.
     SIDE_W, SIDE_MIN, SIDE_MAX = 232, 180, 420
-    #: The pages are never narrower: a sidebar dragged wide in a narrow
-    #: window gives way, never a page that scrolls sideways (the widest,
-    #: Advanced, needs a little under it).
-    PAGE_LEAST = 600
+    #: The sidebar yields before the page does. On a smaller desktop,
+    #: controls can move under their labels once the sidebar is at its least.
+    PAGE_LEAST = 560
     side_moved = pyqtSignal(int)
 
     def __init__(self, search_placeholder: str, no_match: str) -> None:
@@ -683,7 +809,7 @@ class SettingsShell(QWidget):
         self.split.addWidget(side)
         self.stack = QStackedWidget()
         self.stack.setObjectName("SettingsPages")
-        self.stack.setMinimumWidth(self.PAGE_LEAST)
+        self.stack.setMinimumWidth(300)
         self.split.addWidget(self.stack)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
@@ -751,6 +877,9 @@ class SettingsShell(QWidget):
         self._align_pending = False
         self._refilter = False
         self.nav.page_chosen.connect(self._show)
+        self._section_scroll = QTimer(self)
+        self._section_scroll.setSingleShot(True)
+        self._section_scroll.timeout.connect(self._scroll_to_section)
         self._before_search: str | None = None
         self._focus_requested = False
         self._prepare = QTimer(self)
@@ -1057,12 +1186,16 @@ class SettingsShell(QWidget):
             return
         if self._searching:
             # A page picked while searching: its part of the results.
-            QTimer.singleShot(0, lambda: self.results.verticalScrollBar()
-                              .setValue(page.body.y()))
+            self._section_scroll.start(0)
         else:
             if self._live:
                 self._visit(page)  # before it shows: no empty frame
             self.stack.setCurrentWidget(page)
+
+    def _scroll_to_section(self) -> None:
+        page = self._page_at(self.nav.currentRow())
+        if self._searching and page is not None and not page.body.isHidden():
+            self.results.verticalScrollBar().setValue(page.body.y())
 
     def _ordered_pages(self) -> list[SettingsPage]:
         pages = [self._page_at(i) for i in range(self.nav.count())]
@@ -1105,8 +1238,7 @@ class SettingsShell(QWidget):
         gives way, and is that wide again once the window is."""
         w = max(self.SIDE_MIN, min(self.SIDE_MAX, int(width)))
         self.split.wanted = w
-        total = max(self.split.width(), w + 1)
-        self.split.setSizes([w, max(1, total - w)])
+        self.split.fit_side()
 
     def _side_dragged(self, *_args: object) -> None:
         width = self.side_width()
@@ -1122,6 +1254,25 @@ class SettingsShell(QWidget):
             if self._page_at(i) is not None and not self.nav.item(i).isHidden():
                 self.nav.setCurrentRow(i)
                 return
+
+    def follow_link(self, key: str) -> bool:
+        """A link opens its destination. The sidebar stays within results.
+
+        Check access before clearing a search. Restore directly to the
+        destination so no unrelated page's on_visit runs on the way.
+        """
+        if self._gone() or key in self._off or key not in self._items:
+            return False
+        if self.search.text():
+            self._before_search = key
+            self.search.clear()
+        else:
+            item = self._items[key]
+            if item.isHidden():  # a permitted page still unfolding in the sidebar
+                item.setHidden(False)
+            self.nav.setCurrentItem(item)
+        current = self.stack.currentWidget()
+        return isinstance(current, SettingsPage) and current.key == key
 
     def current_key(self) -> str | None:
         page = self._page_at(self.nav.currentRow())
@@ -1296,7 +1447,8 @@ class SettingsShell(QWidget):
         if page is None or key in self._off:
             return False
         self.ensure_built(page)
-        self.show_page(key)
+        if not self.follow_link(key):
+            return False
         target = None
         if 0 <= card < len(page.cards) and 0 <= row < len(page.cards[card].rows):
             w = page.cards[card].rows[row][0]
@@ -1309,6 +1461,11 @@ class SettingsShell(QWidget):
                            and w.label.text() == name), None)
         if target is None:
             return False
+        target = page.reveal_row(target)
+        if not target.isVisibleTo(page):
+            target = getattr(target, "search_fallback", None)
+            if target is None or sip.isdeleted(target) or not target.isVisibleTo(page):
+                return False
         self._unlight_found()
         self._found = target
         target.setProperty("found", True)
@@ -1514,6 +1671,17 @@ QFrame#SettingsCard > QWidget[found="true"] {{
 }}
 QLabel#SettingsLabel {{ font-size: 13px; color: {p['text']}; }}
 QLabel#SettingsHint {{ color: {p['muted']}; }}
+#SettingsFooter QPushButton#SettingsLink {{
+    background: transparent; color: {p['accent_hi']}; font-weight: 500;
+}}
+#SettingsFooter QPushButton#SettingsLink:hover {{ background: {p['hover']}; }}
+#SettingsFooter QPushButton#SettingsLink:disabled {{ color: {p['muted']}; }}
+QTabBar#SettingsSections QToolButton {{
+    background: {p['bg']}; color: {p['text']}; border: none;
+}}
+QTabBar#SettingsSections QToolButton:hover {{ background: {ctrl_hi}; }}
+QTabBar#SettingsSections QToolButton:disabled {{ color: {p['muted3']}; }}
+QTabBar#SettingsSections::tab:focus {{ border: 1px solid {p['accent_hi']}; }}
 #SettingsFooter {{ background: {p['bg']}; border-top: 1px solid {p['border']}; }}
 """) + _chip_style()
 
@@ -1697,7 +1865,7 @@ def _draw_own_icon(kind: str, s: int, colour: str) -> QPixmap | None:
                     "wrench", "image", "trakt", "nerd", "network", "box",
                     "knobs", "channels", "remote", "cast", "sync", "plug",
                     "pulse", "keyboard", "person", "shield", "screen", "link",
-                    "tv", "film"):
+                    "tv", "film", "trophy"):
         return None
     scale = 3
     pm = QPixmap(s * scale, s * scale)
@@ -1713,7 +1881,23 @@ def _draw_own_icon(kind: str, s: int, colour: str) -> QPixmap | None:
     pr.setPen(pen)
     pr.setBrush(Qt.BrushStyle.NoBrush)
     f = float(s)
-    if kind == "palette":
+    if kind == "trophy":
+        pr.scale(f / 20, f / 20)
+        pen.setWidthF(1.7)
+        pr.setPen(pen)
+        cup = QPainterPath(QPointF(5.5, 2.5))
+        cup.lineTo(14.5, 2.5)
+        cup.lineTo(14.5, 8)
+        cup.cubicTo(14.5, 14.5, 5.5, 14.5, 5.5, 8)
+        cup.closeSubpath()
+        for x, end in ((2, 5.5), (18, 14.5)):
+            cup.moveTo(end, 4)
+            cup.lineTo(x, 4)
+            cup.quadTo(x, 10, end, 10)
+        pr.drawPath(cup)
+        pr.drawLine(10, 13, 10, 17)
+        pr.drawLine(6, 18, 14, 18)
+    elif kind == "palette":
         path = QPainterPath()
         path.addEllipse(QRectF(f * 0.12, f * 0.12, f * 0.76, f * 0.76))
         pr.drawPath(path)
@@ -2057,6 +2241,7 @@ class FlowLayout(QLayout):
         super().__init__(parent)
         self._items: list = []
         self._gap = spacing
+        self.trailing: QWidget | None = None
         # Equal tiles in columns that share out the whole width: a grid
         # packed to the left left an empty band down the right.
         self._fill = fill
@@ -2107,6 +2292,8 @@ class FlowLayout(QLayout):
             if x + hint.width() > rect.right() + 1 and line > 0:
                 x, y, line = rect.x(), y + line + self._gap, 0
             if apply:
+                if self.trailing is not None and item.widget() is self.trailing:
+                    x = max(x, rect.right() + 1 - hint.width())
                 left = (rect.right() + 1 - (x - rect.x()) - hint.width()
                         if rtl else x)
                 item.setGeometry(QRect(QPoint(left, y), hint))

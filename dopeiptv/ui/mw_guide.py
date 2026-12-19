@@ -504,14 +504,39 @@ class _GuideMixin:
     def _clear_epg_cache(self) -> None:
         """Delete the cached guide for the current playlist, sweep away caches
         left by playlists that no longer exist, then re-fetch fresh."""
-        self.xmltv.clear_cache()
-        try:
-            prune_epg_caches(p.get("id") for p in self.playlist_store.items) \
-                if self.playlist_store else None
-        except Exception:
-            pass
-        self._flash_status(tr("epg_cache_cleared"))
-        self._refresh_epg_now()
+        from ..core import guide_files
+        guide = self.xmltv
+        if getattr(self, "_guide_clearing", None) is guide:
+            return
+        # Snapshot settings on the GUI thread. Clearing can wait for an
+        # in-progress download or a slow mapped drive, so do it on the pool.
+        store = self.playlist_store
+        keep = [p.get("id") for p in store.items] if store else None
+        local = ({p["id"]: path for p in store.items
+                  if (path := guide_files.chosen(self.settings, p))} if store else None)
+        self._guide_clearing = guide
+
+        def clear() -> bool:
+            if keep is not None:
+                try:
+                    prune_epg_caches(keep, local_files=local)
+                except Exception:
+                    pass
+            return guide.clear_cache(local_files=local)
+
+        def finished(ok: bool) -> None:
+            if _gone(self) or self._guide_clearing is not guide:
+                return
+            self._guide_clearing = None
+            if self.xmltv is not guide:
+                return
+            if not ok:
+                self._flash_status(tr("detail_epg_failed"))
+                return
+            self._flash_status(tr("epg_cache_cleared"))
+            self._refresh_epg_now()
+
+        run_async(self.pool, clear, finished, lambda _e: finished(False))
 
     def _ensure_xmltv_loaded(self) -> None:
         x = self.xmltv
@@ -578,8 +603,8 @@ class _GuideMixin:
             # no "could not load" for one that was never there.
             return
         from ..core import offline
-        if offline.on():
-            # Offline mode: no guide downloaded, none waited for - it is
+        if offline.on() and not getattr(x, "local_file", ""):
+            # A local file still works offline. A provider's guide is
             # read again once the network is back (mw_offline).
             return
         self._guide_loading = x

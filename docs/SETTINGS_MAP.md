@@ -20,6 +20,10 @@ A source's own options are on its own page, under Sources (below).
 `profiles/<id>/` and marked "This profile's" on the row while the household
 has two profiles or more.
 
+The Settings search matches page, section and row names in the current
+language and in English, plus common terms such as GPU, subs and timeshift.
+It also finds source types such as M3U and Xtream before setup.
+
 ## WATCH
 
 **Playback** (`playback`)
@@ -41,7 +45,11 @@ has two profiles or more.
 **Picture & sound** (`audio`)
 - Audio & subtitles: `audio_lang`, `night_mode` (night mode for the sound;
   it was on Playback), `channel_volume_on` (the volume per channel: each
-  channel's offsets are `channel_volume`, no row; core/channel_volume.py), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
+  channel's offsets are `channel_volume`, no row, core/channel_volume.py).
+  This profile's `sub_mode` controls subtitles. Off hides the language
+  choices (`sub_lang`, `sub_lang2`) and live TV switch (`sub_live`) but keeps
+  their values. The language also picks a teletext subtitle page. The
+  player's menu stores per-channel choices in `teletext_pages` (no row).
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Subtitles from the sound: `whisper_model` (the speech model whisper.cpp
   writes subtitles with - Fast, Balanced (the default), Most accurate; this
@@ -79,6 +87,10 @@ has two profiles or more.
   programme in the board's time range, except the channel playing, and empty headings)
 - Time offsets: `replay_delay_min`, `epg_delay_min`
 - Guide data: Refresh guide, Clear guide cache
+- The Guide's filter searches channel names and programme titles in the
+  current guide. `Enter` in the field cycles through programme matches
+  without playing them. It visits live programmes first, then the next
+  seven days, then earlier broadcasts. Sport has a separate search.
 - Schedules Direct: `sd_username`, `sd_password_sha1` (the SHA-1 its API takes, never the
   password; stored once Sign in has been answered, gone with Sign out; never synced, not in a
   backup without a password); turned on per source on its page, Guide (`sd_guide`)
@@ -215,7 +227,13 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   server's, for everyone: `transport` (RTSP over TCP - the default, not
   stored -, UDP or HTTP), `http_port` (with HTTP), `tuners` (0: as the
   server says)
-- Guide: `epg_url`, `sd_guide` (Schedules Direct's guide added - once signed in on Guide);
+- The Guide tab stores the URL in `epg_url`. The `sd_guide` switch adds
+  Schedules Direct after sign-in on the Guide settings page.
+  **Guide file on this computer** → **Choose a file…** selects local XMLTV
+  (`.xml`, `.xmltv` or `.gz`) for this source on the desktop. **Clear** restores
+  the URL choice. Only the file picker can set a path. `epg_local_files`
+  stays out of sync, backups and playlist exports. The desktop uses a
+  separate guide cache so the home server keeps its own guide.
   Nerd: `epg_shift` (on top of Guide's shared
   `epg_delay_min`), `picons` (Enigma2), `cloud_guide` (HDHomeRun); picons →
   Nerd › Boxes and lists (shared: `nerd_picon_dir`); channel numbers
@@ -507,6 +525,11 @@ docs/design/server-api.md, steps 2 and 3)
   file is encrypted, and a restore asks for it); link → Services › Sync
 
 **Appearance** (`appearance`)
+
+Overview shows all sections. **Colors and text** contains Theme and App
+icon. **Lists** also includes What the places show. **Sidebar** and
+**Tools** have their own tabs. Search covers all tabs.
+
 - Theme: `theme`, `accent` (+ `accent_custom`), `theme_follow_system`,
   `theme_light` (these four this profile's), `corner_style`, `ui_scale`
   (the theme tiles folded: five in a row, the one chosen first, "All themes (N)" under them)
@@ -541,21 +564,25 @@ docs/design/server-api.md, steps 2 and 3)
   `place_row_local_continue`, `place_row_music_stations` (My stations over
   Music), `place_row_radio_favs`, `place_row_rec_now` -
   also hidden from a row's heading, "Hide this row"); link → Posters & info
-  (Popular right now, one setting, one place); the sidebar's entries as
-  chips (`places_hidden`: Guide, Search, Local files, Music, Radio,
-  Recordings, Downloaded); `places_folded` (also the chevron under the places)
-
-- Optional tools (`core/optional_tools.py`). Each profile chooses which
-  commands to show. The keys are `optional_tool_sport`, `optional_tool_channels`,
+  (Popular right now, one setting, one place)
+- Sidebar entries (`places_hidden`, this profile's) cover Guide, Search,
+  Local files, Music, Radio, Recordings and Downloaded. The chevron under
+  the places also controls `places_folded`.
+- Tools → Optional tools (`ui/settings_appearance.py`, `core/optional_tools.py`).
+  The count shows how many tools this profile displays. **Reset tools**
+  shows all eight. If this would resume saved Sport reminders or recording
+  rules, the app asks first. The keys are `optional_tool_sport`, `optional_tool_channels`,
   `optional_tool_subtitles`, `optional_tool_recording`, `optional_tool_folders`,
   `optional_tool_tips`, `optional_tool_virtual` and `optional_tool_multiview`.
-  Showing a command does not start it. Automatic grouping, reminders, sport
-  recordings and alternate airings require a separate choice. Hiding Sport
-  pauses new bookings. Saved preferences, existing recordings and rules
-  remain. Edit a series rule in Recordings to turn off `try_another`.
+  Automatic grouping, Sport bookings and alternative airings each need
+  a separate choice. Hiding Sport pauses new bookings and keeps existing
+  ones. Hiding Alternative airings leaves enabled series rules active.
+  Edit the rule in Recording to turn off `try_another`.
 
 **Keyboard shortcuts** (`shortcuts`)
-- Keyboard shortcuts: `keyboard_shortcuts` (every rebindable action's key)
+- `keyboard_shortcuts` stores the key assigned to each rebindable action.
+  **Modified** temporarily shows only changed shortcuts. Search includes
+  all shortcuts and their key combinations. Clearing it restores the filter.
 
 **Profiles** (`profiles`) - one per person in the household, a service of
 its own (`ui/profiles_ui.py`, `ui/mw_profiles.py`)

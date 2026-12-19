@@ -154,7 +154,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
     on_disk = set(getattr(found, "on_disk", None) or ())
     # The episodes the rules' recordings that ended well are of, into their
     # memory: a rule that wants new episodes alone records each once.
-    for rid, eps in series_rules.episodes_of_jobs(rec.jobs, ("done",)).items():
+    for rid, eps in series_rules.episodes_of_jobs(rec.jobs, ("done",), rules=rules).items():
         store.note_episodes(rid, eps)
     # A rule deleted meanwhile asks for nothing; a channel without an
     # address cannot be recorded (one whose address is asked for when the
@@ -186,7 +186,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
         found, rec.jobs, series_rules.taken_for(store.taken(), ids, legacy=True),
         now, before, after, wide=wide, connections=max_connections, left_out=left_out,
         box=box, priorities=priorities, accounts=accounts,
-        alternative_limit=alternative_limit,
+        alternative_limit=alternative_limit, opted_in=opted,
         alternatives=(a for a in skipped if a.rule in opted and a.episode and not a.repeat
                       and (series_rules.norm(a.title), a.episode) not in on_disk))
     out.boxed = [a for a, why in left_out if why == series_rules.BOX]

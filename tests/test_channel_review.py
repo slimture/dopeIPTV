@@ -244,6 +244,7 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     from dopeiptv.core import every_source as es
     from dopeiptv.core import optional_tools
     from dopeiptv.core import search_all as sa
+    from dopeiptv.services.search_sources import Plan
     from dopeiptv.ui import mw_variants
     from dopeiptv.ui.channel_list import ChannelListModel
 
@@ -252,8 +253,10 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     w._xs_names = {"a": "South", "b": "North"}
     w._xs_sections = {}
     rows = []
+    plans = []
     for pid, row in zip(w._xs_names, _rows()[:2], strict=True):
         source = sa.Source(pid, w._xs_names[pid])
+        plans.append(Plan(source, {}, delay_minutes=0))
         catalogue = sa.Catalogue(source, channels=[dict(row, category_id="1")],
                                  categories={"live": {"1": "News"}})
         section = es.section_of(catalogue, pid == "a")
@@ -265,7 +268,8 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     w._xs_showing = lambda: True
     w._xs_active_id = w._own_source_id = lambda: "a"
     w._sa_who = lambda: ("me", False, False)
-    w._sa_made_key = lambda: ("rules",)
+    w._sa_plans = lambda: plans
+    w._sa_made_key = lambda plans=None: ("rules",)
     w._xs_made_for = w._sa_made_key()
     played, opened = [], []
     w.play_item = lambda item, player: played.append((item, player))
@@ -280,6 +284,10 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
             return 0
         if len(opened) == 2:
             w._profile_gen += 1
+        if len(opened) == 3:
+            plans[0].delay_minutes = 60
+        if len(opened) == 4:
+            plans.reverse()
         d.accept()
         return 1
 
@@ -292,8 +300,82 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     optional_tools.set_enabled(w.settings, "channels", True)
     for _ in range(3):
         mw_variants.compare(w)
+    assert not played
+    plans[0].delay_minutes = 0
+    mw_variants.compare(w)
+    assert not played
+    plans.reverse()
+    mw_variants.compare(w)
     assert played == [(rows[1], "mpv")] and played[0][0] is rows[1]
     w._profile_kids = lambda: True
     mw_variants.compare(w)
-    assert len(opened) == 3
+    assert len(opened) == 5
+    w.close()
+
+
+def test_comparison_ignores_category_aliases_and_discards_late_results(monkeypatch):
+    from dopeiptv.core import every_source as es
+    from dopeiptv.core import search_all as sa
+    from dopeiptv.services.failover import Shown
+    from dopeiptv.services.search_sources import Plan, build_catalogue
+    from dopeiptv.ui import mw_variants
+    from dopeiptv.ui.channel_list import ChannelListModel
+
+    w = QWidget()
+    w.list_model = ChannelListModel(w)
+    w._xs_names = {"a": "First", "b": "Second"}
+    w._xs_sections = {}
+    plans, rows = [], []
+    for pid, region in (("a", "North"), ("b", "South")):
+        source = sa.Source(pid, w._xs_names[pid])
+        plan = Plan(source, {}, shown={"live": Shown(names={"1": "News"})})
+        plans.append(plan)
+        # Both regions are called News in the UI. Only the second station
+        # still has a confirmed, common provider category on the rows.
+        original = [
+            {"stream_id": 1, "category_id": "1", "name": "TV HD", "epg_channel_id": "tv"},
+            {"stream_id": 2, "category_id": "2", "name": "Sports HD", "epg_channel_id": "sp"},
+        ]
+        if pid == "b":
+            original[1]["category_name"] = "Sport"
+        categories = [{"category_id": "1", "category_name": region},
+                      {"category_id": "2", "category_name": "Sport"}]
+        catalogue = build_catalogue(plan, None, lambda *_, r=original, c=categories: (r, c, ""),
+                                    groups=("channels",))
+        section = es.section_of(catalogue, pid == "a")
+        w._xs_sections[pid] = (catalogue, pid == "a", section)
+        rows.extend(section.rows)
+    w.list_model.set_items(rows[::-1], "live")
+    w._profile_gen = 0
+    w._profile_kids = lambda: False
+    w._xs_showing = lambda: True
+    w._xs_active_id = w._own_source_id = lambda: "a"
+    w._sa_who = lambda: ("me", False, False)
+    w._sa_plans = lambda: plans
+    w._sa_made_key = lambda plans: ("rules",)
+    w._xs_made_for = ("rules",)
+    w.pool = None
+    pending, opened = [], []
+
+    def inspect(dialog):
+        opened.append([g.name for g in dialog._groups])
+        if dialog._groups:
+            assert "First" in dialog.members.currentIndex().data()
+        return 0
+
+    monkeypatch.setattr(ChannelReview, "exec", inspect)
+    monkeypatch.setattr(mw_variants, "_INLINE", 1)
+    monkeypatch.setattr(mw_variants, "run_async",
+                        lambda pool, work, done: pending.append((work, done)))
+    mw_variants.compare(w)
+    work, done = pending.pop()
+    plans[1].delay_minutes = 60
+    done(work())
+    assert not opened
+    for offset in (60, 0):
+        plans[1].delay_minutes = offset
+        mw_variants.compare(w)
+        work, done = pending.pop()
+        done(work())
+    assert opened == [[], ["Sports"]]
     w.close()

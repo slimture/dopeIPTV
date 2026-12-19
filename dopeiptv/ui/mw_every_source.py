@@ -242,7 +242,7 @@ class _EverySourceMixin:
         if nerd.current().on and isinstance(playlist, dict):
             try:
                 base += int(float((playlist.get("options") or {}).get("epg_shift") or 0))
-            except (TypeError, ValueError, AttributeError):
+            except (TypeError, ValueError, OverflowError, AttributeError):
                 pass
         return base
 
@@ -275,11 +275,15 @@ class _EverySourceMixin:
             if cat is None:
                 continue
             sections.append(self._xs_section(plan, cat, active))
-            if plan.source.id != active and plan.source.id not in tables:
+            if plan.source.id != active:
                 table = store.now_in(plan)
                 if table is not None:
                     table.delay_minutes = self._xs_delay(plan.playlist)
                     tables[plan.source.id] = table
+                elif tables.pop(plan.source.id, None) is not None:
+                    # A different guide can be chosen without changing
+                    # this source's channels. No old titles while it loads.
+                    self.delegate.forget_guide()
         self._xs_made_for = self._sa_made_key()
         self._xs_names = {plan.source.id: plan.source.name or "?" for plan in self._xs_plans()}
         together = self._xs_together()
@@ -447,10 +451,12 @@ class _EverySourceMixin:
                 and not self._extending_selection()):
             self._preview_timer.start(350)
 
-    def _xs_delay_for(self, pid: str) -> int:
-        """Source *pid*'s guide offset as it is now (_xs_delay)."""
+    def _xs_guide_settings(self, pid: str) -> tuple[int, str]:
+        """The picked row's own guide offset and desktop cache selection."""
+        from ..core import guide_files
         store = getattr(self, "playlist_store", None)
-        return self._xs_delay(store.get(pid) if store is not None and pid else None)
+        pl = store.get(pid) if store is not None and pid else None
+        return self._xs_delay(pl), guide_files.chosen(self.settings, pl)
 
     def _xs_listings(self, it: dict) -> None:
         """Another source's row's programmes under the video, at that
@@ -461,10 +467,11 @@ class _EverySourceMixin:
         download, only that row's kept)."""
         pid, key = str(it.get("_xs") or ""), str(it.get("_key") or "")
         table = self._guide_for_row(it)
-        delay = self._xs_delay_for(pid)
+        delay, local_file = self._xs_guide_settings(pid)
         if table is not None:
             table.delay_minutes = delay
-        texts = self._sa_store().texts_in(pid, key, delay) if pid and key else None
+        texts = (self._sa_store().texts_in(pid, key, delay, local_file=local_file)
+                 if pid and key else None)
         if texts:
             listings = texts
         else:
@@ -506,8 +513,9 @@ class _EverySourceMixin:
         row = self._xs_original(it)
         if row is None:
             return
-        delay = self._xs_delay_for(pid)
-        run_async(self._sa_pool(0), partial(self._sa_store().texts, pid, dict(row), key, delay),
+        delay, local_file = self._xs_guide_settings(pid)
+        read = partial(self._sa_store().texts, pid, dict(row), key, delay, local_file=local_file)
+        run_async(self._sa_pool(0), read,
                   partial(self._xs_texts_in, it), partial(self._xs_texts_failed, pid))
 
     def _xs_still_picked(self, it: dict) -> dict | None:
@@ -709,10 +717,12 @@ class _EverySourceMixin:
 
     def _xs_sources_sig(self) -> tuple:
         """The sources as the view reads them: which, and as what."""
+        from ..core import guide_files
         store = getattr(self, "playlist_store", None)
         pls = ss.searchable(store.playlists()) if store is not None else []
         return (self._xs_active_id(),
-                tuple((str(p.get("id")), ss.signature(p), str(p.get("name") or "")) for p in pls))
+                tuple((str(p.get("id")), ss.signature(p), str(p.get("name") or ""),
+                       guide_files.chosen(self.settings, p)) for p in pls))
 
 
 def _read_channels(store: ss.Sources, plan: ss.Plan) -> str:

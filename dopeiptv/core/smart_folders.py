@@ -109,11 +109,22 @@ def _words(row: dict, keys: tuple[str, ...]) -> str:
     return ", ".join(words)
 
 
+def _language_filter(language: str) -> re.Pattern[str]:
+    # Keep free text for names. Short codes may start a name ("English"),
+    # but must not match inside "Svenska" or the region part of "pt-BR".
+    if not re.fullmatch("[a-z]{2,3}", language):
+        return re.compile(re.escape(language))
+    from .channel_prefs import spellings
+    aliases = "|".join(re.escape(code) for code in spellings(language))
+    return re.compile(r"(?<![\w-])(?:" + language + r"|(?:" + aliases + r")(?![^\W_]))")
+
+
 def filter_rows(rule: Rule, items: list[dict], mode: str,
                 status: Callable[[dict], str] | None = None) -> tuple[list[dict], int]:
     """The original rows in order and the count lacking required details.
     A series' total length is never treated as an episode's running time."""
-    genre, language = rule.genre.casefold(), rule.language.casefold()
+    genre = rule.genre.casefold()
+    language = _language_filter(rule.language.casefold()) if rule.language else None
     rows, missing = [], 0
     for row in items:
         if not isinstance(row, dict):
@@ -132,7 +143,7 @@ def filter_rows(rule: Rule, items: list[dict], mode: str,
         if language:
             keys = ("language", "languages", "original_language")
             langs = _words(row, keys) or _words(info, keys)
-            if language not in langs:
+            if not language.search(langs):
                 missing += not langs
                 continue
         if rule.first or rule.last:

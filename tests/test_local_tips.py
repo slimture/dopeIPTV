@@ -78,6 +78,13 @@ def test_empty_or_malformed_categories_never_recommend_random_titles():
     assert not picks(rows, "live", [], [], [], lambda _: True, "home")
 
 
+def test_watched_titles_do_not_use_up_the_candidate_limit():
+    rows = [_film(i) for i in range(110)]
+    got = picks(rows, "vod", [rows[0]], [], [], lambda _: True, "home",
+                status=lambda row: "seen" if row["stream_id"] <= 100 else "unseen")
+    assert [t.row for t in got] == rows[101:]
+
+
 def test_profile_guard_and_navigation(tmp_path):
     code = r"""
 from pathlib import Path
@@ -86,6 +93,8 @@ from PyQt6.QtCore import QSettings, QThreadPool, QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QListWidget, QWidget
 from dopeiptv.ui import local_tips
 from dopeiptv.core import optional_tools, privacy
+from dopeiptv.core.stores import WatchedStore
+from dopeiptv.services.resume import ResumeStore
 app = QApplication([])
 w = QWidget()
 w.mode = "vod"
@@ -93,7 +102,7 @@ w.settings = QSettings(str(Path.home() / "tips.ini"), QSettings.Format.IniFormat
 w.pool = QThreadPool(w)
 w._profile_locked = lambda: False
 w._profile_kids = lambda: True
-w.playlist_store = NS(active_id="one")
+w.playlist_store = NS(active_id="one", items=[{"id": "one"}])
 assert not local_tips.allowed(w)
 w._profile_kids = lambda: False
 privacy.set_private(True)
@@ -120,10 +129,12 @@ def favorites(exclude_groups):
     return [rows[0]]
 w.movie_favs = NS(items=favorites, version=1)
 w.history = NS(items=lambda: [], entries=[])
-w.resume = NS(continue_watching=lambda: [])
-w._catalog_filter = lambda mode: lambda row: row["stream_id"] != 3
+w.resume = ResumeStore(w.settings, "one")
+w.watched = WatchedStore(w.settings)
+w.tmdb = None
+w.watched.mark_movie_local_by_stream(2)
+w._catalog_filter = lambda mode: lambda row: row.get("stream_id", row.get("series_id")) != 3
 w.overrides = NS(excluded_ids=lambda *a, **k: set())
-w.is_movie_watched = lambda row: row["stream_id"] == 2
 w.channel_display_name = lambda row: row["name"]
 w._item_key = lambda row: row["stream_id"]
 chosen = []
@@ -146,6 +157,41 @@ def change():
 QTimer.singleShot(30, change)
 local_tips.show_tips(w)
 assert chosen == [rows[3]]
+w.playlist_store.active_id = "one"
+# No snapshot to display under Continue watching, but a real position.
+w.resume.record("vod", "4", 90, 900)
+assert not w.resume.continue_watching()
+
+def act(expected, change):
+    def loaded():
+        dialog = app.activeModalWidget()
+        titles = dialog.findChild(QListWidget)
+        if not titles.count():
+            QTimer.singleShot(10, loaded)
+            return
+        assert titles.item(0).text().splitlines()[0] == expected
+        change()
+        dialog.accept()
+    QTimer.singleShot(10, loaded)
+    local_tips.show_tips(w)
+
+# Changes made by another device while reading the list cannot open a
+# stale suggestion, even before the next timer tick.
+act("5", lambda: w.watched.mark_movie_local_by_stream(5))
+act("6", lambda: w.resume.record("vod", "6", 90, 900))
+assert chosen == [rows[3]]
+# Stream-only badges predate per-source marks. Do not suggest something
+# that already carries that badge, even when two sources are configured.
+w.playlist_store.items.append({"id": "two"})
+act("7", lambda: w.watched.mark_movie_local_by_stream(7))
+assert chosen == [rows[3]]
+w.mode = "series"
+rows = [dict(series_id=i, _tmdb_id=100+i, name=str(i), genre="History") for i in range(1,8)]
+w.series_favs = w.movie_favs
+w._open_series_page = chosen.append
+w.watched.mark_show_local(102)
+act("4", lambda: None)
+assert chosen[-1] is rows[3]
 """
     env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen")
     subprocess.run([sys.executable, "-c", code], env=env, cwd=Path(__file__).parents[1],

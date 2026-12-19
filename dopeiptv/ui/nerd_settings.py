@@ -1547,9 +1547,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     port.valueChanged.connect(line.look_again)
     # The three buttons on a line of their own: in a row's control column
     # their words were cut off.
-    c.layout_row(_hbox(open_btn, copy_tuner, copy_m3u),
-                 " ".join((tr("srv_addresses"), open_btn.text(), copy_tuner.text(), copy_m3u.text(),
-                           "address URL copy browser tuner playlist token")))
+    c.buttons(open_btn, copy_tuner, copy_m3u,
+              search=tr("srv_addresses") + " address URL copy browser tuner playlist token")
     c.widget(line, tr("nerd_card_server"))
     c.note(tr("srv_addr_tuner_hint"))
     # The .strm files' own key (core/strm_served.py): forgotten, every file

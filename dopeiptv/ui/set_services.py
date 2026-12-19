@@ -172,6 +172,8 @@ def build_integrations(ctx: SettingsContext) -> None:
     os_pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
     os_user_edit.setPlaceholderText(tr("login_username"))
     os_pass_edit.setPlaceholderText(tr("login_password"))
+    os_user_edit.setAccessibleName(tr("login_username"))
+    os_pass_edit.setAccessibleName(tr("login_password"))
     c = os_card = integrations.card("OpenSubtitles.com")
     c.row(tr("setting_api_key"), hbox(os_key_edit, os_test_btn,
                                       stretch=False),

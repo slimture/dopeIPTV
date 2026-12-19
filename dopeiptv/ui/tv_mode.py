@@ -84,8 +84,11 @@ def now_next(window, it: dict) -> tuple[str, str, float | None]:
     now = time.time()
     # A match may also be on Home's live and favourite channel tiles.
     # Hide the same details there, including a result in the next title.
-    protected = [genres.genre_of_entry(p) == genres.SPORT for p in progs[:2]]
+    from ..core import sport
     from . import tv_sport
+    protected = [(kind := genres.genre_of_entry(p)) == genres.SPORT
+                 or (kind in (None, genres.OTHER) and sport.fixture(p.get("title"), p.get("subtitle", "")))
+                 for p in progs[:2]]
     hide = any(protected) and tv_sport.preferences(window).spoilers
     first = progs[0]
     start, stop = float(first.get("start_timestamp") or 0), float(first.get("stop_timestamp") or 0)
@@ -487,7 +490,7 @@ class HomeScreen(TvScreen):
                     if c.get("stream_id") is not None and keep(c)]
             now = time.time()
             start, stop = sport.window(now, delay)
-            airings = guide.airings_where(rows, start, stop, genres.SPORT)
+            airings = guide.airings_where(rows, start, stop, genres.SPORT, fallback=sport.fixture)
             return gen, tv_sport.shelf_events(airings, now, delay, prefs, most), local_only
 
         self.read_source(work, self._sport_in, lambda _e: None)

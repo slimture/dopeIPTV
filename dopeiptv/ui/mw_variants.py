@@ -182,20 +182,36 @@ def can_compare(w: Any) -> bool:
 
 def compare(w: Any) -> None:
     """Compare visible real rows without changing the source or resolving URLs."""
-    if not can_compare(w) or w._xs_made_for != w._sa_made_key():
+    if not can_compare(w):
         return
     from .channel_review import ChannelReview
 
+    rules = w._xs_made_for
+
+    def source_rules():
+        # The list itself survives guide offset changes. A comparison
+        # depends on them, so check again before offering and using it.
+        plans = w._sa_plans()
+        if w._sa_made_key(plans) != rules:
+            return None
+        out = {}
+        for priority, plan in enumerate(plans):
+            live = plan.shown.get("live")
+            renamed = frozenset(live.names) if live else frozenset()
+            out[plan.source.id] = (priority, plan.guide_delay, renamed)
+        return out
+
+    sources = source_rules()
+    if sources is None:
+        return
     model = w.list_model
     shown = model.items()
     rows = tuple(shown)
     active = w._xs_active_id()
-    rules = w._xs_made_for
     who = w._sa_who()
     generation = w._profile_gen
     sections = dict(w._xs_sections or {})
     names = dict(w._xs_names)
-    priorities = {pid: i for i, pid in enumerate(names)}
     token = w._review_request = object()
 
     def current():
@@ -209,23 +225,28 @@ def compare(w: Any) -> None:
             if item.get("_header"):
                 continue
             pid = item.get("_xs") or active
-            if not isinstance(pid, str) or pid not in sections or pid not in names:
+            if (not isinstance(pid, str) or pid not in sections or pid not in names
+                    or pid not in sources):
                 continue
             catalogue, here, section = sections[pid]
             if (here and item.get("_xs")) or (not here and not item.get("_xs")):
                 continue
             row = item if here else section.originals.get(str(item.get("_key") or ""))
             if row:
-                yield variants.SourceRow(priorities[pid], names[pid],
-                                         catalogue.category("channels", row), row, item)
+                priority, delay, renamed = sources[pid]
+                # The catalogue uses the viewer's names. A rename can hide
+                # a region, so rely solely on provider metadata in that case.
+                category = ("" if str(row.get("category_id")) in renamed
+                            else catalogue.category("channels", row))
+                yield variants.SourceRow(priority, names[pid], category, row, item, delay)
 
     def show(result):
-        if not current() or rules != w._sa_made_key():
+        if not current() or sources != source_rules():
             return
         groups, evidence, actual = result
         dialog = ChannelReview(w, list(actual.values()), groups, {}, None, tr("cat_every_source"),
                                mode=variants.ORDER, evidence=evidence, findings={}, compare=True)
-        if not _run(dialog, model, current) or not dialog.picked or rules != w._sa_made_key():
+        if not _run(dialog, model, current) or not dialog.picked or sources != source_rules():
             return
         item = actual.get(dialog.picked["stream_id"])
         if item is not None and (item.get("_xs") or w._catalog_filter("live")(item)):

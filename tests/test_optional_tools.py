@@ -75,17 +75,53 @@ def _check_settings_dialog():
     def visit(dialog):
         shell = dialog.findChild(SettingsShell)
         dialog.show()
+        shell.show_page("appearance")
+        page = shell.stack.currentWidget()
+        tabs = page.tabs
+        assert tabs.count() == 5 and tabs.tabText(4) == tr("appearance_tools")
+        tabs.setCurrentIndex(3)
         shell.search.setText(tr("optional_tools"))
         app.processEvents()
+        assert not tabs.isVisible()
         buttons = {b.property("optionalTool"): b for b in dialog.findChildren(QAbstractButton)
                    if b.property("optionalTool") and b.isVisible()}
         assert set(buttons) == set(optional_tools.NAMES)
         assert all(b.isChecked() == before for b in buttons.values())
+        # Clearing a global search restores our tab. A palette hit switches tabs.
+        shell.search.clear()
+        assert tabs.isVisible() and tabs.currentIndex() == 3 and not buttons["sport"].isVisible()
+        entry = next(r for r in shell.index() if r["page"] == "appearance"
+                     and r["name"] == tr("genre_sport"))
+        assert shell.highlight("appearance", entry["card"], entry["row"], entry["name"])
+        assert tabs.currentIndex() == 4 and buttons["sport"].isVisible()
+        reset = next(b for b in dialog.findChildren(QAbstractButton) if b.text() == tr("tools_restore"))
+        count = dialog.findChild(QLabel, "ToolsCount")
+        assert reset.isVisible() and reset.isEnabled() != before
+        if before:
+            from dopeiptv.ui import message_box
+            buttons["sport"].click()
+            buttons["tips"].click()
+            assert count.text() == tr("tools_visible", n=6, total=8)
+            assert sport_watch.save(settings, sport_watch.Preferences((
+                sport_watch.Watch("Team A", record=True),)))
+            confirm = message_box.confirm
+            try:
+                message_box.confirm = lambda *a, **kw: False
+                reset.click()
+                assert not buttons["sport"].isChecked() and not buttons["tips"].isChecked()
+                message_box.confirm = lambda *a, **kw: True
+                reset.click()
+            finally:
+                message_box.confirm = confirm
+            assert not reset.isEnabled() and all(b.isChecked() for b in buttons.values())
+            assert sport_watch.load(settings).watches[0].record
+            assert sport_watch.save(settings, saved)
+            assert not optional_tools.enabled(other, "folders")
         # A tool can also be found by its own name, even after it was hidden.
         sport = buttons["sport"]
         shell.search.setText("zzzz-no-such-tool")
         app.processEvents()
-        assert not sport.isVisible()
+        assert not sport.isVisible() and not reset.isVisible()
         shell.search.setText(sport.text())
         app.processEvents()
         assert shell.search_hits() and sport.isVisible()

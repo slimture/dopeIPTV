@@ -36,6 +36,7 @@ Pure logic and the store the rules live in; nothing here starts a recorder.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import uuid
@@ -361,6 +362,18 @@ def find_airings(rules: list[dict], channels: Iterable[dict],
     return kept
 
 
+def _history_key(rule: dict | None, title: object, episode: str) -> str:
+    """A keyword recording can cover several series with the same episode
+    numbers. Keep the existing 16-character store limit and leave the
+    episode on the job itself readable."""
+    if not episode or not rule or rule.get("kind") != WORD or action(rule) != RECORD:
+        return episode
+    name = norm(title)
+    if not name:
+        return episode
+    return hashlib.sha256(json.dumps((name, episode)).encode()).hexdigest()[:16]
+
+
 def only_new(airings: Iterable[Airing], rules: Iterable[dict],
              had: dict[str, set[str]] | None = None,
              on_disk: set[tuple[str, str]] | None = None,
@@ -372,7 +385,7 @@ def only_new(airings: Iterable[Airing], rules: Iterable[dict],
     title, episode key), and a later airing of an episode kept already.
     What another rule found comes through as it is; what was left out is
     said in *left_out*."""
-    wanted = {str(r["id"]) for r in rules if isinstance(r, dict) and r.get("id") and new_only(r)}
+    wanted = {str(r["id"]): r for r in rules if isinstance(r, dict) and r.get("id") and new_only(r)}
     had = had or {}
     on_disk = on_disk or set()
     out: list[Airing] = []
@@ -382,23 +395,29 @@ def only_new(airings: Iterable[Airing], rules: Iterable[dict],
             out.append(a)
             continue
         ep = a.episode
-        if (a.repeat or (ep and (ep in had.get(a.rule, ()) or (a.rule, ep) in kept
+        key = _history_key(wanted[a.rule], a.title, ep)
+        history = had.get(a.rule, ())
+        # Older keyword history contains only the number. Honour it until
+        # it expires so an upgrade cannot book a recorded episode again.
+        if (a.repeat or (ep and (ep in history or key in history or (a.rule, key) in kept
                                  or (norm(a.title), ep) in on_disk))):
             if left_out is not None:
                 left_out.append(a)
             continue
         if ep:
-            kept.add((a.rule, ep))
+            kept.add((a.rule, key))
         out.append(a)
     return out
 
 
 def episodes_of_jobs(jobs: Iterable[dict],
-                     statuses: tuple[str, ...] = ("scheduled", "recording", "done")
+                     statuses: tuple[str, ...] = ("scheduled", "recording", "done"),
+                     *, rules: Iterable[dict] = ()
                      ) -> dict[str, set[str]]:
     """The episodes the rules' recordings in *jobs* are of (rule id ->
     episode keys) - those of *statuses*: one that failed or was cancelled
     is not had."""
+    by_id = {str(r["id"]): r for r in rules}
     out: dict[str, set[str]] = {}
     for j in jobs:
         if not isinstance(j, dict) or not j.get("rule"):
@@ -409,7 +428,8 @@ def episodes_of_jobs(jobs: Iterable[dict],
         if status == "done" and j.get("_validating"):
             status = "recording"
         if status in statuses and isinstance(j.get("episode"), str) and j["episode"]:
-            out.setdefault(str(j["rule"]), set()).add(j["episode"])
+            rid = str(j["rule"])
+            out.setdefault(rid, set()).add(_history_key(by_id.get(rid), j.get("title"), j["episode"]))
     return out
 
 
@@ -432,11 +452,15 @@ class _Window:
     priority: int = 0
     active_job: dict | None = field(default=None, repr=False, compare=False)
 
-    def holds_connection(self, source: str, level: int, check_active: bool) -> bool:
+    def holds_connection(self, source: str, level: int, check_active: bool, start: float) -> bool:
         if self.priority >= level:
             return True
-        if not check_active or self.active_job is None:
+        if not check_active:
             return False
+        if self.active_job is None:
+            # Priority decides simultaneous starts. An earlier booking on
+            # another source of this account cannot yield once it starts.
+            return self.source != source and self.rec_start < start
         # A lower priority alone cannot displace a manual recording, a
         # different recorder's job or another source on the same account.
         due = {"source": source, rec_priority.KEY: level}
@@ -616,7 +640,8 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
          priorities: dict[str, int] | None = None,
          alternatives: Iterable[Airing] = (),
          alternative_limit: int | None = None,
-         accounts: dict[str, str] | None = None) -> list[Plan]:
+         accounts: dict[str, str] | None = None,
+         opted_in: Iterable[str] = ()) -> list[Plan]:
     """The airings to schedule now, soonest first, each with its padded
     window. Left out: what is recorded or scheduled already (*jobs*, the
     recorder's list), what a rule scheduled before (*taken*, from the
@@ -653,15 +678,19 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
     # recorded on the box or over the rule limit never opens this path.
     aliases = accounts or {}
     retry = {id(a): a for a in alternatives if not a.repeat}
-    retry_rules = {a.rule for a in retry.values()}
+    # A missing second airing or a marked repeat must never relax the
+    # opted-in rule's account limit for its first choice.
+    retry_rules = set(opted_in) | {a.rule for a in retry.values()}
     retry_limit = max(1, alternative_limit if alternative_limit is not None else connections or 1)
-    waiting: dict[tuple[str, str], Airing] = {}
+    if connections and connections > 0:
+        retry_limit = min(retry_limit, connections)
+    waiting: dict[tuple[str, str, str], Airing] = {}
     recovered: set[int] = set()
     for a in sorted([*airings, *retry.values()], key=lambda a: (a.start, a.key)):
-        key = (a.rule, a.episode)
+        key = (a.rule, norm(a.title), a.episode)
         if id(a) in retry:
             first = waiting.get(key)
-            if (first is None or first.source != a.source or norm(first.title) != norm(a.title)
+            if (first is None or first.source != a.source
                     or first.detail is None or first.detail != a.detail):
                 continue
         if a.start < now + LEAD_S or count.get(a.rule, 0) >= per_rule:
@@ -690,7 +719,7 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
                 (w for w in busy if _same_source(mapping.get(w.source, w.source),
                                                  mapping.get(a.source, a.source))
                  and (w.rec_stop if check else w.stop) > now
-                 and w.holds_connection(a.source, level, check)),
+                 and w.holds_connection(a.source, level, check, s)),
                 s if check else a.start, e if check else a.stop,
                 padded_for=a if check else None) >= limit:
             why = CONNECTIONS
@@ -982,7 +1011,7 @@ class SeriesRuleStore:
         """What each rule has had: its memory, and the recordings in *jobs*
         it scheduled, records or recorded (episodes_of_jobs)."""
         out = {rid: set(eps) for rid, eps in self._episodes.items()}
-        for rid, eps in episodes_of_jobs(jobs).items():
+        for rid, eps in episodes_of_jobs(jobs, rules=self._rules).items():
             out.setdefault(rid, set()).update(eps)
         return out
 

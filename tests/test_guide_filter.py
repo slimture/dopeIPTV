@@ -97,6 +97,21 @@ assert ids(g) == [1, 2, 3, 4, 5]
 assert w.settings.value("guide_only_with_epg") is None
 menu = QMenu()
 g._board_menu(menu)
+assert not any(a.text() == tr("virtual_channels") for a in menu.actions())
+opened = []
+w._virtual_rows = lambda: [object()]
+w._virtual_manage = lambda: opened.append(True)
+local_menu = QMenu()
+g._board_menu(local_menu)
+own = next(a for a in local_menu.actions() if a.text() == tr("virtual_channels"))
+own.trigger()
+assert opened == [True]
+w._profile_gen = 1
+own.trigger()
+w._profile_gen = 0
+w._virtual_rows = lambda: []
+own.trigger()
+assert opened == [True]
 action = next(a for a in menu.actions() if a.text() == tr("guide_only_with_epg"))
 assert action.isCheckable() and not action.isChecked()
 action.trigger()

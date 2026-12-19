@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from types import SimpleNamespace  # noqa: E402
 
-from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl  # noqa: E402
+from PyQt6.QtCore import QMimeData, QPointF, QSettings, Qt, QUrl  # noqa: E402
 from PyQt6.QtGui import QDragEnterEvent, QDropEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -59,7 +59,7 @@ def _window(client):
     w = SimpleNamespace(
         MEDIA_EXTS=MainWindow.MEDIA_EXTS,
         _dropped_sources=MainWindow._dropped_sources,
-        playlist_store=_Store(), client=client,
+        playlist_store=_Store(), client=client, settings=None,
         _update_playlist_btn=lambda: None,
         switch_playlist=lambda pid: calls.append(("switch", pid)),
         _play_local_path=lambda p: calls.append(("play", p)))
@@ -68,12 +68,15 @@ def _window(client):
     return w, calls
 
 
-def test_a_dropped_m3u_file_opens_the_add_dialog_filled_in(monkeypatch):
+def test_a_dropped_m3u_file_opens_the_add_dialog_filled_in(monkeypatch, tmp_path):
+    from dopeiptv.core import guide_files
+    local = str(tmp_path / "guide.xml")
     seen = {}
 
     class _Dialog:
         def __init__(self, _parent, prefill=None):
             seen.update(prefill)
+            self.guide_file = SimpleNamespace(path=local)
 
         def exec(self):
             return True
@@ -86,6 +89,7 @@ def test_a_dropped_m3u_file_opens_the_add_dialog_filled_in(monkeypatch):
                         staticmethod(lambda _ms, fn: fn()))
     w, calls = _window(mw_queue.OfflineClient())
 
+    w.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
     mime = _mime(urls=["/home/u/Sport channels.m3u"])
     enter = _enter(mime)
     MainWindow.dragEnterEvent(w, enter)
@@ -94,6 +98,8 @@ def test_a_dropped_m3u_file_opens_the_add_dialog_filled_in(monkeypatch):
     assert seen["kind"] == "m3u" and seen["name"] == "Sport channels"
     assert seen["server"].endswith("Sport channels.m3u")
     assert w.playlist_store.items[0]["kind"] == "m3u"
+    assert guide_files.chosen(w.settings, w.playlist_store.items[0]) == local
+    assert local not in str(w.playlist_store.items)
     # The first real provider is used straight away.
     assert calls == [("switch", "p0")]
 

@@ -205,6 +205,44 @@ def test_the_card_asks_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path, 
     assert asked == []
 
 
+def test_server_section_links_follow_switch_and_search(app, tmp_path, monkeypatch):
+    from dopeiptv.ui import message_box
+
+    settings = _ini(tmp_path)
+    page, commit, _, shell = _card(settings)
+    shell.resize(630, 400)
+    shell.show_page("home_server")
+    shell.show()
+    app.processEvents()
+    names = [i18n.tr(k) for k in ("srv_connect_device", "srv_away_card", "srv_lib_card",
+                                 "nerd_card_lan")]
+    links = {b.accessibleName(): b for b in page.findChildren(QPushButton, "SettingsLink")}
+    assert set(links) == set(names)
+    assert not any(b.isVisible() for b in links.values())
+    prompts = []
+    monkeypatch.setattr(message_box, "confirm", lambda *a, **k: prompts.append(a) or True)
+    commit.switch.setChecked(True)
+    app.processEvents()
+    app.processEvents()
+    assert all(b.isVisible() for b in links.values())
+    assert len({b.y() for b in links.values()}) > 1, "wrap the links in narrow windows"
+    for name in names:
+        title = next(t for t in page.findChildren(QLabel, "SettingsCardTitle") if t.text() == name)
+        links[name].click()
+        app.processEvents()
+        assert shell.focusWidget() is title
+        assert page.viewport().rect().contains(title.mapTo(page.viewport(), title.rect().center()))
+    assert len(prompts) == 1 and not settings.allKeys()
+    for query in ("VLAN", page.title, i18n.tr("srv_run_card")):
+        assert page.apply_filter(query)
+        assert not any(b.isVisible() for b in links.values())
+    page.apply_filter("")
+    assert all(b.isVisible() for b in links.values())
+    commit.switch.setChecked(False)
+    assert not any(b.isVisible() for b in links.values())
+    shell.close()
+
+
 def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tmp_path):
     """Server mode never on before, turned on on Home server's card with
     Nerd off: the door - nobody - is stored with the switch, so the server's

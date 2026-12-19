@@ -133,6 +133,8 @@ class SettingsContext:
     #: was written - and restored (Sources' list follows).
     export_playlists: Callable[..., bool]
     import_playlists: Callable[[], None]
+    #: A direct change belongs to this open dialog and its original profile.
+    current_profile: Callable[[], bool]
     #: Tool visibility changes take effect immediately, even during a guide scan.
     tool_changed: Callable[[str, bool], None] | None = None
     #: A change made: stored and applied a moment later (set once the
@@ -282,10 +284,33 @@ class _SettingsSources:
     def saved(self, pid) -> None:
         self.changed(pid)
 
-    def left(self, pid, changed: bool) -> None:
-        # The source in use connects again with what was changed.
-        if changed and self.store and pid == self.store.active_id:
-            self.win.switch_playlist(pid)
+    def _connected(self) -> None:
+        listing = self.shared.get("sources")
+        if listing is not None:
+            listing["connected"]()
+
+    def left(self, pid, changed: bool, *, old_guide: str) -> None:
+        if not self.store:
+            return
+        active = pid == self.store.active_id
+        if changed and active:
+            self.win.switch_playlist(pid, then=self._connected)
+            return
+        # A local guide choice does not change the provider, require a
+        # working login or warrant fetching the whole channel list again.
+        from ..core import guide_files
+        path = guide_files.chosen(self.win.settings, self.store.get(pid))
+        if path == old_guide or getattr(self.win, "_no_own_source", lambda: False)():
+            return
+        if active:
+            self.win._replace_guide()
+            self.win._load_guide(force=bool(path))
+            grid = self.win._guide_grid
+            if grid is not None and not sip.isdeleted(grid):
+                grid._guide_poll.start()
+        # An inactive source's guide can still be on screen in either view.
+        self.win._search_rules_check()
+        self.win._xs_sources_changed()
 
     def account(self, pl, done) -> None:
         if (pl.get("kind") or "xtream") == "m3u":
@@ -303,10 +328,12 @@ class _SettingsSources:
             return
         under = under or "playlists"
         title = next((p.title for p in shell.pages if p.key == under), "")
+        from ..core import guide_files
+        left = partial(self.left, old_guide=guide_files.chosen(self.win.settings, pl))
         src_page = SourcePage(pl, store=store, nerd_on=self.nerd_on(), crumb=title,
                               back=shell.leave_sub, open_page=shell.show_page,
                               account=self.account, saved=self.saved,
-                              left=self.left, settings=self.win.settings,
+                              left=left, settings=self.win.settings,
                               refresh_state=lambda: self.win._source_refresh_state(pid),
                               refresh_now=self.win.refresh_playlist,
                               provider_limit=lambda: self.win._conn_provider_limit(pid))
@@ -318,6 +345,8 @@ class _SettingsSources:
         dlg = PlaylistDialog(self.dialog, prefill=prefill)
         if dlg.exec():
             pl = self.store.add(dlg.values())
+            from .dialogs import save_guide_choice
+            save_guide_choice(dlg, self.win.settings, pl)
             self.changed(pl["id"])
             self._use_if_none(pl["id"])
             self.edit(pl["id"], self.shell.current_key())
@@ -329,7 +358,7 @@ class _SettingsSources:
         win = self.win
         if pid and getattr(win, "_no_own_source", lambda: False)():
             self.store.set_active(pid)
-            win.switch_playlist(pid)
+            win.switch_playlist(pid, then=self._connected)
 
     def export(self, password: str = "") -> bool:
         return self.win._backup_save(self.dialog, password)
@@ -1165,8 +1194,21 @@ class _SettingsMixin:
         Each page is built the first time it is needed - shown, reached by
         a search, or for the index - not all of them as the window opens:
         a page never built stores nothing (SettingsShell.ensure_built)."""
-        # A kids profile opens Settings with a grown-up's PIN (mw_profiles).
-        if not index_only and not self._kids_settings_unlock():
+        from ..core import profiles as _profiles
+        built_for = _profiles.active_id()
+        generation = getattr(self, "_profile_gen", 0)
+        switching = False
+
+        def same_profile() -> bool:
+            return (not switching and generation == getattr(self, "_profile_gen", 0)
+                    and built_for == _profiles.active_id())
+
+        def current_profile() -> bool:
+            return (same_profile() and not getattr(self, "_resetting", False)
+                    and getattr(self, "_settings_follows", None) is ctx.page_follows)
+
+        # A switch during the PIN question cannot authorise the next profile.
+        if not index_only and (not self._kids_settings_unlock() or not same_profile()):
             return
         d = QDialog(self)
         # Mutter can focus this modal child of the active window itself.
@@ -1176,13 +1218,15 @@ class _SettingsMixin:
                 and "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")):
             d.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         d.setWindowTitle(tr("settings_title"))
-        d.setMinimumSize(860, 600)
-        # Sized from the main window, never past it: wide enough for the
-        # sidebar beside a full page, no wider - the pages cap their own
-        # width, so more room would only be empty margin.
+        # Leave room for the window frame on a small or scaled desktop.
         geo = self.geometry()
-        d.resize(min(geo.width(), 1040),
-                 min(geo.height(), max(680, int(geo.height() * 0.85))))
+        screen = self.screen()
+        area = screen.availableGeometry() if screen else geo
+        width = max(1, area.width() - 16)
+        height = max(1, area.height() - 48)
+        d.setMinimumSize(min(680, width), min(420, height))
+        d.resize(min(width, geo.width(), 1040),
+                 min(height, geo.height(), max(680, int(geo.height() * 0.85))))
         # Build the window with painting suspended, re-enabled just before
         # exec(): the pages, rows and combos would otherwise each trigger
         # their own paint/polish pass during construction.
@@ -1247,7 +1291,7 @@ class _SettingsMixin:
             target = nerd_pages[part]
             row = card.link(tr(text_key, n=len(names)), " · ".join(names),
                             f"{tr('nerd_page')} {'‹' if rtl else '›'} {target.title}",
-                            lambda: shell.show_page(target.key))
+                            lambda: shell.follow_link(target.key))
             card.shown_if(row, nerd_on)
             link_cards.append(card)
 
@@ -1293,7 +1337,7 @@ class _SettingsMixin:
             restyle_dialog=restyle_dialog, store=sources.store,
             account_of=sources.account_of, edit_source=sources.edit,
             add_playlist=sources.add, export_playlists=sources.export,
-            import_playlists=sources.import_)
+            import_playlists=sources.import_, current_profile=current_profile)
         for key, *_rest, build in PAGES:
             ctx.pages[key].set_builder(lambda build=build: build(ctx))
 
@@ -1321,6 +1365,7 @@ class _SettingsMixin:
         fl.addStretch(1)
         fl.addWidget(close_btn)
         outer.addWidget(footer)
+        shared["footer"] = fl
 
         # Grouped by what a person is doing (GROUPS) - and Nerd, in its own
         # colour.
@@ -1329,22 +1374,13 @@ class _SettingsMixin:
                           nerd_tint)])
         # Whatever changed during this visit, for what only runs on close.
         visit: set[str] = set()
-        # The profile the controls were read for: a switch while the window
-        # is open (the phone remote, the remote API, Home Assistant) must
-        # not put this profile's own values into the next one.
-        from ..core import profiles as _profiles
-        built_for = _profiles.active_id()
         commit = partial(self._settings_commit, shell, page_commits, built_for, visit)
-
-        generation = getattr(self, "_profile_gen", 0)
 
         def tool_changed(name: str, enabled: bool) -> None:
             # A queued guide scan can finish before the change timer fires.
             # Store this switch alone now so its result cannot book anything
             # after Sport was turned off. Ignore stale windows and indexers.
-            if (getattr(self, "_settings_follows", None) is not ctx.page_follows
-                    or getattr(self, "_profile_gen", 0) != generation or _profiles.active_id() != built_for
-                    or getattr(self, "_resetting", False)):
+            if not current_profile():
                 return
             from ..core import optional_tools
             optional_tools.set_enabled(self.settings, name, enabled)
@@ -1368,10 +1404,11 @@ class _SettingsMixin:
         live = QTimer(d)
         live.setSingleShot(True)
         live.setInterval(350)
-        live.timeout.connect(commit)
+        live.timeout.connect(lambda: current_profile() and commit())
 
         def soon(*_a) -> None:
-            live.start()
+            if current_profile():
+                live.start()
         ctx.soon = soon
 
         page_built = partial(self._settings_page_built, shell, soon)
@@ -1416,17 +1453,39 @@ class _SettingsMixin:
         from ..i18n import current_language
         language = current_language()
 
+        def finish_for_switch() -> bool:
+            # Never close over an editor, or force SourcePage.leave() to
+            # save a half-written source, prompt or reconnect the account.
+            nonlocal switching
+            modal = QApplication.activeModalWidget()
+            if not current_profile() or (modal is not None and modal is not d):
+                return False
+            sub = shell.sub
+            if isinstance(sub, SourcePage) and (sub._changed or sub.guide_dirty()
+                                                or sub.values() != sub._stored):
+                return False
+            # Flush pending controls while they still belong to this profile.
+            # Skip the normal final refresh: it can start a preview.
+            switching = True
+            live.stop()
+            commit()
+            d.reject()
+            return True
+
         self._settings_follows = ctx.page_follows
+        self._settings_before_profile_switch = finish_for_switch
         try:
             d.exec()
         finally:
+            self._settings_before_profile_switch = None
             self._settings_follows = None
         live.stop()
-        commit(final=True)
+        if same_profile():
+            commit(final=True)
         # The command palette's index, read again from what this visit
         # leaves (a source added, an account signed in): from this window
         # when every page was built, else by the palette when it next opens.
-        if shell.complete() and current_language() == language:
+        if same_profile() and shell.complete() and current_language() == language:
             self._settings_index = shell.index()
         else:
             self._settings_index = None

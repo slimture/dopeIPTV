@@ -215,12 +215,12 @@ def test_results_found_before_a_sources_rules_changed_are_not_acted_on(monkeypat
 
     w._search_page = Page()
     w._sa_query = lambda text, keep_place=False: w.queries.append(text)
-    w._sa_made_for = w._sa_made_key()
+    w._sa_made_for = w._sa_result_key()
     assert w._sa_still_allowed()
     w.overrides.update("live", "sp", hidden=True)    # Sport hidden since
     assert not w._sa_still_allowed()
     assert w._search_page.shown is None and w.queries == ["vegas"]
-    w._sa_made_for = w._sa_made_key()
+    w._sa_made_for = w._sa_result_key()
     w.settings.setValue("channel_overrides_b", '{"live": {"8": {"hidden": true}}}')
     assert not w._sa_still_allowed()                 # a channel of Nordic's hidden by hand
 
@@ -317,7 +317,7 @@ def test_lock_now_with_the_page_open_finds_again_at_once(monkeypatch):
     w._sa_query = lambda text, keep_place=False: w.queries.append(text)
     w._search_page_visible = lambda: True
     w.parental.session_unlocked = True
-    w._sa_made_for = w._sa_made_key()
+    w._sa_made_for = w._sa_result_key()
     w._search_rules_check()                          # nothing changed: as it is
     assert page.shown == "results" and w.queries == []
     w.parental.session_unlocked = False              # Lock now
@@ -725,3 +725,99 @@ def test_the_search_page_in_the_window(tmp_path):
         if "AssertionError" in out.stderr:
             break
     raise AssertionError(out.stdout + out.stderr[-4000:])
+
+
+def test_epg_refresh_and_offsets_invalidate_old_programme_actions(monkeypatch):
+    from dopeiptv.providers.epg import XmltvGuide
+    from dopeiptv.ui.mw_every_source import _EverySourceMixin
+
+    w, _ = _stub_window(monkeypatch)
+    w._xs_delay = lambda pl: _EverySourceMixin._xs_delay(w, pl)
+    w.xmltv = XmltvGuide(None)
+    w.xmltv.delay_minutes = 75
+    w.settings.setValue("epg_delay_min", -15)
+    plans = w._sa_plans()
+    assert [plan.guide_delay for plan in plans] == [75, -15]
+    w._sa_made_for = w._sa_result_key(plans)
+    assert w._sa_still_allowed()
+    w.xmltv._by_id = {}
+    assert not w._sa_still_allowed()
+    w._sa_made_for = w._sa_result_key()
+    w.settings.setValue("epg_delay_min", 0)
+    assert not w._sa_still_allowed()
+    # List / profile identity is unchanged, so other views remain usable.
+    assert w._sa_made_key(plans) == w._sa_made_key()
+
+
+def test_inactive_source_search_and_now_next_use_only_the_desktop_cache(tmp_path, monkeypatch):
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from dopeiptv.core import guide_files
+    from dopeiptv.providers import epg
+
+    w, _ = _stub_window(monkeypatch)
+    pl = w.playlist_store.get("b")
+    selected = str(tmp_path / "share.xml")  # The drive itself is unavailable.
+    pl["options"]["local_file"] = selected  # Playlist data is never a grant.
+    monkeypatch.setattr(epg, "_epg_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(epg.XmltvGuide, "_download", lambda *_: pytest.fail("download"))
+    monkeypatch.setattr(guide_files, "read", lambda *_: pytest.fail("opened the original"))
+    provider = epg.epg_cache_path("b")
+    local = epg.XmltvGuide(None, cache_path=provider, local_file=selected).cache_path
+    now = int(time.time())
+    start = time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(now - 300))
+    stop = time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(now + 600))
+    for path, title in ((Path(provider), "Provider"), (local, "Desktop")):
+        path.write_text(f'<tv><programme channel="svt" start="{start}" stop="{stop}">'
+                        f'<title>{title}</title></programme></tv>', encoding="utf-8")
+    store = w._sa_store()
+    cat = SimpleNamespace(channels=[{"stream_id": 8, "epg_channel_id": "svt"}])
+
+    def check(title):
+        plan = w._sa_plans()[1]
+        assert store.guide_in(plan, now) is None and store.now_in(plan, now) is None
+        week = store.guide(plan, cat, now)
+        table = store.now_table(plan, cat, now)
+        if title:
+            assert week.title_text == [title]
+            assert table.listings({"_key": "failover:b:8"}, now)[0]["title"] == title
+        else:
+            assert week is None and table is None
+
+    check("Provider")
+    w._sa_made_for = w._sa_result_key()
+    assert guide_files.choose(w.settings, pl, selected)
+    assert not w._sa_still_allowed()
+    check("Desktop")
+    assert guide_files.choose(w.settings, pl, str(tmp_path / "other.xml"))
+    check(None)
+    assert guide_files.choose(w.settings, pl, "")
+    check("Provider")
+
+
+def test_shifted_hit_reminds_and_records_at_the_displayed_time(monkeypatch):
+    from array import array
+    from types import SimpleNamespace
+    from dopeiptv.core import search_all as sa
+    from dopeiptv.providers.epg import XmltvGuide
+
+    w, _ = _stub_window(monkeypatch)
+    now = 1_800_000_000
+    ch = {"stream_id": 8, "name": "SVT +1", "epg_channel_id": "svt", "tvg_shift": 3600}
+    g = w.xmltv = XmltvGuide(None)
+    g._loaded = True
+    g._by_id = {"svt": (array("q", [now - 600]), array("q", [now + 600]), ("Julfilm",), ("",))}
+    g.delay_minutes = -30
+    plan = w._sa_plans()[0]
+    table = w._sa_store().guide(plan, SimpleNamespace(channels=[ch]), now)
+    hit, = sa.search("julfilm", [], [table], now).hits["programmes"]
+    assert hit.later(now) and not hit.on_air(now)
+    times = []
+    w.reminders = SimpleNamespace(has=lambda *_: False)
+    w._add_reminder = lambda ch, p: times.append((p["start_timestamp"], p["stop_timestamp"]))
+    w._record_programme = lambda ch, p, a, b: times.append((a, b))
+    w._sa_remind(hit)
+    w._sa_record(hit)
+    assert times == [(now + 1200, now + 2400)] * 2

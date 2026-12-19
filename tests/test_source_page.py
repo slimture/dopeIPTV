@@ -467,3 +467,125 @@ def test_recordings_may_use_another_connection_only_above_one(settings):
     assert d.values()["options"][cn.REC_MORE_KEY] == "true"
     more.setChecked(False)
     assert cn.REC_MORE_KEY not in d.values()["options"]
+
+def test_local_guide_choice_is_device_only_and_clear_restores_url(settings, tmp_path, monkeypatch):
+    from dopeiptv.core import guide_files
+    from dopeiptv.ui import file_pick
+    pl = {"id": "p", "kind": "m3u", "name": "TV", "server": "https://example.test/tv",
+          "epg_url": "https://example.test/tv.xml"}
+    store = Store(pl)
+    page = source_page(pl, nerd_on=False, store=store, settings=settings)
+    picker = page.guide_file
+    assert tab_of(page, picker) == "guide"
+    local = str(tmp_path / "guide with spaces.xml.gz")
+    # Selection is lexical. The file is actually read off the UI thread.
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **kw: local)
+    picker.pick.click()
+    assert page.guide_dirty() and not page.epg_url.isEnabled()
+    assert not guide_files.chosen(settings, pl)
+    assert page.commit() and not page.guide_dirty()
+    assert guide_files.chosen(settings, pl) == local
+    assert not store.updates and local not in str(page.values())
+    page.leave()
+    page = source_page(pl, nerd_on=True, store=store, settings=settings)
+    assert page.guide_file.path == local and not page.epg_url.isEnabled()
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **kw: "")
+    page.guide_file.pick.click()
+    assert not page.guide_dirty() and page.guide_file.path == local
+    page.guide_file.clear.click()
+    assert page.guide_dirty() and page.epg_url.isEnabled()
+    assert page.commit() and not guide_files.chosen(settings, pl)
+    assert page.values()["epg_url"] == pl["epg_url"]
+
+
+@pytest.mark.parametrize("path", [r"J:\TV Links\masq.xml", "C:/Downloads/test.xml", "file:///test.xml",
+                                  "/mnt/shows/guide.xml"])
+def test_typed_file_is_not_a_guide_url_and_requires_explicit_picker(settings, monkeypatch, path):
+    from dopeiptv.core import guide_files
+    from dopeiptv.ui import dialogs, file_pick
+    dlg = dialogs.PlaylistDialog(prefill={"kind": "m3u", "server": "https://example.test/tv"})
+    dlg.epg_url.setText(path)
+    assert dlg.problem() == (tr("guide_file_label"), tr("guide_file_need_picker"), "guide")
+    assert not dlg.guide_file.path and not settings.contains(guide_files.KEY)
+    selected = "J:/TV Links/masq.xml"
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **kw: selected)
+    dlg.guide_file.pick.click()
+    assert dlg.problem() is None and not dlg.epg_url.text()
+    assert not settings.contains(guide_files.KEY)
+    added = dict(dlg.values(), id="new")
+    dialogs.save_guide_choice(dlg, settings, added)
+    assert guide_files.chosen(settings, added) == selected and selected not in str(added)
+
+
+def test_changing_only_the_guide_keeps_the_connected_client(settings, tmp_path, monkeypatch):
+    from functools import partial
+    from types import SimpleNamespace
+    from dopeiptv.ui import file_pick, main_window
+    from dopeiptv.ui.mw_settings import _SettingsSources
+
+    pl = {"id": "p", "kind": "m3u", "name": "TV", "server": "https://example.test/tv",
+          "epg_url": "https://example.test/tv.xml"}
+    store = Store(pl)
+    store.active_id = pl["id"]
+    store.active = lambda: store.get(store.active_id)
+    local = str(tmp_path / "guide.xml")
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **kw: local)
+    monkeypatch.setattr(main_window, "epg_cache_path", lambda _: str(tmp_path / "cache.xml"))
+    requests = []
+    client = object()
+    win = SimpleNamespace(playlist_store=store, settings=settings, client=client,
+                          _guide_progress=lambda _: None, _guide_extra=lambda _: None,
+                          _search_rules_check=lambda: None, _xs_sources_changed=lambda: None,
+                          _info_cache={}, _epg_delay_minutes=lambda: 60,
+                          _guide_grid=None, _load_guide=lambda force: requests.append(force))
+    win._replace_guide = partial(main_window.MainWindow._replace_guide, win)
+    handlers = _SettingsSources(win, None, None, {}, lambda: False)
+    # No switch_playlist, no authentication, not even if autosave ran first.
+    page = source_page(pl, nerd_on=False, store=store, settings=settings,
+                       left=partial(handlers.left, old_guide=""))
+    page.guide_file.pick.click()
+    assert page.commit()
+    page.leave()
+    assert win.xmltv.client is client and win.xmltv.local_file == local
+    assert win.xmltv.delay_minutes == 60 and requests == [True]
+    page = source_page(pl, nerd_on=False, store=store, settings=settings,
+                       left=partial(handlers.left, old_guide=local))
+    page.guide_file.clear.click()
+    page.leave()
+    assert win.xmltv.client is client and not win.xmltv.local_file
+    assert win.xmltv.custom_url == pl["epg_url"] and requests == [True, False]
+    assert not store.updates
+
+
+def test_stored_source_guide_change_does_not_replace_demo_or_explore(settings, tmp_path, monkeypatch):
+    from functools import partial
+    from types import SimpleNamespace
+    from dopeiptv.core import guide_files
+    from dopeiptv.ui import file_pick
+    from dopeiptv.ui.mw_settings import _SettingsSources
+
+    pl = {"id": "p", "kind": "m3u", "name": "TV", "server": "https://example.test/tv"}
+    store = Store(pl)
+    store.active_id = pl["id"]
+    local = str(tmp_path / "guide.xml")
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **kw: local)
+    changes = []
+    win = SimpleNamespace(playlist_store=store, settings=settings, _no_own_source=lambda: True,
+                          _replace_guide=lambda: changes.append("replace"),
+                          _load_guide=lambda force: changes.append(force), _guide_grid=None)
+    handlers = _SettingsSources(win, None, None, {}, lambda: False)
+    page = source_page(pl, nerd_on=False, store=store, settings=settings,
+                       left=partial(handlers.left, old_guide=""))
+    page.guide_file.pick.click()
+    page.leave()
+    assert guide_files.chosen(settings, pl) == local
+    assert changes == []
+
+    # Changing the file of an inactive source updates both cross-source
+    # views, but never replaces the current source's own guide.
+    win._no_own_source = lambda: False
+    store.active_id = "other"
+    win._search_rules_check = lambda: changes.append("search")
+    win._xs_sources_changed = lambda: changes.append("all")
+    handlers.left("p", False, old_guide="")
+    assert changes == ["search", "all"]

@@ -192,11 +192,16 @@ class GuideTable:
 
     def __init__(self, source: Source, channels: Sequence[dict],
                  schedule_of: Callable[[dict], Schedule | None], now: float,
-                 days: int = GUIDE_DAYS, limit: int = MAX_AIRINGS) -> None:
+                 days: int = GUIDE_DAYS, limit: int = MAX_AIRINGS, *,
+                 delay_minutes: int = 0) -> None:
         self.source = source
         self.channels = list(channels)
         self.built = now
-        start, stop = window(now, days)
+        # schedule_of already includes each channel's tvg-shift. Look up
+        # the source's week on its own clock, then store actual airing
+        # times for sorting, reminders and recording.
+        delay = delay_minutes * 60
+        start, stop = window(now - delay, days)
         seen: set[int] = set()
         found: list[tuple[int, int, int, str, str]] = []
         for ci, ch in enumerate(self.channels):
@@ -209,7 +214,8 @@ class GuideTable:
             j = bisect_left(starts, start - _MAX_PROG)
             while j < n and starts[j] < stop:
                 if stops[j] > start and titles[j]:
-                    found.append((int(starts[j]), int(stops[j]), ci, titles[j], descs[j]))
+                    found.append((int(starts[j]) + delay, int(stops[j]) + delay,
+                                  ci, titles[j], descs[j]))
                 j += 1
         self.cut = len(found) > limit
         if self.cut:

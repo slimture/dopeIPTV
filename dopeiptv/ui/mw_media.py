@@ -245,7 +245,8 @@ class _MediaServerMixin:
         note, guide = (getattr(client, name, "") for name in ("live_note", "guide_note"))
         if isinstance(note, str) and note and (not categories or self._ms_client() is None):
             self._set_status(note)
-        elif isinstance(guide, str) and guide and not self._source_guide_url():
+        elif (isinstance(guide, str) and guide and not self._source_guide_url()
+              and not getattr(getattr(self, "xmltv", None), "local_file", "")):
             self._set_status(guide)
 
     def _source_guide_url(self) -> str:

@@ -407,6 +407,85 @@ def test_the_guide_in_use_is_read_from_memory():
     assert len(store.guide(plan, store.catalogue(plan), NOW)) == 3
 
 
+def test_replacing_schedules_on_the_window_guide_invalidates_the_week():
+    from dopeiptv.providers.epg import XmltvGuide
+
+    mem = XmltvGuide(None)
+    mem._loaded = True
+    mem._by_id = {"svt": _sched((NOW - 60, NOW + H, "First", ""))}
+    client = _Client(live=[{"stream_id": 1, "name": "SVT1", "epg_channel_id": "svt"}])
+    plan = _plan(client=client, guide=mem)
+    store = ss.Sources()
+    cat = store.catalogue(plan)
+    old = store.guide(plan, cat, NOW)
+    assert all(v is not mem and v is not mem._by_id for v in store._guide_key(plan))
+    assert store.guide_in(plan, NOW) is old and store.done(plan, NOW)
+    assert _titles(sa.search("first", [], [old], NOW), "programmes") == ["First"]
+
+    mem._by_id = {"svt": _sched((NOW - 60, NOW + H, "Replacement", ""))}
+    assert store.guide_in(plan, NOW + 1) is None and not store.done(plan, NOW + 1)
+    week = store.guide(plan, cat, NOW + 1)
+    assert _titles(sa.search("replacement", [], [week], NOW), "programmes") == ["Replacement"]
+    assert not _titles(sa.search("first", [], [week], NOW), "programmes")
+    assert store.guide(plan, cat, NOW + 2) is week
+    expiry = NOW + 1 + ss.GUIDE_FRESH_SECS
+    assert store.done(plan, expiry - 1) and store.guide_in(plan, expiry - 1) is week
+    assert not store.done(plan, expiry) and store.guide_in(plan, expiry) is None
+    # Even if the next map reuses the old one's address after several
+    # refreshes, the publication token still tells the weeks apart.
+    mem.revision = object()
+    assert store.guide_in(plan, NOW + 2) is None and not store.done(plan, NOW + 2)
+
+
+def test_publishing_and_trimming_a_guide_change_its_revision(tmp_path):
+    from types import SimpleNamespace
+
+    from dopeiptv.providers.epg import XmltvGuide
+
+    path = tmp_path / "guide.xml"
+    path.write_bytes(b"<tv/>")
+    mem = XmltvGuide(SimpleNamespace(guide_keys=lambda: {("svt", "")}),
+                     cache_path=str(path), trim=True)
+    initial = mem.revision
+    mem._parse(path.read_bytes())
+    parsed = mem.revision
+    assert parsed is not initial
+    mem._by_id = {"svt": SVT, "other": SVT}
+    mem._write_index()
+    assert mem._load_index()
+    loaded = mem.revision
+    assert loaded is not parsed
+    mem._settle()
+    trimmed = mem.revision
+    assert trimmed is not loaded and set(mem._by_id) == {"svt"}
+    mem._trim_now()
+    assert mem.revision is trimmed
+    assert mem.clear_cache() and mem.revision is not trimmed
+
+
+def test_an_in_memory_guide_replaced_during_a_scan_is_not_published():
+    from dopeiptv.providers.epg import XmltvGuide
+
+    class Refresh(XmltvGuide):
+        def schedule(self, ch):
+            before = super().schedule(ch)
+            if self._by_id["svt"] is SVT:
+                self._by_id = {"svt": _sched((NOW - 60, NOW + H, "Replacement", ""))}
+            return before
+
+    mem = Refresh(None)
+    mem._loaded = True
+    mem._by_id = {"svt": SVT}
+    client = _Client(live=[{"stream_id": 1, "name": "SVT1", "epg_channel_id": "svt"}])
+    plan = _plan(client=client, guide=mem)
+    store = ss.Sources()
+    cat = store.catalogue(plan)
+    assert store.guide(plan, cat, NOW) is None
+    assert store.guide_in(plan, NOW) is None and not store.done(plan, NOW)
+    assert store.guide(plan, cat, NOW).title_text == ["Replacement"]
+    assert store.done(plan, NOW)
+
+
 def _disk_store(tmp_path, on_read=None):
     """Sources with a guide on disk for b and c, counting each read; *on_read*
     runs while a guide is being read (on its worker)."""
@@ -430,6 +509,57 @@ def _disk_store(tmp_path, on_read=None):
         live=[{"stream_id": 1, "name": "SVT1", "epg_channel_id": "svt"}]),
         guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"), open_guide=Disk)
     return store, reads
+
+
+def test_changing_the_delay_or_switching_guides_rebuilds_only_the_week(tmp_path):
+    from dataclasses import replace
+
+    from dopeiptv.providers.epg import XmltvGuide
+
+    store, reads = _disk_store(tmp_path)
+    disk = _plan()
+    cat = store.catalogue(disk)
+    unshifted = store.guide(disk, cat, NOW)
+    assert not sa.search("news", [], [unshifted], NOW).hits["programmes"][0].on_air(NOW)
+
+    def rebuild(plan, live):
+        assert store.ready(plan) is cat
+        assert store.guide_in(plan, NOW) is None and not store.done(plan, NOW)
+        week = store.guide(plan, cat, NOW)
+        assert store.guide_in(plan, NOW) is week and store.done(plan, NOW)
+        hit = sa.search("news", [], [week], NOW).hits["programmes"][0]
+        assert hit.on_air(NOW) == live
+
+    shifted = replace(disk, delay_minutes=-60)
+    rebuild(shifted, True)
+    assert len(reads) == 2
+    mem = XmltvGuide(None)
+    mem._loaded = True
+    mem._by_id = {"svt": SVT}
+    mem.delay_minutes = -60
+    here = replace(disk, guide=mem)
+    rebuild(here, True)                      # Disk to memory, same delay.
+    mem.delay_minutes = 0
+    rebuild(here, False)                     # The guide's own shift changed.
+    mem.delay_minutes = -60
+    rebuild(here, True)
+    rebuild(replace(here, delay_minutes=0), False)  # Explicit zero overrides it.
+    assert len(reads) == 2
+    rebuild(disk, False)                     # Back to disk, same delay.
+    assert len(reads) == 3
+
+
+def test_a_disk_guide_replaced_during_the_read_is_not_published(tmp_path):
+    def replace_once():
+        if len(reads) == 1:
+            (tmp_path / "epg_b.xml").write_bytes(b"replacement")
+
+    store, reads = _disk_store(tmp_path, on_read=replace_once)
+    plan = _plan()
+    cat = store.catalogue(plan)
+    assert store.guide(plan, cat, NOW) is None
+    assert not store.done(plan, NOW) and store.guide_in(plan, NOW) is None
+    assert store.guide(plan, cat, NOW) is not None and store.done(plan, NOW)
 
 
 def test_guide_weeks_are_let_go_and_read_again_when_next_asked_for(tmp_path):

@@ -68,6 +68,8 @@ class _QueueMixin:
         if not dlg.exec():
             return
         pl = self.playlist_store.add(dlg.values())
+        from .dialogs import save_guide_choice
+        save_guide_choice(dlg, self.settings, pl)
         self._update_playlist_btn()
         # The first real provider is simply used; with one already playing
         # the switch is offered, not forced.

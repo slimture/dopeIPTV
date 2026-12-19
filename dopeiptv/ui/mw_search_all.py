@@ -218,7 +218,7 @@ class _SearchAllMixin:
         page.set_people_on(self._sa_people_ok())
         self._mid_stack.setCurrentWidget(page)
         self._place_entered("search")
-        made_for = self._sa_made_key()
+        made_for = self._sa_result_key()
         if self._sa_made_for is not None and self._sa_made_for != made_for:
             # Found for another profile, with the lock open, or before a
             # source's rules changed: not shown.
@@ -291,10 +291,20 @@ class _SearchAllMixin:
         plans = self._sa_plans() if plans is None else plans
         return (self._sa_who(), tuple(p.key for p in plans))
 
+    def _sa_result_key(self, plans: list[ss.Plan] | None = None) -> tuple:
+        # Only the search page keeps programme actions. Do not invalidate
+        # Every source's channel lists when just the guide changes.
+        plans = self._sa_plans() if plans is None else plans
+        return (self._sa_made_key(plans),
+                tuple((p.local_file, p.guide_delay, getattr(p.guide, "revision", None),
+                       id(p.guide), id(getattr(p.guide, "_by_id", None)),
+                       id(getattr(p.guide, "_by_name", None))) for p in plans))
+
     def _sa_plans(self) -> list[ss.Plan]:
         """Every source searched, as the window has it now (its thread):
         the user's order, what each one's lists leave out, the source in
         use with the window's own client and guide."""
+        from ..core import guide_files
         store = getattr(self, "playlist_store", None)
         active = str(store.active_id or "") if store is not None else ""
         playlists = ss.searchable(store.playlists()) if store is not None else []
@@ -332,8 +342,14 @@ class _SearchAllMixin:
             else:
                 client = self.client if here else None
                 guide = getattr(self, "xmltv", None) if here else None
+            # For other sources use the same profile and source offset
+            # as Every source. The active guide carries its own setting.
+            delay = None
+            if not here and not off and hasattr(self, "_xs_delay"):
+                delay = self._xs_delay(pl)
             plans.append(ss.Plan(ss.source_of(pl), pl, shown, kids, allowed,
-                                 client=client, guide=guide, key=key))
+                                 client=client, guide=guide, key=key, delay_minutes=delay,
+                                 local_file=guide_files.chosen(self.settings, pl)))
         return plans
 
     def _sa_prepare(self, plans: list[ss.Plan] | None = None) -> None:
@@ -440,7 +456,7 @@ class _SearchAllMixin:
         page.set_busy(bool(self._sa_loading))
         active = next((p.source.id for p in plans if p.client is not None), "")
         latest = self._sa_latest
-        made_for = self._sa_made_key(plans)
+        made_for = self._sa_result_key(plans)
         run_async(self._sa_pool(1),
                   partial(sa.search, text, cats, guides, time.time(), latest, gen, sa.CAP, active),
                   partial(self._sa_found, gen, keep_place, made_for),
@@ -452,6 +468,12 @@ class _SearchAllMixin:
         latest = self._sa_latest
         if (results is None or page is None or sip.isdeleted(page)
                 or latest is None or not latest.current(gen)):
+            return
+        if made_for != self._sa_result_key():
+            if self._search_page_showing():
+                self._sa_query(page.query(), keep_place=True)
+            else:
+                page.set_busy(False)
             return
         self._sa_made_for = made_for
         page.show_results(results, keep_place=keep_place)
@@ -547,7 +569,7 @@ class _SearchAllMixin:
         """The results were found for whoever uses the window now and the
         sources' rules as they are (a profile switched, the lock shut, a
         category hidden since: found again, nothing acted on)."""
-        if self._sa_made_for is not None and self._sa_made_for != self._sa_made_key():
+        if self._sa_made_for is not None and self._sa_made_for != self._sa_result_key():
             page = self._search_page
             if page is not None:
                 page.show_results(None, keep_place=False)

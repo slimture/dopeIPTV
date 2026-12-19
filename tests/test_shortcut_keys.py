@@ -336,6 +336,57 @@ def test_the_card_is_found_by_its_name(app):
     assert len(shown) >= len(nk.ACTIONS) - len(nk.NERD_ONLY)
 
 
+def test_modified_shortcuts_follow_effective_keys_and_never_hide_search_matches(app, monkeypatch):
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import shortcuts
+
+    monkeypatch.setattr(shortcuts, "_nerd_on", lambda: False)
+    _d, page, ed = _editor(json.dumps({"pause": "M", "frame_next": "F11"}))
+    changed = []
+    ed.changed.connect(lambda: changed.append(1))
+
+    def visible():
+        return {sid for sid, row in ed.rows.items() if not row.isHidden()}
+
+    original = ed.text()
+    ed.modified.click()
+    # Mute lost its default implicitly. Its row is still a changed shortcut.
+    assert visible() == {"pause", "mute"}
+    assert page.apply_filter(tr("sc_fullscreen")) and "fullscreen" in visible()
+    assert page.apply_filter(tr("sc_title")) and "fullscreen" in visible()
+    assert not page.apply_filter("F11")  # no Nerd-only keys through search
+    page.apply_filter("")
+    assert visible() == {"pause", "mute"} and ed.modified.isChecked()
+    assert not changed and ed.text() == original
+    ed.resets["pause"].click()
+    assert ed.keys["mute"].sequence() == "M"
+    assert not ed.modified.isChecked() and "fullscreen" in visible()
+    assert not visible() & nk.NERD_ONLY
+
+
+def test_modified_shortcuts_keep_conflict_messages_and_support_both_resets(app):
+    from dopeiptv.i18n import tr
+
+    _d, page, ed = _editor()
+    assert not ed.modified.isEnabled()
+    ed.keys["pause"].captured.emit("pause", "M")
+    ed.keys["stats"].captured.emit("stats", "Ctrl+F9")
+    ed.modified.click()
+    assert ed.lines["mute"].text() == tr("sc_lost", shortcut="M", other=tr("sc_play_pause"))
+    assert not ed.rows["mute"].isHidden() and not ed.lines["mute"].isHidden()
+    assert not ed.rows["pause"].isHidden() and not ed.lines["pause"].isHidden()
+    assert page.apply_filter("Ctrl+F9") and not ed.rows["stats"].isHidden()
+    page.apply_filter("")
+    ed.resets["stats"].click()
+    assert ed.rows["stats"].isHidden() and ed.modified.isChecked()
+    assert not page.apply_filter("Ctrl+F9")
+    page.apply_filter("")
+    assert not ed.lines["mute"].isHidden() and ed.reset_all_btn.isEnabled()
+    ed.reset_all_btn.click()
+    assert ed.text() == "" and not ed.modified.isEnabled() and not ed.modified.isChecked()
+    assert ed.lines["mute"].isHidden() and not ed.rows["stats"].isHidden()
+
+
 def test_a_tooltip_names_the_key_in_force(app):
     from dopeiptv.ui.shortcuts import tip_with_key
     if sys.platform != "darwin":

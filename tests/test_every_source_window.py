@@ -269,6 +269,31 @@ from dopeiptv.providers import epg_texts
 settle(lambda: os.path.exists(epg_texts.path_for(epgmod.epg_cache_path("b"))),
        what="Nordic's guide written down")
 assert epgmod.epg_cache_path("b") not in downloads, downloads
+# Changing a desktop guide while Nordic is inactive replaces the list's
+# cached titles and the picked channel's own descriptions together.
+from dopeiptv.core import guide_files
+chosen = os.path.join(tmp, "chosen.xml")
+provider = epgmod.epg_cache_path("b")
+local_cache = epgmod.desktop_cache_path(provider, chosen)
+with open(provider, "rb") as old, open(local_cache, "wb") as new:
+    new.write(old.read().replace(b"Nordic Show", b"Local Show"))
+assert guide_files.choose(s, store.get("b"), chosen)
+w._xs_sources_changed()
+settle(lambda: not w._xs_loading, what="desktop cache")
+assert w.delegate._now_next(vegas)[0].title == "Local Show"
+pick("Vegas Nordic")
+settle(lambda: w.channel_card.desc.text().startswith("Local Show tonight"), what="local words")
+assert guide_files.choose(s, store.get("b"), os.path.join(tmp, "missing.xml"))
+w._xs_sources_changed()
+assert "b" not in w._xs_tables
+settle(lambda: not w._xs_loading, what="absent desktop cache")
+assert "b" not in w._xs_tables and w.delegate._now_next(vegas)[0] is None
+assert guide_files.choose(s, store.get("b"), "")
+w._xs_sources_changed()
+settle(lambda: not w._xs_loading, what="provider cache")
+assert w.delegate._now_next(vegas)[0].title == "Nordic Show"
+assert local_cache not in downloads and provider not in downloads
+pick("Vegas Nordic")
 # No tooltip saying again what the row shows (its source is its heading);
 # its whole name only where the row cut it.
 from PyQt6.QtCore import QEvent
@@ -461,6 +486,7 @@ assert w.switch_profile(MAIN_ID)
 from dopeiptv.core import nerd
 s.setValue("nerd_enabled", "true")
 nerd.install(s)
+assert w._xs_delay({"options": {"epg_shift": "inf"}}) == w._xs_delay({})
 store.update("b", options={"epg_shift": "60"})            # its guide runs an hour behind
 w._update_playlist_btn()
 w.switch_mode("live")

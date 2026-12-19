@@ -93,10 +93,73 @@ def test_sections_by_the_local_calendar():
     assert not sport.changed(evs, list(evs)) and sport.changed(evs, evs[1:])
 
 
-def _xmltv(now: float) -> bytes:
+def test_fixture_titles_need_sport_evidence_and_two_opponents():
+    for title, subtitle in [
+        ("Allsvenskan", "Malmö - Kalmar 2–1"),
+        ("Malmö FF–AIK", ""),
+        ("AIK-Malmö FF", ""),
+        ("IFK Göteborg - Malmö FF", ""),
+        ("Fotboll: Sverige–Norge", ""),
+        ("Premier League: Arsenal v Chelsea", ""),
+        ("SHL", "HV71 – Rögle"),
+        ("Lakers vs. Celtics", "NBA"),
+        ("Live: UEFA Champions League", "Inter - Liverpool"),
+    ]:
+        assert sport.fixture(title, subtitle), (title, subtitle)
+    for title, subtitle in [
+        ("Allsvenskan", ""),
+        ("AIK", "Malmö FF"),
+        ("Malmö FF - Årsmöte", ""),
+        ("Fotboll - Allsvenskan", ""),
+        ("Premier League - Highlights", ""),
+        ("NBA: Pre-game", ""),
+        ("Ford v Ferrari", ""),
+        ("Batman vs Superman", ""),
+        ("Sverige - Norge", ""),
+        ("Sportnytt", "AIK – Malmö FF"),
+        ("Dokumentär: AIK–Malmö FF", ""),
+        ("News", "Premier League: Arsenal vs Chelsea"),
+        ("Allsvenskan", "Höjdpunkter: Malmö FF – AIK"),
+        ("NBA", "2026-03-01"),
+        ("SHL: 4–3", ""),
+        ("AIK–Malmö FF" + "x" * 10000, ""),
+    ]:
+        assert not sport.fixture(title, subtitle), (title, subtitle)
+
+
+def test_fixture_fallback_is_display_only_and_never_overrides_another_genre():
+    now = time.time()
+    guide = XmltvGuide(None)
+    channels = [{"name": "First", "epg_channel_id": "one.se"},
+                {"name": "Second", "epg_channel_id": "two.se"}]
+    xml = _xmltv(now, [
+        ("one.se", "AIK - Malmö FF", now - 60, now + 600, ""),
+        ("one.se", "Batman vs Superman", now + 600, now + 1800, ""),
+        ("two.se", "Premier League: Arsenal v Chelsea", now, now + 600, "<category>News</category>"),
+        ("two.se", "SHL: HV71 - Rögle", now + 600, now + 1200, "<category>Children</category>"),
+        ("two.se", "Allsvenskan", now + 1200, now + 1800,
+         "<sub-title>Malmö - Kalmar</sub-title><category>Other</category>"),
+        ("two.se", "Tennis", now + 1800, now + 2400, "<category>Tennis</category>"),
+        ("two.se", "AIK – Malmö FF", now + 2400, now + 3000,
+         '<episode-num system="xmltv_ns">0.1.</episode-num>'),
+    ])
+    guide._by_id, guide._by_name, guide._meta = parse_xmltv_full(xml, 7)
+    guide._loaded = True
+    bounds = (now, now + 86400, genres.SPORT)
+
+    def titles(**options):
+        return [p["title"] for _, p in guide.airings_where(channels, *bounds, **options)]
+
+    assert titles() == ["Tennis"]
+    assert titles(fallback=sport.fixture) == ["AIK - Malmö FF", "Allsvenskan", "Tennis"]
+    assert titles(fallback=sport.fixture, limit=1, keep=lambda p: p.get("subtitle")) == ["Allsvenskan"]
+    assert not guide._meta.get("one.se")  # no XMLTV facts on that entire channel
+
+
+def _xmltv(now: float, progs=None) -> bytes:
     def t(ts):
         return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y%m%d%H%M%S +0000")
-    progs = [
+    progs = progs or [
         ("one.se", "Allsvenskan", now - 600, now + 3000, "<category>Fotboll</category>"),
         ("one.se", "Nyheter", now + 3000, now + 3600, "<category>News</category>"),
         ("two.se", "Kids football", now - 60, now + 600,

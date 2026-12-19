@@ -267,6 +267,88 @@ def test_a_later_eligible_showing_survives_a_busy_first_slot():
     assert not schedule().added and len(rec.jobs) == 2
 
 
+@pytest.mark.parametrize("repeat", [False, True])
+@pytest.mark.parametrize("limit, effective, free", [
+    (1, None, False), (None, None, False), (2, 1, False), (1, 2, False), (2, 2, True)])
+def test_try_another_checks_the_shared_account_even_without_a_later_choice(repeat, limit, effective, free):
+    s = _Settings()
+    s.setValue(sr.PAD_BEFORE_KEY, 3)
+    store = sr.SeriesRuleStore(s, "p")
+    rule = store.add(sr.make_rule("Show", channel=CH, new_only=True, try_another=True))
+    rec = _Rec()
+    # An alias of the account holds the connection only during the padding.
+    busy = rec.add_job("other", "Other", NOW + 300, NOW + H - 30,
+                       extra={"source": "alias", "stream_key": "9"})
+    first = _air(rule["id"], "Show", NOW + H, "2:4")
+    found = [first]
+    if repeat:
+        found.append(_air(rule["id"], "Show", NOW + 3 * H, "2:4", repeat=True))
+    for airing in found:
+        airing.source = "p"
+    done = series_plan.schedule(found, rec, store, s, later=False, max_connections=limit,
+                                accounts={"p": "p", "alias": "p"}, alternative_limit=effective,
+                                name_of=lambda c: c["name"], extra_of=lambda c: {"source": "p"}, now=NOW)
+    assert [p.airing for p in done.added] == ([first] if free else [])
+    assert done.left_out == ([] if free else [(first, sr.CONNECTIONS)])
+    assert rec.jobs[0] is busy and len(rec.jobs) == 1 + int(free)
+
+
+@pytest.mark.parametrize("source, earlier, use_later", [
+    ("alias", True, True), ("alias", False, False), ("p", True, False), ("other", True, False)])
+def test_a_lower_priority_booking_that_will_already_hold_an_alias_connection(source, earlier, use_later):
+    busy = {"status": "scheduled", "source": source, "stream_key": "9", "priority": -1,
+            "start": NOW + H - (300 if earlier else 0), "stop": NOW + 2 * H}
+    first, later = [_air("r", "Show", NOW + n * H, "2:4") for n in (1, 3)]
+    first.source = later.source = "p"
+    chosen, = sr.plan([first], [busy], [], NOW, connections=1, alternatives=[later],
+                      accounts={"p": "p", "alias": "p"})
+    assert chosen.airing is (later if use_later else first)
+
+
+@pytest.mark.parametrize("channel", [None, CH])
+def test_keyword_history_distinguishes_titles_with_the_same_episode_number(channel):
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    rule = store.add(sr.make_rule("Show", sr.WORD, channel=channel, new_only=True))
+    rid = rule["id"]
+    rec = _Rec()
+
+    def schedule(*titles):
+        found = [_air(rid, title, NOW + i * H, "2:4") for i, title in enumerate(titles, 1)]
+        done = series_plan.schedule(found, rec, store, s, later=False, max_connections=1,
+                                    name_of=lambda c: c["name"], extra_of=lambda c: {}, now=NOW)
+        return [p.airing.title for p in done.added]
+
+    assert schedule("Show A", "Show B", "  SHOW  a ") == ["Show A", "Show B"]
+    assert [j["episode"] for j in rec.jobs] == ["2:4", "2:4"]
+    # Pending jobs count, then their history after the files and jobs are gone.
+    again = [_air(rid, f"Show {suffix}", NOW + 30 * H, "2:4") for suffix in "ABC"]
+    assert sr.only_new(again, [rule], store.had(rec.jobs)) == [again[2]]
+    for j in rec.jobs:
+        j["status"] = "done"
+    assert not schedule()
+    restored = sr.SeriesRuleStore(s, "p")
+    assert sr.only_new(again, [rule], restored.had()) == [again[2]]
+    # Old entries have no title. A matching number stays recorded.
+    restored.note_episodes(rid, ["2:5"])
+    assert not sr.only_new([_air(rid, "Show A", NOW + H, "2:5")], [rule], restored.had())
+
+
+def test_keyword_retries_choose_one_slot_for_each_distinct_title():
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    rid = store.add(sr.make_rule("Show", sr.WORD, new_only=True, try_another=True))["id"]
+    rec = _Rec()
+    rec.add_job("other", "Other", NOW + 300, NOW + 3 * H, extra={"source": "p", "stream_key": "9"})
+    found = [_air(rid, f"Show {suffix}", NOW + i * H, "2:4") for i, suffix in enumerate("ABABAB", 1)]
+    for airing in found:
+        airing.source = "p"
+    done = series_plan.schedule(found, rec, store, s, later=False, max_connections=1,
+                                name_of=lambda c: c["name"], extra_of=lambda c: {"source": "p"}, now=NOW)
+    assert [p.airing for p in done.added] == found[2:4]
+    assert not done.left_out
+
+
 @pytest.mark.parametrize("opted_in", [False, True])
 @pytest.mark.parametrize("extra,can_yield", [
     ({}, True),

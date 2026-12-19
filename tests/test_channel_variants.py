@@ -262,15 +262,24 @@ def test_compare_matches_across_local_ids_returns_only_real_visible_objects():
     a, b = channel(7, "SVT1 HD", category_id=17), channel(7, "SVT1 FHD", category_id=26)
     wrapped = {"_xs": "B", "_key": "failover:B:7", "name": b["name"]}
 
-    def compare(other, category="News"):
-        return variants.compare([variants.SourceRow(1, "B", category, other, wrapped),
-                                 variants.SourceRow(0, "A", "News", a, a)])
+    def compare(other, category="News", delay=15):
+        return variants.compare([variants.SourceRow(1, "B", category, other, wrapped, delay),
+                                 variants.SourceRow(0, "A", "News", a, a, 15)])
 
     groups, evidence, actual = compare(b)
     group, = groups
     assert actual[variants.recommend(group, variants.ORDER, evidence)] is a
     assert actual[variants.recommend(group, variants.PICTURE, evidence)] is wrapped
     assert not compare(b, "Regional news")[0]
+    assert not compare(b, delay=0)[0]
+    assert not compare(b, delay=None)[0]
+    assert not compare(dict(b, tvg_shift=3600), delay=-45)[0]
+    # One provider repeats the category on the row, the other only has
+    # it in the catalogue. A contradiction on the same row is ambiguous.
+    assert compare(dict(b, category_name="NEWS"))[0]
+    assert compare(dict(b, category_name="News"), category="")[0]
+    assert not compare(dict(b, category_name="Regional news"))[0]
+    assert not compare(b, category="")[0]
     for fields in ({"tvg_shift": 3600}, {"language": "en"}, {"region": "south"},
                    {"epg_channel_id": ""}, {"name": "SVT1 +1 HD"}, {"_epg_own": "another"}):
         assert not compare(dict(b, **fields))[0]

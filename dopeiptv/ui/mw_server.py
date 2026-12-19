@@ -242,8 +242,11 @@ class _WindowHost:
                  "not shared, and the device needs a connection of its own", why)
 
     def guides_kept(self) -> set[str]:
-        """The window refreshes its active source's guide itself; the
-        server keeps the other sources' it serves (services/guide_keeper)."""
+        """Only skip a provider guide the window already refreshes. A
+        desktop file has its own private cache, so the server keeps its
+        ordinary provider guide on the same schedule as any other."""
+        if getattr(getattr(self.win, "xmltv", None), "local_file", ""):
+            return set()
         return {self.active} if self.active else set()
 
     def pool(self) -> Any:

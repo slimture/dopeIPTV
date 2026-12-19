@@ -96,6 +96,16 @@ class Plan:
     client: Any = None
     guide: Any = None
     key: tuple = ()
+    delay_minutes: int | None = None
+    #: Desktop picker selection only. Identifies a cache, never opened here.
+    local_file: str = field(default="", repr=False)
+
+    @property
+    def guide_delay(self) -> int:
+        """A plan's explicit shift, including zero, else the active guide's."""
+        if self.delay_minutes is not None:
+            return self.delay_minutes
+        return getattr(self.guide, "delay_minutes", 0)
 
 
 def _read(client: Any, mode: str, list_fn: str, cats_fn: str
@@ -434,6 +444,9 @@ class Sources:
             got = self._now.get(plan.source.id)
         if got is None or got[0][0] != plan.key or now - got[2] >= GUIDE_FRESH_SECS:
             return None
+        disk = got[0][1]
+        if disk and disk[1] != self._disk_path(plan.source.id, plan.local_file):
+            return None
         return got[1]
 
     def now_looked_for(self, plan: Plan, now: float | None = None, behind: float = 0.0) -> bool:
@@ -441,7 +454,7 @@ class Sources:
         looked for as it is now (*behind*: as now_table's): a table in, or
         none on disk then."""
         now = time.time() if now is None else now
-        key = self._disk_key(plan.source.id)
+        key = self._disk_key(plan.source.id, plan.local_file)
         with self._lock:
             got = self._now.get(plan.source.id)
         return (got is not None and got[0] == (plan.key, key, max(0.0, behind))
@@ -460,7 +473,7 @@ class Sources:
         now = time.time() if now is None else now
         pid = plan.source.id
         with self._busy_for(pid):
-            key = self._disk_key(pid)
+            key = self._disk_key(pid, plan.local_file)
             with self._lock:
                 got = self._now.get(pid)
                 gen = self._gen.get(pid, 0)
@@ -492,13 +505,13 @@ class Sources:
             return table
 
     def texts_in(self, pid: str, key: str, delay_minutes: int = 0,
-                 now: float | None = None) -> list[dict] | None:
+                 now: float | None = None, *, local_file: str = "") -> list[dict] | None:
         """(the window's thread) The programmes of row *key* of source *pid*
         with their descriptions, as ``texts`` read them for it at the guide
         offset *delay_minutes* - None while they were not, or the copy on
         disk or the offset changed since."""
         now = time.time() if now is None else now
-        disk = self._disk_key(pid)
+        disk = self._disk_key(pid, local_file)
         with self._lock:
             kept = self._texts.get(pid)
             got = kept.get(key) if kept is not None else None
@@ -510,7 +523,7 @@ class Sources:
         return got[1]
 
     def texts(self, pid: str, row: Mapping[str, Any], key: str, delay_minutes: int = 0,
-              now: float | None = None) -> list[dict]:
+              now: float | None = None, *, local_file: str = "") -> list[dict]:
         """(worker) Row *row* of source *pid* - its own row, listed under
         *key* -: its programmes from the one on now in that source's own
         time (*delay_minutes* its guide offset) with their descriptions, for
@@ -520,7 +533,7 @@ class Sources:
         are taken; only this row's kept, for the last es.TEXTS_KEPT rows of
         the source. [] without one."""
         now = time.time() if now is None else now
-        disk = self._disk_key(pid)
+        disk = self._disk_key(pid, local_file)
         made = (disk, int(delay_minutes))
         with self._lock:
             kept = self._texts.get(pid)
@@ -673,18 +686,34 @@ class Sources:
     # -- guides ---------------------------------------------------------------------
 
     def _guide_key(self, plan: Plan) -> tuple | None:
-        """What tells a guide's week apart: the window's guide in memory
-        (the source in use), else the copy on disk and when it was written;
-        None when there is none."""
-        if plan.guide is not None:
-            loaded = getattr(plan.guide, "is_loaded", None)
-            return ("memory", id(plan.guide)) if callable(loaded) and loaded() else None
-        return self._disk_key(plan.source.id)
+        """The window's schedules or the copy on disk, and the delay used
+        to index them. None without a guide."""
+        guide = plan.guide
+        if guide is not None:
+            loaded = getattr(guide, "is_loaded", None)
+            if not callable(loaded) or not loaded():
+                return None
+            # The revision survives multiple refreshes between queries.
+            # Also recognise a schedule map replaced directly, without
+            # retaining it or the guide itself.
+            return ("memory", id(guide), getattr(guide, "revision", None),
+                    id(getattr(guide, "_by_id", None)), plan.guide_delay)
+        disk = self._disk_key(plan.source.id, plan.local_file)
+        return (*disk, plan.guide_delay) if disk is not None else None
 
-    def _disk_key(self, pid: str) -> tuple | None:
+    def _disk_path(self, pid: str, local_file: str) -> str:
+        """Only the chosen cache, even when missing. Never probe a selected
+        file or fall back to a provider guide the desktop has replaced."""
+        path = self._guide_path(pid)
+        if not local_file:
+            return path
+        from ..providers.epg import desktop_cache_path
+        return desktop_cache_path(path, local_file)
+
+    def _disk_key(self, pid: str, local_file: str = "") -> tuple | None:
         """The source's guide on disk, when it was written (ns) and how large
         it is; None without."""
-        path = self._guide_path(pid)
+        path = self._disk_path(pid, local_file)
         try:
             st = os.stat(path)
         except OSError:
@@ -723,15 +752,20 @@ class Sources:
                     with self._guide_lock:
                         if plan.guide is not None:
                             table = sa.GuideTable(plan.source, cat.channels,
-                                                  plan.guide.schedule, now)
+                                                  plan.guide.schedule, now, delay_minutes=key[-1])
                         else:
                             g = self._open_guide(str(key[1]))
                             if g.load_cached():
-                                table = sa.GuideTable(plan.source, cat.channels, g.schedule, now)
+                                table = sa.GuideTable(plan.source, cat.channels, g.schedule, now,
+                                                      delay_minutes=key[-1])
                             del g
             except Exception as e:
                 log.info("search: a guide could not be read (%s)", type(e).__name__)
                 table = None
+            if key != self._guide_key(plan):
+                # A refresh during the scan can mix two different weeks.
+                # Leave it unfinished so the page asks for the new one.
+                return None
             with self._lock:
                 if gen != (self._gen.get(pid, 0), self._weeks_gen):
                     return table
@@ -748,6 +782,15 @@ class Sources:
         with self._lock:
             got = self._guides.get(plan.source.id)
         if got is None or got[0][0] != plan.key or now - got[2] >= GUIDE_FRESH_SECS:
+            return None
+        # A query may start before done() schedules the replacement week.
+        # Check the window's guide here without touching any disk caches.
+        key = got[0][1]
+        if plan.guide is not None:
+            if key != self._guide_key(plan):
+                return None
+        elif key and (key[0] != "disk" or key[-1] != plan.guide_delay
+                      or key[1] != self._disk_path(plan.source.id, plan.local_file)):
             return None
         return got[1]
 

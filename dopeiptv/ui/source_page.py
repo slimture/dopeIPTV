@@ -759,6 +759,8 @@ class SourcePage(SourceFields, QScrollArea):
         c = self._card("guide")
         c.row(tr("playlist_custom_epg_url"), self.epg_url,
               tr("nerd_epg_multi") if self._nerd_on else "", stretch_control=True, search="EPG XMLTV")
+        c.row(tr("guide_file_label"), self.guide_file, tr("guide_file_hint"), search="EPG XMLTV")
+        self.guide_file.changed.connect(self._edited)
         # Schedules Direct's guide beside this source's own, from the
         # household's account (Settings > Guide; providers/schedules_direct.py).
         signed_in = bool(self._settings is not None
@@ -909,7 +911,9 @@ class SourcePage(SourceFields, QScrollArea):
 
     def _show_part(self, part: str) -> None:
         p = self.nerd_panel
-        if part == "rewrite" and p is not None:
+        if part == "guide":
+            self.show_tab("guide")
+        elif part == "rewrite" and p is not None:
             self.show_tab("streams")
             p.rw_line.show_preview()
         elif part == "mirrors" and p is not None:
@@ -923,6 +927,9 @@ class SourcePage(SourceFields, QScrollArea):
         its own (SAT>IP's tuners, a media server's ids)."""
         return self.nerd_panel.values() if self.nerd_panel is not None else dict(self._options)
 
+    def guide_dirty(self) -> bool:
+        return self.guide_file.path != self._saved_guide
+
     def _just_browsed(self) -> bool:
         """Another type picked and none of its own fields filled in, nothing
         else changed: someone looking through the types. Not a change to
@@ -930,7 +937,7 @@ class SourcePage(SourceFields, QScrollArea):
         has its own fields (KindOwnFields), empty until filled in, so every
         type but the stored one cannot be stored as it is."""
         now, was = self.values(), self._stored
-        if now["kind"] == was.get("kind"):
+        if now["kind"] == was.get("kind") or self.guide_dirty():
             return False
         if ((now["epg_url"], now["refresh"]) != (was.get("epg_url"), was.get("refresh"))
                 or self._own_options() != self._stored_opts):
@@ -949,18 +956,32 @@ class SourcePage(SourceFields, QScrollArea):
         if bad is not None:
             return False
         now = self.values()
-        if now == self._stored:
+        if now == self._stored and not self.guide_dirty():
             return True
         out = dict(now)
         # Every option back at its default: none left to keep (the store
         # merges, so the old ones would stay).
         if "options" not in out and (self._store.get(self._pid) or {}).get("options"):
             out["options"] = {}
-        self._store.update(self._pid, **out)
+        if now != self._stored:
+            self._store.update(self._pid, **out)
+            self._changed = True
+        if self.guide_dirty():
+            from ..core import guide_files
+            if not guide_files.choose(self._settings, self._store.get(self._pid) or {},
+                                      self.guide_file.path):
+                self._show_problem((tr("guide_file_label"), tr("guide_file_hint"), "guide"))
+                return False
+            self._saved_guide = self.guide_file.path
+        elif self._saved_guide:
+            # Changing the account must not carry a file into another source.
+            from ..core import guide_files
+            self._saved_guide = guide_files.chosen(self._settings, self._store.get(self._pid))
+            self.guide_file.path = self._saved_guide
+            self.guide_file._refresh()
         self._stored = now
         self._stored_opts = self._own_options()
-        self._changed = True
-        if self._saved is not None:
+        if self._changed and self._saved is not None:
             self._saved(self._pid)
         return True
 
@@ -968,7 +989,7 @@ class SourcePage(SourceFields, QScrollArea):
         """Back to the page it is under - unless the change cannot be
         stored, which is said first (as OK said in the old dialog)."""
         bad = self.problem()
-        if bad is not None and self.values() != self._stored and not self._just_browsed():
+        if bad is not None and (self.values() != self._stored or self.guide_dirty()) and not self._just_browsed():
             self._show_part(bad[2])
             message_box.warning(self.window(), bad[0], bad[1])
             return
@@ -982,7 +1003,7 @@ class SourcePage(SourceFields, QScrollArea):
             return
         stored = self.commit()
         self._left = True
-        if not stored and self.values() != self._stored and not self._just_browsed():
+        if not stored and (self.values() != self._stored or self.guide_dirty()) and not self._just_browsed():
             bad = self.problem()
             if bad is not None:
                 message_box.warning(self.window(), bad[0], f"{bad[1]}\n\n{tr('src_not_saved')}")

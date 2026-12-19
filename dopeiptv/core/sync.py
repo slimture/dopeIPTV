@@ -450,6 +450,8 @@ SETTINGS_DENY = frozenset({
     # The speech model subtitles are made with: one this computer has
     # downloaded (core/whisper.py).
     "whisper_model",
+    # Local XMLTV paths and the decision to read them belong here.
+    "epg_local_files",
     # Whether this computer wakes itself for a recording, and the wake it
     # set (core/rec_wake.py).
     "rec_wake", "rec_wake_set",

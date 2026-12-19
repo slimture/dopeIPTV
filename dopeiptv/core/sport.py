@@ -2,10 +2,9 @@
 page's Sport view (ui/epg_grid.py, ui/sport_list.py) and TV mode's Home
 (ui/tv_mode.py). No Qt.
 
-Built from what the guide says of each programme (core/genres.py: its
-categories), only from a guide already in memory: the caller hands in the
-airings it found there (providers/epg.XmltvGuide.airings_where) - nothing is
-loaded or downloaded for this view.
+Built from the guide's categories (core/genres.py) and, for display only,
+clear fixtures in its titles. The caller hands in airings from a guide
+already in memory (providers/epg.XmltvGuide.airings_where).
 
 The channels the airings come from are the ones the lists show: hidden and
 locked categories, rows hidden by hand and a kids profile's limits are the
@@ -22,6 +21,7 @@ soonest.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -42,6 +42,49 @@ TITLE_MAX = 200
 NOW, TODAY, TOMORROW = "now", "today", "tomorrow"
 #: The sections, in the order they are shown.
 SECTIONS = (NOW, TODAY, TOMORROW)
+
+# A dash or "versus" alone also matches film titles, dates and ordinary
+# subtitles. Require a named competition or sport, or club marks on both
+# sides. Use whole words and keep the two guide fields separate.
+_PAIR = re.compile(r"[–—]|\s(?:-|vs?\.?|mot|gegen|contra|@)\s", re.IGNORECASE)
+_CONTEXT = re.compile(
+    r"\b(?:allsvenskan|damallsvenskan|superettan|svenska cupen|shl|sdhl|hockeyallsvenskan|"
+    r"premier league|champions league|europa league|bundesliga|la liga|serie a|ligue 1|"
+    r"nhl|nba|nfl|mlb|uefa|fifa|fotboll|football|soccer|fussball|futbol|"
+    r"ishockey|hockey|handboll|handball|innebandy|basketball|rugby|tennis|cricket)\b")
+_CLUB = re.compile(r"\b(?:aik|ifk|mff|ff|fk|fc|bk|psg|hc)\b")
+_REPORT = re.compile(
+    r"\b(?:nyheter|sportnytt|news|studio|highlights|hojdpunkter|sammandrag|magasin|magazine|"
+    r"preview|review|recap|infor|analys|analysis|dokumentar|documentary|film|movie|trailer|"
+    r"episode|avsnitt|eftersnack|uppsnack|sportnyheter|resultat|reportage|presskonferens)\b")
+_LABEL = re.compile(r"\b(?:live|direkt|hd|uhd|final|semifinal|kvartsfinal)\b|\b\d{1,2}\s*[-–:]\s*\d{1,2}\b")
+_NAME = re.compile(r"[^\W\d_]{2,}")
+
+
+def fixture(title: str, subtitle: str = "") -> bool:
+    """Conservative title fallback for display, never for automatic bookings."""
+    if (not isinstance(title, str) or not title or len(title) > TITLE_MAX
+            or not isinstance(subtitle, str) or len(subtitle) > TITLE_MAX
+            or not (_PAIR.search(title) or _PAIR.search(subtitle) or "-" in title or "-" in subtitle)):
+        return False
+    fields = (fold(title), fold(subtitle))
+    if any(_REPORT.search(s) for s in fields):
+        return False
+    context = any(_CONTEXT.search(s) for s in fields)
+    if not context and not any(_CLUB.search(s) for s in fields):
+        return False
+    for text in fields:
+        names = _LABEL.sub("", _CONTEXT.sub("", text)).strip(" :|–—-")
+        sides = _PAIR.split(names, maxsplit=2)
+        if context and len(sides) == 2 and all(_NAME.search(s) for s in sides):
+            return True
+        # Also allow "AIK-Malmö FF", without taking a hyphenated word
+        # such as "pre-game" for a pair of teams.
+        if len(sides) == 1:
+            sides = names.split("-", 2)
+        if len(sides) == 2 and all(_CLUB.search(s) for s in sides):
+            return True
+    return False
 
 
 @dataclass(frozen=True)

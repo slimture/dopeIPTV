@@ -1075,6 +1075,8 @@ class PlaylistStore:
             self._save()
 
     def remove(self, pid: str) -> None:
+        from . import guide_files
+        guide_files.choose(self.settings, {"id": pid}, "")
         self.items = [p for p in self.items if p.get("id") != pid]
         if self.active_id == pid:
             self.active_id = self.items[0]["id"] if self.items else ""

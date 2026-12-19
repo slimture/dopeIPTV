@@ -20,13 +20,14 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlsplit
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..core.workers import run_async
 from ..i18n import tr
 from .home_tiles import BAD, OFF, OK, WAIT, StatusHead, Tile, TileRow
 from .settings_ui import FoldButton, Stepper, ToggleSwitch
+from .widgets import as_label
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -55,6 +56,36 @@ class Hooks:
 #: Nerd's settings for the server, as the link row names them.
 DETAILS = ("srv_tuners", "nerd_remote_port", "nerd_server_sources", "srv_adult", "srv_xtream",
            "srv_metrics", "srv_open")
+
+
+def _section_links(page: Any, head: Any, on: ToggleSwitch, *cards: Any) -> None:
+    """Local jumps beside this computer's server, never the paired server.
+
+    Focus the heading so Tab continues into the section without activating
+    a switch. Search already shows its own matching rows, often on a
+    different scroll area, so hide these links even for a whole-page match.
+    """
+    def jump(title: QLabel) -> None:
+        if sip.isdeleted(title) or not on.isChecked() or head._needle:
+            return
+        if not page.isAncestorOf(title) or not title.isVisibleTo(page):
+            return
+        title.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        page.verticalScrollBar().setValue(title.mapTo(page.body, QPoint()).y() - 12)
+
+    buttons = []
+    for card in cards:
+        title = card.property("_title")
+        button = QPushButton(as_label(title.text() + "  ↓"))
+        button.setObjectName("SettingsLink")
+        button.setAccessibleName(title.text())
+        button.setFlat(True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(lambda _checked=False, target=title: jump(target))
+        buttons.append(button)
+    row = head.buttons(*buttons)
+    head.set_search(row, "")  # the headings themselves are already indexed
+    head.shown_if(row, lambda: on.isChecked() and not head._needle)
 
 
 def build(ctx: SettingsContext, hooks: Hooks | None = None
@@ -477,9 +508,11 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     # Your files, shared with the paired devices (ui/set_library.py).
     from . import set_library
     lib_commit = set_library.card(ctx, page, on)
+    files = page.cards[-1]
     # The other networks at home (VLANs), Nerd on or off (ui/set_home_nets.py).
     from . import set_home_nets
     nets_commit = set_home_nets.card(ctx, page)
+    _section_links(page, head_card, on, tiles_card, c, files, page.cards[-1])
 
     def commit(put: Callable[[str, str], Any], _changed: set, _final: bool) -> None:
         commit_away(put)
