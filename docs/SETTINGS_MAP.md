@@ -74,7 +74,9 @@ has two profiles or more.
 **Guide** (`guide`)
 - (untitled): `epg_upcoming_count`, `guide_now_line`, `guide_genre_colours` (the guide's
   cards tinted by genre where it names categories - on by default, stored once turned
-  off; its switch and legend also in the guide's own menu)
+  off; its switch and legend also in the guide's own menu), `guide_only_with_epg` (off by
+  default, shared across profiles; also in the guide menu. Hide channels without a
+  programme in the board's time range, except the channel playing, and empty headings)
 - Time offsets: `replay_delay_min`, `epg_delay_min`
 - Guide data: Refresh guide, Clear guide cache
 - Schedules Direct: `sd_username`, `sd_password_sha1` (the SHA-1 its API takes, never the

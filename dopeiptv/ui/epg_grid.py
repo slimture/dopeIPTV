@@ -49,7 +49,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import genres
-from ..core.guide_rows import section_heading, short_name
+from ..core.guide_rows import section_heading, short_name, with_programmes
 from ..core.log import log
 from ..i18n import tr
 from . import genre_colours
@@ -154,7 +154,10 @@ class _GridView(QGraphicsView):
         elif k == Qt.Key.Key_Down:
             self._grid._nav(0, 1)
         elif k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self._grid._play_selected()
+            if self._grid.show_all_btn.isHidden():
+                self._grid._play_selected()
+            else:
+                self._grid.show_all_btn.click()
         else:
             super().keyPressEvent(e)
             return
@@ -287,8 +290,11 @@ class EpgGrid(QWidget):
         self._tones: dict[str, QColor] | None = None
         # The cards coloured by genre (Settings > Guide), and each genre's
         # two tones (on the air keeps the accent's), made with the others.
-        self._genre_on = genre_colours.on(getattr(window, "settings", None))
+        settings = getattr(window, "settings", None)
+        self._genre_on = genre_colours.on(settings)
         self._genre_tones: dict[tuple[str, bool], QColor] = {}
+        self._only_with_epg = (settings is not None
+                               and settings.value("guide_only_with_epg", "false") == "true")
         # A resize (window, sidebar, the player's column, popping out)
         # settles before the time scale follows it. Stopped with the other
         # timers while the guide is off screen.
@@ -479,6 +485,21 @@ class EpgGrid(QWidget):
         # name that changes on the focus is read out.
         self.view.setAccessibleName(tr("nav_guide"))
         outer.addWidget(self.view, 1)
+        # A real, keyboard-accessible button over the empty board. It
+        # belongs to the viewport, so switching to Sport hides it too.
+        empty = QVBoxLayout(self.view.viewport())
+        empty.setContentsMargins(8, self.HEADER_H, 8, 0)
+        empty.addStretch()
+        self.filtered_note = QLabel(tr("epg_filtered_empty"))
+        self.filtered_note.setWordWrap(True)
+        self.filtered_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty.addWidget(self.filtered_note)
+        self.show_all_btn = QPushButton(tr("epg_show_all_channels"))
+        self.show_all_btn.setAccessibleName(tr("epg_show_all_channels"))
+        self.show_all_btn.setAccessibleDescription(self.filtered_note.text())
+        self.show_all_btn.clicked.connect(self._show_all_channels)
+        empty.addWidget(self.show_all_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty.addStretch()
         # The Sport view, made the first time it is asked for (_set_sport).
         self._outer = outer
         self.sport_list = None
@@ -1328,7 +1349,7 @@ class EpgGrid(QWidget):
         else:
             self.view.setFocus(Qt.FocusReason.OtherFocusReason)
 
-    def _sport_channels(self) -> list:
+    def _matching_channels(self) -> list:
         text = self.filter.text().lower().strip()
         return [c for c in self._all_channels
                 if not text or text in (c.get("name") or "").lower()]
@@ -1348,7 +1369,7 @@ class EpgGrid(QWidget):
         from ..core.workers import run_async
         w = self.window
         guide = w.xmltv
-        chans = self._sport_channels()
+        chans = self._matching_channels()
         try:
             delay = int(w._epg_delay_minutes()) * 60
         except Exception:
@@ -1440,9 +1461,23 @@ class EpgGrid(QWidget):
         self._guide_seen = self._no_guide_seen = False
         self.play_btn.setEnabled(False)
         self.desc.hide()
-        text = self.filter.text().lower().strip()
-        chans = [c for c in self._all_channels
-                 if not text or text in (c.get("name") or "").lower()]
+        # Wait for the first load to conclude: a loading guide is not an
+        # empty guide. Filter the board only, never the underlying line-up.
+        filtered = self._only_with_epg and not self._built_unready
+        if filtered:
+            self._filtered_playing = self._playing_channel()
+            has = self.window.xmltv.has_programmes_in
+            chans = with_programmes(self._all_channels,
+                                    lambda ch: has(ch, self._start, self._stop),
+                                    self._filtered_playing, self.filter.text().lower().strip())
+        else:
+            chans = self._matching_channels()
+        empty = filtered and not chans and bool(self._matching_channels())
+        self.filtered_note.setVisible(empty)
+        self.show_all_btn.setVisible(empty)
+        self.view.setAccessibleName(self.filtered_note.text() if empty else tr("nav_guide"))
+        if not self._refresh_pending:
+            self.info.setText(tr("epg_select_channel") if chans else "")
         self._rows = [(ch, []) for ch in chans]
         # Known before any row is drawn, so the guide can open on (and jump
         # to) the channel being watched even when its row is far down.
@@ -1730,6 +1765,9 @@ class EpgGrid(QWidget):
             item.setVisible(on)
             item.setPos(x, 0)
 
+    def _playing_channel(self) -> dict | None:
+        return next((ch for ch in self._all_channels if self._is_playing(ch)), None)
+
     def _is_playing(self, ch: dict) -> bool:
         """True if this channel is the one currently playing live, so the row
         can be flagged in the guide."""
@@ -1846,12 +1884,12 @@ class EpgGrid(QWidget):
         spans = self._spans(ch)
         # A "channel" that is only a heading in the provider's list, with
         # nothing behind it: drawn as the heading it is, nothing to pick.
-        heading = None if spans else section_heading(ch.get("name"))
+        playing = self._is_playing(ch)
+        heading = None if spans or playing else section_heading(ch.get("name"))
         if heading is not None:
             self._draw_heading(y, heading, items)
             self._rows[row] = (ch, [])
             return
-        playing = self._is_playing(ch)
         if playing:
             self._playing_row = row
         try:
@@ -2337,6 +2375,12 @@ class EpgGrid(QWidget):
     def refresh_playing(self) -> None:
         """Mark the channel playing now: its row and the one it took over
         from are drawn again, the rest stay as they are."""
+        if self._only_with_epg and not self._built_unready:
+            # The new channel might be hidden, and the previous one
+            # might only have had a row because it was playing.
+            if self._playing_channel() is not self._filtered_playing:
+                self._build()
+            return
         new = next((i for i, (ch, _b) in enumerate(self._rows)
                     if self._is_playing(ch)), None)
         old = getattr(self, "_playing_row", None)
@@ -2716,7 +2760,7 @@ class EpgGrid(QWidget):
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
             self._sport_switch(m)
             self._match_entry(m)
-            self._genre_menu(m)
+            self._board_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
             return
@@ -2731,7 +2775,7 @@ class EpgGrid(QWidget):
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
             self._sport_switch(m)
             self._match_entry(m)
-            self._genre_menu(m)
+            self._board_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
             return
@@ -2740,7 +2784,7 @@ class EpgGrid(QWidget):
         m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
         self._sport_switch(m)
         self._match_entry(m)
-        self._genre_menu(m)
+        self._board_menu(m)
         self._settings_link(m)
         popup_menu_over_video(m, global_pos)
 
@@ -2785,6 +2829,13 @@ class EpgGrid(QWidget):
                     tr("reminder_add"),
                     lambda: self.window._add_reminder(ch, p))
 
+    def _board_menu(self, m: QMenu) -> None:
+        switch = m.addAction(tr("guide_only_with_epg"))
+        switch.setCheckable(True)
+        switch.setChecked(self._only_with_epg)
+        switch.toggled.connect(self._only_with_epg_switched)
+        self._genre_menu(m)
+
     def _genre_menu(self, m: QMenu) -> None:
         """The genre colours in the guide's menu: their switch and, while
         on, the legend - each genre's swatch and name, read only."""
@@ -2821,22 +2872,40 @@ class EpgGrid(QWidget):
             icon.addPixmap(pm, mode)
         return icon
 
+    def set_only_with_epg(self, on: bool) -> None:
+        if on != self._only_with_epg:
+            self._only_with_epg = on
+            self._build()
+
+    def _show_all_channels(self) -> None:
+        self._only_with_epg_switched(False)
+        self.view.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _only_with_epg_switched(self, on: bool) -> None:
+        self._switch_guide("guide_only_with_epg", on)
+
     def _genre_switched(self, on: bool) -> None:
+        self._switch_guide(genre_colours.KEY, on)
+
+    def _switch_guide(self, key: str, on: bool) -> None:
         """The menu's switch: kept as Settings > Guide keeps it, and every
         guide drawn so (the page's, a popped-out window's, TV mode's)."""
         settings = getattr(self.window, "settings", None)
         if settings is not None:
             try:
-                settings.setValue(genre_colours.KEY, "true" if on else "false")
+                settings.setValue(key, "true" if on else "false")
             except Exception as e:
-                log.debug("guide: the genre colours not kept: %s", e)
+                log.debug("guide: %s not kept: %s", key, e)
         grids = []
         try:
             grids = list(self.window.findChildren(EpgGrid))
         except Exception:
             pass
         for grid in [self, *grids]:
-            grid.set_genre_colours(on)
+            if key == genre_colours.KEY:
+                grid.set_genre_colours(on)
+            else:
+                grid.set_only_with_epg(on)
 
     def _settings_link(self, m: QMenu) -> None:
         """Settings › Guide at the foot of the guide's menu (its offsets, the

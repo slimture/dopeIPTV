@@ -2210,3 +2210,12 @@ and the existing parser process. Qt shows plain text and escapes menu
 mnemonics. The phone remote uses textContent and keeps recording titles
 separate. No new requests, destinations or playback changes.
 Tests cover malformed text, old indexes, pooling, the UI and XMLTV fuzzing.
+
+## Guide rows with programmes
+
+The opt-in household filter examines schedules already in memory, inside
+the channel selection passed to the board. It never adds channels outside
+that selection. Restoring rows switches off this filter alone. No new
+requests or changes to playback, guide matching or parental restrictions.
+Tests cover time boundaries, headings, playing rows, text filtering and
+restoring rows on desktop and TV.

@@ -1585,6 +1585,29 @@ class XmltvGuide:
                 return self._entry(sched, j, facts)
         return None
 
+    def has_programmes_in(self, item: dict, win_start: float, win_stop: float) -> bool:
+        """Like bool(programmes_in(...)), without building a programme dict
+        for every airing of every channel when filtering the guide."""
+        if not self._loaded:
+            return False
+        by_id = self._by_id
+        cid = channel_key(item, by_id, self._by_name)
+        if cid is None:
+            return False
+        starts, stops, _, _ = by_id[cid]
+        # Shift the window, not all the timestamps of a delayed channel.
+        shift = shift_of(item)
+        win_start -= shift
+        win_stop -= shift
+        # Check the latest possible programme first. The stops need not be
+        # sorted: an earlier programme may still overlap the window.
+        j = bisect_left(starts, win_stop) - 1
+        while j >= 0 and starts[j] >= win_start - self._MAX_PROG_SECS:
+            if stops[j] > win_start:
+                return True
+            j -= 1
+        return False
+
     def programmes_in(self, item: dict, win_start: float,
                       win_stop: float,
                       keep: Callable[[str], Any] | None = None) -> list[dict]:

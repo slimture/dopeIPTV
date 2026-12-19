@@ -81,6 +81,8 @@ class TvGuide(EpgGrid):
 
     def restyle(self) -> None:
         super().restyle()
+        self.filtered_note.setFont(font(28))
+        self.show_all_btn.setFont(font(28))
         self.info.setFont(font(28))
         self.desc.setFont(font(24))
         self.desc.setMaximumHeight(px(96))
@@ -212,6 +214,8 @@ class GuideScreen(TvScreen):
         g = self.grid
         if g is None or cur is not g.view:
             return False
+        if not g.show_all_btn.isHidden():
+            return False  # Up to the tabs even on an empty board
         if g._focus is None:
             g._nav(0, 0)
             return True
@@ -226,6 +230,9 @@ class GuideScreen(TvScreen):
     def activate(self, cur: QWidget) -> None:
         g = self.grid
         if g is not None and cur is g.view:
+            if not g.show_all_btn.isHidden():
+                g.show_all_btn.click()
+                return
             if g._selected is None:
                 g._nav(0, 0)
             g._play_selected()

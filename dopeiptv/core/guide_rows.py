@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 # What decorates a heading: lines, hashes, stars, arrows, bullets.
 _DECOR = frozenset("-=#*~_+|.:•·●○◉■□▪▫◆◇♦★☆✦✧✪✯▬═━─—–<>«»^/\\[](){}")
@@ -80,6 +81,27 @@ def section_heading(name: str | None) -> str | None:
     if len(run) >= _ONE_SIDED and set(run) <= _LINE:
         return core
     return None
+
+
+def with_programmes(channels: list[dict], has_programmes: Callable[[dict], bool],
+                    playing: dict | None, text: str = "") -> list[dict]:
+    """The guide's rows for the current scope and name filter. Hold each
+    heading until a channel under it survives, never across another heading
+    (even one excluded by the name filter). A decorated name with a guide
+    or actually playing is a channel in its own right."""
+    rows: list[dict] = []
+    heading = None
+    for ch in channels:
+        name = ch.get("name") or ""
+        matches = not text or text in name.lower()
+        if matches and (ch is playing or has_programmes(ch)):
+            if heading is not None:
+                rows.append(heading)
+                heading = None
+            rows.append(ch)
+        elif (matches or heading is not None) and section_heading(name) is not None:
+            heading = ch if matches else None
+    return rows
 
 
 # What says a stream's quality, not which channel it is.

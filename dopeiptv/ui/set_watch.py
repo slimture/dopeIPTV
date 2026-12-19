@@ -435,6 +435,8 @@ def build_guide(ctx: SettingsContext) -> None:
     from . import genre_colours
     genre_box = c.toggle(tr("set_guide_genre"), genre_colours.on(win.settings),
                          tr("set_guide_genre_hint"))
+    only_box = c.toggle(tr("guide_only_with_epg"), ctx.is_on("guide_only_with_epg", "false"),
+                        tr("guide_only_with_epg_hint"))
     c = guide.card(tr("set_card_offsets"))
     c.row(tr("setting_replay_delay"), replay_delay_box,
           tr("set_replay_delay_hint"))
@@ -471,6 +473,12 @@ def build_guide(ctx: SettingsContext) -> None:
             from .epg_grid import EpgGrid
             for grid in win.findChildren(EpgGrid):
                 grid.set_genre_colours(genre_box.isChecked())
+        if only_box.isChecked() or win.settings.value("guide_only_with_epg") is not None:
+            put("guide_only_with_epg", flag(only_box))
+        if "guide_only_with_epg" in changed:
+            from .epg_grid import EpgGrid
+            for grid in win.findChildren(EpgGrid):
+                grid.set_only_with_epg(only_box.isChecked())
         put("epg_upcoming_count", epg_count_box.value())
         put("replay_delay_min", replay_delay_box.value())
         put("epg_delay_min", epg_delay_box.value())

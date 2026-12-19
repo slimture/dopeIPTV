@@ -267,6 +267,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_guide_now_line_hint": {"en": "A thin line through the guide at the current time, over the programmes. Off, the bar on what is on now shows how far it has got."},
     "set_guide_genre": {"en": "Colour the guide by genre"},
     "set_guide_genre_hint": {"en": "A calm tint for films, series, sport, news and more - where the guide says what a programme is."},
+    "guide_only_with_epg": {"en": "Only channels with a guide"},
+    "guide_only_with_epg_hint": {"en": "Hide channels with no programmes in this time range. The channel playing stays visible."},
     "epg_genre_menu": {"en": "Genre colours"},
     "genre_film": {"en": "Film"},
     "genre_series": {"en": "Series"},
@@ -1133,6 +1135,8 @@ _STRINGS: dict[str, dict[str, str]] = {
 
     "epg_no_guide_available": {"en": "No programme guide available for this channel."},
     "epg_no_guide_any": {"en": "No programme guide for these channels."},
+    "epg_filtered_empty": {"en": "No channels have programmes in this time range."},
+    "epg_show_all_channels": {"en": "Show all channels"},
 
     # ── Context menu ──────────────────────────────────────────────────────
 
