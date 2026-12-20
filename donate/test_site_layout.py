@@ -98,4 +98,30 @@ def test_nothing_on_the_page_is_blurred_as_chrome_scrolls_it():
 
 def test_the_glows_cannot_push_the_review_sheet_outside_a_phone_screen():
     # A 390px mobile viewport grew to 509px, with Send below the screen.
-    assert any(s == ".front > main" and "overflow-x: clip" in b for s, b in _rules(_css()))
+    rules = _rules(_css())
+    assert any(s == ".front > main" and "overflow-x: clip" in b for s, b in rules)
+    for glow in (".views::before", ".srv-stage::before", ".split-pic::before"):
+        assert any(glow in s and "margin-inline: -18px" in b for s, b in rules)
+
+
+def test_mobile_pages_start_at_device_width_and_allow_pinch_zoom():
+    for name in os.listdir(os.path.join(ROOT, "site", "templates")):
+        if not name.endswith(".html"):
+            continue
+        page = _read("site", "templates", name)
+        if "<head>" not in page:
+            continue
+        tags = re.findall(r'<meta name="viewport" content="([^"]+)"', page)
+        assert len(tags) == 1, name
+        settings = {s.strip() for s in tags[0].split(",")}
+        assert {"width=device-width", "initial-scale=1", "minimum-scale=1"} <= settings, name
+        assert not any(s.startswith(("maximum-scale", "user-scalable")) for s in settings), name
+
+
+def test_translated_links_can_wrap_in_narrow_columns_and_open_menus():
+    # Long German footer links on landscape phones and Greek menu items
+    # on a 320px phone used to need horizontal scrolling.
+    rules = _rules(_css())
+    assert any(s == "footer .foot-col" and "overflow-wrap: anywhere" in b for s, b in rules)
+    assert any(s == ".navmenu-item" and "white-space: normal" in b and "overflow-wrap: anywhere" in b
+               for s, b in rules)

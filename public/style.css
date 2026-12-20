@@ -83,6 +83,9 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+/* Repeated taps on a control shouldn't zoom the page. Keep pinch zoom,
+   native scrolling and the swipe galleries. */
+a, button, summary, label, [role="button"] { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body {
   margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans);
@@ -347,6 +350,11 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   mask: linear-gradient(to right, var(--fade)), linear-gradient(to bottom, var(--fade));
   mask-composite: intersect; }
 .views::before { inset: 4% 1% 24%; }
+/* Confine the glow itself to the phone's side gutters, even in browsers
+   that don't clip overflow on the flex column. Keep its vertical fade. */
+@media (max-width: 1000px), (pointer: coarse) {
+  .views::before, .srv-stage::before, .split-pic::before { margin-inline: -18px; }
+}
 #server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--srv-2) 52%, var(--band-srv) 88%); }
 #server.srv .srv-tag, #server.srv .srv-list .ic, #server.srv .textlink:not(.quiet) { color: var(--srv-accent); }
 #server.srv .textlink .beta { color: var(--srv-accent); background: color-mix(in srgb, var(--srv-accent) 16%, transparent); }
@@ -895,6 +903,7 @@ footer .foot-mark b { font-family: var(--display); font-weight: 600; font-size: 
 footer .foot-tag { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 footer .foot-ver { margin: 6px 0 0; color: var(--faint); font-size: 12.5px; }
 footer .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 32px; }
+footer .foot-col { overflow-wrap: anywhere; hyphens: auto; }
 footer .foot-col > summary { display: block; list-style: none; cursor: default; }
 footer .foot-col > summary::-webkit-details-marker { display: none; }
 footer .foot-col > summary::marker { content: ""; }
@@ -924,7 +933,7 @@ footer .foot-company bdi { white-space: nowrap; }
   footer .foot-col > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   footer .foot-h { margin: 0; font-size: 15px; }
   footer .foot-col ul { gap: 0; padding-bottom: 10px; font-size: 15px; }
-  footer .foot-col a { display: block; padding: 9px 0; overflow-wrap: anywhere; hyphens: auto; }
+  footer .foot-col a { display: block; padding: 9px 0; }
   footer .foot-base { margin-top: 0; }
 }
 
@@ -1103,6 +1112,14 @@ footer .foot-company bdi { white-space: nowrap; }
   .langpick-menu, .navmenu-panel {
     inset-inline: 16px; min-width: 0; max-height: 70vh; overflow-y: auto;
   }
+  .navmenu-item { white-space: normal; overflow-wrap: anywhere; flex-shrink: 0; }
+}
+/* A zoomed page may have less than 320 CSS pixels. Keep all three header
+   buttons at their usual size and take the space from the gaps. */
+@media (max-width: 319px) {
+  .bar .wrap { padding-inline: 8px; }
+  nav.links, .bar .brand { gap: 4px; }
+  .bar .brand b { font-size: 16px; }
 }
 
 /* ---- utilities (replace former inline styles) --------------------------- */
@@ -1550,7 +1567,7 @@ section.legal-main { padding: 30px 0 72px; }
    RTL container a narrower block would otherwise sit at the right. */
 .legal { max-width: 72ch; margin: 0 auto 0 0; color: var(--text); font-size: 16.5px; line-height: 1.7; text-align: left; }
 .legal h2 {
-  font-size: 23px; line-height: 1.25; letter-spacing: -.02em;
+  font-size: 23px; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere;
   margin: 42px 0 10px; scroll-margin-top: 80px;
 }
 .legal h3 { font-size: 17.5px; line-height: 1.35; margin: 26px 0 6px; font-weight: 600; }
@@ -1691,7 +1708,7 @@ section.legal-main { padding: 30px 0 72px; }
 .legal .tp-ask p { margin: 0; }
 .legal .tp-copy-row { margin: 0 0 8px; }
 .legal .tp-copy.is-done { background: color-mix(in srgb, var(--btn) 75%, #000); }
-textarea.tp-copied { display: block; width: 100%; margin: 10px 0 0; padding: 10px 12px; font: 12px/1.5 var(--mono);
+textarea.tp-copied { display: block; width: 100%; margin: 10px 0 0; padding: 10px 12px; font: 16px/1.5 var(--mono);
   color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
 .legal table.tp-hosts { width: 100%; border-collapse: collapse; margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
 .legal .tp-hosts th, .legal .tp-hosts td { text-align: start; vertical-align: top; padding: 10px 14px 10px 0;
@@ -3289,7 +3306,7 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
 .ap-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .ap-link .ap-ic { width: 40px; height: 40px; margin: 0; flex: none; border-radius: 12px; }
 .ap-link .ap-ic svg { width: 22px; height: 22px; }
-.ap-link-t { flex: 1; min-width: 0; font-weight: 600; letter-spacing: -.01em; }
+.ap-link-t { flex: 1; min-width: 0; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; hyphens: auto; }
 .ap-link-arr { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--faint); stroke-width: 2;
   stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
 .ap-link:hover .ap-link-arr { transform: translateX(2px); stroke: var(--accent); }
