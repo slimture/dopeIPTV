@@ -36,6 +36,7 @@ from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw_mod, theme
 from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_appearance import LISTS, SIDEBAR
 from dopeiptv.ui.settings_ui import Chip, SettingsShell, ToggleSwitch
 
 s = ProfileSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
@@ -199,18 +200,23 @@ def visit(self):
     self.show()
     shell = self.findChild(SettingsShell)
     shell.show_page("appearance")
+    look = shell.stack.currentWidget()
+    look.select_section(LISTS)
     idle(0.3)
-    chips = {ch.text(): ch for ch in self.findChildren(Chip)}
+    chips = {ch.text(): ch for ch in look.findChildren(Chip) if ch.isVisible()}
     for words in (f"{tr('nav_tv')} › {tr('tv_recent')}",
                   f"{tr('nav_movies')} › {tr('card_continue')}"):
         assert not chips[words].isChecked(), words
         chips[words].click()
     idle(0.6)                                                  # applied as made
     seen["cont"] = cont.isVisible()
-    seen["entries"] = [ch.text() for ch in self.findChildren(Chip)
-                       if ch.text() in (tr("nav_guide"), tr("nav_recordings"))]
     jl = next(x for x in self.findChildren(ToggleSwitch) if x.accessibleName() == tr("set_just_list"))
+    assert jl.isVisible()
     jl.setChecked(True)
+    look.select_section(SIDEBAR)
+    seen["entries"] = [ch.text() for ch in look.findChildren(Chip)
+                       if ch.isVisible() and ch.text() in (tr("nav_guide"), tr("nav_recordings"))]
+    assert not jl.isVisible()
     idle(0.6)
     seen["compact"] = w._films_place.is_compact() and top.is_compact()
     seen["layout"] = w._pf_view.layout_kind

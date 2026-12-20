@@ -992,6 +992,8 @@ QTabBar::tab {{
 }}
 QTabBar::tab:selected {{ background: {p['btn']}; color: {p['text']}; }}
 QTabBar::tab:hover:!selected {{ background: {p['hover']}; }}
+QTabBar#SettingsSections::tab {{ padding: 9px 14px; margin: 0px 2px; }}
+QTabBar#SettingsSections::tab:selected {{ background: {p['sel']}; color: {p['text']}; font-weight: 600; }}
 
 QComboBox {{
     background: {field}; border: 1px solid {edge}; border-radius: 8px;

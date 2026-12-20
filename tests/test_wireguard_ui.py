@@ -49,6 +49,7 @@ def test_the_rows_only_where_it_is_built_and_while_server_mode_is_on(
     monkeypatch.setattr(wg, "program", lambda: None)
     page, commit, _l, shell = _card(_settings(tmp_path))
     shell.show()
+    page.select_section(3)
     commit.more.click()
     app.processEvents()
     assert not commit.wg.switch.isVisibleTo(page), "not part of this build: not offered"
@@ -56,6 +57,7 @@ def test_the_rows_only_where_it_is_built_and_while_server_mode_is_on(
     monkeypatch.setattr(wg, "program", lambda: "/x/dopeiptv-wg")
     page, commit, _l, shell = _card(_settings(tmp_path, "b.ini"))
     shell.show()
+    page.select_section(3)
     app.processEvents()
     assert not commit.wg.switch.isVisibleTo(page), "folded under More at first"
     commit.more.click()
@@ -78,6 +80,7 @@ def test_turned_on_only_after_a_yes_and_a_name_kept_only_when_it_is_one(
     settings = _settings(tmp_path)
     page, commit, _l, shell = _card(settings)
     shell.show()
+    page.select_section(3)
     commit.more.click()
     asked: list = []
     answer = [False]
@@ -102,7 +105,7 @@ def test_turned_on_only_after_a_yes_and_a_name_kept_only_when_it_is_one(
     assert commit.wg.devices.isVisibleTo(page) and not commit.wg.host.isVisibleTo(page)
     commit.advanced.click()
     app.processEvents()
-    assert commit.wg.host.isVisibleTo(page), "its name of one's own under Advanced"
+    assert commit.wg.host.isVisibleTo(page), "its optional host name under WireGuard"
     commit.wg.switch.setChecked(False)
     commit.wg.switch.setChecked(True)
     assert len(asked) == 2, "once it is on, turning it on again asks nothing new"

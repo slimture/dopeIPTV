@@ -23,14 +23,30 @@ has two profiles or more.
 The Settings search matches page, section and row names in the current
 language and in English, plus common terms such as GPU, subs and timeshift.
 It also finds source types such as M3U and Xtream before setup.
+Search includes every available tab. Enter takes the first focusable
+match on a tab to the control itself, without activating it. Clearing
+the search instead brings back the tab you were using. The command
+palette includes the tab in the path. For a setting hidden by a switch,
+a search can lead to that switch without changing it.
+
+A page with tabs opens on its first topic. The same row can be found
+through search, a link and the command palette. `SettingsPage.sections`
+numbers tabs from 1. Section 0 is reserved for shared rows such as the
+local server status. Short pages have no tabs.
 
 ## WATCH
 
 **Playback** (`playback`)
-- Behaviour: `show_stream_info`, `autoplay_preview`, `autoplay_next_episode`, `nextup_lead_secs`,
+
+**Controls** includes playback controls and autoplay. **Streaming** holds
+reconnection, source switching, buffering and web streams. **Rewind live
+TV** has the rewind limits and storage location.
+
+- Controls and autoplay: `show_stream_info`, `autoplay_preview`, `autoplay_next_episode`, `nextup_lead_secs`,
   `skip_intro_show` (Skip intro over a marked intro, recap or credits; on),
   `seek_step` (the arrow keys and the wheel over the picture),
-  `auto_reconnect_live`, `hide_upcoming_prompt` (inverted)
+  `hide_upcoming_prompt` (inverted)
+- When live TV stops: `auto_reconnect_live`
 - **Switch source if live TV stops** (`_channel_variants_every_retry`, this
   profile's, off by default) requires `auto_reconnect_live`. After
   reconnects fail and the old stream has closed, the player can try one
@@ -49,6 +65,9 @@ It also finds source types such as M3U and Xtream before setup.
 - (only without the embedded player) why playback opens in mpv
 
 **Picture & sound** (`audio`)
+
+The tabs are **Subtitles** (languages, appearance and transcription),
+**Sound** (audio and music) and **Picture** (decoding and video).
 - Audio & subtitles: `audio_lang`, `night_mode` (night mode for the sound;
   it was on Playback), `channel_volume_on` (the volume per channel: each
   channel's offsets are `channel_volume`, no row, core/channel_volume.py).
@@ -116,6 +135,9 @@ It also finds source types such as M3U and Xtream before setup.
   group and is never saved in `mv_sets`. Uncheck the active mode to stop it.
 
 **Recording** (`recording`)
+
+The tabs are **Storage**, **Scheduling** (including margins and series
+rules) and **Downloads**. Guide links to Scheduling and to Rewind live TV.
 - Folder: `recordings_dir`, `rec_save_mp4`, `rec_mp4_keep_subs` (only while saving as MP4),
   `rec_comskip` (Find the adverts in recordings: comskip, where it is installed - its
   presence said on the row - looks through a finished recording for "Skip ad"; off by
@@ -183,6 +205,10 @@ section of General, the phone remote only in the View menu
 ## CONTENT
 
 **Sources** (`playlists`)
+
+Before the first source, the page offers setup help for Xtream and M3U
+and links to Home server and Local files. The list identifies the source
+in use once connected.
 - (untitled): the sources (`playlists`, `active_playlist`): add (the quick
   form - presets, Find on my network, a media server's sign-in - then on to
   the new source's page), open its page (its ›, a double click, Edit),
@@ -318,6 +344,12 @@ ui/set_services.build_home_server builds its parts in turn and
 `set_home_run.Hooks` is what they tell each other; tiles from
 ui/home_tiles.py, the windows to connect from ui/home_connect.py;
 docs/design/server-api.md, steps 2 and 3)
+
+When this computer serves, its name and status stay above **Devices**,
+**Shared files**, **Remote access** and **Advanced**. Advanced contains
+the router and trusted networks, the link to server settings in Nerd when
+enabled, and the other server if paired to one. The initial role choice
+and client-only view stay on one page.
 - The way in (`set_home_run.choice_card`; shown while this computer is
   neither paired with a server nor one itself): two tiles - Make this
   computer the server (Start the server: `nerd_server`, asked first as its
@@ -537,9 +569,8 @@ docs/design/server-api.md, steps 2 and 3)
 
 **Appearance** (`appearance`)
 
-Overview shows all sections. **Colors and text** contains Theme and App
-icon. **Lists** also includes What the places show. **Sidebar** and
-**Tools** have their own tabs. Search covers all tabs.
+**Colors and text** opens first. **Lists** also includes What the places
+show. **Sidebar**, **Tools** and **App icon** have their own tabs.
 
 - Theme: `theme`, `accent` (+ `accent_custom`), `theme_follow_system`,
   `theme_light` (these four this profile's), `corner_style`, `ui_scale`
@@ -591,6 +622,10 @@ icon. **Lists** also includes What the places show. **Sidebar** and
   Edit the rule in Recording to turn off `try_another`.
 
 **Keyboard shortcuts** (`shortcuts`)
+
+**Playback**, **TV** and **Window** share one set of bindings. Search
+by action or key across the three tabs. Conflicts are checked across
+all three.
 - `keyboard_shortcuts` stores the key assigned to each rebindable action.
   **Modified** temporarily shows only changed shortcuts. Search includes
   all shortcuts and their key combinations. Clearing it restores the filter.
@@ -615,6 +650,11 @@ its own (`ui/profiles_ui.py`, `ui/mw_profiles.py`)
 - Reset: reset all settings
 
 ## NERD
+
+Status and Diagnostics stay as single lists. Network, Boxes and lists,
+Player and Remote and automation group related controls into tabs. Links
+from other pages open the corresponding tab. The Nerd switch still
+controls access to those pages and links.
 
 Status is always there (it holds the switch); the other five pages only
 while Nerd is on, and so are the link rows that lead to them.

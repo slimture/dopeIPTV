@@ -175,7 +175,8 @@ class FolderRows(QWidget):
 
 
 def card(ctx: SettingsContext, page: Any,
-         server_on: ToggleSwitch) -> Callable[[Callable[[str, str], Any]], bool]:
+         server_on: ToggleSwitch, *, section: int = 0
+         ) -> Callable[[Callable[[str, str], Any]], bool]:
     """The card on *page*, its rows shown while *server_on* is; its commit
     (put) -> whether anything was written."""
     from ..services import server_dlna as sd
@@ -183,7 +184,7 @@ def card(ctx: SettingsContext, page: Any,
     from ..services import server_transcode as st
     win = ctx.win
     settings = win.settings
-    c = page.card(tr("srv_lib_card"))
+    c = page.card(tr("srv_lib_card"), section=section)
 
     def api_of() -> Any:
         return getattr(getattr(win, "_home", None), "api", None)

@@ -478,7 +478,7 @@ def build_appearance(ctx: SettingsContext) -> None:
         win._app_icon_refresh()
 
     icons.picked.connect(pick_icon)
-    c = look.card(tr("set_card_app_icon"), section=appearance.COLORS)
+    c = look.card(tr("set_card_app_icon"), section=appearance.APP_ICON)
     c.widget(icons, " ".join([tr("set_card_app_icon"), "icon ikon logo dock taskbar"]
                              + [t.text() for t in icons.tiles]))
     # On a Mac it is kept on the app itself, for the Dock and Finder once it
@@ -580,7 +580,7 @@ def build_shortcuts(ctx: SettingsContext) -> None:
     from ..core import shortcut_keys
     from .shortcuts import ShortcutEditor
     keys_shown = win.settings.value(shortcut_keys.SETTING, "") or ""
-    key_editor = ShortcutEditor(keys_page.card(tr("sc_title")), keys_shown, d)
+    key_editor = ShortcutEditor(keys_page, keys_shown, d)
     # The key rows change no control the change hookups watch: they
     # say so.
     key_editor.changed.connect(soon)

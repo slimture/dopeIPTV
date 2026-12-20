@@ -71,11 +71,11 @@ def set_control(api: Any, did: str, want: bool) -> None:
     api.set_control(did, want, window_device())
 
 
-def card(ctx: SettingsContext, page: Any, on: Any) -> DeviceRows:
+def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> DeviceRows:
     """The section on *page*, shown while *on* (server mode's switch) is
     and the window's server runs: its rows."""
     win = ctx.win
-    c = page.card(tr("hs_card_devices"))
+    c = page.card(tr("hs_card_devices"), section=section)
     hint = c.note(tr("hs_dev_hint"))
     state = {"asking": False, "running": False}
 

@@ -136,12 +136,18 @@ def build_home_server(ctx: SettingsContext) -> None:
     the server, server mode's switch (ui/set_home_run.py; none for a kids
     profile). One commit for the page: the pairing's, then the switch's."""
     from . import set_home_run
-    hooks = set_home_run.Hooks(ctx.pages["home_server"])
+    hooks = set_home_run.prepare(ctx)
     ctx.shared["home_server"] = hooks
     # In the page's order: the two ways in, the server paired with, this
     # computer's server, the one line each for the other way.
     set_home_run.choice_card(ctx, hooks)
+    # Keep a second server's devices, permissions and status together at
+    # the place where it was paired. As a client alone there are no tabs.
+    page = hooks.page
+    first = len(page.cards)
     ctx.win._build_home_server_page(ctx)
+    for card in page.cards[first:]:
+        card.section = set_home_run.ADVANCED
     run = set_home_run.build(ctx, hooks)
     set_home_run.other_cards(ctx, hooks)
     hooks.refresh()

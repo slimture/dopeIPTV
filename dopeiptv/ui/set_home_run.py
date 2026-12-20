@@ -1,10 +1,10 @@
 """Settings > Home server's "This computer as the server": server mode's
 switch (services/home_server.K_ON, the household's), out of Nerd since
 1.7.4 - what it costs said in the question it asks first -, its page in a
-browser, Reach from away with one line of how it stands and the rest folded
-under Advanced (``ADVANCED``), the way to its
-details, which stay under Nerd > Remote and automation (ui/nerd_settings
-``_server_card``), and Your files under it (ui/set_library.py). Built with
+browser and its name stay together on the four tabs. Devices and Your
+files (ui/set_library.py) have a tab each. Remote access has Reach from
+away and WireGuard. Advanced has the router, trusted networks and the way
+to Nerd's server details (ui/nerd_settings ``_server_card``). Built with
 the page (ui/set_services.build_home_server), never for a kids profile:
 hidden, and Settings' commit refuses the key from one too (ui/mw_settings
 ``_SERVER_SWITCH``).
@@ -20,17 +20,20 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlsplit
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..core.workers import run_async
 from ..i18n import tr
 from .home_tiles import BAD, OFF, OK, WAIT, StatusHead, Tile, TileRow
 from .settings_ui import FoldButton, Stepper, ToggleSwitch
-from .widgets import as_label
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
+
+
+DEVICES, FILES, REMOTE, ADVANCED = 1, 2, 3, 4
+
 
 class Hooks:
     """What the Home server page's parts tell each other, built in turn
@@ -41,6 +44,7 @@ class Hooks:
 
     def __init__(self, page: Any) -> None:
         self.page = page
+        self.header: Any = None
         self.paired: Callable[[], bool] = lambda: False
         self.connect: Callable[[], None] | None = None
         self.server_on: Callable[[], bool] = lambda: False
@@ -58,34 +62,17 @@ DETAILS = ("srv_tuners", "nerd_remote_port", "nerd_server_sources", "srv_adult",
            "srv_metrics", "srv_open")
 
 
-def _section_links(page: Any, head: Any, on: ToggleSwitch, *cards: Any) -> None:
-    """Local jumps beside this computer's server, never the paired server.
-
-    Focus the heading so Tab continues into the section without activating
-    a switch. Search already shows its own matching rows, often on a
-    different scroll area, so hide these links even for a whole-page match.
-    """
-    def jump(title: QLabel) -> None:
-        if sip.isdeleted(title) or not on.isChecked() or head._needle:
-            return
-        if not page.isAncestorOf(title) or not title.isVisibleTo(page):
-            return
-        title.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        page.verticalScrollBar().setValue(title.mapTo(page.body, QPoint()).y() - 12)
-
-    buttons = []
-    for card in cards:
-        title = card.property("_title")
-        button = QPushButton(as_label(title.text() + "  ↓"))
-        button.setObjectName("SettingsLink")
-        button.setAccessibleName(title.text())
-        button.setFlat(True)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.clicked.connect(lambda _checked=False, target=title: jump(target))
-        buttons.append(button)
-    row = head.buttons(*buttons)
-    head.set_search(row, "")  # the headings themselves are already indexed
-    head.shown_if(row, lambda: on.isChecked() and not head._needle)
+def prepare(ctx: SettingsContext) -> Hooks:
+    """Reserve the local header first, even on a computer that is also
+    paired. A kids profile has only the client side of the page."""
+    page = ctx.pages["home_server"]
+    hooks = Hooks(page)
+    kids = getattr(ctx.win, "_profile_kids", None)
+    if not (callable(kids) and kids()):
+        page.sections([tr("hs_tab_devices"), tr("hs_tab_files"), tr("hs_tab_remote"),
+                       tr("srv_advanced")])
+        hooks.header = page.card(tr("srv_run_card"))
+    return hooks
 
 
 def build(ctx: SettingsContext, hooks: Hooks | None = None
@@ -96,16 +83,15 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     other (``Hooks``)."""
     from ..services import home_server as hs
     win, page = ctx.win, ctx.pages["home_server"]
-    kids = getattr(win, "_profile_kids", None)
-    if callable(kids) and kids():
+    hooks = hooks if hooks is not None else prepare(ctx)
+    head_card = hooks.header
+    if head_card is None:
         return None
     settings = win.settings
-    hooks = hooks if hooks is not None else Hooks(page)
 
     # -- how it stands, its page in a browser and its switch. Read without
     # writing: a page only looked at changes nothing (the window's start
     # settled the switch already - home_server.settle_switch).
-    head_card = page.card(tr("srv_run_card"))
     # Named only beside the server this computer is paired with.
     head_card.title_if = lambda: hooks.paired()
     on = ToggleSwitch(hs.switch_on(settings))
@@ -123,16 +109,20 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         "browser page playlist")))
     head_card.shown_if(head_row, on.isChecked)
     hooks.server_on = on.isChecked
+    page.show_sections(on.isChecked())
     hooks.serve = lambda: on.setChecked(True)
 
     def head_words() -> None:
         if sip.isdeleted(head):
             return
         state, title, line = head_state(win, on.isChecked())
+        if on.isChecked():
+            from ..core.hdhr import own_name
+            title = f"{own_name(settings.value(hs.K_NAME, ''))} · {title}"
         head.set_state(state, title, line)
 
     # -- connect a device: the dopeIPTV app, another IPTV app, Plex & co.
-    tiles_card = page.card(tr("srv_connect_device"), bare=True)
+    tiles_card = page.card(tr("srv_connect_device"), bare=True, section=DEVICES)
     app_tile = Tile("play", tr("srv_app"), tr("srv_tile_app"), tr("srv_pair_new"), primary=True)
     web_tile = Tile("network", tr("srv_web_tile"), tr("srv_tile_web"), tr("srv_tile_how"),
                     primary=True)
@@ -150,7 +140,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
     tiles_card.shown_if(tiles_row, on.isChecked)
     # -- the devices paired with it, each with Remove… (ui/set_home_devices.py)
     from . import set_home_devices
-    set_home_devices.card(ctx, page, on)
+    set_home_devices.card(ctx, page, on, section=DEVICES)
 
     def api_of() -> Any:
         srv = getattr(win, "_home", None)
@@ -246,8 +236,8 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
 
     # -- away from home: the guide for a phone (ui/away_guide.py), wherever
     # WireGuard is part of the build; Reach from away and WireGuard's own
-    # rows folded under More, and their details under Advanced in there.
-    c = page.card(tr("srv_away_card"))
+    # rows folded under More. Router settings live on the Advanced tab.
+    c = page.card(tr("srv_away_card"), section=REMOTE)
     from ..core import wireguard as wg_core
     guide_btn = QPushButton(tr("guide_away_start"))
     guide_btn.setAccessibleName(tr("guide_away_title"))
@@ -274,6 +264,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         return more.isChecked() or c.searching()
 
     def refresh_all() -> None:
+        page.show_sections(on.isChecked())
         hooks.refresh()
 
     def server_toggled(want: bool) -> None:
@@ -286,6 +277,8 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
                 on.blockSignals(True)
                 on.setChecked(False)
                 on.blockSignals(False)
+        if on.isChecked():
+            page.select_section(DEVICES)
         head_words()
         refresh_all()
     on.toggled.connect(server_toggled)
@@ -362,56 +355,48 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
                       search="check test reach reached internet outside port forward router "
                              "firewall dopeiptv.org " + tr("srv_check"))
     check_said = check_row.hint_label
-    # WireGuard, the other way from away (ui/set_wireguard.py): its switch
-    # and devices here, its name of one's own under Advanced. It needs
-    # nothing of Reach from away.
+    # WireGuard and its optional host name need nothing of Reach from away.
     from . import set_wireguard
 
     def away_on() -> bool:
         return on.isChecked() and away.isChecked()
 
-    fold = FoldButton(tr("srv_advanced"))
-    wg_commit = set_wireguard.rows(ctx, c, on, advanced=lambda: advanced(), more=more_open)
-
-    def wg_on() -> bool:
-        return on.isChecked() and wg_commit.switch.isChecked() and wg_core.program() is not None
+    fold = FoldButton(tr("srv_wg_host"))
+    wg_commit = set_wireguard.rows(ctx, c, on, advanced=lambda: fold.isChecked() or c.searching(),
+                                   more=more_open)
     holder = QWidget()
     h = QHBoxLayout(holder)
     h.setContentsMargins(0, 0, 0, 0)
     h.addWidget(fold)
     h.addStretch(1)
-    fold_row = c.widget(holder, search=tr("srv_advanced") + " " + ADVANCED)
+    fold_row = c.widget(holder, search=tr("srv_wg_host") + " WireGuard DNS DuckDNS dynamic")
+    wg_commit.advanced_rows()
+    c.shown_if(away_row, lambda: on.isChecked() and more_open())
+    c.shown_if(check_row, lambda: away_on() and more_open())
+    c.shown_if(fold_row, lambda: on.isChecked() and more_open() and wg_commit.switch.isChecked()
+               and wg_core.program() is not None)
+    fold.toggled.connect(lambda _v: c.refresh())
 
-    def advanced() -> bool:
-        return (away_on() or wg_on()) and more_open() and (fold.isChecked() or c.searching())
-
-    def away_advanced() -> bool:
-        return away_on() and advanced()
-
-    # -- under Advanced: where devices away find it, the router's port, the
-    # router asked to let it in, a WireGuard name of one's own.
-    where = c.note("")
+    # Advanced: where devices away find it and the router's port. These
+    # depend on Reach from away, not on a fold on another tab.
+    ports = page.card(tr("srv_away"), section=ADVANCED)
+    where = ports.note("")
     forward = Stepper(lo=0, hi=65535, value=_forwarded(settings, port_here), width=140)
     forward.spin.setAccessibleName(tr("srv_away_port"))
-    port_row = c.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
-                     search="router port forward NAT")
+    port_row = ports.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
+                         search="router port forward NAT")
     # The router asked to let it in (providers/port_map.py): asked first,
     # this computer's alone, in force only while devices away are let in.
     router = ToggleSwitch(remote_find.router_on(settings))
     router_shown = [router.isChecked()]
     router.setAccessibleName(tr("srv_router"))
-    router_row = c.row(tr("srv_router"), router, tr("srv_router_hint"),
-                       search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
-    state = c.note("")
-    wg_commit.advanced_rows()
-    c.shown_if(away_row, lambda: on.isChecked() and more_open())
-    c.shown_if(check_row, lambda: away_on() and more_open())
-    c.shown_if(fold_row, lambda: (away_on() or wg_on()) and more_open())
-    c.shown_if(where.parentWidget(), away_advanced)
-    c.shown_if(port_row, away_advanced)
-    c.shown_if(router_row, away_advanced)
-    c.shown_if(state.parentWidget(), lambda: away_advanced() and router.isChecked())
-    fold.toggled.connect(lambda _v: c.refresh())
+    router_row = ports.row(tr("srv_router"), router, tr("srv_router_hint"),
+                           search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
+    state = ports.note("")
+    ports.shown_if(where.parentWidget(), away_on)
+    ports.shown_if(port_row, away_on)
+    ports.shown_if(router_row, away_on)
+    ports.shown_if(state.parentWidget(), lambda: away_on() and router.isChecked())
 
     def router_words() -> None:
         if sip.isdeleted(state):
@@ -433,7 +418,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
                 router.setChecked(False)
                 router.blockSignals(False)
         router_words()
-        c.refresh()
+        ports.refresh()
     router.toggled.connect(router_toggled)
     look = QTimer(state)
     look.setInterval(1000)
@@ -491,6 +476,7 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
                 away.blockSignals(False)
         where_words()
         c.refresh()
+        ports.refresh()
     away.toggled.connect(away_toggled)
     where_words()
 
@@ -501,18 +487,16 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
         if not callable(opener) or not opener():
             flash(open_btn, tr("nerd_ck_server_off"))
     open_btn.clicked.connect(lambda _c=False: open_page())
-    # Nerd's details for the server under its head, as every page's link
-    # to Nerd: while Nerd is on (its port is chosen before it starts).
-    names = [tr(k) for k in DETAILS]
-    ctx.nerd_link(head_card, "set_link_server", names, "serve")
+    # Leave the port and tuner settings in Nerd. Like the network list,
+    # this link is also useful before the server starts.
+    ctx.nerd_link(page.card(section=ADVANCED), "set_link_server",
+                  [tr(k) for k in DETAILS], "serve")
     # Your files, shared with the paired devices (ui/set_library.py).
     from . import set_library
-    lib_commit = set_library.card(ctx, page, on)
-    files = page.cards[-1]
+    lib_commit = set_library.card(ctx, page, on, section=FILES)
     # The other networks at home (VLANs), Nerd on or off (ui/set_home_nets.py).
     from . import set_home_nets
-    nets_commit = set_home_nets.card(ctx, page)
-    _section_links(page, head_card, on, tiles_card, c, files, page.cards[-1])
+    nets_commit = set_home_nets.card(ctx, page, section=ADVANCED)
 
     def commit(put: Callable[[str, str], Any], _changed: set, _final: bool) -> None:
         commit_away(put)
@@ -553,6 +537,8 @@ def build(ctx: SettingsContext, hooks: Hooks | None = None
                 away.setChecked(stored)
                 away.blockSignals(False)
                 shown[0] = stored
+                c.refresh()
+                ports.refresh()
         elif want != stored:
             if put(remote_find.K_REMOTE, "true" if want else "false") is False:
                 away.setChecked(stored)
@@ -629,7 +615,7 @@ def other_cards(ctx: SettingsContext, hooks: Hooks) -> None:
     server, the way to pair with another one too; paired with a server,
     the way to make this computer one too (never for a kids profile)."""
     page = ctx.pages["home_server"]
-    a = page.card(tr("hs_card_server"))
+    a = page.card(tr("hs_card_server"), section=ADVANCED)
     use_btn = QPushButton(tr("srv_start_use_btn"))
     use_btn.setAccessibleName(tr("srv_start_use_title"))
     use_row = a.row(tr("srv_start_use_title"), use_btn, tr("srv_start_use_text"),
@@ -639,7 +625,7 @@ def other_cards(ctx: SettingsContext, hooks: Hooks) -> None:
     kids = getattr(ctx.win, "_profile_kids", None)
     if callable(kids) and kids():
         return
-    b = page.card(tr("srv_run_card"))
+    b = page.card(tr("srv_run_card"), section=ADVANCED)
     serve_btn = QPushButton(tr("srv_start_serve_btn"))
     serve_btn.setAccessibleName(tr("srv_also_serve"))
     serve_row = b.row(tr("srv_also_serve"), serve_btn, tr("srv_also_serve_hint"),
@@ -709,11 +695,6 @@ def guide_state(win: Any) -> tuple[bool, bool, dict[str, Any] | None, bool]:
     error = not running and bool(getattr(win, "_home_error", "") or getattr(win, "_home_taken", 0))
     st = api.wg_state() if api is not None else None
     return running, error, st, api is not None
-
-
-#: What Advanced holds, for the search: a word for one of them shows it.
-ADVANCED = ("router port forward NAT UPnP PCP NAT-PMP IPv6 IPv4 address WireGuard name "
-            "DNS DuckDNS dynamic")
 
 
 def run_question() -> str:

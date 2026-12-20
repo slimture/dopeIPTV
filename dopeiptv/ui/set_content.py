@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import local_listing, mirrors
+from ..core.names import source_name
 from ..core import places as _places
 from ..core.workers import run_async
 from ..i18n import tr
@@ -39,13 +40,36 @@ if TYPE_CHECKING:
     from .mw_settings import SettingsContext
 
 
+def _first_source(ctx: SettingsContext, kinds: str, add: QPushButton):
+    """The first source uses the same quick form as every later one."""
+    page = ctx.pages["playlists"]
+    first = page.card(tr("sources_first"))
+    connect = first.row(tr("sources_connect"), add, tr("sources_connect_hint"),
+                        search=f"{tr('sources_add')} {tr('tab_playlists')} {kinds} IPTV XMLTV")
+    first.note(tr("sources_switch_hint"))
+    need = page.card(tr("sources_need"))
+    need.row(KIND_NAMES["xtream"], hint=tr("sources_xtream_hint"))
+    need.row(KIND_NAMES["m3u"], hint=tr("sources_m3u_hint"))
+    need.row(tr("box_key_epg"), hint=tr("sources_guide_hint"), search="EPG XMLTV")
+    other = page.card(tr("sources_other"))
+
+    def follow(key: str, section: int = 0) -> None:
+        if ctx.current_profile():
+            ctx.shell.follow_link(key, section=section)
+
+    other.link(tr("sources_local"), tr("sources_local_hint"), tr("nav_local"),
+               lambda: follow("local"))
+    other.link(tr("sources_server"), tr("sources_server_hint"), tr("hs_title"),
+               lambda: follow("home_server", section=1))
+    return connect, (first, need, other)
+
+
 def build_sources(ctx: SettingsContext) -> None:
     """Sources (the playlists): the list in its order, the one selected's
     account, and the rows that lead to Nerd's network and lists."""
     win, d, playlists = ctx.win, ctx.dialog, ctx.pages["playlists"]
     nerd_link, shared, store = ctx.nerd_link, ctx.shared, ctx.store
     account_of, edit_source = ctx.account_of, ctx.edit_source
-    add_playlist = ctx.add_playlist
     pl_list = ReorderList()
     pl_list.setObjectName("PlaylistList")
     pl_list.setAccessibleName(tr("tab_playlists"))
@@ -59,19 +83,20 @@ def build_sources(ctx: SettingsContext) -> None:
     pl_list.setStyleSheet(
         "QListWidget#PlaylistList { background: transparent; }"
         "QListWidget#PlaylistList::item { padding: 0; margin: 0; }")
+    kinds = " ".join(KIND_NAMES.values())
+    first_btn = QPushButton(tr("sources_add"), objectName="Primary")
+    connect, intro = _first_source(ctx, kinds, first_btn)
     add_btn = QPushButton(tr("btn_add"))
     edit_btn = QPushButton(tr("btn_edit"))
     remove_btn = QPushButton(tr("btn_remove"))
     use_btn = QPushButton(tr("btn_use"), objectName="Primary")
     c = pl_card = playlists.card()
-    # Keep both the list and Add reachable by source type before the
-    # first source has been saved, including in the command palette.
-    kinds = " ".join(KIND_NAMES.values())
     pl_row = c.widget(pl_list, f"{tr('tab_playlists')} {kinds}")
     # As tall as its playlists: a fixed 200 px left one playlist
     # above an empty well.
     fit_to_rows(pl_list, most=6)
-    c.buttons(add_btn, edit_btn, remove_btn, trailing=use_btn, search=kinds)
+    actions = c.buttons(add_btn, edit_btn, remove_btn, trailing=use_btn,
+                        search=f"{tr('sources_add')} {kinds}")
     c.note(tr("pl_drag_hint"))
     # Account status for the selected Xtream provider (expiry,
     # connections). Follows the list selection so you can check any
@@ -80,10 +105,23 @@ def build_sources(ctx: SettingsContext) -> None:
     # that one is selected.
     refresh_pl_btn = QPushButton(tr("btn_refresh"))
     refresh_pl_btn.setToolTip(tr("tooltip_reload_channels_epg"))
-    c = playlists.card(tr("set_card_selected_playlist"))
+    c = account = playlists.card(tr("set_card_selected_playlist"))
     account_lbl = c.row(tr("set_account"), refresh_pl_btn,
                         tr("account_loading")).hint_label
     account_lbl.setTextFormat(Qt.TextFormat.PlainText)    # the provider's words
+
+    def empty() -> bool:
+        return store is not None and not pl_list.count()
+
+    # Adding, removing and restoring can all happen in this same window.
+    # Keep a command-palette target even if the list changed since indexing.
+    source_cards = (*intro, pl_card, account)
+    source_terms = {row: text for card in source_cards for row, text in card.rows}
+    for card in source_cards:
+        for row, _ in card.rows:
+            row.search_fallback = actions if card in intro else connect
+            card.shown_if(row, empty if card in intro else lambda: not empty())
+
     # How the app reaches every source, and the boxes and channel
     # lists: Nerd's, a row each here, where the sources are.
     c = playlists.card()
@@ -112,11 +150,20 @@ def build_sources(ctx: SettingsContext) -> None:
     def can_use(pid) -> bool:
         return bool(store and pid and store.get(pid) is not None and not in_use(pid))
 
-    def reload_pl_list():
+    def describe(item: QListWidgetItem, info: dict) -> None:
+        info["active"] = in_use(item.data(Qt.ItemDataRole.UserRole))
+        item.setData(PlaylistDelegate.ROLE, info)
+        parts = [item.text(), KIND_NAMES.get(info.get("kind", ""), "")]
+        if info["active"]:
+            parts.append(tr("pl_in_use"))
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, " · ".join(filter(None, parts)))
+
+    def reload_pl_list(*, changed: bool = True):
         pl_list.clear()
         # The sidebar switcher chip appears/disappears with the
         # second playlist - reflect adds/removes right away.
-        win._update_playlist_btn()
+        if changed:
+            win._update_playlist_btn()
         if not store:
             item = QListWidgetItem(tr("pl_mgmt_unavailable"))
             item.setData(PlaylistDelegate.ROLE,
@@ -124,25 +171,28 @@ def build_sources(ctx: SettingsContext) -> None:
             pl_list.addItem(item)
             pl_list.setDragDropMode(
                 QAbstractItemView.DragDropMode.NoDragDrop)
-            return
         words = [tr("tab_playlists"), kinds]
-        for p in store.playlists():
+        for p in store.playlists() if store else ():
             item = QListWidgetItem(p.get("name", ""))
             item.setData(Qt.ItemDataRole.UserRole, p["id"])
-            item.setData(PlaylistDelegate.ROLE, {
-                "name": p.get("name", ""),
-                "server": p.get("server", ""),
-                "kind": p.get("kind") or "xtream",
-                "active": in_use(p["id"]),
-                "opens": True})
+            # A playlist address may include a login in its path or query.
+            server = str(p.get("server") or "")
+            address = (mirrors.shown(server)
+                       if "://" in server and not server.lower().startswith("file:")
+                       else source_name(server))
+            kind = p.get("kind") or "xtream"
+            describe(item, {"name": item.text(), "server": address, "kind": kind, "opens": True})
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
             pl_list.addItem(item)
-            # Found by its name, its kind and where it is (never a
-            # path or query: an M3U address may carry a login).
-            server = str(p.get("server") or "")
-            words += [str(p.get("name") or ""), KIND_NAMES.get(p.get("kind") or "xtream", ""),
-                      mirrors.shown(server) if "://" in server else server]
-        pl_card.set_search(pl_row, " ".join(words))
+            words += [item.text(), KIND_NAMES.get(kind, ""), address]
+        # The command palette indexes rows even when hidden. Only include
+        # the actions and guidance that apply to this profile's list now.
+        source_terms[pl_row] = " ".join(words)
+        for card in source_cards:
+            available = empty() == (card in intro)
+            for row, _ in card.rows:
+                card.set_search(row, source_terms[row] if available else "")
+            card.refresh()
 
     def selected_pid():
         item = pl_list.currentItem()
@@ -171,9 +221,7 @@ def build_sources(ctx: SettingsContext) -> None:
         using = connected_id()
         for i in range(pl_list.count()):
             item = pl_list.item(i)
-            info = item.data(PlaylistDelegate.ROLE)
-            info["active"] = in_use(item.data(Qt.ItemDataRole.UserRole))
-            item.setData(PlaylistDelegate.ROLE, info)
+            describe(item, item.data(PlaylistDelegate.ROLE))
         update_buttons(selected_pid())
 
     def refresh_account(pid):
@@ -236,7 +284,18 @@ def build_sources(ctx: SettingsContext) -> None:
             win.switch_playlist(pid, then=connected)
 
     shared["sources"] = {"reload": reload_pl_list, "select": select_pid, "connected": connected}
-    add_btn.clicked.connect(lambda _c=False: add_playlist())
+
+    def add_playlist() -> None:
+        if store is None or not ctx.current_profile():
+            return
+        # The new source's editor returns to the current sidebar item.
+        # In results that can still be e.g. Guide for an XMLTV query.
+        if empty() and ctx.shell.search.text() and not ctx.shell.follow_link("playlists"):
+            return
+        ctx.add_playlist()
+
+    first_btn.clicked.connect(add_playlist)
+    add_btn.clicked.connect(add_playlist)
     edit_btn.clicked.connect(edit_playlist)
     remove_btn.clicked.connect(remove_playlist)
     refresh_pl_btn.clicked.connect(win.refresh_playlist)
@@ -245,12 +304,12 @@ def build_sources(ctx: SettingsContext) -> None:
     pl_list.open_requested.connect(
         lambda item: edit_source(item.data(Qt.ItemDataRole.UserRole)))
     if not store:
-        for b in (add_btn, edit_btn, remove_btn, refresh_pl_btn, use_btn):
+        for b in (first_btn, add_btn, edit_btn, remove_btn, refresh_pl_btn, use_btn):
             b.setEnabled(False)
     # Building the command palette or matching a query is not a request
     # to contact a provider. The first visit refreshes the selected source.
     playlists.on_visit = lambda: refresh_account(selected_pid())
-    reload_pl_list()
+    reload_pl_list(changed=False)
     # Start on the active provider so its account status shows first
     # (selecting a row drives refresh_account via currentItemChanged).
     if store:
@@ -372,6 +431,24 @@ def build_local(ctx: SettingsContext) -> None:
     art_chk.toggled.connect(
         lambda checked: win.settings.setValue(
             "music_art_online", "true" if checked else "false"))
+    if not win._profile_kids():
+        from ..services import home_server
+
+        def sharing_available() -> bool:
+            hooks = ctx.shared.get("home_server")
+            return not win._profile_kids() and (
+                hooks.server_on() if hooks else home_server.switch_on(win.settings))
+
+        def open_sharing() -> None:
+            if ctx.current_profile() and sharing_available():
+                ctx.shell.follow_link("home_server", section=2)
+
+        share = loc.card()
+        link = share.link(tr("srv_lib"), tr("sources_share_hint"), tr("hs_title"), open_sharing)
+        share.shown_if(link, sharing_available)
+        # The server switch may have changed on a different page.
+        ctx.shell.stack.currentChanged.connect(
+            lambda *_: share.refresh() if ctx.shell.stack.currentWidget() is loc else None)
 
     def loc_refresh_side():
         # Reflect a folder change in the section immediately.

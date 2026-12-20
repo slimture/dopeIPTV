@@ -463,7 +463,7 @@ class _WhisperMixin:
         combo, which the page's commit stores), each model downloaded or
         not with Remove or Download, and why it is not offered when it is
         not. Returns the combo."""
-        c = page.card(tr("whisper_card"))
+        c = page.card(tr("whisper_card"), section=1)
         program = self._whisper_program()
         offered = _w().models()
         if program is None:

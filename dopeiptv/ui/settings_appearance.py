@@ -16,7 +16,7 @@ from .theme import P
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
 
-COLORS, LISTS, SIDEBAR, TOOLS = range(1, 5)
+COLORS, LISTS, SIDEBAR, TOOLS, APP_ICON = range(1, 6)
 
 # Tool ids and settings keys stay the same as the earlier checkable chips.
 _LABELS = {
@@ -32,9 +32,9 @@ _LABELS = {
 
 
 def header(ctx: SettingsContext, page: SettingsPage) -> None:
-    page.sections(tr("mitt_tab_overview"), [
+    page.sections([
         tr("appearance_colors"), tr("set_card_lists"), tr("appearance_sidebar"),
-        tr("appearance_tools")])
+        tr("appearance_tools"), tr("set_card_app_icon")])
     profile = ctx.win._profile()
     if profile is None:
         return
@@ -133,7 +133,7 @@ def tools(ctx: SettingsContext, page: SettingsPage) -> None:
     footer.insertWidget(footer.count() - 1, scope)
 
     def footer_for_page() -> None:
-        active = ctx.shell.stack.currentWidget() is page and page.tabs.currentIndex() == TOOLS
+        active = ctx.shell.stack.currentWidget() is page and page.active_section() == TOOLS
         reset.setVisible(active)
         scope.setVisible(active)
 

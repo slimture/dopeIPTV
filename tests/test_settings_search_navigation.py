@@ -38,8 +38,8 @@ def check(d):
     index = shell.index()
     lookup = Index(r["text"] for r in index)
     for query, key, label in [
-        ("M3U", "playlists", "set_page_sources"),
-        ("Xtream", "playlists", "set_page_sources"),
+        ("M3U", "playlists", "sources_connect"),
+        ("Xtream", "playlists", "sources_connect"),
         ("barnlas", "parental", "set_card_pin"),
         ("parental controls", "parental", "set_card_pin"),
         ("GPU", "audio", "setting_hwdec"),

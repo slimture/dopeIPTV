@@ -480,7 +480,7 @@ class _WebStreamsMixin:
     # -- Settings > Playback -------------------------------------------------------------
 
     def _build_ytdlp_card(self, page, dlg) -> None:
-        c = page.card(tr("ytdlp_card"))
+        c = page.card(tr("ytdlp_card"), section=2)
         box = c.toggle(tr("ytdlp_managed"), self._ytdlp_managed_on(),
                        tr("ytdlp_managed_hint"))
         state = QLabel(tr("ytdlp_looking"))

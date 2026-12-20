@@ -40,7 +40,7 @@ def dns_card(page: SettingsPage, n: Any, lines: list[CheckLine],
     *source*: the active source (the check asks its name); *proxy*: the
     Nerd page's proxy as typed (with one, the proxy looks names up)."""
     from .nerd_settings import combo
-    c = page.card(tr("nerd_card_dns"))
+    c = page.card(tr("nerd_card_dns"), section=1)
     c.note(tr("nerd_dns_intro"))
     box = combo(DNS_CHOICES, n.get("nerd_dns"))
     url = QLineEdit(n.get("nerd_dns_url"))
@@ -66,14 +66,16 @@ def dns_card(page: SettingsPage, n: Any, lines: list[CheckLine],
         return lambda: net_route.check_dns(found, name, host, proxied)
     line = CheckLine(job, tr("nerd_ck_title_dns"), test=True, preview=preview)
     lines.append(line)
-    c.row(tr("nerd_dns"), box, tr("nerd_dns_hint"), search="DNS over HTTPS DoH resolver privacy Cloudflare Quad9 Google",
-          below=line)
+    main = c.row(tr("nerd_dns"), box, tr("nerd_dns_hint"), below=line,
+                 search="DNS over HTTPS DoH resolver privacy Cloudflare Quad9 Google " + tr("nerd_dns_fallback"))
     url_row = c.row(tr("nerd_dns_url"), url, tr("nerd_dns_url_hint"), stretch_control=True,
                     search="DoH DNS address URL server")
-    c.shown_if(url_row, lambda: box.currentData() == "custom")
     fallback = c.toggle(tr("nerd_dns_fallback"), n.flag("nerd_dns_fallback"), tr("nerd_dns_fallback_hint"))
-    c.shown_if(c.rows[-1][0], lambda: bool(box.currentData()))
-    box.currentIndexChanged.connect(lambda _i, c=c: c.refresh())
+    # Fallback is available for any resolver, the address only for Custom.
+    fallback_row = c.rows[-1][0]
+    fallback_row.search_fallback = main
+    c.shown_if(fallback_row, lambda: bool(box.currentData()))
+    c.dependent_rows(main, [url_row], lambda: box.currentData() == "custom", box.currentIndexChanged)
     box.currentIndexChanged.connect(line.changed)
     url.textChanged.connect(line.changed)
     c.note(tr("nerd_dns_where"))
@@ -90,7 +92,7 @@ def latency_card(page: SettingsPage, n: Any, lines: list[CheckLine],
     """The low-latency switch for live channels, and whether this player
     takes its options (each set on a throwaway core)."""
     from .settings_ui import ToggleSwitch
-    c = page.card(tr("nerd_card_latency"))
+    c = page.card(tr("nerd_card_latency"), section=1)
     switch = ToggleSwitch(n.flag(live_latency.KEY))
     switch.setAccessibleName(tr("nerd_low_latency"))
 

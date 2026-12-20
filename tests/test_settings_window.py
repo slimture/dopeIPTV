@@ -263,6 +263,7 @@ def layout(self):
     # Turned on: they come out under it, one after another; off again: gone.
     nerd_switch = [x for x in self.findChildren(ToggleSwitch)
                    if x.accessibleName() == tr("nerd_switch")][0]
+    page["playback"].select_section(2)  # Streaming
     link = next(b for b in page["playback"].findChildren(QPushButton)
                 if b.objectName() == "SettingsLink")
     assert not link.isVisibleTo(page["playback"])     # Nerd off: no link row

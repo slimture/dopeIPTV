@@ -454,7 +454,7 @@ def run(dlg):
     page = next(x for x in shell.pages if x.key == "home_server")
     shell.show_page("home_server")
     settle(lambda: page.isVisible(), what="the page")
-    title = next(l for l in page.findChildren(QLabel) if l.objectName() == "HomeHeadTitle")
+    title = next(l for l in page.findChildren(QLabel, "HomeHeadTitle") if l.isVisible())
 
     def card_title(words):
         return any(l.objectName() == "SettingsCardTitle" and l.text() == words and l.isVisible()

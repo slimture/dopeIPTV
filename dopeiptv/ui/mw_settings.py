@@ -1289,9 +1289,12 @@ class _SettingsMixin:
 
         def nerd_link(card, text_key: str, names: list[str], part: str) -> None:
             target = nerd_pages[part]
+            section = {"set_link_server": 1, "set_link_remote": 2, "set_link_rec": 4,
+                       "set_link_stream": 1, "set_link_picture": 2, "set_link_net": 1,
+                       "set_link_cast_net": 3, "set_link_lists": 1}.get(text_key, 0)
             row = card.link(tr(text_key, n=len(names)), " · ".join(names),
                             f"{tr('nerd_page')} {'‹' if rtl else '›'} {target.title}",
-                            lambda: shell.follow_link(target.key))
+                            lambda: shell.follow_link(target.key, section))
             card.shown_if(row, nerd_on)
             link_cards.append(card)
 
@@ -1389,6 +1392,12 @@ class _SettingsMixin:
                 if grid is not None and not sip.isdeleted(grid):
                     grid.sport_tool_changed()
                 self._sport_watch_changed()
+            elif name == "multiview" and not enabled:
+                # Opting back in before the next tick must not rearm the
+                # previous group. Only the window menu can start a new one.
+                multi = getattr(self, "_multiview_win", None)
+                if multi is not None:
+                    multi._automatic_sync = None
             elif name == "channels" and self.mode == "live":
                 self._apply_filter()
             elif name in ("folders", "tips"):
@@ -1520,13 +1529,14 @@ class _SettingsMixin:
                                    if self.playlist_store else ([], None)),
                 remote=self._remote_apply,
                 open_page=shell.show_page,
+                follow_link=shell.follow_link,
                 health_store=lambda: self.health,
                 numbers=self._chno_settings,
                 in_use=getattr(self, "_in_use_card", None),
                 analysis=lambda: (d.accept(), QTimer.singleShot(0, self.open_ts_analysis)),
                 server=getattr(self, "_server_state", None),
                 server_open=getattr(self, "_server_open_page", None),
-                strm=lambda: self._strm_export(d, lambda: shell.show_page("nerd_serve")),
+                strm=lambda: self._strm_export(d, lambda: shell.follow_link("nerd_serve", section=1)),
                 guide_match=lambda: self._match_guide_channels(d))
             # The link rows to Nerd's pages follow its switch (a turn of it
             # runs every page's filter again); shown now if it is on.

@@ -38,6 +38,7 @@ def visit(expected, *, toggle=False, search=False):
         shell = dialog.findChild(SettingsShell)
         shell.show_page("playback")
         page = next(p for p in shell.pages if p.key == "playback")
+        page.select_section(2)  # Streaming
         card, index, row = next(
             (c, i, r) for c in page.cards for i, (r, _) in enumerate(c.rows)
             if getattr(r, "label", None) is not None and r.label.text() == tr("source_switch"))

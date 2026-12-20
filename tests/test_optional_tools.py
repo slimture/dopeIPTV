@@ -49,6 +49,8 @@ def test_unrecognised_tool_or_invalid_switch_does_not_write(tmp_path):
 
 def _check_settings_dialog():
     """Run in a child process because the real main window owns a GL widget."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel
 
     from dopeiptv.core import sport_watch
@@ -56,7 +58,8 @@ def _check_settings_dialog():
     from dopeiptv.i18n import set_language, tr
     from dopeiptv.providers.client import DemoClient
     from dopeiptv.ui.main_window import MainWindow
-    from dopeiptv.ui.settings_ui import SettingsShell
+    from dopeiptv.ui.settings_appearance import APP_ICON, COLORS, SIDEBAR, TOOLS
+    from dopeiptv.ui.settings_ui import IconTile, SettingsShell, ThemeTile
 
     app = QApplication([])
     set_language("sv")
@@ -74,12 +77,47 @@ def _check_settings_dialog():
 
     def visit(dialog):
         shell = dialog.findChild(SettingsShell)
+        dialog.resize(680, 420)
         dialog.show()
         shell.show_page("appearance")
         page = shell.stack.currentWidget()
         tabs = page.tabs
-        assert tabs.count() == 5 and tabs.tabText(4) == tr("appearance_tools")
-        tabs.setCurrentIndex(3)
+        assert [tabs.tabText(i) for i in range(tabs.count())] == [
+            tr("appearance_colors"), tr("set_card_lists"), tr("appearance_sidebar"),
+            tr("appearance_tools"), tr("set_card_app_icon")]
+        assert tabs.accessibleName() == page.title
+        reset = next(b for b in dialog.findChildren(QAbstractButton) if b.text() == tr("tools_restore"))
+        scope = next(t for t in dialog.findChildren(QLabel) if t.text() == tr("tools_profile"))
+        count = dialog.findChild(QLabel, "ToolsCount")
+        # A regular visit shows a single section. Keyboard navigation must
+        # reach both ends of a scrolling tab bar and keep the footer in sync.
+        if before:
+            assert page.active_section() == COLORS
+            assert {c.section for c in page.cards if c.isVisible()} == {COLORS}
+        page.select_section(SIDEBAR)
+        tabs.setFocus()
+        QTest.keyClick(tabs, Qt.Key.Key_Right)
+        app.processEvents()
+        assert page.active_section() == TOOLS and count.isVisible()
+        assert reset.isVisible() and scope.isVisible()
+        assert not page.horizontalScrollBar().maximum()
+        assert dialog.rect().contains(reset.mapTo(dialog, reset.rect().center()))
+        QTest.keyClick(tabs, Qt.Key.Key_Right)
+        app.processEvents()
+        assert page.active_section() == APP_ICON and not count.isVisible()
+        assert any(t.isVisible() for t in page.findChildren(IconTile))
+        assert not reset.isVisible() and not scope.isVisible()
+        assert not page.horizontalScrollBar().maximum()
+        QTest.keyClick(tabs, Qt.Key.Key_Left)
+        assert page.active_section() == TOOLS and reset.isVisible() and scope.isVisible()
+        for _ in range(TOOLS - COLORS):
+            QTest.keyClick(tabs, Qt.Key.Key_Left)
+        app.processEvents()
+        assert page.active_section() == COLORS and not count.isVisible()
+        assert any(t.isVisible() for t in page.findChildren(ThemeTile))
+        assert not any(t.isVisible() for t in page.findChildren(IconTile))
+        assert not page.horizontalScrollBar().maximum()
+        page.select_section(SIDEBAR)
         shell.search.setText(tr("optional_tools"))
         app.processEvents()
         assert not tabs.isVisible()
@@ -89,16 +127,21 @@ def _check_settings_dialog():
         assert all(b.isChecked() == before for b in buttons.values())
         # Clearing a global search restores our tab. A palette hit switches tabs.
         shell.search.clear()
-        assert tabs.isVisible() and tabs.currentIndex() == 3 and not buttons["sport"].isVisible()
+        assert tabs.isVisible() and page.active_section() == SIDEBAR and not buttons["sport"].isVisible()
         entry = next(r for r in shell.index() if r["page"] == "appearance"
                      and r["name"] == tr("genre_sport"))
         assert shell.highlight("appearance", entry["card"], entry["row"], entry["name"])
-        assert tabs.currentIndex() == 4 and buttons["sport"].isVisible()
-        reset = next(b for b in dialog.findChildren(QAbstractButton) if b.text() == tr("tools_restore"))
-        count = dialog.findChild(QLabel, "ToolsCount")
-        assert reset.isVisible() and reset.isEnabled() != before
+        assert page.active_section() == TOOLS and buttons["sport"].isVisible()
+        assert reset.isVisible() and scope.isVisible() and reset.isEnabled() != before
         if before:
+            from types import SimpleNamespace
             from dopeiptv.ui import message_box
+            # Disable and re-enable within a single event loop turn.
+            multi = window._multiview_win = SimpleNamespace(_automatic_sync=object())
+            buttons["multiview"].click()
+            buttons["multiview"].click()
+            assert multi._automatic_sync is None
+            window._multiview_win = None
             buttons["sport"].click()
             buttons["tips"].click()
             assert count.text() == tr("tools_visible", n=6, total=8)
@@ -121,10 +164,11 @@ def _check_settings_dialog():
         sport = buttons["sport"]
         shell.search.setText("zzzz-no-such-tool")
         app.processEvents()
-        assert not sport.isVisible() and not reset.isVisible()
+        assert not sport.isVisible() and not reset.isVisible() and not scope.isVisible()
         shell.search.setText(sport.text())
         app.processEvents()
         assert shell.search_hits() and sport.isVisible()
+        assert not reset.isVisible() and not scope.isVisible()
         assert any(label.isVisible() and label.text() == tr("optional_tools_hint")
                    for label in dialog.findChildren(QLabel))
         assert any(item["page"] == "appearance" and item["name"] == tr("optional_tools")

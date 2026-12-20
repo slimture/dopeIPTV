@@ -217,6 +217,7 @@ class _Ctx:
     server_open: Callable[[], bool] | None = None
     #: Shows a Settings page by its key (server mode's switch: Home server).
     open_page: Callable[[str], None] | None = None
+    follow_link: Callable[..., bool] | None = None
     strm: Callable[[], None] | None = None
     #: Match channels to the guide… (ui/mw_box.py's _match_guide_channels).
     guide_match: Callable[[], None] | None = None
@@ -231,6 +232,17 @@ class _Ctx:
         """The page *key*'s part goes on: its own, the one it shares
         (PART_HOME), else Status."""
         return self.sub.get(key) or self.sub.get(PART_HOME.get(key, "")) or self.page
+
+    def go(self, key: str, section: int = 0) -> None:
+        """Leave search through the shell, or use the standalone page callback."""
+        if self.follow_link is not None:
+            self.follow_link(key, section=section)
+        elif self.open_page is not None:
+            self.open_page(key)
+
+    def home_advanced(self) -> None:
+        """Both VLANs and the way back from the server details lead here."""
+        self.go("home_server", section=4)
 
     def val(self, key: str, default: str = "") -> str:
         return self.n.get(key, default)
@@ -287,6 +299,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
           server_open: Callable[[], bool] | None = None,
           strm: Callable[[], None] | None = None,
           guide_match: Callable[[], None] | None = None,
+          follow_link: Callable[..., bool] | None = None,
           ) -> Callable[[Callable[[str, Any], None]], None]:
     """*page* is Nerd's own, Status: the switch, what is in Nerd, how it
     works. *pages* ("net", "boxes", "player", "serve", "diag") take the
@@ -298,7 +311,8 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
     matches against it). *remote*: puts the remote API and sharing as the
     page says now and returns how the server stands (its Test).
     *open_page*: shows a page by key (the list of Nerd's parts, their way
-    back). *health_store*: the window's stream health (core/health.py),
+    back). *follow_link*: opens a specific tab, leaving search first.
+    *health_store*: the window's stream health (core/health.py),
     whose worst channels the page lists and clears; without it, the one
     stored in *settings*. *numbers(action, keep, done)*: the active
     source's channel numbers - "count", "all" (number them in list order)
@@ -317,7 +331,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
                playlists=playlists, remote=remote, health_store=health_store,
                numbers=numbers, in_use=in_use, analysis=analysis, server=server,
                server_open=server_open, open_page=open_page, strm=strm,
-               guide_match=guide_match)
+               guide_match=guide_match, follow_link=follow_link)
     lines = ctx.lines
 
     # -- Nerd's own page: the switch, then how it works -------------------------
@@ -328,19 +342,16 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
     gated_from = len(page.cards)
 
     # -- what is in Nerd: its pages as a list that folds out under the switch ---
-    def go(key: str) -> None:
-        if open_page is not None:
-            open_page(key)
     parts_card = page.card(tr("nerd_card_parts")) if pages else None
     part_rows: list[tuple[str, _PartRow]] = []
     for key in PARTS:
         sp = sub.get(key)
         if sp is None or parts_card is None:
             continue
-        row = _PartRow(sp, lambda k=sp.key: go(k))
+        row = _PartRow(sp, lambda p=sp: ctx.go(p.key, 1 if p.tabs is not None else 0))
         parts_card.widget(row, "")
         part_rows.append((key, row))
-        sp.set_crumb(tr("nerd_page"), lambda: go(page.key))
+        sp.set_crumb(tr("nerd_page"), lambda: ctx.go(page.key))
 
     c = page.card(tr("nerd_card_how"))
     how = [("nerd_how_saved_t", "nerd_how_saved"), ("nerd_how_alone_t", "nerd_how_alone"),
@@ -495,18 +506,20 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     the VPN guard and a way to the other networks (VLANs), Settings > Home
     server's. Returns its values()."""
     n, at, val, check, src, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.src, ctx.lines
+    if "net" in ctx.sub:
+        at("net").sections([tr("nerd_tab_net"), tr("nerd_card_conn"),
+                            "VPN · " + tr("nerd_ck_title_lan")])
     # -- network: who the app says it is -------------------------------------------
-    c = at("net").card(tr("nerd_card_identity"))
+    c = at("net").card(tr("nerd_card_identity"), section=2)
     c.note(tr("nerd_identity_intro"))
     ua_stored = val("nerd_user_agent")
     ua_key = ua_stored if ua_stored in nerd.UA_PRESETS or not ua_stored else "custom"
     ua_box = combo(UA_CHOICES, ua_key)
-    c.row(tr("nerd_user_agent"), ua_box, tr("nerd_user_agent_hint"), search="user-agent UA")
+    agent = c.row(tr("nerd_user_agent"), ua_box, tr("nerd_user_agent_hint"), search="user-agent UA")
     ua_custom = QLineEdit(ua_stored if ua_key == "custom" else "")
     ua_custom.setPlaceholderText("MyPlayer/1.0")
     ua_row = c.row(tr("nerd_ua_custom"), ua_custom)
-    c.shown_if(ua_row, lambda: ua_box.currentData() == "custom")
-    ua_box.currentIndexChanged.connect(lambda _i, c=c: c.refresh())
+    c.dependent_rows(agent, [ua_row], lambda: ua_box.currentData() == "custom", ua_box.currentIndexChanged)
     referer = QLineEdit(val("nerd_referer"))
     referer.setPlaceholderText("https://portal.example.com/")
     c.row("Referer", referer, tr("nerd_referer_hint"))
@@ -541,7 +554,7 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.note(tr("nerd_applies_stream"))
 
     # -- network: the proxy ------------------------------------------------------------
-    c = at("net").card(tr("nerd_card_proxy"))
+    c = at("net").card(tr("nerd_card_proxy"), section=1)
     proxy = QLineEdit(val("nerd_proxy"))
     proxy.setPlaceholderText("http://192.168.1.1:3128")
 
@@ -557,15 +570,13 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         return lambda: nerd_check.check_request(url, ua, h, px, about_proxy=True,
                                                 secrets=nerd_check.source_secrets(s))
     px_line = check(proxy_job, tr("nerd_ck_title_proxy"), test=True)
-    c.row(tr("nerd_proxy"), proxy, tr("nerd_proxy_hint"), search="proxy HTTP", below=px_line)
+    proxy_row = c.row(tr("nerd_proxy"), proxy, tr("nerd_proxy_hint"), search="proxy HTTP", below=px_line)
     proxy_player = c.toggle(tr("nerd_proxy_player"), n.flag("nerd_proxy_player", True))
-    pp_row = c.rows[-1][0]
-    c.shown_if(pp_row, lambda: bool(proxy_now()))
-    proxy.textChanged.connect(lambda _t, c=c: c.refresh())
+    c.dependent_rows(proxy_row, [c.rows[-1][0]], lambda: bool(proxy_now()), proxy.textChanged)
     c.note(tr("nerd_applies_stream"))
 
     # -- network: the connection ---------------------------------------------------------
-    c = at("net").card(tr("nerd_card_conn"))
+    c = at("net").card(tr("nerd_card_conn"), section=2)
     ip_box = combo([("auto", "nerd_ip_auto"), ("ipv4", "nerd_ip_v4"), ("ipv6", "nerd_ip_v6")],
                    val("nerd_ip_family", "auto"))
 
@@ -593,16 +604,15 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     dns_values = net_advanced.dns_card(at("net"), n, lines, src, proxy_now)
 
     # -- network: the VPN guard ------------------------------------------------------------
-    c = at("net").card(tr("nerd_card_vpn"))
+    c = at("net").card(tr("nerd_card_vpn"), section=3)
     guard = c.toggle(tr("nerd_vpn_guard"), n.flag("nerd_vpn_guard"), tr("nerd_vpn_guard_hint"))
+    guard_row = c.rows[-1][0]
     iface = QLineEdit(val("nerd_vpn_iface"))
     iface.setPlaceholderText(tr("nerd_vpn_iface_auto"))
     iface_row = c.row(tr("nerd_vpn_iface"), iface, tr("nerd_vpn_iface_hint"), search="WireGuard wg0 tun0 VPN")
     vpn_lan = c.toggle(tr("nerd_vpn_lan"), n.flag("nerd_vpn_lan"))
     lan_row = c.rows[-1][0]
-    for r in (iface_row, lan_row):
-        c.shown_if(r, lambda: guard.isChecked())
-    guard.toggled.connect(lambda _on, c=c: c.refresh())
+    c.dependent_rows(guard_row, [iface_row, lan_row], guard.isChecked, guard.toggled)
 
     def vpn_job() -> Any:
         name = iface.text().strip()
@@ -614,9 +624,9 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
     # -- network: the other networks (VLANs) are Settings > Home server's (one
     # setting, one place, Nerd on or off): a way to them here.
-    lan = at("net").card(tr("nerd_card_lan"))
+    lan = at("net").card(tr("nerd_card_lan"), section=3)
     lan.link(tr("nerd_card_lan"), tr("nerd_lan_moved"), tr("hs_title"),
-             lambda: ctx.open_page("home_server") if ctx.open_page is not None else None,
+             ctx.home_advanced,
              search="VLAN subnet other network IoT guest router mDNS Bonjour SSDP Chromecast "
                     "DLNA Kodi")
 
@@ -649,11 +659,13 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     n, at, val, check, src, parent = ctx.n, ctx.at, ctx.val, ctx.check, ctx.src, ctx.parent
     boxes, edit, add, channels = ctx.boxes, ctx.edit, ctx.add, ctx.channels
     playlists, numbers = ctx.playlists, ctx.numbers
+    if "boxes" in ctx.sub:
+        at("boxes").sections([tr("nerd_card_boxes"), tr("fav_channels"), tr("src_tab_streams")])
     # -- boxes and servers ---------------------------------------------------------------
-    if boxes is not None:
-        c = at("boxes").card(tr("nerd_card_boxes"))
+    if boxes is not None or "boxes" in ctx.sub:
+        c = at("boxes").card(tr("nerd_card_boxes"), section=1)
         c.note(tr("nerd_boxes_intro"))
-        for pl in boxes:
+        for pl in boxes or []:
             btn = QPushButton(tr("nerd_box_options"))
             btn.clicked.connect(lambda _c=False, pid=pl.get("id"): edit and pid and edit(pid))
             c.row(str(pl.get("name") or pl.get("server") or ""), btn,
@@ -667,7 +679,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
             c.layout_row(_hbox(add_btn), "box Enigma2 Tvheadend HDHomeRun VDR DVBViewer NextPVR MythTV SAT>IP add")
 
     # -- channels: picons ------------------------------------------------------------------
-    c = at("lists").card(tr("nerd_card_picons"))
+    c = at("lists").card(tr("nerd_card_picons"), section=2)
     picon_dir = QLineEdit(val("nerd_picon_dir"))
     picon_dir.setPlaceholderText("~/picons")
     pick_picons = QPushButton(tr("nerd_choose"))
@@ -706,7 +718,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.note(tr("nerd_applies_reload"))
 
     # -- channels: multicast ---------------------------------------------------------------
-    c = at("lists").card(tr("nerd_card_udpxy"))
+    c = at("lists").card(tr("nerd_card_udpxy"), section=3)
     udpxy = QLineEdit(val("nerd_udpxy"))
     udpxy.setPlaceholderText("http://192.168.1.1:4022")
 
@@ -719,7 +731,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
     # -- channels: failover ----------------------------------------------------------------
     from ..services import failover
-    c = at("lists").card(tr("nerd_card_failover"))
+    c = at("lists").card(tr("nerd_card_failover"), section=3)
     fail_on = ToggleSwitch(n.flag("nerd_failover"))
     fail_on.setAccessibleName(tr("nerd_failover"))
 
@@ -732,7 +744,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.note(tr("nerd_applies_stream"))
 
     # -- channels: guide -------------------------------------------------------------------
-    c = at("lists").card(tr("nerd_card_guide"))
+    c = at("lists").card(tr("nerd_card_guide"), section=2)
     c.note(tr("nerd_epg_multi"))
     c.note(tr("nerd_epg_map_note"))
     if ctx.guide_match is not None:
@@ -745,14 +757,14 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     # -- films and series for a media server: .strm files ------------------------------------
     if ctx.strm is not None:
         strm = ctx.strm
-        c = at("lists").card(tr("nerd_card_strm"))
+        c = at("lists").card(tr("nerd_card_strm"), section=1)
         strm_btn = QPushButton(tr("strm_export_btn"))
         strm_btn.clicked.connect(lambda _c=False: strm())
         c.row(tr("strm_export_row"), strm_btn, tr("strm_note"),
               search="strm Jellyfin Emby Kodi Plex library export movies series films files")
 
     # -- channels: numbers of the user's own ------------------------------------------------
-    c = at("lists").card(tr("nerd_card_chno"))
+    c = at("lists").card(tr("nerd_card_chno"), section=2)
     c.note(tr("nerd_chno_intro"))
     chno_keep = c.toggle(tr("nerd_chno_keep"), n.flag("nerd_numbers_keep", True), tr("nerd_chno_keep_hint"))
     chno_all = QPushButton(tr("nerd_chno_all_btn"))
@@ -826,8 +838,10 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     adaptive streams and mpv itself. Returns its values()."""
     n, at, val, check, lines, parent = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines, ctx.parent
     from . import net_advanced
+    if "player" in ctx.sub:
+        at("player").sections([tr("set_card_stream_buffer"), tr("nerd_card_player"), tr("nerd_card_mpv")])
     # -- the player: picture and sound -------------------------------------------------------
-    c = at("player").card(tr("nerd_card_player"))
+    c = at("player").card(tr("nerd_card_player"), section=2)
     spdif_on = set(val("nerd_spdif").split(","))
     spdif = [Chip(label, key in spdif_on) for key, label in SPDIF_LABELS]
     c.row(tr("nerd_spdif"), ChipGroups([("", spdif)]), tr("nerd_spdif_hint"), stretch_control=True,
@@ -876,7 +890,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
                            tr("nerd_refresh_match_hint"))
 
     # -- the player: channel start and buffer --------------------------------------------------
-    c = at("player").card(tr("nerd_card_start"))
+    c = at("player").card(tr("nerd_card_start"), section=1)
     probe = combo([("instant", "nerd_probe_instant"), ("", "nerd_probe_fast"),
                    ("thorough", "nerd_probe_thorough")], val("nerd_probe"))
     c.row(tr("nerd_probe"), probe, tr("nerd_probe_hint"))
@@ -897,7 +911,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
     # -- the player: adaptive streams (HLS) ------------------------------------------------------
     from ..core import hls_cap
-    c = at("player").card(tr("nerd_card_hls"))
+    c = at("player").card(tr("nerd_card_hls"), section=1)
     hls_q = combo([("", "nerd_hls_best"), ("1080", "1080p"), ("720", "720p"), ("480", "480p"),
                    ("lowest", "nerd_hls_lowest")], val("nerd_hls_quality"))
     hls_spin = QSpinBox()
@@ -913,18 +927,17 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         cap = hls_cap.cap_of(hls_q.currentData(), hls_spin.value())
         return (lambda: hls_cap.check(cap, make_mpv=throwaway_mpv)) if cap.active else None
     hls_line = check(hls_job, tr("nerd_ck_title_hls"))
-    c.row(tr("nerd_hls_quality"), hls_q, tr("nerd_hls_quality_hint"),
-          search="HLS adaptive quality resolution 1080p 720p 480p variant hls-bitrate", below=hls_line)
+    quality = c.row(tr("nerd_hls_quality"), hls_q, tr("nerd_hls_quality_hint"),
+                    search="HLS adaptive quality resolution 1080p 720p 480p variant hls-bitrate", below=hls_line)
     rate_row = c.row(tr("nerd_hls_max_rate"), hls_rate, tr("nerd_hls_max_rate_hint"),
                      search="HLS bitrate kbit hls-bitrate bandwidth")
-    c.shown_if(rate_row, lambda: hls_q.currentData() != "lowest")
-    hls_q.currentIndexChanged.connect(lambda _i, c=c: c.refresh())
+    c.dependent_rows(quality, [rate_row], lambda: hls_q.currentData() != "lowest", hls_q.currentIndexChanged)
     hls_q.currentIndexChanged.connect(hls_line.changed)
     hls_spin.valueChanged.connect(hls_line.changed)
     c.note(tr("nerd_applies_stream"))
 
     # -- the player: mpv itself ----------------------------------------------------------------
-    c = at("player").card(tr("nerd_card_mpv"))
+    c = at("player").card(tr("nerd_card_mpv"), section=3)
     conf_dir = QLineEdit(val("nerd_mpv_config_dir"))
     conf_dir.setPlaceholderText("~/.config/mpv")
     pick_dir = QPushButton(tr("nerd_choose"))
@@ -1012,9 +1025,12 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     n, at, val, check, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines
     settings, switch, playlists = ctx.settings, ctx.switch, ctx.playlists
     remote, server, server_open = ctx.remote, ctx.server, ctx.server_open
+    if "serve" in ctx.sub:
+        at("serve").sections([tr("hs_title"), tr("nerd_tab_share"),
+                              tr("nerd_card_hooks") + " · " + tr("nerd_card_mqtt"), tr("nav_recordings")])
     # -- remote control and sharing --------------------------------------------------------
     from ..core import remote_api
-    c = at("serve").card(tr("nerd_card_remote"))
+    c = at("serve").card(tr("nerd_card_remote"), section=2)
     remote_on = ToggleSwitch(n.flag("nerd_remote"))
     remote_on.setAccessibleName(tr("nerd_remote"))
     c.row(tr("nerd_remote"), remote_on, tr("nerd_remote_hint"),
@@ -1022,7 +1038,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     # A word joiner after each "/": a path is never broken after its slash.
     c.note(tr("nerd_remote_calls").replace("/", "/\u2060"))
 
-    c = at("serve").card(tr("nerd_card_share"))
+    c = at("serve").card(tr("nerd_card_share"), section=2)
     share_on = ToggleSwitch(n.flag("nerd_share"))
     share_on.setAccessibleName(tr("nerd_share"))
     c.row(tr("nerd_share"), share_on, tr("nerd_share_hint"),
@@ -1039,7 +1055,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
           hint=tr("nerd_share_addresses_hint") + " " + tr("nerd_share_token_own"),
           search="address URL copy playlist guide")
 
-    c = at("serve").card(tr("nerd_card_access"))
+    c = at("serve").card(tr("nerd_card_access"), section=2)
     who = combo([("local", "nerd_remote_local"), ("lan", "nerd_remote_home")],
                 "lan" if n.flag("nerd_remote_lan") else "local")
     c.row(tr("nerd_remote_who"), who, tr("nerd_remote_who_hint"), search="LAN network localhost listen")
@@ -1133,7 +1149,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
 
     # -- server mode: dopeIPTV as the home's server ----------------------------------------
     server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_open,
-                                 ctx.open_page)
+                                 ctx.home_advanced)
 
     # -- events pushed out: webhooks and MQTT ------------------------------------------------
     hooks = _events_cards(at("serve"), n, lines)
@@ -1172,7 +1188,7 @@ def _build_recordings(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     at, val, check, rec_dir = ctx.at, ctx.val, ctx.check, ctx.rec_dir
     # -- recordings: names, the folder, what follows ------------------------------------------
     from ..core import rec_extras
-    c = at("rec").card(tr("nerd_card_rec_files"))
+    c = at("rec").card(tr("nerd_card_rec_files"), section=4)
     template = QLineEdit(val("nerd_rec_template"))
     template.setPlaceholderText(rec_extras.DEFAULT_TEMPLATE)
 
@@ -1185,7 +1201,7 @@ def _build_recordings(ctx: _Ctx) -> Callable[[], dict[str, str]]:
           search="file name template folder recording", below=tpl_line)
     c.note(tr("nerd_rec_fields"))
 
-    c = at("rec").card(tr("nerd_card_rec_folder"))
+    c = at("rec").card(tr("nerd_card_rec_folder"), section=4)
 
     def folder_job() -> Any:
         folder = rec_dir() if rec_dir is not None else ""
@@ -1194,7 +1210,7 @@ def _build_recordings(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.widget(folder_line, "recording folder network share NAS free space")
     c.note(tr("nerd_rec_folder_note"))
 
-    c = at("rec").card(tr("nerd_card_rec_after"))
+    c = at("rec").card(tr("nerd_card_rec_after"), section=4)
     post = QLineEdit(val("nerd_rec_post"))
     post.setPlaceholderText('comskip "{path}"')
 
@@ -1339,12 +1355,12 @@ def _build_diag(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[CheckLine],
                  playlists: Callable[[], tuple[list[dict], str | None]] | None,
                  state: Callable[[], dict] | None,
-                 opener: Callable[[], bool] | None = None,
-                 show_page: Callable[[str], None] | None = None) -> Callable[[], dict[str, str]]:
+                 opener: Callable[[], bool] | None,
+                 home_advanced: Callable[[], None]) -> Callable[[], dict[str, str]]:
     """Server mode (services/home_server.py): the way to its switch - on
-    Settings > Home server since 1.7.4 (ui/set_home_run.py; *show_page*
-    shows a Settings page by its key) -, whether it starts with the computer
-    (ui/nerd_autostart.py), channels at once, the port, the sources served,
+    Settings > Home server since 1.7.4 (ui/set_home_run.py) -, whether
+    it starts with the computer (ui/nerd_autostart.py), channels at once,
+    the port, the sources served,
     the addresses and how it stands. Returns what the card holds, as the
     settings it is stored as. Its page opens by *opener* with no secret in
     its address - the browser then asked about in the window (never the
@@ -1352,10 +1368,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     import json
 
     from ..services import home_server as hs
-    c = page.card(tr("nerd_card_server"))
+    c = page.card(tr("nerd_card_server"), section=1)
     # The switch is Home server's (one setting, one place): a way to it here.
-    c.link(tr("nerd_server"), tr("nerd_server_where"), tr("hs_title"),
-           lambda: show_page("home_server") if show_page is not None else None,
+    c.link(tr("nerd_server"), tr("nerd_server_where"), tr("hs_title"), home_advanced,
            search="server HDHomeRun Plex Jellyfin Emby tuner restream switch on off")
     # Start with the computer (ui/nerd_autostart.py): the system's own entry,
     # not among the card's values - never synced, never from a backup.
@@ -1399,6 +1414,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     adult.setAccessibleName(tr("srv_adult"))
     c.row(tr("srv_adult"), adult, tr("srv_adult_hint"),
           search="adult adults 18+ XXX parental lineup playlist share")
+    c = page.card(tr("nerd_card_access"), section=1)
     # The Xtream output and /metrics (services/server_xtream.py,
     # services/server_metrics.py): off; their logins are made on the server's
     # page or with dopeiptvctl.
@@ -1450,9 +1466,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         return look
     open_line = CheckLine(open_job, tr("srv_open"))
     lines.append(open_line)
-    c.row(tr("srv_open"), open_box, tr("srv_open_hint"),
-          search="token tuner Plex without token devices network HDHomeRun security",
-          below=open_line)
+    access = c.row(tr("srv_open"), open_box, tr("srv_open_hint"),
+                   search="token tuner Plex without token devices network HDHomeRun security",
+                   below=open_line)
     open_hosts = QLineEdit(n.get(hs.K_OPEN_HOSTS))
     open_hosts.setPlaceholderText("192.168.1.20, 192.168.1.21")
 
@@ -1470,12 +1486,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     hosts_row = c.row(tr("srv_open_hosts"), open_hosts, tr("srv_open_hosts_hint"),
                       stretch_control=True, search="address addresses devices Plex token",
                       below=hosts_line)
-    c.shown_if(hosts_row, lambda: open_box.currentData() == hs.OPEN_DEVICES)
-
-    def open_changed(_i: int = 0) -> None:
-        c.refresh()
-        open_line.changed()
-    open_box.currentIndexChanged.connect(open_changed)
+    c.dependent_rows(access, [hosts_row], lambda: open_box.currentData() == hs.OPEN_DEVICES,
+                     open_box.currentIndexChanged)
+    open_box.currentIndexChanged.connect(open_line.changed)
 
     def token() -> str:
         got = str(settings.value(hs.K_TOKEN, "") or "").strip()
@@ -1547,10 +1560,11 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     port.valueChanged.connect(line.look_again)
     # The three buttons on a line of their own: in a row's control column
     # their words were cut off.
-    c.buttons(open_btn, copy_tuner, copy_m3u,
-              search=tr("srv_addresses") + " address URL copy browser tuner playlist token")
-    c.widget(line, tr("nerd_card_server"))
-    c.note(tr("srv_addr_tuner_hint"))
+    addresses = page.card(tr("srv_addresses"), section=1)
+    addresses.buttons(open_btn, copy_tuner, copy_m3u,
+                      search=tr("srv_addresses") + " address URL copy browser tuner playlist token")
+    addresses.widget(line, tr("nerd_card_server"))
+    addresses.note(tr("srv_addr_tuner_hint"))
     # The .strm files' own key (core/strm_served.py): forgotten, every file
     # exported stops working until the next export writes a new one.
     forget_btn = QPushButton(tr("strm_forget_yes"), objectName="Danger")
@@ -1564,8 +1578,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             strm_served.forget(settings)
             message_box.information(page, tr("strm_forget"), tr("strm_forgotten"))
     forget_btn.clicked.connect(lambda _c=False: forget_keys())
-    c.row(tr("strm_forget"), forget_btn, tr("strm_forget_hint"),
-          search="strm key Jellyfin Emby Kodi forget files")
+    addresses.row(tr("strm_forget"), forget_btn, tr("strm_forget_hint"),
+                  search="strm key Jellyfin Emby Kodi forget files")
 
     def values() -> dict[str, str]:
         picked = {pid: chosen.get(pid, []) for pid, chip in chips if chip.isChecked()}
@@ -1708,11 +1722,11 @@ def _events_cards(page: SettingsPage, n: nerd.Nerd, lines: list[CheckLine]) -> C
         return "true" if sw.isChecked() else "false"
 
     # -- webhooks ------------------------------------------------------------------
-    c = page.card(tr("nerd_card_hooks"))
+    c = page.card(tr("nerd_card_hooks"), section=3)
     hooks_on = ToggleSwitch(n.flag("nerd_hooks"))
     hooks_on.setAccessibleName(tr("nerd_hooks"))
-    c.row(tr("nerd_hooks"), hooks_on, tr("nerd_hooks_hint"),
-          search="webhook webhooks events push POST JSON Home Assistant Node-RED automation")
+    hooks_row = c.row(tr("nerd_hooks"), hooks_on, tr("nerd_hooks_hint"),
+                      search="webhook webhooks events push POST JSON Home Assistant Node-RED automation")
     c.note(tr("nerd_events_what"))
     urls = text_box(n.get("nerd_hooks_urls"), "http://homeassistant.local:8123/api/webhook/…", 3)
     urls.setAccessibleName(tr("nerd_hooks_urls"))
@@ -1741,18 +1755,16 @@ def _events_cards(page: SettingsPage, n: nerd.Nerd, lines: list[CheckLine]) -> C
                    search="webhook address URL"),
              c.row(tr("nerd_hooks_header"), header, tr("nerd_hooks_header_hint"), stretch_control=True,
                    search="webhook header token Authorization Bearer secret", below=hooks_line)]
-    for r in shown:
-        c.shown_if(r, hooks_on.isChecked)
-    hooks_on.toggled.connect(lambda _on, c=c: c.refresh())
+    c.dependent_rows(hooks_row, shown, hooks_on.isChecked, hooks_on.toggled)
     for sig in (hooks_on.toggled, urls.textChanged, header.textChanged):
         sig.connect(hooks_line.changed)
 
     # -- MQTT -----------------------------------------------------------------------
-    c = page.card(tr("nerd_card_mqtt"))
+    c = page.card(tr("nerd_card_mqtt"), section=3)
     mqtt_on = ToggleSwitch(n.flag("nerd_mqtt"))
     mqtt_on.setAccessibleName(tr("nerd_mqtt"))
-    c.row(tr("nerd_mqtt"), mqtt_on, tr("nerd_mqtt_hint"),
-          search="MQTT broker Mosquitto Home Assistant Node-RED publish topic events")
+    mqtt_row = c.row(tr("nerd_mqtt"), mqtt_on, tr("nerd_mqtt_hint"),
+                     search="MQTT broker Mosquitto Home Assistant Node-RED publish topic events")
     host = QLineEdit(n.get("nerd_mqtt_host"))
     host.setPlaceholderText("homeassistant.local")
     host.setAccessibleName(tr("nerd_mqtt_host"))
@@ -1818,9 +1830,7 @@ def _events_cards(page: SettingsPage, n: nerd.Nerd, lines: list[CheckLine]) -> C
                    search="MQTT commands control Home Assistant button volume favorite channel play pause"),
              c.row(tr("nerd_mqtt_ha"), ha, tr("nerd_mqtt_ha_hint"),
                    search="Home Assistant discovery sensor device", below=mqtt_line)]
-    for r in shown:
-        c.shown_if(r, mqtt_on.isChecked)
-    mqtt_on.toggled.connect(lambda _on, c=c: c.refresh())
+    c.dependent_rows(mqtt_row, shown, mqtt_on.isChecked, mqtt_on.toggled)
     for sig in (mqtt_on.toggled, host.textChanged, port.valueChanged, tls.toggled, user.textChanged,
                 password.textChanged, client.textChanged, prefix.textChanged, ha.toggled, commands.toggled):
         sig.connect(mqtt_line.changed)

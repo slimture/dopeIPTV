@@ -24,12 +24,13 @@ if TYPE_CHECKING:
 EXAMPLE = "192.168.20.0/24\n192.168.30.10-192.168.30.60\n10.0.40.5"
 
 
-def card(ctx: SettingsContext, page: Any) -> Callable[[Callable[[str, str], Any]], None]:
+def card(ctx: SettingsContext, page: Any, *, section: int = 0
+         ) -> Callable[[Callable[[str, str], Any]], None]:
     """The card on *page*; its commit: what is typed, stored once changed."""
     from .nerd_settings import text_box
     settings = ctx.win.settings
     stored = str(settings.value(home_net.KEY, "") or "")
-    c = page.card(tr("nerd_card_lan"))
+    c = page.card(tr("nerd_card_lan"), section=section)
     c.note(tr("srv_nets_intro"))
     box = text_box(stored, EXAMPLE, 3)
     box.setAccessibleName(tr("srv_nets_label"))

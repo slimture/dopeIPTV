@@ -276,8 +276,9 @@ def test_settings_has_the_switch_beside_night_mode():
 
     from dopeiptv.ui import set_watch
     src = inspect.getsource(set_watch.build_audio)
-    assert src.index('tr("night_mode")') < src.index('tr("setting_channel_volume")') \
-        < src.index('tr("setting_subtitles")')
+    # Check the binding here. test_watch_sections checks the actual row
+    # order on the Sound tab, independently of the subtitle tab's title.
+    assert 'chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings)' in src
     assert "put(channel_volume.SWITCH, flag(chvol_box))" in src
 
 

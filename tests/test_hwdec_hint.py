@@ -191,5 +191,7 @@ def test_picture_and_sound_puts_decoding_before_video():
 
     from dopeiptv.ui import set_watch
     src = inspect.getsource(set_watch.build_audio)
-    assert src.index('audio.card(tr("set_card_decoding"))') < src.index('audio.card(tr("sec_video"))')
+    decode = src.index('audio.card(tr("set_card_decoding"), section=3)')
+    video = src.index('audio.card(tr("sec_video"), section=3)')
+    assert decode < video
     assert "below=hwdec_now" in src

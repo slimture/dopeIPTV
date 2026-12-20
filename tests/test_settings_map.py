@@ -81,13 +81,31 @@ def check(self):
     assert shell._off == set(NERD_ONLY), shell._off
     assert all(shell._items[k].isHidden() for k in NERD_ONLY)
     assert not shell._items["nerd"].isHidden()
-    assert links and not any(b.isVisibleTo(page_of(b)) for b in links)
+    def reachable(b):
+        page = page_of(b)
+        page.reveal_row(b)
+        return b.isVisibleTo(page)
+
+    assert links and not any(reachable(b) for b in links)
     shell.search.setText(tr("nerd_probe"))           # a row on Nerd > Player
     assert "nerd_player" not in shell.search_hits(), shell.search_hits()
     shell.search.setText("")
     switch.setChecked(True)
     assert wait(lambda: not any(shell._items[k].isHidden() for k in NERD_ONLY))
-    assert all(b.isVisibleTo(page_of(b)) for b in links)
+    assert all(reachable(b) for b in links)
+    # A link must find its intended tab even after a different tab was used.
+    expected = {"playback": ("nerd_player", 1), "audio": ("nerd_player", 2),
+                "recording": ("nerd_serve", 4), "tv": ("nerd_serve", 2),
+                "casting": ("nerd_net", 3), "home_server": ("nerd_serve", 1)}
+    for link in links:
+        source = page_of(link)
+        if source.key in expected:
+            key, section = expected[source.key]
+            pages[key].select_section(1 if section != 1 else 2)
+            shell.show_page(source.key)
+            assert reachable(link)
+            link.click()
+            assert shell.current_key() == key and pages[key].active_section() == section, source.key
     shell.search.setText(tr("nerd_probe"))
     assert "nerd_player" in shell.search_hits(), shell.search_hits()
     shell.search.setText("")

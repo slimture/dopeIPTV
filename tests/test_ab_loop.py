@@ -198,9 +198,8 @@ def test_their_rows_in_settings_show_only_while_nerd_is_on(app, tmp_path):
             nerd.install(s)
             d = QDialog()
             page = SettingsPage("shortcuts", "Keys", "")
-            card = page.card(tr("sc_title"))
-            ShortcutEditor(card, "", d)
-            rows = {w.label.text(): w for w, _t in card.rows if getattr(w, "label", None)}
+            editor = ShortcutEditor(page, "", d)
+            rows = {w.label.text(): w for w in editor.rows.values()}
             for sid in shortcut_keys.NERD_ONLY:
                 assert rows[tr(shortcut_keys.LABELS[sid])].isHidden() is (not on), (sid, on)
             assert not rows[tr("sc_snapshot")].isHidden()

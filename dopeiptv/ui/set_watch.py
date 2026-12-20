@@ -52,31 +52,12 @@ def mb_value(mb: int) -> tuple[str, str]:
     return (f"{mb:g}", "MB") if mb > 0 else ("", "GB")
 
 
-def _dependent_rows(card, main, rows, visible, changed) -> None:
-    """Keep the controlling row reachable by its hidden settings' names.
-
-    The card already knows the translated names, English and aliases.
-    Search returns to the individual rows as soon as they are available.
-    """
-    words = dict(card.rows)
-    collapsed = " ".join(words[row] for row in (main, *rows))
-    for row in rows:
-        row.search_fallback = main
-        card.shown_if(row, visible)
-
-    def update() -> None:
-        card.set_search(main, words[main] if visible() else collapsed)
-        card.refresh()
-
-    changed.connect(update)
-    update()
-
-
 def build_playback(ctx: SettingsContext) -> None:
     """Playback: how a stream plays and what plays next, the stream and
     its buffer, yt-dlp's sites, and rewinding live TV."""
     win, d, play = ctx.win, ctx.dialog, ctx.pages["playback"]
     on, is_on, flag, nerd_link = ctx.on, ctx.is_on, ctx.flag, ctx.nerd_link
+    play.sections([tr("mv_sec_controls"), tr("set_sec_streaming"), tr("set_card_rewind")])
     # How early the "Next episode" card appears. A number the user
     # picks rather than one guessed here: where the credits start
     # varies from show to show.
@@ -106,10 +87,19 @@ def build_playback(ctx: SettingsContext) -> None:
         + [("60", tr("dur_1h")), ("120", tr("dur_2h")),
            ("240", tr("dur_4h")), ("360", tr("dur_6h"))],
         str(win.settings.value("live_rewind_minutes", "2")))
-    c = play.card(tr("set_card_behaviour"))
+    c = play.card(tr("set_card_controls"), section=1)
     stream_info_box = c.toggle(
         tr("setting_stream_info"), is_on("show_stream_info", "false"),
         tr("setting_stream_info_hint"))
+    c.row(tr("setting_seek_step"), seek_box, tr("setting_seek_step_hint"),
+          search="seek step skip jump arrow keys mouse wheel scroll seconds")
+    # Stored inverted (hide_upcoming_prompt): the setting the user
+    # sees is "ask"; the "Don't show again" box in the prompt hides it.
+    upcoming_box = c.toggle(
+        tr("set_upcoming_prompt"),
+        win.settings.value("hide_upcoming_prompt", "false") != on)
+
+    c = play.card(tr("set_card_autoplay"), section=1)
     autoplay_box = c.toggle(tr("setting_autoplay_preview"),
                             win._autoplay_preview())
     autoplay_next_box = c.toggle(
@@ -119,22 +109,15 @@ def build_playback(ctx: SettingsContext) -> None:
     # "Skip intro" over a marked intro, recap or credits (media/skip_intro.py).
     skip_box = c.toggle(tr("setting_skip_intro"), is_on("skip_intro_show", "true"),
                         tr("setting_skip_intro_hint"))
-    c.row(tr("setting_seek_step"), seek_box, tr("setting_seek_step_hint"),
-          search="seek step skip jump arrow keys mouse wheel scroll seconds")
+    c = play.card(tr("set_card_reconnect"), section=2)
     autorecon_box = c.toggle(tr("setting_auto_reconnect"),
                              is_on("auto_reconnect_live", "true"))
     from . import source_retry
     switch_box = c.toggle(tr("source_switch"), source_retry.configured(win),
-                          tr("source_switch_hint"))
-    _dependent_rows(c, c.rows[-2][0], [c.rows[-1][0]], autorecon_box.isChecked,
+                          tr("source_switch_hint"), badge=ctx.own())
+    c.dependent_rows(c.rows[-2][0], [c.rows[-1][0]], autorecon_box.isChecked,
                     autorecon_box.toggled)
-    # Stored inverted (hide_upcoming_prompt): the setting the user
-    # sees is "ask"; the "Don't show again" box in the prompt hides
-    # it.
-    upcoming_box = c.toggle(
-        tr("set_upcoming_prompt"),
-        win.settings.value("hide_upcoming_prompt", "false") != on)
-    c = play.card(tr("set_card_stream_buffer"))
+    c = play.card(tr("set_card_stream_buffer"), section=2)
     c.row(tr("setting_stream_format"), fmt_box)
     c.row(tr("setting_network_buffer"), buf_box)
     # Settings apply as they change; these two only reach the player
@@ -151,7 +134,7 @@ def build_playback(ctx: SettingsContext) -> None:
     # within the space below, downloading on through a pause. The
     # player's own memory instead only under Nerd > Player
     # (core/local_buffer.own_buffer).
-    c = play.card(tr("set_card_rewind"))
+    c = play.card(tr("set_card_rewind"), section=3)
     rewind_row = c.row(tr("setting_live_rewind"), rewind_box,
                        tr("setting_live_rewind_hint"))
 
@@ -176,7 +159,7 @@ def build_playback(ctx: SettingsContext) -> None:
         return tr("setting_dvr_where") + " · " + tr("dvr_where_now", size=size)
     where_row = c.row(where_text("…"), where_btn,
                       tr("setting_dvr_where_hint") + "\n" + str(dvr_dir))
-    _dependent_rows(c, rewind_row, (space_row, where_row), kept, rewind_box.currentIndexChanged)
+    c.dependent_rows(rewind_row, (space_row, where_row), kept, rewind_box.currentIndexChanged)
     space_shown = space_box.currentData()
 
     def show_dvr_size(total: int) -> None:
@@ -189,7 +172,7 @@ def build_playback(ctx: SettingsContext) -> None:
     # disk is thousands of segments, one stat each.
     after_shown(d, count_dvr)
     if not win.player:
-        c = play.card()
+        c = play.card(section=1)
         c.note(tr("set_embedded_unavailable",
                   reason=embedded_playback_reason(localized=True)
                   or tr("set_reason_unknown")))
@@ -226,6 +209,7 @@ def build_audio(ctx: SettingsContext) -> None:
     decoding."""
     win, audio = ctx.win, ctx.pages["audio"]
     is_on, flag, own, nerd_link = ctx.is_on, ctx.flag, ctx.own, ctx.nerd_link
+    audio.sections([tr("setting_subtitles"), tr("set_sec_sound"), tr("set_sec_picture")])
     LANGS = [
         ("", tr("option_lang_auto")), ("swe", tr("lang_swe")),
         ("eng", tr("lang_eng")), ("nor", tr("lang_nor")),
@@ -243,16 +227,7 @@ def build_audio(ctx: SettingsContext) -> None:
         win.settings.value("sub_mode", "auto"))
     slang_box = win._combo(LANGS, win.settings.value("sub_lang", ""))
     slang2_box = win._combo(LANGS, win.settings.value("sub_lang2", ""))
-    c = audio.card(tr("sec_audio_subs"))
-    c.row(tr("setting_audio_lang"), alang_box, tr("set_next_stream_note"),
-          badge=own())
-    # Night mode for the sound, beside its language (it was on Playback):
-    # the player's menu and its key turn it on too, live.
-    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings),
-                         tr("night_mode_hint"))
-    # Each channel's own volume, learnt by itself (core/channel_volume.py).
-    chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
-                         tr("setting_channel_volume_hint"))
+    c = audio.card(tr("set_card_sub_language"), section=1)
     off_hint = tr("settings_subtitles_off_hint")
     sub_row = c.row(tr("setting_subtitles"), sub_box, off_hint, badge=own())
     lang_row = c.row(tr("setting_sub_lang"), slang_box, tr("setting_sub_lang_ttx_hint"), badge=own())
@@ -271,7 +246,7 @@ def build_audio(ctx: SettingsContext) -> None:
 
     sub_box.currentIndexChanged.connect(sub_hint)
     sub_hint()
-    _dependent_rows(c, sub_row, (lang_row, fallback_row, c.rows[-1][0]), subs_on,
+    c.dependent_rows(sub_row, (lang_row, fallback_row, c.rows[-1][0]), subs_on,
                     sub_box.currentIndexChanged)
 
     def sub_values() -> dict:
@@ -285,7 +260,7 @@ def build_audio(ctx: SettingsContext) -> None:
     sub_color_box = win._combo(
         [(key, tr(f"option_sub_color_{key}")) for key in SUB_COLORS],
         win.settings.value("sub_color", "white"))
-    c = audio.card(tr("set_card_sub_look"))
+    c = audio.card(tr("set_card_sub_look"), section=1)
     c.row(tr("setting_sub_size"), sub_size_box)
     c.row(tr("setting_sub_color"), sub_color_box)
     sub_box_box = c.toggle(tr("setting_sub_box"),
@@ -294,6 +269,17 @@ def build_audio(ctx: SettingsContext) -> None:
     # Subtitles made on this computer from a file's own sound: the model to
     # use and the models downloaded (ui/mw_whisper.py).
     whisper_box = win._whisper_card(audio, ctx.dialog)
+
+    c = audio.card(tr("cast_audio"), section=2)
+    c.row(tr("setting_audio_lang"), alang_box, tr("set_next_stream_note"),
+          badge=own())
+    # Night mode for the sound, beside its language (it was on Playback):
+    # the player's menu and its key turn it on too, live.
+    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings),
+                         tr("night_mode_hint"))
+    # Each channel's own volume, learnt by itself (core/channel_volume.py).
+    chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
+                         tr("setting_channel_volume_hint"))
 
     # -- Picture (on the same page) ------------------------------------
     aspect_box = win._combo(
@@ -323,11 +309,9 @@ def build_audio(ctx: SettingsContext) -> None:
          ("auto-copy-safe", tr("option_hwdec_safe")),
          ("auto-safe", tr("option_hwdec_direct"))],
         str(win.settings.value("hwdec_mode", "") or "no"))
-    # Decoding before Video: what decides whether 4K plays smoothly at all
-    # comes before the picture's finer points.
     # One's own music and the radio (ui/mw_now_playing.py): an even loudness
     # from the songs' own tags, and the cover and words where the picture is.
-    c = audio.card(tr("nav_music"))
+    c = audio.card(tr("nav_music"), section=2)
     level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true"),
                          tr("set_music_level_hint"))
     # A song and a video at once: the song beside the video, the video
@@ -344,7 +328,9 @@ def build_audio(ctx: SettingsContext) -> None:
                             *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES)],
                            music_style())
     c.row(tr("vis_title"), style_box)
-    c = audio.card(tr("set_card_decoding"))
+    # Decoding before Video: what decides whether 4K plays smoothly at all
+    # comes before the picture's finer points.
+    c = audio.card(tr("set_card_decoding"), section=3)
     # What decodes now, under the choice (mw_hwdec_hint): read once a
     # second while the page shows, so a choice is seen to take.
     from .mw_hwdec_hint import decoder_words
@@ -371,7 +357,7 @@ def build_audio(ctx: SettingsContext) -> None:
         # render context, and EGL on X11, both at a start (core/hwdec.py).
         note += " " + tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct"))
     c.note(note)                    # one line under the row, not two rows of their own
-    c = audio.card(tr("sec_video"))
+    c = audio.card(tr("sec_video"), section=3)
     c.row(tr("setting_aspect_ratio"), aspect_box)
     # Off (the default), Automatic (interlaced pictures alone), Always -
     # core/deinterlace.py; "true" / "false" of the old switch read as chosen.
@@ -500,6 +486,12 @@ def build_guide(ctx: SettingsContext) -> None:
     # A guide service of the person's own (providers/schedules_direct.py).
     from .sd_settings import build_card
     build_card(guide, win)
+
+    c = guide.card()
+    c.link(tr("set_card_rewind"), "", tr("tab_playback"),
+           lambda: ctx.shell.follow_link("playback", section=3))
+    c.link(tr("tab_recording"), f"{tr('set_card_padding')} · {tr('set_card_series')}",
+           tr("set_sec_scheduling"), lambda: ctx.shell.follow_link("recording", section=2))
 
     def commit_guide(put, changed: set, final: bool) -> None:
         # Stored once it is chosen: OK with nothing touched writes
@@ -679,13 +671,13 @@ def _let_go(signal_of, slot) -> None:
 
 
 def build_recording(ctx: SettingsContext) -> None:
-    """Recording: the folder and MP4, the size limits, the downloads (their
-    folder and space), the padding, the series recordings (an Enigma2 box's
-    AutoTimer rules beside them) and the recorder found."""
+    """Recording storage and format, scheduling (including Enigma2 AutoTimer
+    rules), and the folder and limits for offline downloads."""
     win, d, rec = ctx.win, ctx.dialog, ctx.pages["recording"]
     flag, nerd_link = ctx.flag, ctx.nerd_link
+    rec.sections([tr("set_sec_storage"), tr("set_sec_scheduling"), tr("set_card_downloads")])
     rec_dir_btn = QPushButton(tr("btn_choose_folder"))
-    c = rec.card(tr("set_card_folder"))
+    c = rec.card(tr("set_card_folder"), section=1)
     rec_dir_row = c.row(tr("rec_saved_in"), rec_dir_btn,
                         win.rec.directory())
 
@@ -737,7 +729,7 @@ def build_recording(ctx: SettingsContext) -> None:
     # MP4s).
     keep_subs_box = c.toggle(tr("rec_mp4_keep_subs"), rec_mp4.keep_subs(win.settings),
                              tr("rec_mp4_keep_subs_hint"))
-    _dependent_rows(c, mp4_row, (c.rows[-1][0],), mp4_box.isChecked, mp4_box.toggled)
+    c.dependent_rows(mp4_row, (c.rows[-1][0],), mp4_box.isChecked, mp4_box.toggled)
     # The adverts found by comskip where it is installed (core/comskip.py):
     # never downloaded, the recording never changed.
     from ..core import comskip
@@ -751,12 +743,15 @@ def build_recording(ctx: SettingsContext) -> None:
     nerd_link(c, "set_link_rec",
               [tr("nerd_card_rec_files"), tr("nerd_card_rec_after")],
               "serve")
-    c = rec.card(tr("set_card_limits"))
+    c = rec.card(tr("set_card_limits"), section=1)
     c.row(tr("rec_max_label"), rec_max_box)
     c.row(tr("rec_total_label"), rec_total_box)
-    # Downloads to watch without the network (core/downloads.py): their
-    # folder and the space they may take - never below the disk's floor.
-    dl_box, dl_cap_mb, dl_full_box = _downloads_card(win, d, rec.card(tr("set_card_downloads")))
+    rk, rexe = win.rec.recorder()
+    c = rec.card(section=1)
+    c.note(tr("rec_recorder_found", kind=rk, path=rexe) if rexe
+           else tr("rec_recorder_missing"))
+    c.note(tr("rec_howto_hint"))
+
     # Minutes before and after a programme recorded from the guide
     # (and by a series rule); 0 and 0 record its listed times, as
     # before.
@@ -776,13 +771,13 @@ def build_recording(ctx: SettingsContext) -> None:
                              tr("rec_pad_before"))
     pad_after_box = pad_box([0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90,
                              120], pad_after, tr("rec_pad_after"))
-    c = rec.card(tr("set_card_padding"))
+    c = rec.card(tr("set_card_padding"), section=2)
     c.row(tr("rec_pad_before"), pad_before_box, tr("rec_pad_before_hint"))
     c.row(tr("rec_pad_after"), pad_after_box, tr("rec_pad_after_hint"))
     # Series recordings: the rules of the source in use, deleted at
     # once (with the recordings they scheduled that have not
     # started).
-    series_card = rec.card(tr("set_card_series"))
+    series_card = rec.card(tr("set_card_series"), section=2)
     rule_list = QListWidget(objectName="SeriesRuleList")
     rec_icon = page_icon("rec", win._action_pixmap, 16)
     # A rule that reminds instead of recording wears the guide's
@@ -894,12 +889,12 @@ def build_recording(ctx: SettingsContext) -> None:
     rule_list.currentRowChanged.connect(lambda _row: rules_sync())
     rules_sync()
     rec.on_visit = box_rules.load
-    wake_box = _wake_card(win, d, rec.card())
-    rk, rexe = win.rec.recorder()
-    c = rec.card()
-    c.note(tr("rec_recorder_found", kind=rk, path=rexe) if rexe
-           else tr("rec_recorder_missing"))
-    c.note(tr("rec_howto_hint"))
+    wake_box = _wake_card(win, d, rec.card(section=2))
+
+    # Downloads to watch without the network (core/downloads.py): their
+    # folder and the space they may take - never below the disk's floor.
+    dl_box, dl_cap_mb, dl_full_box = _downloads_card(
+        win, d, rec.card(tr("set_card_downloads"), section=3))
 
     def commit_recording(put, changed: set, final: bool) -> None:
         if mp4_box.isChecked() != rec_mp4.enabled(win.settings):

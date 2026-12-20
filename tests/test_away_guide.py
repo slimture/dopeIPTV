@@ -245,6 +245,7 @@ def test_the_page_offers_it_where_wireguard_is_built_and_follows_what_it_turned_
     from dopeiptv.ui import message_box
     monkeypatch.setattr(message_box, "confirm", lambda *_a, **_k: True)
     commit.switch.setChecked(True)
+    page.select_section(3)
     app.processEvents()
     assert commit.guide.isVisibleTo(page) and not commit.wg.switch.isChecked()
     settings.remove(hs.K_ON)            # as stored: the page's commit has not run

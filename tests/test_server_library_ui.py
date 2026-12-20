@@ -37,6 +37,7 @@ def test_the_card_only_while_the_server_runs_and_never_for_kids(app, tmp_path, m
     lib = commit.library
     assert not lib.switch.isVisibleTo(page), "the server is off: nothing to share through"
     commit.switch.setChecked(True)
+    page.select_section(2)
     app.processEvents()
     assert lib.switch.isVisibleTo(page)
     assert not lib.add.isVisibleTo(page), "its folders once it is on"
@@ -53,6 +54,7 @@ def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
     settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true"})
     page, commit, _l, shell = _card(settings)
     shell.show()
+    page.select_section(2)
     lib = commit.library
     asked: list = []
     answer = [False]
@@ -129,6 +131,7 @@ def test_music_progress_and_totals_on_the_server_computer(app, tmp_path):
     home = SimpleNamespace(api=SimpleNamespace(library=shelf, router_state=lambda: None))
     page, commit, _, shell = _card(settings, win_extra={"_home": home})
     shell.show()
+    page.select_section(2)
     app.processEvents()
     bar = next(b for b in page.findChildren(QProgressBar) if b.accessibleName() == "Music")
     songs = commit.library.file_limits[sl.K_TRACK_LIMIT]
@@ -153,6 +156,7 @@ def test_a_disk_s_root_is_never_kept(app, tmp_path, monkeypatch):
     settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true", sl.K_ON: "true"})
     page, commit, _l, shell = _card(settings)
     shell.show()
+    page.select_section(2)
     monkeypatch.setattr(message_box, "confirm", lambda *a, **k: True)
     root = os.path.abspath(os.sep)
     monkeypatch.setattr(file_pick, "folder", lambda *a, **k: root)

@@ -325,6 +325,7 @@ def link(self):
     self.show()
     shell = self.findChild(SettingsShell)
     shell.show_page("playback")
+    page(shell, "playback").select_section(2)  # Streaming
     assert not page(shell, "nerd_player").built
     btn = next(b for b in page(shell, "playback").findChildren(QPushButton)
                if b.objectName() == "SettingsLink" and b.text().startswith(tr("nerd_page")))

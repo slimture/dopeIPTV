@@ -377,6 +377,25 @@ class SettingsCard(QFrame):
         w.link = btn
         return w
 
+    def dependent_rows(self, main, rows, visible, changed) -> None:
+        """Keep the controlling row reachable by its hidden settings' names.
+
+        The card already knows the translated names, English and aliases.
+        Search returns to the individual rows as soon as they are available.
+        """
+        words = dict(self.rows)
+        collapsed = " ".join(words[row] for row in (main, *rows))
+        for row in rows:
+            row.search_fallback = main
+            self.shown_if(row, visible)
+
+        def update() -> None:
+            self.set_search(main, words[main] if visible() else collapsed)
+            self.refresh()
+
+        changed.connect(update)
+        update()
+
     def set_search(self, row: QWidget, text: str) -> None:
         """The words *row* is found under, from now on (a list whose
         entries change: the sources by name)."""
@@ -440,6 +459,8 @@ class SettingsPage(QScrollArea):
         self.nav_title = nav_title or title
         self.subtitle = subtitle
         self.tabs: QTabBar | None = None
+        self._sections_on = True
+        self._filter_text = ""
         #: How its sidebar icon is drawn (set by whoever adds the page).
         self.icon_kind = ""
         self.icon_base = None
@@ -544,8 +565,8 @@ class SettingsPage(QScrollArea):
         if self.path is not None:
             self.path.setVisible(on and self.crumb is None)
 
-    def sections(self, overview: str, titles: list[str]) -> QTabBar:
-        """One set of controls shared by Overview, the tabs and global search."""
+    def sections(self, titles: list[str]) -> QTabBar:
+        """Cards use section numbers starting at one. Zero is shared across tabs."""
         tabs = self.tabs = QTabBar()
         tabs.setObjectName("SettingsSections")
         tabs.setAccessibleName(self.title)
@@ -554,25 +575,44 @@ class SettingsPage(QScrollArea):
         tabs.setUsesScrollButtons(True)
         tabs.setElideMode(Qt.TextElideMode.ElideNone)
         tabs.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        for title in [overview, *titles]:
+        for title in titles:
             tabs.addTab(as_label(title))
-        self._col.insertWidget(self._col.indexOf(self._tail) - 1, tabs)
+        anchor = self._subtitle if self._subtitle is not None else self.heading
+        self._col.insertWidget(self._col.indexOf(anchor) + 1, tabs)
 
         def select() -> None:
-            self.apply_filter("")
+            self.apply_filter(self._filter_text)
             self.verticalScrollBar().setValue(0)
 
         tabs.currentChanged.connect(select)
         return tabs
 
+    def active_section(self) -> int:
+        return self.tabs.currentIndex() + 1 if self.tabs is not None and self._sections_on else 0
+
+    def show_sections(self, on: bool) -> None:
+        """Pages that depend on a role can hide their tabs until it is active."""
+        if self._sections_on != on:
+            self._sections_on = on
+            self.apply_filter(self._filter_text)
+
+    def select_section(self, section: int) -> None:
+        if self.tabs is not None and 1 <= section <= self.tabs.count():
+            self.tabs.setCurrentIndex(section - 1)
+
     def section_visible(self, section: int) -> bool:
-        return not section or self.tabs is None or self.tabs.currentIndex() in (0, section)
+        return not section or self.active_section() in (0, section)
+
+    def section_title(self, section: int) -> str:
+        if self.tabs is not None and 1 <= section <= self.tabs.count():
+            return self.tabs.tabText(section - 1).replace("&&", "&")
+        return ""
 
     def reveal_row(self, target: QWidget) -> QWidget:
         if self.tabs is not None:
             for card in self.cards:
                 if card.section and (card is target or card.isAncestorOf(target)):
-                    self.tabs.setCurrentIndex(card.section)
+                    self.select_section(card.section)
                     break
         return target
 
@@ -614,22 +654,23 @@ class SettingsPage(QScrollArea):
         name holds them all, every row of a section when its heading does
         ("trakt": its card on the Watch history page)."""
         terms = _words(needle)
+        self._filter_text = needle
         own = findable(self.title, self.nav_title)
         whole = bool(terms) and all_found(terms, own)
         shown = False
         for c in self.cards:
             head = c.property("_title")
-            context = own + (findable(head.text()) if head is not None else "")
+            context = own + (" " + findable(head.text()) if head is not None else "")
             if self.tabs is not None and c.section:
-                context += " " + findable(self.tabs.tabText(c.section))
+                context += " " + findable(self.section_title(c.section))
             all_of = whole or (bool(terms) and all_found(terms, context))
             if c.apply_filter(needle, all_of, context):
                 shown = True
         if self.tabs is not None:
-            set_shown(self.tabs, not needle)
+            set_shown(self.tabs, not needle and self._sections_on)
         if self._subtitle is not None:
             set_shown(self._subtitle, not needle
-                      and (self.tabs is None or self.tabs.currentIndex() == 0))
+                      and (self.tabs is None or not self._sections_on))
         return shown or not needle
 
 
@@ -1255,7 +1296,7 @@ class SettingsShell(QWidget):
                 self.nav.setCurrentRow(i)
                 return
 
-    def follow_link(self, key: str) -> bool:
+    def follow_link(self, key: str, section: int = 0) -> bool:
         """A link opens its destination. The sidebar stays within results.
 
         Check access before clearing a search. Restore directly to the
@@ -1272,7 +1313,12 @@ class SettingsShell(QWidget):
                 item.setHidden(False)
             self.nav.setCurrentItem(item)
         current = self.stack.currentWidget()
-        return isinstance(current, SettingsPage) and current.key == key
+        if not isinstance(current, SettingsPage) or current.key != key:
+            return False
+        if section:
+            current.select_section(section)
+            current.verticalScrollBar().setValue(0)
+        return True
 
     def current_key(self) -> str | None:
         page = self._page_at(self.nav.currentRow())
@@ -1325,13 +1371,18 @@ class SettingsShell(QWidget):
         page = self._page_at(self.nav.currentRow())
         if page is None:
             return
-        for card in page.cards:
-            for row, _ in card.rows:
+        for ci, card in enumerate(page.cards):
+            for ri, (row, _) in enumerate(card.rows):
                 if not row.isVisibleTo(self.results):
                     continue
                 for control in [row, *row.findChildren(QWidget)]:
                     if (control.isVisibleTo(row) and control.isEnabled()
                             and control.focusPolicy() & Qt.FocusPolicy.TabFocus):
+                        # Enter takes a match on a tab to its normal home.
+                        # Focusing a control must never activate it.
+                        if card.section and page.active_section():
+                            if not self.highlight(page.key, ci, ri):
+                                return
                         control.setFocus(Qt.FocusReason.TabFocusReason)
                         return
         self.nav.setFocus()
@@ -1413,13 +1464,17 @@ class SettingsShell(QWidget):
             if section is not None:
                 nerd_keys.update(it.data(Qt.ItemDataRole.UserRole) for it in section[1])
         out: list[dict] = []
-        seen: set[tuple[str, str]] = set()
+        seen: set[tuple[str, int, str]] = set()
         for page in self._ordered_pages() or self.pages:
             group = page.group or page.title
             for ci, card in enumerate(page.cards):
                 head = card.property("_title")
                 card_title = head.text() if head is not None else ""
-                if page.key in nerd_keys or not card_title:
+                tab = page.section_title(card.section)
+                if tab:
+                    prefix = f"{group} › " if page.key in nerd_keys else ""
+                    where = f"{prefix}{page.title} › {tab}"
+                elif page.key in nerd_keys or not card_title:
                     where = f"{group} › {page.title}"
                 else:
                     where = f"{page.title} › {card_title}"
@@ -1429,11 +1484,11 @@ class SettingsShell(QWidget):
                     label = getattr(w, "label", None)
                     name = label.text() if label is not None else (card_title or page.title)
                     hint = getattr(w, "hint_label", None)
-                    if (page.key, name) in seen:
+                    if (page.key, card.section, name) in seen:
                         continue
-                    seen.add((page.key, name))
+                    seen.add((page.key, card.section, name))
                     out.append({"page": page.key, "where": where, "name": name,
-                                "text": f"{name} {text} {card_title}",
+                                "text": f"{name} {text} {card_title} {findable(tab)}",
                                 "hint": hint.text() if hint is not None else "",
                                 "nerd": page.key in nerd_keys, "gated": page.key in gated,
                                 "card": ci, "row": ri})
@@ -1459,12 +1514,22 @@ class SettingsShell(QWidget):
             target = next((w for c in page.cards for w, _t in c.rows
                            if getattr(w, "label", None) is not None
                            and w.label.text() == name), None)
+        if target is None and name and card < 0:
+            # A direct link can name a whole card, e.g. Series rules.
+            # Its first visible row can be a list or the empty-state text.
+            for group in page.cards:
+                title = group.property("_title")
+                if title is not None and title.text() == name:
+                    page.reveal_row(group)
+                    target = next((w for w, _ in group.rows if w.isVisibleTo(page)), None)
+                    if target is not None:
+                        break
         if target is None:
             return False
         target = page.reveal_row(target)
         if not target.isVisibleTo(page):
             target = getattr(target, "search_fallback", None)
-            if target is None or sip.isdeleted(target) or not target.isVisibleTo(page):
+            if target is None or sip.isdeleted(target) or not page.reveal_row(target).isVisibleTo(page):
                 return False
         self._unlight_found()
         self._found = target

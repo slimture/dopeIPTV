@@ -205,7 +205,7 @@ def test_the_card_asks_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path, 
     assert asked == []
 
 
-def test_server_section_links_follow_switch_and_search(app, tmp_path, monkeypatch):
+def test_server_sections_follow_switch_and_search(app, tmp_path, monkeypatch):
     from dopeiptv.ui import message_box
 
     settings = _ini(tmp_path)
@@ -214,32 +214,32 @@ def test_server_section_links_follow_switch_and_search(app, tmp_path, monkeypatc
     shell.show_page("home_server")
     shell.show()
     app.processEvents()
-    names = [i18n.tr(k) for k in ("srv_connect_device", "srv_away_card", "srv_lib_card",
+    names = [i18n.tr(k) for k in ("srv_connect_device", "srv_lib_card", "srv_away_card",
                                  "nerd_card_lan")]
-    links = {b.accessibleName(): b for b in page.findChildren(QPushButton, "SettingsLink")}
-    assert set(links) == set(names)
-    assert not any(b.isVisible() for b in links.values())
+    titles = {t.text(): t for t in page.findChildren(QLabel, "SettingsCardTitle")}
+    assert not page.tabs.isVisible() and commit.nets.box.isVisible()
     prompts = []
     monkeypatch.setattr(message_box, "confirm", lambda *a, **k: prompts.append(a) or True)
     commit.switch.setChecked(True)
     app.processEvents()
-    app.processEvents()
-    assert all(b.isVisible() for b in links.values())
-    assert len({b.y() for b in links.values()}) > 1, "wrap the links in narrow windows"
-    for name in names:
-        title = next(t for t in page.findChildren(QLabel, "SettingsCardTitle") if t.text() == name)
-        links[name].click()
+    assert page.tabs.isVisible() and page.tabs.count() == len(names)
+    assert page.active_section() == 1
+    for i, name in enumerate(names, 1):
+        page.select_section(i)
         app.processEvents()
-        assert shell.focusWidget() is title
-        assert page.viewport().rect().contains(title.mapTo(page.viewport(), title.rect().center()))
+        assert [n for n in names if titles[n].isVisible()] == [name]
+        assert commit.switch.isVisible() and commit.nets.box.isVisible() == (i == 4)
     assert len(prompts) == 1 and not settings.allKeys()
+    page.select_section(1)
     for query in ("VLAN", page.title, i18n.tr("srv_run_card")):
         assert page.apply_filter(query)
-        assert not any(b.isVisible() for b in links.values())
+        assert not page.tabs.isVisible()
+        if query == "VLAN":
+            assert commit.nets.box.isVisible(), "search spans every tab"
     page.apply_filter("")
-    assert all(b.isVisible() for b in links.values())
+    assert page.tabs.isVisible() and not commit.nets.box.isVisible()
     commit.switch.setChecked(False)
-    assert not any(b.isVisible() for b in links.values())
+    assert not page.tabs.isVisible() and commit.nets.box.isVisible()
     shell.close()
 
 
@@ -461,12 +461,10 @@ def test_the_router_is_asked_only_after_a_yes_and_its_state_is_said(app, tmp_pat
     app.processEvents()
     router = commit.router
     assert not router.isChecked() and not router.isVisibleTo(page), "under Advanced"
-    assert not commit.advanced.isVisibleTo(page), "under More settings"
+    page.select_section(3)
     assert commit.more.isVisibleTo(page) and not commit.more.isChecked()
-    commit.more.click()
-    app.processEvents()
-    assert commit.advanced.isVisibleTo(page) and not commit.advanced.isChecked()
-    commit.advanced.click()
+    assert not router.isVisibleTo(page)
+    page.select_section(4)
     app.processEvents()
     assert router.isVisibleTo(page) and commit.port.isVisibleTo(page)
     notes = [lbl for lbl in page.findChildren(QLabel) if lbl.text() == i18n.tr("srv_router_busy")]
@@ -535,6 +533,7 @@ def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
         "_home": SimpleNamespace(api=api), "pool": QThreadPool.globalInstance()})
     shell.show()
     app.processEvents()
+    page.select_section(3)
     assert not asked, "nothing asked by itself"
     assert not commit.check.isVisibleTo(page), "under More settings"
     commit.more.click()

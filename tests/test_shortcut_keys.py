@@ -1,7 +1,7 @@
 """Keyboard shortcuts of the user's own: their keys over the app's, always
 (Nerd or not), never two actions on one key, the keys the app keeps
 refused, only what differs stored, the old editor's keys carried over -
-and the card on Settings > Advanced that records them, applied live."""
+and the editor in Settings that records them, applied live."""
 from __future__ import annotations
 
 import json
@@ -256,9 +256,73 @@ def _editor(stored: str = ""):
     from dopeiptv.ui.settings_ui import SettingsPage
     from dopeiptv.ui.shortcuts import ShortcutEditor
     d = QDialog()
-    page = SettingsPage("advanced", "Advanced", "")
-    ed = ShortcutEditor(page.card(tr("sc_title")), stored, d)
+    page = SettingsPage("shortcuts", tr("sc_title"), "")
+    ed = ShortcutEditor(page, stored, d)
     return d, page, ed
+
+
+def test_shortcuts_tabs_share_one_editor_and_cross_tab_conflicts(app, monkeypatch):
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import shortcuts
+
+    monkeypatch.setattr(shortcuts, "_nerd_on", lambda: True)
+    _d, page, ed = _editor()
+    assert [page.section_title(i) for i in (1, 2, 3)] == [tr("tab_playback"), tr("nav_tv"), tr("mv_sec_window")]
+    seen = []
+    for section, example in enumerate(("pause", "zap_next", "sidebar"), 1):
+        page.select_section(section)
+        current = [sid for sid, key in ed.keys.items() if key.isVisibleTo(page)]
+        assert example in current
+        seen.extend(current)
+    assert sorted(seen) == sorted(nk.DEFAULTS)
+    ed.keys["sidebar"].captured.emit("sidebar", "Space")
+    assert ed.keys["pause"].sequence() == ""
+    ed.modified.click()
+    assert {sid for sid, key in ed.keys.items() if key.isVisibleTo(page)} == {"sidebar", "pause"}
+    assert ed.lines["pause"].isVisibleTo(page) and ed.lines["sidebar"].isVisibleTo(page)
+    ed.reset_all_btn.click()
+    assert ed.current() == nk.DEFAULTS and page.active_section() == 3
+
+
+def test_shortcuts_filter_by_action_or_actual_key_across_tabs(app, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import shortcuts
+
+    monkeypatch.setattr(shortcuts, "_nerd_on", lambda: False)
+    _d, page, ed = _editor(json.dumps({"sidebar": "Ctrl+F9", "frame_next": "F11"}))
+    changed = []
+    ed.changed.connect(lambda: changed.append(1))
+
+    def found(query):
+        ed.search.setText(query)
+        return {sid for sid, key in ed.keys.items() if key.isVisibleTo(page)}
+
+    page.resize(495, 360)
+    page.show()
+    page.select_section(2)
+    assert found("[") == {"speed_slower"}
+    assert found("=") == {"speed_normal"}
+    assert found(tr("sc_play_pause")) == {"pause"}
+    assert found("Ctrl+B") == set()
+    assert found("F11") == set()
+    assert found(shortcuts.native("Ctrl+F9")) == {"sidebar"}
+    assert found("ctrl+f9") == {"sidebar"}
+    ed.search.setFocus()
+    app.processEvents()
+    QTest.keyClick(ed.search, Qt.Key.Key_Return)
+    assert page.focusWidget() is ed.keys["sidebar"] and not ed.keys["sidebar"].recording
+    assert not page.horizontalScrollBar().maximum()
+    assert page.apply_filter(tr("sc_next_channel")) and ed.keys["zap_next"].isVisibleTo(page)
+    page.apply_filter("")
+    assert ed.keys["sidebar"].isVisibleTo(page) and not ed.keys["zap_next"].isVisibleTo(page)
+    ed.search.clear()
+    assert page.active_section() == 2 and not changed
+    ed.keys["sidebar"].captured.emit("sidebar", "Alt+F9")
+    assert found("Ctrl+F9") == set() and found("Alt+F9") == {"sidebar"}
+    page.hide()
 
 
 def test_the_card_records_a_key_and_says_plainly_who_lost_it(app):
@@ -461,7 +525,7 @@ for on in ("true", "false"):
     w.apply_shortcuts()
     users_keys()
 
-# From Settings: the card is on the Advanced page; a key recorded there is
+# From Settings: a key recorded on the Keyboard shortcuts page is
 # in force a moment later, while Settings is still open; Nerd's switch
 # changes no key.
 def wait(cond):
