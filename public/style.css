@@ -391,24 +391,23 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .front .supband-calm .supband-btn { margin-top: 10px; }
 }
 
-/* What people say (render.jq reviews_section): the reviews an admin let the
-   site show, as calm cards on the page's own ground before the downloads -
-   a row of three on a computer, one under another on a phone (three of
-   them: the rest wait on a computer); the average under the heading, the
-   button that opens the review dialog (nav.js) under the cards. */
-.front #reviews { background: var(--band-rev); }
-.rv-head { margin-inline: auto; text-align: center; }
-.rv-head .rv-avg { margin: 12px 0 0; color: var(--muted); font-size: 1.05rem; }
-.rv-score { color: var(--text); font-weight: 700; margin-inline-end: 4px; }
-.rv-star { color: var(--warm-2); margin-inline-start: 3px; }
+/* The average includes ratings without text. Only written comments have
+   cards. Keep the invitation beside the rating on wide screens. */
+.front #reviews { background: var(--band-rev); padding-block: clamp(48px, 5vw, 72px); }
+.rvw .rv-head { margin: 0 auto; text-align: center; }
+.rv-head .rv-avg { margin: 24px auto 0; color: var(--muted); font-size: 1.06rem; }
+.rv-rating { display: block; width: min(100%, clamp(192px, 21vw, 244px)); height: auto;
+  margin: 0 auto 10px; fill: var(--warm-2); }
+[dir="rtl"] .rv-rating { transform: scaleX(-1); }
+.rv-score { color: var(--text); font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; }
 .rv-vh, .rv-defs { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }
 .rv-head .rv-none { margin: 14px auto 0; color: var(--muted); font-size: 1.05rem; max-width: 46ch; }
-.rv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.rv-list { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
 .rv-card { flex: 1 1 290px; max-width: 352px; display: flex; flex-direction: column; gap: 12px; margin: 0;
   padding: 22px 22px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--band-rev-card); }
 .rv-stars { display: block; width: 100px; height: 20px; fill: var(--warm-2); }
-.rv-stars .off { fill: color-mix(in srgb, var(--faint) 40%, transparent); }
+.rv-rating .off, .rv-stars .off { fill: color-mix(in srgb, var(--faint) 40%, transparent); }
 /* Four: two and two, never three and one alone (a phone shows three). */
 @media (min-width: 641px) {
   .rv-list:has(> .rv-card:nth-child(4):last-child) .rv-card { flex-basis: 40%; max-width: 440px; }
@@ -420,7 +419,20 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .rv-by time::before { content: "·"; margin-inline-end: 8px; color: var(--faint); }
 .rv-act { margin: 32px 0 0; text-align: center; }
 .rv-note { margin: 10px auto 0; text-align: center; font-size: 13px; color: var(--faint); }
-.rv-head + .rv-act { margin-top: -16px; }
+.rv-head + .rv-act { margin-top: 24px; }
+@media (min-width: 860px) {
+  .rvw .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(255px, 32%);
+    align-items: center; column-gap: 48px; max-width: 1000px; }
+  .rvw .rv-head { text-align: start; grid-row: 1 / 3; margin: 0; max-width: none; }
+  .rvw .rv-head .rv-avg { margin-top: 16px; }
+  .rvw .rv-head .rv-none { margin-inline: 0; }
+  .rvw .rv-rating { display: inline-block; vertical-align: middle; width: 210px;
+    margin: 0; margin-inline: -4px 16px; }
+  .rvw .rv-score { vertical-align: -0.07em; margin-inline-end: 2px; }
+  .rvw .rv-act { align-self: end; grid-column: 2; grid-row: 1; margin: 0; }
+  .rvw .rv-note { align-self: start; grid-column: 2; grid-row: 2; text-wrap: balance; }
+  .rvw .rv-list { grid-column: 1 / -1; grid-row: 3; }
+}
 @media (max-width: 640px) {
   .rv-card { flex-basis: 100%; max-width: none; padding: 18px 18px 16px; }
   .rv-card:nth-child(n+4) { display: none; }

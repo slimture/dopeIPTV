@@ -632,18 +632,18 @@ def test_the_section_shows_the_pages_language_first_then_english_at_most_six(rel
     cards = _cards(sv)
     assert len(cards) == 6
     texts = [re.search(r'class="rv-text"[^>]*>(.*?)</p>', c).group(1) if "rv-text" in c else "" for c in cards]
-    assert texts == ["Bästa spelaren.", "Snabb och snygg.", "Works well with my Jellyfin.", "", "Nice guide.",
-                     "Love TV mode."]
-    assert "Sehr gut." not in sv
+    assert texts == ["Bästa spelaren.", "Snabb och snygg.", "Works well with my Jellyfin.", "Nice guide.",
+                     "Love TV mode.", "Needs more."]
+    assert "Sehr gut." not in sv and "Kim" not in sv
     assert 'lang="sv" dir="auto">Bästa spelaren.' in cards[0]
-    assert sv.count('<use href="#rv-star"') == 30 and sv.count('id="rv-star"') == 1
+    assert all(c.count('<use href="#rv-star"') == 5 for c in cards) and sv.count('id="rv-star"') == 1
     assert cards[0].count('class="off"') == 0 and cards[2].count('class="off"') == 1
     assert 'aria-label="' + _words("sv")["rv_of5"].replace("%N%", "4") + '"' in cards[2]
     w = _words("sv")
     assert f'<span class="rv-name" dir="auto">{w["rv_anon"]}</span>' in cards[2]
     assert '<time datetime="2026-12">' in cards[0]
     en = _section(_front(release, "en", SAMPLE))
-    assert len(_cards(en)) == 5 and "Bästa" not in en
+    assert len(_cards(en)) == 4 and "Bästa" not in en
     assert '<time datetime="2026-11">Nov 2026</time>' in en
     de = _section(_front(release, "de", SAMPLE))
     assert "Sehr gut." in _cards(de)[0]
@@ -652,7 +652,8 @@ def test_the_section_shows_the_pages_language_first_then_english_at_most_six(rel
 @jq
 def test_the_average_only_from_five_and_in_the_readers_own_numbers(release):
     en = _section(_front(release, "en", SAMPLE))
-    assert '<b class="rv-score">4.6<span class="rv-star">★</span></b> from 19 reviews' in en
+    assert '<b class="rv-score">4.6</b> from 19 reviews' in en
+    assert '<clipPath id="rv-fill"><rect width="109.88"' in en
     assert '<span class="rv-vh">Rated 4.6 out of 5 in 19 reviews</span>' in en
     sv = _section(_front(release, "sv", SAMPLE))
     assert '<b class="rv-score">4,6<' in sv
@@ -660,9 +661,25 @@ def test_the_average_only_from_five_and_in_the_readers_own_numbers(release):
     fa = _section(_front(release, "fa", SAMPLE))
     assert '<b class="rv-score">۴٫۶<' in fa and "۱۹" in fa
     few = _section(_front(release, "en", dict(SAMPLE, n=4)))
-    assert "rv-avg" not in few and "rv-score" not in few and len(_cards(few)) == 5
+    assert "rv-avg" not in few and "rv-score" not in few and len(_cards(few)) == 4
     none_avg = _section(_front(release, "en", dict(SAMPLE, avg=None)))
     assert "rv-avg" not in none_avg
+
+
+@jq
+def test_ratings_without_comments_count_but_do_not_create_empty_cards(release):
+    data = {"avg": 5, "n": 5, "reviews": [
+        {"stars": 5, "text": " \t\n", "name": "Kim", "lang": "sv"},
+        {"stars": 5, "text": "", "name": "Lee", "lang": "en"},
+        {"stars": 5, "text": "Sehr gut.", "lang": "de"}]}
+    sv = _section(_front(release, "sv", data))
+    assert '<b class="rv-score">5,0</b> från 5 omdömen' in sv
+    assert sv.count('<use href="#rv-star"') == 5 and 'id="rv-star"' in sv
+    assert '<clipPath id="rv-fill"><rect width="120"' in sv and sv.count('class="rv-vh"') == 1
+    assert "rv-list" not in sv and "rv-none" not in sv and "Kim" not in sv and "Lee" not in sv
+    assert 'href="#review" data-review' in sv
+    few = _section(_front(release, "sv", dict(data, n=4)))
+    assert "rv-none" in few and "rv-rating" not in few and "rv-list" not in few
 
 
 @jq
@@ -701,7 +718,7 @@ def test_what_a_file_holds_is_looked_at_again_and_shown_as_words(release):
     assert "too many stars" not in sec and "half a star" not in sec
     assert "onload" not in sec and "odd language and month" in sec
     cards = _cards(sec)
-    assert len(cards) == 3 and "<time" not in cards[1] and "<time" not in cards[2]
+    assert len(cards) == 2 and "<time" not in cards[1]
     assert "rv-avg" not in sec
 
 

@@ -102,7 +102,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # site show, from the site's reviews.json (donate/reviews.py, read by
 # sync-releases.sh) - their stars, words, name, language and month, each
 # looked at again here: nothing else of a review reaches the page. The
-# average and the count are over every review kept, shown or not.
+# average and count include all moderated ratings, even those without text.
 | ((($ARGS.named.reviews // [{}])[0] // {}) | if type == "object" then . else {} end) as $RV
 | ([($RV.reviews // []) | if type == "array" then .[] else empty end
     | select(type == "object")
@@ -723,44 +723,51 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if $f == null or $f.group == "," then "." elif $f.group == "\u066c" then "\u066b" else "," end) as $dot
     | "\(($t / 10) | floor)\($dot)\($t % 10)"
     | if $f == null then . else localdigits($f.digits) end;
-  # Five stars as one picture, *n* of them lit - each the section's one star
-  # (#rv-star); a screen reader hears "4 of 5 stars".
+  def star_row($n):
+    [range(0; 5) as $i
+     | "<use href=\"#rv-star\" x=\"\($i * 24)\" width=\"24\" height=\"24\"\(if $i < $n then "" else " class=\"off\"" end)/>"]
+    | add;
   def stars_svg($n; $cls):
     "<svg class=\"\($cls)\" viewBox=\"0 0 120 24\" role=\"img\" aria-label=\"\(t("rv_of5") | gsub("%N%"; $n | tostring) | h)\" focusable=\"false\">"
-    + ([range(0; 5) as $i
-        | "<use href=\"#rv-star\" x=\"\($i * 24)\" width=\"24\" height=\"24\"\(if $i < $n then "" else " class=\"off\"" end)/>"]
-       | add)
-    + "</svg>";
-  # What people say, before the downloads: the reviews an admin let the
-  # site show - in the page's language first, then English ones - at most
-  # six, each its stars, words, name (or "dopeIPTV user") and month; the
-  # average over every review kept once there are five. With none shown, a
-  # line that invites the first and the button alone - never an empty grid.
-  # "Write a review" opens nav.js's dialog (#review-i18n holds its words).
+    + star_row($n) + "</svg>";
+  # Match the displayed decimal. Each star spans x=2.6 to 21.4 in its 24-unit cell.
+  def rating_svg($rating):
+    ($rating * 10 | round) as $tenths
+    | (($tenths / 10 | floor) * 24
+       + (if $tenths % 10 == 0 then 0 else 2.6 + ($tenths % 10) * 1.88 end)) as $width
+    | "<svg class=\"rv-rating\" viewBox=\"0 0 120 24\" aria-hidden=\"true\" focusable=\"false\">"
+      + "<defs><g id=\"rv-scale\">\(star_row(5))</g>"
+      + "<clipPath id=\"rv-fill\"><rect width=\"\($width * 100 | round / 100)\" height=\"24\"/></clipPath></defs>"
+      + "<use href=\"#rv-scale\" class=\"off\"/><use href=\"#rv-scale\" clip-path=\"url(#rv-fill)\"/></svg>";
+  # Only written reviews get cards. The rating includes every moderated
+  # vote across all languages. The public file never includes private topics.
   def reviews_section:
-    ([$REVIEWS[] | select(.lang == $lang)]
-     + (if $lang == "en" then [] else [$REVIEWS[] | select(.lang == "en")] end))[:6] as $cards
+    ($RV_N >= 5 and $RV_AVG != null) as $rated
+    | ($REVIEWS | map(select(.text | test("\\S")))) as $written
+    | ([$written[] | select(.lang == $lang)]
+       + (if $lang == "en" then [] else [$written[] | select(.lang == "en")] end))[:6] as $cards
     | "  <section id=\"reviews\" class=\"rvw\" aria-labelledby=\"rv-h\">\n"
     + "    <div class=\"wrap\">\n"
+    + (if $rated or ($cards | length) > 0 then
+         "      <svg class=\"rv-defs\" aria-hidden=\"true\" focusable=\"false\"><symbol id=\"rv-star\" viewBox=\"0 0 24 24\"><path d=\"M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5-4.8-4.5 6.5-.8z\"/></symbol></svg>\n"
+       else "" end)
     + "      <div class=\"sec-head rv-head\">\n"
     + "        <h2 id=\"rv-h\">\(t("rv_h") | h)</h2>\n"
-    + (if $RV_N >= 5 and $RV_AVG != null then
+    + (if $rated then
          fmt_rating($RV_AVG) as $avg | fmt_count($RV_N) as $n
          | "        <p class=\"rv-avg\"><span aria-hidden=\"true\">"
-           + (t("rv_avg") | h | gsub("%N%"; $n)
-              | gsub("%AVG%"; "<b class=\"rv-score\">\($avg)<span class=\"rv-star\">\u2605</span></b>"))
+           + rating_svg($RV_AVG)
+           + (t("rv_avg") | h | gsub("%N%"; $n) | gsub("%AVG%"; "<b class=\"rv-score\">\($avg)</b>"))
            + "</span><span class=\"rv-vh\">\(t("rv_avg_sr") | gsub("%AVG%"; $avg) | gsub("%N%"; $n) | h)</span></p>\n"
+       elif ($cards | length) == 0 then "        <p class=\"rv-none\">\(t("rv_none") | h)</p>\n"
        else "" end)
-    + (if ($cards | length) == 0 then "        <p class=\"rv-none\">\(t("rv_none") | h)</p>\n" else "" end)
     + "      </div>\n"
     + (if ($cards | length) == 0 then "" else
-         "      <svg class=\"rv-defs\" aria-hidden=\"true\" focusable=\"false\"><symbol id=\"rv-star\" viewBox=\"0 0 24 24\"><path d=\"M12 2.6l2.9 6 6.5.8-4.8 4.5 1.2 6.5L12 17.2l-5.8 3.2 1.2-6.5-4.8-4.5 6.5-.8z\"/></symbol></svg>\n"
-         + "      <ul class=\"rv-list\">\n"
+         "      <ul class=\"rv-list\">\n"
          + ([$cards[]
              | "        <li class=\"rv-card\">\n"
                + "          \(stars_svg(.stars; "rv-stars"))\n"
-               + (if .text == "" then "" else
-                    "          <p class=\"rv-text\" lang=\"\(.lang)\" dir=\"auto\">\(.text | h)</p>\n" end)
+               + "          <p class=\"rv-text\" lang=\"\(.lang)\" dir=\"auto\">\(.text | h)</p>\n"
                + "          <p class=\"rv-by\"><span class=\"rv-name\" dir=\"auto\">"
                + (if .name == "" then t("rv_anon") | h else .name | h end) + "</span>"
                + (if .month == "" then "" else
