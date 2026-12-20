@@ -392,6 +392,8 @@ class _SeriesMixin:
         """Look through the guide for what the rules ask for. Runs when the
         guide is in, with the guide's own check and after a rule is added;
         one look at a time (another asked meanwhile runs after it)."""
+        from . import rec_showings
+        rec_showings.request(self)
         store = getattr(self, "series_rules", None)
         guide = getattr(self, "xmltv", None)
         if store is None or guide is None or not store.rules():
@@ -509,17 +511,21 @@ class _SeriesMixin:
         later = links_later(self.client)
         accounts = getattr(self, "_conn_accounts", dict)()
         alternative_limit = None
-        if any(series_rules.try_another(r) for r in store.rules()):
-            from .rec_showings import capacity
-            accounts, alternative_limit = capacity(self, self._rec_source().get("source", ""))
+        from . import rec_showings
+        resolve = rec_showings.automatic(self)
+        if resolve or any(series_rules.try_another(r) for r in store.rules()):
+            accounts, alternative_limit = rec_showings.capacity(self, self._rec_source().get("source", ""))
         done = series_plan.schedule(
             found, self.rec, store, self.settings, later=later,
             max_connections=self._series_conn_limit(), accounts=accounts, alternative_limit=alternative_limit,
+            enforce_capacity=resolve,
             name_of=self._series_channel_name,
             extra_of=lambda ch: self._rec_extra(ch, later=later), now=now)
         self._series_said_box([(str(j.get("stream_key") or ""), float(j.get("prog_start") or 0))
                                for j in done.to_box])
         self._series_said_box(done.boxed)
+        if resolve and done.left_out and not done.blocked:
+            rec_showings.request(self, done.left_out)
         # Say why a saved rule left programmes unscheduled, once per change.
         missed = tuple((a.rule, a.key, a.start, why) for a, why in done.left_out)
         issue = (done.blocked, missed)

@@ -142,6 +142,106 @@ def test_the_apps_own_reopen_of_the_rewind_buffer_is_known_to_an_old_libmpv():
     assert core.stream_open_filename == open_guard.NOTHING
 
 
+def test_event_client_handles_non_utf8_names_like_the_main_client(monkeypatch):
+    import sys
+
+    def decode(value):
+        return value
+
+    class Core:
+        def _get_property(self, key, decoder):
+            assert decoder is decode
+            return decoder(b"local-\xfe.mp4") if key == "stream-open-filename" else ""
+
+    monkeypatch.setattr(sys.modules[__name__], "lazy_decoder", decode, raising=False)
+    view = open_guard._HookProperties(Core(), object())
+    assert view.stream_open_filename == b"local-\xfe.mp4"
+    assert view.playlist_path == view.file_local["secondary-sid"] == ""
+    open_guard._check(view)
+
+
+def test_collecting_an_old_player_during_expect_does_not_deadlock():
+    import sys
+
+    # A blocked finalizer would hang the entire test worker.
+    subprocess.run([sys.executable, "-c", """
+import gc
+from dopeiptv.media import open_guard
+class Core:
+    pass
+
+gc.disable()
+old = Core()
+old.loop = old
+key = id(old)
+open_guard.expect(old, "old")
+del old
+init = open_guard.Opened
+def collect(*args):
+    gc.collect()
+    return init(*args)
+
+open_guard.Opened = collect
+new = Core()
+open_guard.expect(new, "new")
+assert key not in open_guard._expected
+assert open_guard.expected(new).address == "new"
+"""], timeout=15, check=True)
+
+
+def test_hooks_use_the_living_event_client_and_always_continue(monkeypatch):
+    """terminate() may have already cleared the main handle. The security
+    and subtitle callbacks each receive only their own event."""
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    client = object()
+    add, cont = Mock(return_value=0), Mock(return_value=0)
+    callbacks = []
+    values = {"stream-open-filename": "mmsh://127.0.0.1/stream", "playlist-path": CHANNEL}
+
+    class Core:
+        _event_handle = client
+        handle = None
+
+        def register_event_callback(self, callback):
+            callbacks.append(callback)
+
+        def _get_property(self, key):
+            assert self.handle is client
+            return values[key]
+
+        def _set_property(self, key, value):
+            assert self.handle is client
+            values[key] = value
+
+    def failing_preload(props):
+        props.file_local["secondary-sub-visibility"] = False
+        raise RuntimeError("no second track")
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "MpvHandle", object, raising=False)
+    monkeypatch.setattr(module, "backend", SimpleNamespace(mpv_hook_add=add, mpv_hook_continue=cont),
+                        raising=False)
+    core = Core()
+    open_guard.expect(core, CHANNEL, INTERNET_SRC)
+    assert open_guard.install(core) and open_guard.on_preloaded(core, failing_preload)
+    assert [call.args[2] for call in add.call_args_list] == [b"on_load", b"on_preloaded"]
+    for i, call in enumerate(add.call_args_list):
+        event = SimpleNamespace(event_id=SimpleNamespace(value=25), reply_userdata=call.args[1],
+                                data=SimpleNamespace(id=i))
+        for callback in callbacks:
+            callback(event)
+        assert cont.call_count == i + 1 and cont.call_args.args == (client, i)
+        if i == 0:
+            assert values["stream-open-filename"] == open_guard.NOTHING
+            assert "file-local-options/secondary-sub-visibility" not in values
+            values["stream-open-filename"] = CHANNEL
+    assert values["file-local-options/secondary-sub-visibility"] is False
+    assert values["stream-open-filename"] == CHANNEL
+
+
 # -- the real core ------------------------------------------------------------------
 
 def _core(ytdl: bool = False):

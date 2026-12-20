@@ -12,7 +12,7 @@ from functools import partial
 from collections.abc import Callable
 from typing import Any
 from ..i18n import tr
-from ..core import connections, rec_priority
+from ..core import connections, rec_priority, rec_target
 from ..core.connections import Use
 from ..core.log import log
 from ..core.privacy import for_log
@@ -52,6 +52,7 @@ _REC_REASONS = {
     "neither ffmpeg nor mpv found": "rec_reason_no_recorder",
     "stop time passed before the app could start it": "rec_reason_too_late",
     RecordingManager.NO_ADDRESS: "rec_reason_no_address",
+    rec_target.ARCHIVE_UNAVAILABLE: "rec_archive_failed",
     RecordingManager.NO_ROOM: "rec_reason_no_room",
     SCRAMBLED: "rec_reason_scrambled",
     NOT_A_STREAM: "rec_reason_not_a_stream",
@@ -196,6 +197,8 @@ class _RecordingMixin(_TimeshiftMixin):
         stop = (tr("rec_until_stopped") if j.get("stop") is None
                 else datetime.fromtimestamp(j["stop"]).strftime("%H:%M"))
         name = f"[{label}] {j['title']}  ({start} – {stop})"
+        if rec_target.is_archive(j):
+            name += "  ·  " + tr("rec_archive")
         # Why it failed, where it failed - a bare [Failed] said nothing.
         if j["status"] in ("failed", "cancelled") and j.get("error"):
             name += f"  —  {rec_reason(j['error'])}"
@@ -221,7 +224,8 @@ class _RecordingMixin(_TimeshiftMixin):
                 "_job": j["id"], "_key": f"job:{j['id']}",
                 "_kind": "recjob", "_status": j["status"],
                 # Record anyway only for what this window holds itself.
-                "_held": held,
+                "_held": held and not rec_target.guarded(j),
+                "_archive": rec_target.is_archive(j),
                 "_elsewhere": bool(j.get("_elsewhere")),
                 "_error": j.get("error") or "",
                 "_path": j.get("path") or "",
@@ -254,6 +258,8 @@ class _RecordingMixin(_TimeshiftMixin):
                 cur.data(Qt.ItemDataRole.UserRole) if cur else None)
         self._rec_notices()
         self._remux_jobs()
+        from . import rec_showings
+        rec_showings.request(self)
 
     def _rec_notices(self) -> None:
         """Each running recording is work on the activity line for as long
@@ -872,6 +878,9 @@ class _RecordingMixin(_TimeshiftMixin):
         """(window's thread) RecordingManager.address_for: how a recording
         that asks for its address as it starts gets it - a function the
         recorder runs off this thread - or None when its source is gone."""
+        if rec_target.guarded(job):
+            from ..providers.client import make_client
+            return rec_target.address_for(job, self.playlist_store.get(job["source"]), self.settings, make_client)
         later = job.get(RecordingManager.LATER) or {}
         sid = later.get("stream_id")
         if sid is None:
@@ -896,6 +905,11 @@ class _RecordingMixin(_TimeshiftMixin):
         with room, or nothing of the app's on it) or the person's go ahead:
         opened. Otherwise held - never a second connection silently: it
         waits for room, and a note says so, with Record anyway."""
+        if rec_target.guarded(j):
+            from . import source_capacity
+            if source_capacity.available(self, str(j.get("source") or ""), booking=j):
+                return RecordingManager.OPEN
+            return RecordingManager.HOLD
         if self._rec_plays(j) and self._rec_ride(j):
             return RecordingManager.RIDE
         ride_server = getattr(self, "_rec_ride_server", None)
@@ -1609,7 +1623,7 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _edit_job_times(self, job_id: str) -> None:
         job = next((j for j in self.rec.jobs if j["id"] == job_id), None)
-        if not job or job["status"] != "scheduled":
+        if not job or job["status"] != "scheduled" or rec_target.is_archive(job):
             return
         got = self._ask_job_times(job["title"], job["start"], job["stop"])
         if got is not None:
@@ -1682,7 +1696,9 @@ class _RecordingMixin(_TimeshiftMixin):
         scheduled), soonest first, with Edit-times and Cancel right there - so
         upcoming recordings can be managed from the player or the EPG without
         hunting through the Recordings section's columns."""
+        from PyQt6.QtWidgets import QWidget
         from . import rec_showings
+        from .settings_ui import FlowLayout
         d = QDialog(self)
         d.setWindowTitle(tr("rec_scheduled_title"))
         d.setMinimumWidth(480)
@@ -1700,6 +1716,10 @@ class _RecordingMixin(_TimeshiftMixin):
         other = QPushButton(tr("rec_find_showing"))
         other.setAutoDefault(False)
         lay.addWidget(other)
+        actions = QWidget()
+        buttons = FlowLayout(actions)
+        lay.addWidget(actions)
+        rec_showings.controls(self, d, lay)
         row = QHBoxLayout()
         edit_btn = QPushButton(tr("rec_edit_times"))
         cancel_btn = QPushButton(tr("rec_cancel_scheduled"))
@@ -1709,9 +1729,8 @@ class _RecordingMixin(_TimeshiftMixin):
         prio_lbl = QLabel(tr("rec_priority"))
         prio_box = priority_box(0)
         prio_lbl.setBuddy(prio_box)
-        row.addWidget(edit_btn)
-        row.addWidget(cancel_btn)
-        row.addSpacing(12)
+        buttons.addWidget(edit_btn)
+        buttons.addWidget(cancel_btn)
         row.addWidget(prio_lbl)
         row.addWidget(prio_box)
         row.addStretch(1)
@@ -1736,6 +1755,10 @@ class _RecordingMixin(_TimeshiftMixin):
             for j in pending:
                 item = self._job_item(j)
                 name = item["name"]
+                if j.get("auto_target") and rec_showings.allowed(self):
+                    playlist = self.playlist_store.get(j.get("source")) or {}
+                    if playlist.get("name"):
+                        name += " · " + str(playlist["name"])
                 if j["id"] in clashes:
                     name = tr("rec_conflict") + " · " + name
                 level = rec_priority.of(j)
@@ -1746,6 +1769,9 @@ class _RecordingMixin(_TimeshiftMixin):
                 lst.addItem(li)
             has = bool(pending)
             lst.setVisible(has)
+            actions.setVisible(has)
+            prio_lbl.setVisible(has)
+            prio_box.setVisible(has)
             empty.setVisible(not has)
             if has:
                 ids = [j["id"] for j in pending]
@@ -1756,7 +1782,7 @@ class _RecordingMixin(_TimeshiftMixin):
             job = selected_job()
             # Times are only editable before it starts; cancel works for both a
             # scheduled job and one recording right now.
-            edit_btn.setEnabled(bool(job) and job["status"] == "scheduled")
+            edit_btn.setEnabled(bool(job) and job["status"] == "scheduled" and not rec_target.is_archive(job))
             cancel_btn.setEnabled(bool(job))
             other.setVisible(rec_showings.available(self, job))
             # A priority is the scheduler's: set before a recording starts,
@@ -1991,8 +2017,9 @@ class _RecordingMixin(_TimeshiftMixin):
                 if it.get("_held"):
                     m.addAction(tr("rec_record_anyway"),
                                 partial(self._rec_go_ahead, it["_job"]))
-                m.addAction(tr("rec_edit_times"),
-                            lambda: self._edit_job_times(it["_job"]))
+                if not it.get("_archive"):
+                    m.addAction(tr("rec_edit_times"),
+                                lambda: self._edit_job_times(it["_job"]))
                 from . import rec_showings
                 job = next((j for j in self.rec.jobs if j["id"] == it["_job"]), None)
                 if rec_showings.available(self, job):

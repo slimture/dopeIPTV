@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
+from . import rec_target
 from .num import number
 
 #: How far ahead a scheduled recording counts as due when the window closes.
@@ -46,7 +47,8 @@ def carriable(j: Any, now: float, takes: Callable[[dict], bool],
     runs: *takes* - the server takes its source; *has_address* - it has an
     address or asks for one as it starts; *private* - it rides what plays
     privately (never carried: the server would name it)."""
-    if not isinstance(j, dict) or private:
+    if not isinstance(j, dict) or private or rec_target.is_archive(j):
+        # A new connection to an archive restarts it from the beginning.
         return False
     if j.get("status") != "recording" or j.get("_elsewhere") or "_claim_state" not in j:
         return False

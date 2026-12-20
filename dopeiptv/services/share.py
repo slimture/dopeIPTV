@@ -103,8 +103,12 @@ class Share:
     def shared_sources(self) -> list[dict]:
         return [p for p in (self._sources() or []) if p.get("id") and p.get("kind") != "local"]
 
+    @staticmethod
+    def _stamp(pl: dict) -> str:
+        return hashlib.sha256(json.dumps(pl, sort_keys=True, default=str).encode()).hexdigest()
+
     def _client(self, pl: dict) -> Any:
-        stamp = hashlib.sha256(json.dumps(pl, sort_keys=True, default=str).encode()).hexdigest()
+        stamp = self._stamp(pl)
         pid = str(pl["id"])
         with self._lock:
             held = self._clients.get(pid)
@@ -118,6 +122,15 @@ class Share:
             self._clients[pid] = (stamp, client)
             self._lists.pop(pid, None)
         return client
+
+    def cached_channels(self, pl: dict) -> tuple[list[dict], dict[str, str]]:
+        """The last known list for this source, without making a provider client."""
+        pid, stamp = str(pl["id"]), self._stamp(pl)
+        with self._lock:
+            owner, held = self._clients.get(pid), self._lists.get(pid)
+            if owner is not None and owner[0] == stamp and held is not None:
+                return held[1], held[2]
+        return [], {}
 
     def channels(self, pl: dict) -> tuple[list[dict], dict[str, str]]:
         """A source's channels and its category names, kept a while."""
@@ -137,7 +150,9 @@ class Share:
         except Exception as e:
             log.info("share: %s has no categories: %s", pl.get("name"), e)
         with self._lock:
-            self._lists[pid] = (time.monotonic(), rows, cats)
+            current = self._clients.get(pid)
+            if current is not None and current[1] is client:
+                self._lists[pid] = (time.monotonic(), rows, cats)
         return rows, cats
 
     def handed_out(self, pl: dict) -> tuple[list[dict], dict[str, str]]:

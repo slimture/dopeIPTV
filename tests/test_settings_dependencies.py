@@ -43,6 +43,7 @@ def inspect(dialog):
         ("audio", "setting_sub_lang", "setting_subtitles"),
         ("audio", "setting_sub_lang_fallback", "setting_subtitles"),
         ("audio", "setting_sub_live", "setting_subtitles"),
+        ("audio", "setting_sub_second", "setting_subtitles"),
         ("playback", "setting_dvr_space", "setting_live_rewind"),
         ("recording", "rec_mp4_keep_subs", "rec_mp4_setting"),
     ):
@@ -71,6 +72,7 @@ QDialog.exec = inspect
 win.open_settings()
 # The two unlisted values remain intact while their controls are hidden.
 assert all(s.value(k) == v for k, v in initial.items())
+assert not s.contains("_prepare_second_subtitle")
 
 
 def edit(dialog):
@@ -82,6 +84,9 @@ def edit(dialog):
     fallback.setCurrentIndex(fallback.findData("eng"))
     live = row(shell, "setting_sub_live").findChild(ToggleSwitch)
     live.click()
+    second = row(shell, "setting_sub_second").findChild(ToggleSwitch)
+    assert not second.isChecked()
+    second.click()
     mode.setCurrentIndex(mode.findData("off"))
     assert not live.isChecked() and fallback.currentData() == "eng"
     return 0
@@ -91,6 +96,7 @@ QDialog.exec = edit
 win.open_settings()
 assert s.value("sub_mode") == "off" and s.value("sub_live") == "false"
 assert s.value("sub_lang") == "swe" and s.value("sub_lang2") == "eng"
+assert s.value("_prepare_second_subtitle") == "true"
 print("DEPENDENCIES_OK", flush=True)
 os._exit(0)
 """

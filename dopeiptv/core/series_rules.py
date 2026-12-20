@@ -266,19 +266,19 @@ class Airing:
 def episode_detail(entry: dict) -> tuple | None:
     """A title alone, a bare episode number and a league name are unsafe."""
     from . import genres
-    sport = genres.genre_of_entry(entry) == genres.SPORT
+    genre = genres.genre_of_entry(entry)
     sub = norm(entry.get("subtitle"))
     pid = entry.get("programme_id")
     if pid is not None and type(pid) not in (str, int):
         return None
     programme = str(pid or "").strip()
-    if sport and not (sub and programme):
+    if genre == genres.SPORT and not (sub and programme):
         return None
     if entry.get("part") is not None or entry.get("parts") is not None:
         part, parts = entry.get("part"), entry.get("parts")
         if type(part) is not int or type(parts) is not int or not 1 <= part <= parts < 100_000:
             return None
-    return (sport, sub, programme, entry.get("part"), entry.get("parts"))
+    return (genre, sub, programme, entry.get("part"), entry.get("parts"))
 
 
 @dataclass
@@ -451,6 +451,7 @@ class _Window:
     #: Its recording's priority (core/rec_priority.py).
     priority: int = 0
     active_job: dict | None = field(default=None, repr=False, compare=False)
+    archive: bool = False
 
     def holds_connection(self, source: str, level: int, check_active: bool, start: float) -> bool:
         if self.priority >= level:
@@ -480,7 +481,8 @@ def _job_window(job: dict) -> _Window:
                    rec_start, rec_stop, norm(job.get("title")),
                    source=str(job.get("source") or ""),
                    rule=str(job.get("rule") or ""), priority=rec_priority.of(job),
-                   active_job=job if job.get("status") == "recording" else None)
+                   active_job=job if job.get("status") == "recording" else None,
+                   archive=isinstance(job.get("url_later"), dict) and "archive" in job["url_later"])
 
 
 def _taken_window(t: dict) -> _Window:
@@ -561,7 +563,11 @@ def _at_once(windows: Iterable[_Window], start: float, stop: float,
     *start* and *stop*; one ending as another starts is not two at once."""
     edges: list[tuple[float, int]] = []
     for w in windows:
-        if padded_for is not None:
+        if w.archive:
+            # Its airing still prevents a duplicate, but the connection
+            # belongs to the later archive reservation, even without padding.
+            s, e = max(w.rec_start, start), min(w.rec_stop, stop)
+        elif padded_for is not None:
             # _meet trims new padding but never moves a fixed recording.
             # Its margin may extend into the next (or previous) programme.
             row = ((padded_for.source, padded_for.key) if padded_for.key else ("", padded_for.url))
@@ -712,13 +718,13 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
         mapping = aliases if check else {}
         why = ""
         if a.rule in wide and _at_once(
-                (w for w in busy if w.rule == a.rule and w.stop > now),
+                (w for w in busy if w.rule == a.rule and w.rec_stop > now),
                 a.start, a.stop) >= MAX_AT_ONCE:
             why = AT_ONCE
         elif limit and limit > 0 and _at_once(
                 (w for w in busy if _same_source(mapping.get(w.source, w.source),
                                                  mapping.get(a.source, a.source))
-                 and (w.rec_stop if check else w.stop) > now
+                 and (w.rec_stop if check or w.archive else w.stop) > now
                  and w.holds_connection(a.source, level, check, s)),
                 s if check else a.start, e if check else a.stop,
                 padded_for=a if check else None) >= limit:
@@ -748,7 +754,7 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
     for w in recs:
         if not w.key and w.url in by_url:
             w.key, w.source = by_url[w.url]
-    _meet([w for w in recs if w.rec_stop > now])
+    _meet([w for w in recs if w.rec_stop > now and not w.archive])
     return out
 
 
@@ -769,7 +775,9 @@ def retimed(airings: Iterable[Airing], jobs: Iterable[dict],
     followed: set[int] = set()
     lost: list[tuple[dict, _Window]] = []
     for j, w in live:
-        if (not j.get("rule") or j.get("status") != "scheduled"
+        # A verified slot on a different channel or in the archive must
+        # not follow the original live channel back into the conflict.
+        if (not j.get("rule") or j.get("status") != "scheduled" or j.get("auto_target")
                 or _num(j.get("start"), 0.0) <= now):
             continue
         hit = next((a for a in airings

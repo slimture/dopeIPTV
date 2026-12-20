@@ -3003,7 +3003,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # what plays goes on as it was.
             resume_at = self._play_start_at(key, kind, item, catchup, start_at)
             if resume_at is None:
-                if getattr(self, "_hsw_ext_wait", None) is not None:
+                if (getattr(self, "_hsw_ext_wait", None) is not None
+                        or getattr(self, "_external_source_wait", None) is not None):
                     self._external_launched(None)
                 return
             # A video over a song: the song goes on beside it; a station or a
@@ -3035,7 +3036,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # An external player's hold told for this play (mw_home_watch)
             # whose launch was never reached - something raised on the way:
             # ended now, never left for its four hours.
-            if getattr(self, "_hsw_ext_wait", None) is not None:
+            if (getattr(self, "_hsw_ext_wait", None) is not None
+                    or getattr(self, "_external_source_wait", None) is not None):
                 self._external_launched(None)
             raise
         # Reflect the new playback state on the poster overlay (play -> pause /

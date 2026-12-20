@@ -3053,7 +3053,8 @@ class EpgGrid(QWidget):
     def _own_guide_available(self) -> bool:
         # A detached guide or a menu can outlive a profile or its unlocked session.
         return (self._guide_profile == getattr(self.window, "_profile_gen", 0)
-                and bool(getattr(self.window, "_virtual_rows", lambda: [])()))
+                and (bool(getattr(self.window, "_virtual_rows", lambda: [])())
+                     or getattr(self.window, "_virtual_paired", lambda: None)() is not None))
 
     def _own_guide(self) -> None:
         if self._own_guide_available():

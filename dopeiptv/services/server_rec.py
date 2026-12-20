@@ -196,7 +196,7 @@ def busy_paths(rec: Any) -> set[str]:
     return {os.path.normcase(os.path.abspath(p)) for p in out}
 
 
-def _state(ctx: RecCtx) -> tuple[str, set[str]]:
+def recorder_state(ctx: RecCtx) -> tuple[str, set[str]]:
     return str(ctx.rec.directory()), busy_paths(ctx.rec)
 
 
@@ -283,7 +283,7 @@ def listing(api: Any, fresh: bool = False) -> list[Recording]:
     with keep.lock:
         if not fresh and time.monotonic() - keep.at < LIST_KEEP_S:
             return list(keep.items)
-    root, busy = call(api, _state)
+    root, busy = call(api, recorder_state)
     items = finished(root, busy, ids_of(api))
     with keep.lock:
         keep.at, keep.root, keep.items = time.monotonic(), root, items
@@ -349,20 +349,24 @@ class Servable(Protocol):
 
 def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
                mark: str | None = None, alive: Any = None,
-               headers: dict[str, str] | None = None) -> None:
+               headers: dict[str, str] | None = None,
+               check: Callable[[int, os.stat_result], bool] | None = None) -> None:
     """The recording *item* to handler *h*: whole or the range asked; *ctype*
     its type where its extension does not say it (the library's HLS);
     *mark* the server's kind where *h* has no API (the Xtream output's);
     *alive*, asked every ALIVE_S while it is read, saying no ends it;
-    *headers* more of them with the file (DLNA's, services/server_dlna.py)."""
+    *headers* more of them with the file (DLNA's, services/server_dlna.py).
+    *check* validates the open descriptor before sending even its length."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    if check is not None:
+        flags |= getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(item.path, flags)
     except OSError as e:
         raise _api_error(404, "not_found", "no such recording") from e
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
+        if not stat.S_ISREG(st.st_mode) or (check is not None and not check(fd, st)):
             raise _api_error(404, "not_found", "no such recording")
         size = int(st.st_size)
         want = read_range(h.headers.get("Range"), size)
@@ -473,7 +477,12 @@ class Seen:
         return key not in (None, "") and (source, str(key)) in self.keys
 
     def recording(self, r: "Recording") -> bool:
-        return self.all or not r.channel or r.channel.casefold() in self.names
+        return recording_visible(r.channel, self.all, self.names)
+
+
+def recording_visible(channel: str, admin: bool, names: set[str]) -> bool:
+    """A virtual channel and a direct play have the same recording restrictions."""
+    return admin or not channel or channel.casefold() in names
 
 
 def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[dict[str, Any]]:
@@ -604,6 +613,9 @@ def change_job(api: Any, jid: str, body: dict, now: float | None = None,
 
     def change(ctx: RecCtx) -> dict[str, Any]:
         j = _job_of(ctx, jid, seen)
+        from ..core import rec_target
+        if rec_target.is_archive(j):
+            raise _api_error(409, "conflict", "this catch-up slot is reserved for the whole programme")
         if j.get("status") != "scheduled" or j.get("_elsewhere"):
             raise _api_error(409, "conflict", "only a recording still to come changes its times")
         ctx.rec.update_job_times(jid, float(start), float(stop))

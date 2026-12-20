@@ -544,6 +544,46 @@ def test_fuzz_what_the_app_reads_of_the_server(monkeypatch):
             seeds=[json.dumps(a).encode() for a in LINK_ANSWERS])
 
 
+def test_fuzz_the_virtual_channel_guide():
+    """A paired server's schedule yields bounded, consecutive slots or BAD_ANSWER."""
+    import re
+
+    from dopeiptv.core import server_link as sl, virtual_channels as vc
+    sid, now = "b" * 32, 1767290000
+    row = {"id": "a" * 32, "name": "Sunday", "guide": [
+        {"title": "First", "start": 10.125, "end": 40.125, "fmt": "mp4"},
+        {"title": "Next", "start": 40.125, "end": 80, "fmt": "mkv"}]}
+    good = {"now": 35, "items": [row]}
+
+    def target(doc):
+        try:
+            channels = sl.read_virtual(doc, sid, now)
+        except sl.LinkError as e:
+            assert e.code == sl.BAD_ANSWER
+            return None
+        assert len({c.uid for c in channels}) == len(channels) <= vc.MAX_CHANNELS
+        for channel, item in zip(channels, doc["items"], strict=True):
+            assert re.fullmatch(r"[0-9a-f]{32}", item["id"])
+            assert channel.uid == f"server:{sid}:{item['id']}"
+            assert channel.name.isprintable() and 0 < len(channel.name) <= 60
+            assert 1 <= len(channel.slots) <= 12
+            first = item["guide"][0]
+            assert first["start"] <= doc["now"] < first["end"]
+            assert channel.slots[0].start <= now <= channel.slots[0].end
+            previous = None
+            for slot, raw in zip(channel.slots, item["guide"], strict=True):
+                assert slot.ident == f"v_{item['id']}_{round(raw['start'] * 1000)}"
+                assert "." + slot.fmt in vc.EXTENSIONS
+                assert slot.title.isprintable() and 0 < len(slot.title) <= sl.TEXT_MAX
+                assert previous is None or previous == slot.start
+                assert 1 <= raw["end"] - raw["start"] <= 7 * 86400
+                previous = slot.end
+        return channels
+
+    fz.fuzz("server-link-virtual", target, lambda rng: fz.json_value(rng, good),
+            seeds=[good, dict(good, items=[row, row]), dict(good, now=float("nan"))])
+
+
 def test_fuzz_the_pairing_as_kept_and_an_address_as_typed():
     """The pairing the settings hold (a settings file restored, edited by
     hand or planted) and an address as typed: None or a pairing whose every

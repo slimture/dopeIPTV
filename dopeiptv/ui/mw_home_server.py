@@ -201,6 +201,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         self._hs_menu_play = ()
         self._hs_next_action = None
         self._hs_wake_stop()
+        getattr(self, "_virtual_server_reset", lambda: None)()
         sl = _sl()
         if paired is None:
             sl.forget(self.settings)
@@ -246,6 +247,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         if self._hs_relay is not None:
             self._hs_relay.paired = learnt
         if rights:
+            getattr(self, "_virtual_server_reset", lambda: None)()
             log.info("home server: what this computer may do there changed (%s%s)",
                      ", ".join(learnt.scopes), ", a child's" if learnt.kids else "")
         if renamed:

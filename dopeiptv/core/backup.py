@@ -117,6 +117,7 @@ _SERVER_DOOR = frozenset({"nerd_server_open", "nerd_server_open_hosts"})
 #: is put back (restore).
 _OPEN_RETOLD = "nerd_server_open_retold"
 _LEFT_OUT = frozenset({
+    "rec_auto_showing", "rec_auto_source", "rec_auto_archive", "_prepare_second_subtitle",
     # Where the windows sit on this computer's screen.
     "window_geometry", "window_state", "splitter_state", "sidebar_collapsed",
     "docked_video_height", "mv_geometry", "popout_geometry",

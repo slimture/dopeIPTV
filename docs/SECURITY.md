@@ -1277,6 +1277,17 @@ While *Reach from away* is on, the API's port is open to the internet:
   (dopeiptv-server's `deploy/meet-check.sh`); the check's own rate limit
   keeps it from being anyone's scanner.
 
+### Sharing one TV schedule with paired devices
+
+Sharing a virtual channel is a separate permission from sharing folders.
+It starts off for every channel. A paired adult device with viewing access
+can read programme names and times and can save the entire current video
+while it is on, including a finished recording. Removing access cannot
+recall bytes already sent. Only the server chooses a local file, based on
+the channel ID and the current slot. It rechecks the owner, sharing flag,
+registered location, file identity, device and slot during playback.
+See [section 19.7 of the paired API](design/server-api.md#197-shared-virtual-channels).
+
 ### Your files on the server: what a paired device may read
 
 While *Your files* is on (docs/design/server-api.md, section 19):

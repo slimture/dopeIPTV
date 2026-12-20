@@ -1,4 +1,4 @@
-"""Profile-local linear TV. Only a channel being watched owns a timer."""
+"""Profile-owned TV channels and the paired server's schedule."""
 from __future__ import annotations
 
 import math
@@ -19,8 +19,10 @@ from ..core.optional_tools import enabled
 from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
+from .mw_virtual_server import VirtualServer
 
 if TYPE_CHECKING:
+    from ..core import server_link as sl
     from ..core import virtual_channels as vc
 
 
@@ -28,13 +30,27 @@ def clock(when: float) -> str:
     return time.strftime("%H:%M", time.localtime(when))
 
 
-def line(slot: vc.Slot) -> str:
+def line(slot: vc.Slot | sl.VirtualSlot) -> str:
     if slot.end - slot.start < 60:
         start = time.strftime("%H:%M:%S", time.localtime(slot.start))
         end = time.strftime("%H:%M:%S", time.localtime(slot.end))
     else:
         start, end = clock(slot.start), clock(slot.end)
-    return f"{start} – {end}    {slot.video.title}"
+    title = slot.video.title if hasattr(slot, "video") else slot.title
+    return f"{start} – {end}    {title}"
+
+
+def channel_name(channel) -> str:
+    if channel.uid.startswith("server:"):
+        return f"{tr('hs_title')} · {channel.name}"
+    return channel.name
+
+
+def programme_guide(channel, now: float, count: int = 12):
+    if channel.uid.startswith("server:"):
+        return channel.guide(now)[:count]
+    from ..core import virtual_channels as vc
+    return vc.guide(channel, now, count)
 
 
 def _label(text: str) -> QLabel:
@@ -45,9 +61,11 @@ def _label(text: str) -> QLabel:
     return label
 
 
-class _VirtualChannelsMixin:
+class _VirtualChannelsMixin(VirtualServer):
     def _virtual_tools_changed(self) -> None:
         self._virtual_cache = None
+        if not enabled(self.settings, "virtual"):
+            self._virtual_server_reset()
         action = getattr(self, "_menu_actions", {}).get("virtual_channels")
         if action is not None:
             action.setVisible(enabled(self.settings, "virtual") and not self._profile_kids())
@@ -98,7 +116,11 @@ class _VirtualChannelsMixin:
             self._virtual_tune(last["item"]["_virtual_id"])
 
     def _virtual_tune(self, uid: str) -> None:
+        self._virtual_joining = None
         if not enabled(self.settings, "virtual"):
+            return
+        if uid.startswith("server:"):
+            self._virtual_server_tune(uid)
             return
         channel = next((c for c in self._virtual_rows() if c.uid == uid), None)
         if not channel:
@@ -125,6 +147,8 @@ class _VirtualChannelsMixin:
         if (not item or item.get("_profile") != getattr(self, "_profile_gen", 0)
                 or item.get("_play") != getattr(self, "_diag_gen", 0)):
             return None
+        if "_slot" in item:
+            return self._virtual_server_position(url, item)
         channel = next((c for c in self._virtual_rows() if c.uid == item.get("_virtual_id")), None)
         if not channel:
             return None
@@ -169,7 +193,9 @@ class _VirtualChannelsMixin:
                 or self._playing_group != "virtual"):
             return
         item = last["item"]
-        if item["_profile"] != getattr(self, "_profile_gen", 0) or not self._virtual_profile_allowed():
+        if (item["_profile"] != getattr(self, "_profile_gen", 0)
+                or not self._virtual_profile_allowed()
+                or ("_slot" in item and not self._virtual_server_position_allowed(item))):
             self.player.stop_btn.click()
             return
         now = time.time()
@@ -184,8 +210,16 @@ class _VirtualChannelsMixin:
                 and 0 <= now - item.get("_checked", now) < 10):
             self._virtual_arm(item, now)
             return
-        # Disabling the feature lets the current programme finish.
+        # A channel chosen while this slot ended takes precedence over
+        # advancing the old channel. Resume its timer if the choice fails.
+        if self._virtual_joining is not None:
+            self._virtual_timer.start(1000)
+            return
+        # Disabling the feature lets a local programme finish.
         if enabled(self.settings, "virtual"):
+            if "_slot" in item:
+                self._virtual_server_tune(item["_virtual_id"], previous=last)
+                return
             self._virtual_tune(item["_virtual_id"])
         if self._last_playback is last and self._playing_key == last["key"]:
             # A missing/changed file leaves the schedule intact. No retries.
@@ -347,13 +381,44 @@ class _VirtualChannelsMixin:
             self._virtual_manage()
         dialog.deleteLater()
 
+    def _virtual_share(self, channel: vc.Channel, current) -> None:
+        from dataclasses import replace
+        from ..core import virtual_channels as vc
+        from ..services.server_virtual import can_share
+
+        def eligible() -> bool:
+            return current() and not privacy.private() and can_share(self.settings)
+
+        if not current():
+            return
+        if not channel.shared:
+            if not eligible():
+                self._virtual_say(tr("virtual_share_locked"))
+                return
+            choice = self._choice_dialog(tr("virtual_channels"),
+                                         tr("virtual_share_question", name=channel.name), [
+                (tr("common_cancel"), "primary"), (tr("virtual_share_yes"), "normal")],
+                stay=eligible)
+            if choice != 1 or not eligible():
+                return
+        # A channel can always be unshared, even after a PIN was added.
+        rows = self._virtual_rows()
+        if channel not in rows:
+            return
+        rows[rows.index(channel)] = replace(channel, shared=not channel.shared)
+        if vc.save(self.settings, rows):
+            self.settings.sync()
+            self._virtual_tools_changed()
+        else:
+            self._virtual_say(tr("virtual_invalid", count=vc.MAX_CHANNELS))
+
     def _virtual_manage(self) -> None:
         if not self._virtual_allowed():
             self._virtual_say(tr("virtual_locked"))
             return
         from ..core import virtual_channels as vc
-        rows = self._virtual_rows()
-        if not rows:
+        local = self._virtual_rows()
+        if not local and self._virtual_paired() is None:
             self._virtual_say(tr("virtual_select"))
             return
         gen = getattr(self, "_profile_gen", 0)
@@ -363,13 +428,15 @@ class _VirtualChannelsMixin:
         layout = QVBoxLayout(dialog)
         channels = QComboBox()
         channels.setAccessibleName(tr("virtual_channels"))
-        channels.addItems([c.name for c in rows])
-        channels.setCurrentIndex(len(rows) - 1)
         layout.addWidget(channels)
+        notice = _label("")
+        layout.addWidget(notice)
         layout.addWidget(_label(tr("virtual_guide")))
         guide = QListWidget()
         guide.setAccessibleName(tr("virtual_guide"))
         layout.addWidget(guide)
+        share = QPushButton()
+        layout.addWidget(share)
         buttons = QHBoxLayout()
         delete = QPushButton(tr("ctx_delete"))
         close = QPushButton(tr("common_close"))
@@ -378,76 +445,117 @@ class _VirtualChannelsMixin:
             buttons.addWidget(button)
         watch.setDefault(True)
         layout.addLayout(buttons)
+        rows = []
         last = None
 
         def current() -> bool:
             return gen == getattr(self, "_profile_gen", 0) and self._virtual_allowed()
 
-        def refresh() -> None:
-            nonlocal last
+        def selected():
+            return rows[channels.currentIndex()] if channels.currentIndex() >= 0 else None
+
+        def refresh(*, force=False) -> None:
+            nonlocal last, rows
             if not current():
                 dialog.reject()
                 return
-            index = channels.currentIndex()
-            now = time.time()
-            channel = rows[index]
-            marker = (channel.uid, vc.at(channel, now).start)
+            own = self._virtual_rows()
+            updated = [*own, *self._virtual_server_rows(force=force)]
+            if updated != rows:
+                chosen = channels.currentData()
+                rows = updated
+                channels.blockSignals(True)
+                channels.clear()
+                for row in rows:
+                    channels.addItem(channel_name(row), row.uid)
+                index = channels.findData(chosen) if chosen else -1
+                channels.setCurrentIndex(index if index >= 0 else max(0, len(own) - 1))
+                channels.blockSignals(False)
+            note = self._virtual_notice
+            if not rows:
+                note = "\n".join(filter(None, (note, tr("virtual_select"))))
+            notice.setText(note)
+            notice.setVisible(bool(note))
+            channel = selected()
+            local_channel = channel is not None and channel in own
+            delete.setVisible(local_channel)
+            share.setVisible(local_channel)
+            if local_channel:
+                share.setText(tr("virtual_unshare") if channel.shared else tr("virtual_share"))
+            slots = programme_guide(channel, time.time()) if channel else []
+            watch.setEnabled(bool(slots))
+            marker = (channel, slots[0].start if slots else None)
             if marker == last:
                 return
             last = marker
             guide.clear()
-            guide.addItems([line(slot) for slot in vc.guide(channel, now)])
+            guide.addItems([line(slot) for slot in slots])
             guide.setCurrentRow(0)
 
         def remove() -> None:
-            index = channels.currentIndex()
-            channel = rows[index]
-            if self._choice_dialog(tr("virtual_channels"), tr("virtual_delete"), [
-                    (tr("common_cancel"), "primary"), (tr("ctx_delete"), "danger")]) != 1:
+            channel = selected()
+            own = self._virtual_rows()
+            if channel not in own:
                 return
-            if not current() or rows != self._virtual_rows():
+            if self._choice_dialog(tr("virtual_channels"), tr("virtual_delete"), [
+                    (tr("common_cancel"), "primary"), (tr("ctx_delete"), "danger")],
+                    stay=current) != 1:
+                return
+            if not current() or own != self._virtual_rows():
                 dialog.reject()
                 return
-            if vc.save(self.settings, rows[:index] + rows[index + 1:]):
+            own.remove(channel)
+            if vc.save(self.settings, own):
+                if channel.shared:
+                    self.settings.sync()
                 self._virtual_tools_changed()
                 if getattr(self, "_playing_key", None) == "virtual:" + channel.uid:
                     self.player.stop_btn.click()
-                rows.pop(index)
-                if not rows:
+                if not own and self._virtual_paired() is None:
                     dialog.accept()
                 else:
-                    channels.removeItem(index)
                     refresh()
 
+        def change_sharing() -> None:
+            channel = selected()
+            if channel in self._virtual_rows():
+                self._virtual_share(channel, current)
+                refresh()
+
         def join() -> None:
-            dialog.accept()
-            if current():
-                self._virtual_tune(rows[channels.currentIndex()].uid)
+            channel = selected()
+            if channel and current():
+                dialog.accept()
+                self._virtual_tune(channel.uid)
 
         timer = QTimer(dialog)
         timer.timeout.connect(refresh)
         timer.start(1000)
-        channels.currentIndexChanged.connect(refresh)
+        channels.currentIndexChanged.connect(lambda _: refresh())
         watch.clicked.connect(join)
         close.clicked.connect(dialog.reject)
         delete.clicked.connect(remove)
-        refresh()
+        share.clicked.connect(change_sharing)
+        refresh(force=True)
         dialog.exec()
         timer.stop()
         dialog.deleteLater()
 
     def _virtual_tv_guide(self, uid: str) -> None:
-        channel = next((c for c in self._virtual_rows() if c.uid == uid), None)
+        remote = uid.startswith("server:")
+        rows = self._virtual_server_rows() if remote else self._virtual_rows()
+        channel = next((c for c in rows if c.uid == uid), None)
         if channel is None:
             return
         gen = getattr(self, "_profile_gen", 0)
+        paired = self._virtual_paired() if remote else None
 
         def current() -> bool:
-            return gen == getattr(self, "_profile_gen", 0) and self._virtual_allowed()
+            return (gen == getattr(self, "_profile_gen", 0) and self._virtual_allowed()
+                    and (not remote or paired == self._virtual_paired()))
 
-        from ..core import virtual_channels as vc
-        slots = vc.guide(channel, time.time(), 4)
-        chosen = self._tv_ask(channel.name, "\n".join(map(line, slots)), [
+        slots = programme_guide(channel, time.time(), 4)
+        chosen = self._tv_ask(channel_name(channel), "\n".join(map(line, slots)), [
             (tr("virtual_join"), "primary"), (tr("common_close"), "normal")],
             stay=current)
         if chosen == 0 and current():

@@ -336,7 +336,7 @@ class HomeScreen(TvScreen):
             shelf.hide()
         if len(live) < self.LIVE_MAX:
             self._fetch_lineup()
-        local = getattr(w, "_virtual_rows", lambda: [])()
+        local = self._virtual_rows()
         self._virtual = TvShelf(tr("virtual_channels"))
         self._add(self._virtual)
         self._virtual_refresh(local)
@@ -350,7 +350,8 @@ class HomeScreen(TvScreen):
             self.empty_tile = TvTile(tr("fav_channels"), w=420, h=90, kind="option")
             self.empty_tile.payload = ("screen", "channels")
             self.empty_tile.clicked.connect(self._clicked)
-            body.addWidget(self._note(tr("tv_home_empty")))
+            self._empty_note = self._note(tr("tv_home_empty"))
+            body.addWidget(self._empty_note)
             body.addWidget(self.empty_tile)
         body.addStretch(1)
         self.area.setWidget(canvas)
@@ -423,20 +424,25 @@ class HomeScreen(TvScreen):
                 shelf.add(self._channel_tile(it, live))
         shelf.setVisible(bool(shelf.tiles()))
 
+    def _virtual_rows(self):
+        return [*getattr(self.w, "_virtual_rows", lambda: [])(),
+                *getattr(self.w, "_virtual_server_rows", lambda: [])()]
+
     def _virtual_refresh(self, rows=None) -> None:
         shelf = self._virtual
         if shelf is None or sip.isdeleted(shelf):
             return
         if rows is None:
-            if shelf.isHidden():
-                return
-            rows = self.w._virtual_rows()
+            rows = self._virtual_rows()
+        from .mw_virtual_channels import channel_name, programme_guide
+        now = time.time()
+        shown = [(c, slots[0]) for c in rows if (slots := programme_guide(c, now, 1))]
         tiles = shelf.tiles()
-        if [c.uid for c in rows] != [tile.payload[1] for tile in tiles]:
+        if [c.uid for c, _ in shown] != [tile.payload[1] for tile in tiles]:
             focused = bool(tiles) and self.page.focus_widget() in tiles
             shelf.clear()
-            for channel in rows:
-                tile = TvTile(channel.name, w=360, h=170, kind="wide")
+            for channel, _ in shown:
+                tile = TvTile(channel_name(channel), w=360, h=170, kind="wide")
                 tile.payload = ("virtual", channel.uid)
                 tile.clicked.connect(self._clicked)
                 shelf.add(tile)
@@ -444,12 +450,17 @@ class HomeScreen(TvScreen):
                 self.page.focus_into()
             tiles = shelf.tiles()
         shelf.setVisible(bool(tiles))
-        now = time.time()
-        from ..core import virtual_channels
-        for channel, tile in zip(rows, tiles, strict=True):
-            slot = virtual_channels.at(channel, now)
-            tile.progress = max(0.0, now - slot.start) / slot.video.duration
-            tile.set_text(channel.name, slot.video.title)
+        # A home with only shared channels starts empty until its first
+        # guide arrives. Do not rebuild it (or ask for the lineup again).
+        if self.empty_tile is not None:
+            move = bool(tiles) and self.page.focus_widget() is self.empty_tile
+            self._empty_note.setVisible(not tiles)
+            self.empty_tile.setVisible(not tiles)
+            if move:
+                self.page.focus_into()
+        for (channel, slot), tile in zip(shown, tiles, strict=True):
+            tile.progress = max(0.0, now - slot.start) / (slot.end - slot.start)
+            tile.set_text(channel_name(channel), slot.video.title if hasattr(slot, "video") else slot.title)
 
     def _fetch_sport(self, *, local_only: bool = False) -> None:
         """The Sport shelf's events, looked for on the pool in the guide in
@@ -650,7 +661,7 @@ class HomeScreen(TvScreen):
         for shelf in self.shelves:
             if not shelf.isHidden():
                 out.extend(shelf.tiles())
-        if self.empty_tile is not None:
+        if self.empty_tile is not None and not self.empty_tile.isHidden():
             out.append(self.empty_tile)
         return out
 

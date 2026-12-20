@@ -283,6 +283,8 @@ class _HomeWatchMixin:
     _hs_switch_stamp: tuple | None = None
     _hsw_said_here = False              # Play here, until the server answers again
     _hsw_ext_wait: _Direct | None = None
+    _external_source_wait: str | None = None
+    _external_streams: tuple[tuple[str, Any], ...] = ()
     _hsw_held: tuple | None = None
     _hsw_retried: tuple | None = None
     _hsw_counts_tried = -1e9
@@ -1909,12 +1911,23 @@ class _HomeWatchMixin:
                 and self._hsw_viewer_direct(self._conn_source())):
             self._hsw_say(tr("hsw_not_played"), False)
             return False
+        from ..core import connections, rec_target
+        self._external_source_wait = None
         try:
             plan = self._hsw_plan(url, key, kind, item, False, own_buffer, False, title)
         except Exception as e:  # noqa: BLE001 - opened as before
             log.debug("home server: an external play not looked at: %s", e)
-            return True
+            plan = None
         if plan is None:
+            if own_buffer and kind in ("live", "movie", "episode", "vod") and connections.is_network(url):
+                source = self._hsw_source_of(key, item)[0]
+                held = rec_target.reserved(getattr(getattr(self, "rec", None), "jobs", ()))
+                if held:
+                    accounts = self._conn_accounts()
+                    if not source or any(accounts.get(s, s) == accounts.get(source, source) for s in held):
+                        self._hsw_say(tr("hsw_full_status"), False)
+                        return False
+                self._external_source_wait = source
             return True
         return self._hsw_external_plan(plan)
 
@@ -2026,7 +2039,14 @@ class _HomeWatchMixin:
         hold just told: its process kept, so the hold ends with it (the
         tick) - or none started, and the hold ended at once."""
         d, self._hsw_ext_wait = self._hsw_ext_wait, None
+        source, self._external_source_wait = self._external_source_wait, None
         if d is None:
+            if source is not None and proc is not None:
+                # The external process can keep the provider connection after
+                # a source switch. Keep its process and source, never its URL.
+                self._external_streams = tuple(
+                    (pid, p) for pid, p in self._external_streams if p.poll() is None
+                ) + ((source, proc),)
             return
         if d is self._hsw_ext:
             if proc is None:

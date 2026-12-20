@@ -840,6 +840,8 @@ next `info` (the desktop: `core/server_link.learn`).
 | `GET /api/v1/viewers`, `PUT /api/v1/viewer`, `DELETE /api/v1/viewer` | `watch` | who the device watches as: the household's profiles, and the one it chose (9.6) |
 | `GET /api/v1/continue?source=`, `DELETE /api/v1/continue/<source>/film/<id>`, `…/episode/<id>` | `watch` | the films and episodes under way for the profile the device watches as (9.6) |
 | `GET /api/v1/library…` | `watch` | the films, series and other videos of the folders this computer shares, their pictures and files, and a file played as HLS where the device needs it (19) |
+| `GET /api/v1/virtual` | adult `watch` | shared virtual channels and the next programmes on each (19.7) |
+| `GET /api/v1/virtual/<id>/<start_ms>` (`HEAD` too) | adult `watch` | the video currently on that channel, with `Range` (19.7) |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
@@ -3228,6 +3230,55 @@ Honest limits: picture subtitles are not shown; a file neither in UTF-8 nor
 in a Western European encoding reads wrongly; from a moment in the middle, a
 track inside does not show a cue that began before the play did; and that
 track's ffmpeg reads the file a second time, from where the play begins.
+
+### 19.7 Shared virtual channels
+
+The owner chooses **Share through the home server** for individual
+channels. All channels start unshared. Sharing a channel leaves its
+folders and all other channels private. The choice stays with the
+schedule on this computer, outside sync and backups. It applies while
+the owner's adult profile is active, virtual channels are enabled and
+neither the profile nor parental controls have a PIN. Private viewing
+and demo mode in the hosting window suspend sharing.
+
+The `virtual` capability in authenticated `info` indicates support. Both
+routes require the paired device's bearer token and `watch`. Kids
+devices, devices watching as a child, browsers and the local command
+credential have no access. There is no tuner, playlist or DLNA route.
+
+`GET /api/v1/virtual` returns the server's Unix time in seconds and up
+to 24 channels. Each has a 32-character lowercase hexadecimal ID, a name
+and up to 12 consecutive slots, starting with the current one. An
+unavailable programme ends that guide. A channel whose current slot is
+unavailable is omitted. For example, a guide with one available slot
+could look like this.
+
+```json
+{"now": 1800000042.5, "items": [
+  {"id": "abd13b582a124ae2ab1872d8e4243b89", "name": "Sunday",
+   "guide": [{"title": "The lake", "start": 1800000000, "end": 1800001200, "fmt": "mp4"}]}
+]}
+```
+
+For `GET` or `HEAD /api/v1/virtual/<id>/<start_ms>`, use the current
+slot's `round(start * 1000)` in decimal. The server independently checks
+the schedule. A stale or future slot returns 404. The desktop asks for
+the guide again when joining or changing programmes, plays through its
+authenticated loopback relay and seeks to `now - start`. This creates no
+resume point. The whole video can be read or saved while on air, using
+the same byte ranges as a recording. Revocation cannot recall bytes a
+device already received.
+
+Each request checks the selected file against the registered folder,
+busy jobs and saved file identity. The server verifies the open file
+descriptor and container header before sending data. During a transfer
+it checks the pairing, profile, sharing choice, slot and file again
+every second. Recordings must be finished and pass the same channel
+restrictions as in 10.2, even if the recordings folder also appears in
+Local files. For a recording that names a channel, a non-admin device
+needs the server to have already loaded that source's channel list.
+The server reapplies its current filters to that list. These routes
+never contact a provider.
 
 ## 20. Music on the home server
 

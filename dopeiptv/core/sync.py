@@ -427,6 +427,7 @@ SETTINGS_ALLOW_PREFIX = ("nav_color_", "nav_bg_")
 #: Never, whatever the lists above say: what belongs to this computer, a
 #: secret, or the sync itself.
 SETTINGS_DENY = frozenset({
+    "rec_auto_showing", "rec_auto_source", "rec_auto_archive", "_prepare_second_subtitle",
     "window_geometry", "splitter_state", "docked_video_height",
     "mv_geometry", "popout_geometry", "recordings_dir", "local_dirs",
     "local_open_dir", "music_lists", "music_stars", "playlists", "active_playlist", "server", "username",

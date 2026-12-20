@@ -39,6 +39,7 @@ import ctypes
 import sys
 import threading
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,7 +72,9 @@ class Opened:
     web: bool = False
 
 
-_lock = threading.Lock()
+# Allocating the next Opened can collect an old core on the same thread.
+# Its weakref finalizer (_forget) takes this lock too.
+_lock = threading.RLock()
 _expected: dict[int, Opened] = {}
 _said: set[str] = set()
 
@@ -126,6 +129,8 @@ def again(core: Any, address: str) -> None:
 
 
 def expected(core: Any) -> Opened | None:
+    if isinstance(core, _HookProperties):
+        core = core.core
     with _lock:
         return _expected.get(id(core))
 
@@ -173,6 +178,76 @@ def _check(core: Any) -> None:
 
 def install(core: Any) -> bool:
     """Hook *core*'s on_load (the module's docstring). Whether it took."""
+    return _install(core, b"on_load", USERDATA, _guard)
+
+
+def _guard(core: Any) -> None:
+    try:
+        _check(core)
+    except Exception as e:
+        # A file not judged is not opened: the hook never lets one by
+        # for want of an answer.
+        log.warning("player: a playlist's entry not judged (%s) - not opened",
+                    type(e).__name__)
+        core.stream_open_filename = NOTHING
+
+
+def on_preloaded(core: Any, callback: Callable[[Any], None]) -> bool:
+    """A separate, optional hook after opening, before track selection.
+    No callback failure here may prevent a file passing the guard from playing."""
+    return _install(core, b"on_preloaded", 0x73756273, callback)  # "subs"
+
+
+class _HookProperties:
+    """Use python-mpv's property conversion with the hook's own client.
+
+    terminate() clears and destroys the main handle *before* waiting for
+    the event thread. Using it in a callback can crash inside libmpv, even
+    with a check immediately before the call. The event handle stays valid
+    until this thread finishes processing the shutdown event.
+    """
+
+    def __init__(self, core: Any, handle: Any) -> None:
+        self.core = core
+        self.handle = handle
+
+    @property
+    def file_local(self) -> _HookProperties:
+        return self
+
+    def check_core_alive(self) -> None:
+        self.core.check_core_alive()
+
+    def _read(self, name: str) -> Any:
+        # Match python-mpv's public access. A local path or track label
+        # can contain bytes which are not UTF-8.
+        cls = type(self.core)
+        decoder = getattr(sys.modules.get(cls.__module__), "lazy_decoder", None)
+        if callable(decoder):
+            return cls._get_property(self, name, decoder)
+        return cls._get_property(self, name)
+
+    def __getattr__(self, name: str) -> Any:
+        return self._read(name.replace("_", "-"))
+
+    @property
+    def stream_open_filename(self) -> Any:
+        return self._read("stream-open-filename")
+
+    @stream_open_filename.setter
+    def stream_open_filename(self, value: str) -> None:
+        type(self.core)._set_property(self, "stream-open-filename", value)
+
+    def __getitem__(self, name: str) -> Any:
+        return self._read("file-local-options/" + name)
+
+    def __setitem__(self, name: str, value: Any) -> None:
+        type(self.core)._set_property(self, "file-local-options/" + name, value)
+
+
+def _install(core: Any, name: bytes, tag: int, callback: Callable[[Any], None]) -> bool:
+    unavailable = ("no hook on what mpv opens by itself here" if tag == USERDATA
+                   else "no hook before mpv selects tracks here")
     lib: Any = sys.modules.get(type(core).__module__)
     backend: Any = getattr(lib, "backend", None)
     handle: Any = getattr(core, "_event_handle", None)
@@ -181,7 +256,7 @@ def install(core: Any) -> bool:
     cont: Any = getattr(backend, "mpv_hook_continue", None)
     if (handle is None or handle_type is None or add is None or cont is None
             or not hasattr(core, "register_event_callback")):
-        _say("no hook on what mpv opens by itself here (this python-mpv or libmpv has none)")
+        _say(f"{unavailable} (this python-mpv or libmpv has none)")
         return False
     try:
         add.argtypes = [handle_type, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_int]
@@ -189,13 +264,13 @@ def install(core: Any) -> bool:
         cont.argtypes = [handle_type, ctypes.c_uint64]
         cont.restype = ctypes.c_int
     except Exception as e:
-        _say(f"no hook on what mpv opens by itself here ({type(e).__name__})")
+        _say(f"{unavailable} ({type(e).__name__})")
         return False
     ref = weakref.ref(core)
 
     def _on_event(event: Any) -> None:
         try:
-            if event.event_id.value != _HOOK or event.reply_userdata != USERDATA:
+            if event.event_id.value != _HOOK or event.reply_userdata != tag:
                 return
             hook_id = event.data.id
         except Exception:
@@ -203,18 +278,9 @@ def install(core: Any) -> bool:
         try:
             target = ref()
             if target is not None:
-                _check(target)
+                callback(_HookProperties(target, handle))
         except Exception as e:
-            # A file not judged is not opened: the hook never lets one by
-            # for want of an answer.
-            log.warning("player: a playlist's entry not judged (%s) - not opened",
-                        type(e).__name__)
-            try:
-                target = ref()
-                if target is not None:
-                    target.stream_open_filename = NOTHING
-            except Exception:
-                pass
+            log.debug("player: mpv hook failed (%s)", type(e).__name__)
         finally:
             try:
                 cont(handle, hook_id)
@@ -223,11 +289,11 @@ def install(core: Any) -> bool:
 
     try:
         core.register_event_callback(_on_event)
-        if add(handle, USERDATA, b"on_load", PRIORITY) < 0:
+        if add(handle, tag, name, PRIORITY) < 0:
             core.unregister_event_callback(_on_event)
-            _say("no hook on what mpv opens by itself here (mpv refused it)")
+            _say(f"{unavailable} (mpv refused it)")
             return False
     except Exception as e:
-        _say(f"no hook on what mpv opens by itself here ({type(e).__name__})")
+        _say(f"{unavailable} ({type(e).__name__})")
         return False
     return True

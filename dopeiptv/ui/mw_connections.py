@@ -123,7 +123,10 @@ class _ConnectionsMixin:
         except Exception:
             pls = []
         try:
-            return connections.accounts(p for p in pls if isinstance(p, dict))
+            from ..core import rec_target
+            playlists = [p for p in pls if isinstance(p, dict)]
+            held = rec_target.reserved(getattr(getattr(self, "rec", None), "jobs", ()))
+            return rec_target.with_reservations(playlists, connections.accounts(playlists), held)
         except Exception as e:      # counting must never stand in the way
             log.debug("connections: the accounts not told apart: %s", e)
             return {}

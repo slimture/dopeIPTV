@@ -59,3 +59,26 @@ def test_fuzz_a_rules_limit():
     seed = {"id": "a1", "kind": "title", "text": "x", "scope": "any", "keep": {"latest": 3}}
     fz.fuzz("rule-keep", target, lambda rng: fz.json_value(rng, seed),
             seeds=[seed, {"keep": {"days": 7}}])
+
+
+def test_fuzz_archive_window():
+    from dopeiptv.core import rec_archive as archive
+
+    now = 1_800_000_000
+    seed = {"source": "a", "source_kind": "xtream", "stream_key": "7", "auto_target": "target",
+            "start": now, "stop": now + 1920, "prog_start": now - 2400, "prog_stop": now - 600,
+            "url_later": {"source": "a", "archive": {
+                "start": now - 2400, "stop": now - 600, "depth": 1440}}}
+
+    def target(fields):
+        if not isinstance(fields, dict):
+            return
+        if archive.ready(fields, now):
+            assert archive.is_archive(fields)
+            assert str(fields["stream_key"]).isascii() and str(fields["stream_key"]).isdigit()
+            arc = fields["url_later"]["archive"]
+            length = float(arc["stop"]) - float(arc["start"])
+            assert 0 < length <= 86400 and now + length <= float(fields["stop"])
+
+    assert archive.ready(seed, now)
+    fz.fuzz("archive-window", target, lambda rng: fz.json_value(rng, seed), seeds=[seed])

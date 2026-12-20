@@ -1466,6 +1466,87 @@ def recordings(paired: Paired) -> list[Recording]:
 
 
 @dataclass(frozen=True)
+class VirtualSlot:
+    """Local clock times for the guide. The relay uses the original server
+    timestamp in ident, never an address or a file name from the guide."""
+    ident: str
+    title: str
+    fmt: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class VirtualChannel:
+    uid: str
+    name: str
+    slots: tuple[VirtualSlot, ...]
+
+    def guide(self, now: float) -> list[VirtualSlot]:
+        return [s for s in self.slots if s.end > now] if self.slots[0].start <= now else []
+
+
+def read_virtual(answer: Any, sid: str, now: float) -> list[VirtualChannel]:
+    """Read a small consecutive schedule, starting at the server's *now*.
+    A bad clock, gap or overlap must never become an immediate replay loop."""
+    from .virtual_channels import EXTENSIONS, MAX_CHANNELS
+
+    def timestamp(value: Any) -> float | None:
+        if type(value) not in (int, float):
+            return None
+        return num.number(value, lo=0, hi=32503680000)
+
+    clock = timestamp(_dict(answer).get("now"))
+    rows = _dict(answer).get("items")
+    if clock is None or not isinstance(rows, list) or len(rows) > MAX_CHANNELS:
+        raise LinkError(BAD_ANSWER)
+    delta = now - clock
+    result: list[VirtualChannel] = []
+    seen: set[str] = set()
+    for row in rows:
+        ident, name = _dict(row).get("id"), text(_dict(row).get("name"), 60)
+        guide = _dict(row).get("guide")
+        if (not isinstance(ident, str) or not _SID.fullmatch(ident) or ident in seen
+                or not name or not isinstance(guide, list) or not 1 <= len(guide) <= 12):
+            raise LinkError(BAD_ANSWER)
+        seen.add(ident)
+        slots: list[VirtualSlot] = []
+        previous = None
+        for item in guide:
+            slot = _dict(item)
+            title, fmt = text(slot.get("title")), slot.get("fmt")
+            start, end = timestamp(slot.get("start")), timestamp(slot.get("end"))
+            if (not title or not isinstance(fmt, str) or "." + fmt not in EXTENSIONS
+                    or start is None or end is None or not 1 <= end - start <= 7 * 86400
+                    or (previous is None and not start <= clock < end)
+                    or (previous is not None and previous != start)):
+                raise LinkError(BAD_ANSWER)
+            key = f"v_{ident}_{round(start * 1000)}"
+            slots.append(VirtualSlot(key, title, fmt, start + delta, end + delta))
+            previous = end
+        result.append(VirtualChannel(f"server:{sid}:{ident}", name, tuple(slots)))
+    return result
+
+
+def virtual_channels(paired: Paired) -> list[VirtualChannel]:
+    if paired.kids or not paired.may("watch"):
+        raise LinkError(SCOPE)
+    answer = request(paired, "GET", "/api/v1/virtual", connect_timeout=CONNECT_TIMEOUT)
+    return read_virtual(answer, paired.sid, time.time())
+
+
+def open_virtual(paired: Paired, ident: str, range_header: str = "",
+                 method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
+    if paired.kids or not paired.may("watch"):
+        raise LinkError(SCOPE)
+    if method not in ("GET", "HEAD") or not re.fullmatch(r"v_[0-9a-f]{32}_[0-9]{1,14}", ident):
+        raise LinkError(NOT_FOUND)
+    _, uid, start = ident.split("_")
+    return _open(paired, f"/api/v1/virtual/{uid}/{start}", range_header, method,
+                 connect_timeout=CONNECT_TIMEOUT)
+
+
+@dataclass(frozen=True)
 class LibItem:
     """A file of the server's library as it tells it: never a path."""
     id: str

@@ -1298,7 +1298,10 @@ class ApiServer:
             from .. import __version__
             out["server"].update(version=__version__, kind=self.home.mark)
             from .server_rec import CAPABILITIES as REC_CAPABILITIES
+            from . import server_virtual
             caps = [*self.capabilities(), *REC_CAPABILITIES]
+            if server_virtual.permitted(self, dev):
+                caps.append("virtual")
             if "library" in caps and not dev.kids:
                 from . import server_music
                 if server_music.enabled(self):
@@ -2389,13 +2392,14 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             # recordings, jobs and series rules (steps 2 and 3), the
             # settings and joining sync (step 5).
             from . import (server_continue, server_host, server_library, server_lineup,
-                           server_rec, server_settings, server_vod)
+                           server_rec, server_settings, server_virtual, server_vod)
             if not (server_sessions.answer(self, route, method, dev, q)
                     or server_library.answer(self, route, method, dev, q)
                     or server_host.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
                     or server_vod.answer(self, route, method, dev, q)
                     or server_continue.answer(self, route, method, dev, q)
+                    or server_virtual.answer(self, route, method, dev, q)
                     or server_rec.answer(self, route, method, dev, q)
                     or server_settings.answer(self, route, method, dev, q)):
                 raise ApiError(404, "not_found", "no such thing")

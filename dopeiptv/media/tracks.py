@@ -67,12 +67,14 @@ def _track_direction(m, swedish: bool) -> None:
         pass  # Older mpv without this option can still select the track.
 
 
-def _show_track(m, sel: dict | None, pick: dict | None) -> None:
+def _show_track(player, m, sel: dict | None, pick: dict | None) -> None:
     """*pick* shown - chosen first when another (*sel*) is."""
     if pick is None:
         return
     try:
         if sel is None or sel.get("id") != pick.get("id"):
+            from . import second_subtitles
+            second_subtitles.clear(player)
             _track_direction(m, _in_language(pick, ("sv", "swe")))
             m["sid"] = pick.get("id")
         m["sub-visibility"] = True
@@ -280,6 +282,8 @@ class TracksMixin:
         if not subs and time.monotonic() < getattr(self, "_sub_rule_until", 0.0):
             return                        # its subtitles may come later
         self._sub_rule = None
+        from . import second_subtitles
+        subs = second_subtitles.primary_only(m, subs)
         sel = next((t for t in subs if t.get("selected")), None)
         wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
         if mode == "auto":
@@ -287,11 +291,11 @@ class TracksMixin:
                        or next((t for t in subs if t.get("forced")), None))
             if wanted is not None and sel is not None and _in_language(sel, langs):
                 wanted = sel              # the one chosen is in the language already
-            _show_track(m, sel, wanted or flagged)
+            _show_track(self, m, sel, wanted or flagged)
             return
         if mode == "lang" and wanted is not None and not (sel is not None
                                                            and _in_language(sel, langs)):
-            _show_track(m, sel, wanted)
+            _show_track(self, m, sel, wanted)
             return
         if sel is None:
             return
@@ -507,7 +511,7 @@ class TracksMixin:
         if prop != "sid":
             self._set_mpv(prop, tid)
         elif tid == "no":
-            second_subtitles.clear(self)
+            second_subtitles.clear(self, hide=True)
             self._set_mpv("sub-visibility", False)
         else:
             m = self.video.mpv

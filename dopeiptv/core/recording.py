@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
-from . import agent_fallback, rec_mp4
+from . import agent_fallback, rec_mp4, rec_target
 from .connections import StreamReader
 from .log import log
 from .num import number
@@ -517,7 +517,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 
 
 #: What a job keeps only while this process runs - never in the settings.
-_TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
+_TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_stopping", "_validating",
@@ -526,7 +526,7 @@ _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_cl
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority", "sport_original_stop", "stream_key", "url_later",
-             "channel", "stream_icon")
+             "channel", "stream_icon", "source", "source_kind", "auto_target")
 
 
 #: No job starts or stops past this (the year 5138, as a claim's times).
@@ -994,6 +994,8 @@ class RecordingManager(QObject):
                 j["id"] = str(j["id"])
                 for key in _TRANSIENT:
                     j.pop(key, None)
+                if rec_target.guarded(j):
+                    j["url"] = ""   # rebuild only with this source's current login
                 j["proc"] = None
                 out.append(j)
         return out
@@ -1004,7 +1006,10 @@ class RecordingManager(QObject):
 
     @staticmethod
     def _saved(j: dict) -> dict:
-        return {k: v for k, v in j.items() if k not in _TRANSIENT}
+        out = {k: v for k, v in j.items() if k not in _TRANSIENT}
+        if rec_target.guarded(j):
+            out["url"] = ""   # also after yielding or handing over to another recorder
+        return out
 
     def _save(self, final: bool = False) -> None:
         """The jobs into the settings - with the claims, merged with the
@@ -1103,6 +1108,14 @@ class RecordingManager(QObject):
         if not isinstance(carry, dict) or j.get(self.CARRY) == carry:
             return False
         j[self.CARRY] = carry
+        if rec_target.guarded(s):
+            # A job known only from a claim has neither the channel nor
+            # its login binding. Take both from the same saved booking.
+            for key in ("source", "source_kind", "stream_key", self.LATER, "auto_target",
+                        "prog_start", "prog_stop"):
+                j[key] = s.get(key)
+            j["url"] = ""
+            return True
         if not j.get("url") and s.get("url"):
             j["url"] = s["url"]
         if self.LATER not in j and isinstance(s.get(self.LATER), dict):
@@ -1140,6 +1153,18 @@ class RecordingManager(QObject):
         """*j* is the other recorder's now: recording, or waiting there."""
         from . import rec_claims
         was = j.get("_elsewhere")
+        # A recorder waking after an edit and the start can miss the new
+        # booking entirely. Count the claimed account and discard any old
+        # live address, including a move to this same channel's archive.
+        source = c.info.get("source")
+        if ((source and source != j.get("source"))
+                or (c.info.get("stream_key") == "" and j.get("stream_key")
+                    and (not rec_target.guarded(j) or j.get("start") != c.info.get("start")
+                         or j.get("stop") != c.info.get("stop")))):
+            for key in ("source_kind", "stream_key", self.LATER, "auto_target",
+                        "prog_start", "prog_stop"):
+                j.pop(key, None)
+            j.update(self._from_claim(c))
         j["_was_elsewhere"] = True          # its ending is the other's to tell
         j["_elsewhere"] = {"who": c.who, "state": c.state,
                            "own": bool(c.info.get("own", True)),
@@ -1202,6 +1227,10 @@ class RecordingManager(QObject):
         info["start"], info["stop"] = j.get("start"), j.get("stop")
         info["stream_key"] = str(j.get("stream_key")
                                  or (j.get(self.LATER) or {}).get("stream_id") or "")
+        if rec_target.guarded(j):
+            # A claim alone cannot restore an archive window or verify
+            # the target login. Never turn it back into a live recording.
+            info["stream_key"] = ""
         info["own"] = bool(j.get("_own"))
         info["since"] = j.get("_since")
         # Where the rest goes should another recorder take it over, and the
@@ -1348,7 +1377,8 @@ class RecordingManager(QObject):
         stopped = False
         for j in list(self.jobs):
             try:
-                asked = (j.get("status") == "recording" and not j.get("_elsewhere")
+                pending = "_claim_state" in j and j.get("status") == "scheduled"
+                asked = ((pending or j.get("status") == "recording") and not j.get("_elsewhere")
                          and self.claims.mine(j["id"]) and self.claims.stop_asked(j["id"]))
             except OSError:
                 asked = False
@@ -1556,7 +1586,8 @@ class RecordingManager(QObject):
 
     def move_showing(self, job: dict, *, source: str, stream_id: int | str,
                      start: float, stop: float, prog_start: float, prog_stop: float,
-                     channel: str, icon: str = "") -> bool:
+                     channel: str, icon: str = "", target: str = "",
+                     auto_target: str = "") -> bool:
         """Move one future booking in place, keeping its priority, rule and folder.
 
         Resolve a different channel's link only at start, like a portal's
@@ -1565,6 +1596,9 @@ class RecordingManager(QObject):
         if (job.get("status") != "scheduled" or job.get("_elsewhere")
                 or job.get("_asking") is not None or job.get("sport_id")
                 or not source or job.get("source") != source
+                or job.get("_claim_state") or job.get("_carrying") or job.get(self.CARRY)
+                or job.get("_opening") or job.get("_held") or job.get("_go_ahead")
+                or (target or auto_target) and (not auto_target or job.get("source_kind") != "xtream")
                 or type(stream_id) not in (str, int) or not str(stream_id).strip()
                 or not job.get("id") or not any(item is job for item in self.jobs)
                 or any(item is not job and item.get("id") == job["id"] for item in self.jobs)
@@ -1572,9 +1606,13 @@ class RecordingManager(QObject):
                 or not time.time() < min(start, job["start"])
                 or not start <= prog_start < prog_stop <= stop):
             return False
-        if str(stream_id) != job.get("stream_key"):
+        # Identical stream numbers identify unrelated channels across sources.
+        # Keep the new owner, link and start together in the shared jobs list.
+        if auto_target or str(stream_id) != job.get("stream_key"):
             job["url"] = ""
-            job[self.LATER] = {"source": source, "stream_id": stream_id}
+            job[self.LATER] = {"source": target or source, "stream_id": stream_id}
+        if auto_target:
+            job.update(source=target or source, source_kind="xtream", auto_target=auto_target)
         self.update_job_times(job["id"], start, stop, {
             "prog_start": prog_start, "prog_stop": prog_stop, "channel": channel,
             "stream_icon": icon, "stream_key": str(stream_id)})
@@ -2462,7 +2500,7 @@ class RecordingManager(QObject):
         HOLD. Without a window to ask, OPEN. If counting failed, wait
         until the next tick to try again."""
         if self.may_open is None:
-            return self.OPEN
+            return self.HOLD if rec_target.guarded(j) else self.OPEN
         try:
             way = self.may_open(j)
         except Exception as e:
@@ -2476,7 +2514,12 @@ class RecordingManager(QObject):
     def address_later(cls, j: dict) -> bool:
         """Whether *j* asks for its address when it starts."""
         later = j.get(cls.LATER)
-        return isinstance(later, dict) and later.get("stream_id") is not None
+        return isinstance(later, dict) and (later.get("stream_id") is not None or "archive" in later)
+
+    @classmethod
+    def _address_target(cls, j: dict) -> tuple:
+        return (j.get("source"), j.get("stream_key"), j.get(cls.LATER), j.get("auto_target"),
+                j.get("start"), j.get("stop"), j.get("prog_start"), j.get("prog_stop"))
 
     def _ask_address(self, j: dict) -> None:
         """(window's thread) A recording that asks for its address now it
@@ -2488,6 +2531,11 @@ class RecordingManager(QObject):
             # mode is on (a box at home's is asked once offline mode ends).
             self._offline_failed(j)
             return
+        later = j.get(self.LATER)
+        if (isinstance(later, dict) and later.get("source") and j.get("source")
+                and later["source"] != j["source"]):
+            self._no_address(j, "the source changed")
+            return
         fetch = None
         try:
             fetch = self.address_for(dict(j)) if self.address_for else None
@@ -2498,6 +2546,8 @@ class RecordingManager(QObject):
             self._no_address(j, "its source is not there")
             return
         j["_asking"] = time.monotonic()
+        if rec_target.guarded(j):
+            j["_ask_target"] = self._address_target(j)
         threading.Thread(target=self._fetch_address, args=(j["id"], fetch),
                          name="rec-address", daemon=True).start()
 
@@ -2515,26 +2565,44 @@ class RecordingManager(QObject):
 
     def _address_came(self, job_id: str, url: str, why: str) -> None:
         j = next((j for j in self.jobs if j["id"] == job_id), None)
+        if not self._shut and j is not None and j.get("_ask_target"):
+            self.refresh_shared()
+            self.check_stops()
         if (self._shut or j is None or j["status"] != "scheduled"
                 or j.pop("_asking", None) is None):
             return                      # cancelled, given up or closed meanwhile
-        if not url:
+        requested = j.pop("_ask_target", None)
+        if ((requested or rec_target.guarded(j))
+                and (j.get("_elsewhere") or requested != self._address_target(j))):
+            j.pop("_opening", None)
+            return                      # the new target gets its own check next tick
+        if rec_target.is_archive(j) and (rec_target.archive_unavailable(j, time.time()) or live_address(url)):
+            self._no_address(j, rec_target.ARCHIVE_UNAVAILABLE)
+        elif not url:
             self._no_address(j, why or "the source gave none")
         elif j.get("stop") is not None and j["stop"] <= time.time():
             j["status"] = "failed"
             j["error"] = "stop time passed before the app could start it"
         elif j["start"] > time.time():
             return                      # moved later meanwhile: asked again then
+        elif requested and self._way_in(j) != self.OPEN:
+            # While its address was being built, playback or another
+            # recorder could have taken the last connection.
+            j.pop("_opening", None)
+            if j["status"] == "scheduled":
+                j["_held"] = True
         else:
             j["url"] = url
             self._spawn(j)
+        self._claims_settle()
         self._save()
         self.jobs_changed.emit()
 
     def _no_address(self, j: dict, why: str) -> None:
         j.pop("_asking", None)
+        j.pop("_ask_target", None)
         j["status"] = "failed"
-        j["error"] = self.NO_ADDRESS
+        j["error"] = rec_target.ARCHIVE_UNAVAILABLE if rec_target.is_archive(j) else self.NO_ADDRESS
         log.info("record: %s not started - %s (%s)", for_log(j.get("title")),
                  self.NO_ADDRESS, why)
 
@@ -2566,7 +2634,7 @@ class RecordingManager(QObject):
             log.warning("record: %s not started - %s (%s:)", for_log(j.get("title")),
                         NOT_A_STREAM, address_scheme(str(j.get("url") or ""))[:20])
             return
-        if self.open_shared is not None and not j.get("_classic"):
+        if self.open_shared is not None and not j.get("_classic") and not rec_target.is_archive(j):
             # The server: read from a buffer session of the channel, whose
             # one connection every device watching it shares.
             try:
@@ -3076,6 +3144,8 @@ class RecordingManager(QObject):
                                  self.NO_ROOM)
                     else:
                         j["error"] = "stop time passed before the app could start it"
+                elif rec_target.archive_unavailable(j, now):
+                    self._no_address(j, rec_target.ARCHIVE_UNAVAILABLE)
                 elif self._gives_still(j):
                     continue            # the one it gave way to starts first
                 else:
@@ -3217,7 +3287,10 @@ class RecordingManager(QObject):
 
     def _victim_for(self, j: dict) -> dict | None:
         from . import rec_priority
-        return rec_priority.victim([v for v in self.jobs if not v.get("_stopping")], j)
+        if rec_target.guarded(j):
+            return None
+        return rec_priority.victim([v for v in self.jobs if not v.get("_stopping")
+                                    and not rec_target.is_archive(v)], j)
 
     def _held_why(self, j: dict) -> str:
         """Why held job *j* waits, beside room: a higher-priority recording
@@ -3397,7 +3470,7 @@ class RecordingManager(QObject):
             return
         for j in list(self.jobs):
             if (str(j.get("id")) not in ids or j.get("status") != "recording"
-                    or j.get("_elsewhere") or "_claim_state" not in j):
+                    or j.get("_elsewhere") or "_claim_state" not in j or rec_target.is_archive(j)):
                 continue
             try:
                 part = self._hand_over(j)

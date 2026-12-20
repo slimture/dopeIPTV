@@ -39,6 +39,10 @@ class Video:
     inode: int
     recording: bool = False
 
+    @property
+    def ext(self) -> str:
+        return os.path.splitext(self.path)[1].lower()
+
 
 @dataclass(frozen=True)
 class Channel:
@@ -47,6 +51,7 @@ class Channel:
     start: float
     videos: tuple[Video, ...]
     shuffled: bool = False
+    shared: bool = False
 
     @cached_property
     def ends_ms(self) -> tuple[int, ...]:
@@ -116,7 +121,8 @@ def valid(ch: Channel) -> bool:
             and all(c in "0123456789abcdef" for c in ch.uid)
             and isinstance(ch.name, str) and 1 <= len(ch.name) <= 60
             and ch.name.strip() == ch.name and ch.name.isprintable()
-            and type(ch.shuffled) is bool and _number(ch.start, 0, 32503680000)
+            and type(ch.shuffled) is bool and type(ch.shared) is bool
+            and _number(ch.start, 0, 32503680000)
             and 1 <= len(ch.videos) <= MAX_FILES):
         return False
     for v in ch.videos:
@@ -164,7 +170,11 @@ def save(settings, channels: list[Channel]) -> bool:
             or len({c.uid for c in channels}) != len(channels)
             or len({c.name.casefold() for c in channels}) != len(channels)):
         return False
-    raw = json.dumps({"version": 1, "channels": [asdict(c) for c in channels]})
+    rows = [asdict(c) for c in channels]
+    for row in rows:
+        if not row["shared"]:
+            del row["shared"]  # Keep a full-size unshared list readable by older versions.
+    raw = json.dumps({"version": 1, "channels": rows})
     if len(raw) > MAX_BYTES:
         return False
     settings.setValue(KEY, raw)
@@ -199,6 +209,11 @@ def _video_header(path: str) -> bool:
             data = source.read(512)
     except OSError:
         return False
+    return video_header(data)
+
+
+def video_header(data: bytes) -> bool:
+    """The first 512 bytes, checked again on the file the home server opened."""
     return (data.startswith(b"\x1aE\xdf\xa3")  # Matroska / WebM
             or data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
             or (data.startswith(b"RIFF") and data[8:12] == b"AVI ")

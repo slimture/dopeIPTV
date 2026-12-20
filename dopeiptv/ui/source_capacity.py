@@ -11,10 +11,17 @@ from typing import Any
 from ..core import connections, rec_claims
 
 
-def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
+def available(win: Any, target_id: str, *, preflight: bool = False, booking: dict | None = None) -> bool:
     """Only the initial check may discount the outgoing player."""
     try:
-        accounts = win._conn_accounts()
+        if booking is not None:
+            from ..core import rec_target
+            accounts = rec_target.accounts(win.playlist_store.playlists())
+            if (getattr(win, "_hs_paired", lambda: None)()
+                    or not rec_target.matches(booking, win.playlist_store.get(target_id))):
+                return False
+        else:
+            accounts = win._conn_accounts()
         if not target_id or not accounts.get(target_id):
             return False
         account = accounts[target_id]
@@ -29,7 +36,7 @@ def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
         stopping = getattr(win, "_home_stopping", None)
         rec = getattr(win, "rec", None)
         claims = getattr(rec, "claims", None)
-        if ((home is not None and any(same(p.get("id")) for p in home.served()))
+        if ((booking is None and home is not None and any(same(p.get("id")) for p in home.served()))
                 or (stopping is not None and stopping.is_alive())
                 or (claims is not None and claims.present(rec_claims.SERVER))
                 or win._conn_served(target_id)):
@@ -43,6 +50,12 @@ def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
                     "_hsw_asking", "_hsw_direct", "_hsw_ext_wait", "_hsw_pending", "_hsw_inflight"))):
             return False
 
+        pending = getattr(win, "_external_source_wait", None)
+        if pending is not None and same(pending):
+            return False
+        if any(same(pid) and proc.poll() is None for pid, proc in getattr(win, "_external_streams", ())):
+            return False
+
         # Normal accounting includes the player, multiview, casts and server
         # counts. The final checks always require the actual release.
         uses = connections.on_accounts(win._conn_uses(free_player=preflight), accounts)
@@ -53,7 +66,10 @@ def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
         # it alive. A frozen session retaining only old segments is free.
         player = win.player
         pool = getattr(player, "_dvr_pool", None)
-        for session in (getattr(player, "_dvr", None), *(pool.sessions if pool is not None else ())):
+        sessions = (getattr(player, "_dvr", None), *(pool.sessions if pool is not None else ()))
+        if booking is not None and not rec_target.idle(booking, accounts, rec.jobs, sessions):
+            return False
+        for session in sessions:
             if (session is not None and session.streaming
                     and getattr(session, "state", "") not in ("failed", "stopped")
                     and same(getattr(session, "source", ""))):
@@ -68,8 +84,11 @@ def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
                 return False
             if any(j.state in ("running", "waiting") and same(j.source) for j in downloads.jobs()):
                 return False
+        # For a booking the recorder admits its own queue in priority order.
+        # rec_target.idle already checked active and opening jobs.
         now = time.time()
-        for job in rec.jobs if rec is not None else ():
+        due = rec.jobs if booking is None and rec is not None else ()
+        for job in due:
             if not same(job.get("source")):
                 continue
             if job.get("status") == "recording":
@@ -87,6 +106,8 @@ def available(win: Any, target_id: str, *, preflight: bool = False) -> bool:
                 or getattr(win, "_cast_inflight", 0) or getattr(win, "_cast_zap_busy", False)
                 or ctx.get("_zap_pending") or getattr(cast, "preparing", lambda: False)()):
             return False
+        if booking is not None and home is not None:
+            return bool(home.restream.recording_turn({pid for pid in accounts if same(pid)}))
         return True
     except Exception:
         # A source removed or a service shutting down must not open a stream.

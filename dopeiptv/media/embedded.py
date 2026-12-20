@@ -1890,7 +1890,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Hidden, not deselected: choosing a track mid-stream is what
             # freezes a film (see _sub_defaults).
             from . import second_subtitles
-            second_subtitles.clear(self)
+            second_subtitles.clear(self, hide=True)
             set_opt("sub-visibility", False)
         else:
             _set_forced_only(m, sub_mode == "forced")
@@ -2244,7 +2244,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._play_tracks(m, live)
             self._play_sound(m)
             self._play_load(m, url, title, start, source, web, loading_art,
-                            live=live, clock_start=clock_start)
+                            live=live, clock_start=clock_start, buffer_key=buffer_key)
             return True
         except CertificateUnchecked as e:
             # The stream's certificate is to be checked and this core will
@@ -2272,6 +2272,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_failed(self) -> None:
         """Not opened: nothing of it kept, its rewind buffer let go."""
+        from . import second_subtitles
+        second_subtitles.reset(self)
         self.current_url = None
         self._reset_stream_info()
         self._ao_reset()
@@ -2292,7 +2294,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         loading_art = self._ld_take_armed()
         self._reset_stream_info()
         self._chan_key = chan
-        self._second_sid = None  # mpv resets file-local options on unload
+        from . import second_subtitles
+        second_subtitles.reset(self)
         self._ttx_reset(live)
         self._chan_own = self._channel_own(chan, buffer_key or url)
         # A DASH stream, which the rewind buffer cannot read, and an
@@ -2586,7 +2589,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_load(self, m, url: str, title: str, start: float, source: str | None,
                    web: bool, loading_art, *, live: bool = False,
-                   clock_start: bool = False) -> None:
+                   clock_start: bool = False, buffer_key: str | None = None) -> None:
         """Where it starts, what watches it (stream information, sound
         alone, the loading indicator), the load itself - a web page's and
         an RTSP stream's with their own options - and unpaused again."""
@@ -2608,6 +2611,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # (media/open_guard.py).
         opened = _opened_for(m, source or url)
         _expect(m, opened, web, getattr(self, "_play_outside", False))
+        if (not live and not web and isinstance(buffer_key, str)
+                and buffer_key.startswith(("movie:", "episode:", "vod:"))):
+            from . import second_subtitles
+            second_subtitles.arm(self, m, opened)
         try:
             self._arm_stream_info(m, opened)
         except Exception as e:
@@ -3682,7 +3689,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._said_stop()
         self._ld_clear()
         self._ld_armed = (None, False)
-        self._second_sid = None
+        from . import second_subtitles
+        second_subtitles.reset(self)
         self._ttx_reset()
         self._ttx_pending = False
         self._end_dvr(stopped=True)

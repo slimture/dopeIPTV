@@ -128,7 +128,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
              max_connections: int | None, name_of: Callable[[dict], str],
              extra_of: Callable[[dict], dict], now: float | None = None,
              accounts: dict[str, str] | None = None,
-             alternative_limit: int | None = None) -> Scheduled:
+             alternative_limit: int | None = None, enforce_capacity: bool = False) -> Scheduled:
     """Schedule with recorder *rec* (core/recording.RecordingManager) what
     the recording rules of *store* (series_rules.SeriesRuleStore) found and
     is not recorded yet. *later*: the source's addresses are asked for when
@@ -186,7 +186,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
         found, rec.jobs, series_rules.taken_for(store.taken(), ids, legacy=True),
         now, before, after, wide=wide, connections=max_connections, left_out=left_out,
         box=box, priorities=priorities, accounts=accounts,
-        alternative_limit=alternative_limit, opted_in=opted,
+        alternative_limit=alternative_limit, opted_in=ids if enforce_capacity else opted,
         alternatives=(a for a in skipped if a.rule in opted and a.episode and not a.repeat
                       and (series_rules.norm(a.title), a.episode) not in on_disk))
     out.boxed = [a for a, why in left_out if why == series_rules.BOX]

@@ -570,6 +570,15 @@ class Restreamer:
             return (sum(ch.source == source for ch in self._own())
                     + sum(h.source == source for h in self._helds()))
 
+    def recording_turn(self, sources: set[str]) -> bool:
+        """Invalidate admissions that counted the app before a recorder claimed
+        its slot. Subsequent admissions see the recorder through _others."""
+        with self._lock:
+            if not sources or self._closed or any(self._count(pid) for pid in sources):
+                return False
+            self._epoch += 1
+            return True
+
     def account_in_use(self, source: str) -> int:
         """All the server's connections sharing this source's allowance."""
         with self._lock:

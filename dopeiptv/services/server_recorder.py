@@ -335,6 +335,24 @@ class ServerRecorder(QObject):
         the source letting its recordings take another (_held_alone): OPEN.
         Otherwise HOLD - never one connection too many."""
         pid = str(j.get("source") or "")
+        from ..core import rec_target
+        if rec_target.guarded(j):
+            j.pop("_opening", None)
+            accounts = rec_target.accounts(self._sources())
+            pool = self._pool()
+            if (self._window_runs() or not rec_target.matches(j, self._source(pid))
+                    or not rec_target.idle(j, accounts, self.rec.jobs, pool.sessions if pool else ())):
+                return RecordingManager.HOLD
+            group = {p for p, account in accounts.items() if account == accounts[pid]}
+            j["_opening"] = True
+            try:
+                if (self.connections(pid)[0] == 1 and self.server.limit(pid) > 0
+                        and self.server.restream.recording_turn(group)):
+                    return RecordingManager.OPEN
+            except Exception:
+                log.debug("record: busy or unavailable home server")
+            j.pop("_opening", None)
+            return RecordingManager.HOLD
         sid = self._stream_of(j)
         if sid and self._ride(j, pid, sid):
             return RecordingManager.RIDE
@@ -452,10 +470,19 @@ class ServerRecorder(QObject):
         their own, or the buffer sessions they keep streaming - those about
         to open one, and the window's over its own (its claims)."""
         n = 0
+        from ..core import rec_target
         group = self.server.account_sources(pid) | {""}
+        jobs = list(self.rec.jobs)
+        held = rec_target.reserved(jobs)
+        if held:
+            # This can run off the Qt thread. Use the same published sources
+            # as account_sources, never the settings of the recorder.
+            sources = self.server.host.sources() or []
+            accounts = rec_target.with_reservations(sources, connections.accounts(sources), held)
+            group.update(p for p in held if accounts.get(p, p) == accounts.get(pid, pid))
         urls: list[str] = []
         giving: list[dict] = []
-        for j in list(self.rec.jobs):
+        for j in jobs:
             src = str(j.get("source") or "")
             if src not in group:
                 continue
@@ -520,6 +547,9 @@ class ServerRecorder(QObject):
         """An http(s) channel opened into a session of the pool, keyed as
         the restream keys it: one connection, shared with every device
         that tunes to it. None for another address (the recorder's own)."""
+        from ..core import rec_target
+        if rec_target.is_archive(j):
+            return None
         url = str(j.get("url") or "")
         pid = str(j.get("source") or "")
         if not (pid and piped(url) and live_address(url)):
@@ -549,6 +579,10 @@ class ServerRecorder(QObject):
     def _address_for(self, j: dict) -> Callable[[], str] | None:
         """(RecordingManager.address_for) How a portal's recording gets its
         address as it starts: its source's client, off the main thread."""
+        from ..core import rec_target
+        if rec_target.guarded(j):
+            from ..providers.client import make_client
+            return rec_target.address_for(j, self._source(j["source"]), self.settings, make_client)
         later = j.get(RecordingManager.LATER) or {}
         sid = later.get("stream_id")
         pid = str(later.get("source") or j.get("source") or "")

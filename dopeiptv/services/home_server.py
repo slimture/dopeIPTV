@@ -1133,11 +1133,18 @@ class HomeServer:
             self._lineup = (time.monotonic(), out)
         return out
 
-    def _selected(self, pl: dict, stream: str = "") -> Iterator[tuple[str | None, dict, str, str, str, bool]]:
+    def cached_recording_names(self, names: set[str]) -> set[str]:
+        """Which recorded channels still pass today's filters, without a provider request."""
+        return {str(row["name"]).casefold() for pl in self.served()
+                for _, row, *_ in self._selected(pl, recorded=names)}
+
+    def _selected(self, pl: dict, stream: str = "", *,
+                  recorded: set[str] | None = None) -> Iterator[tuple[str | None, dict, str, str, str, bool]]:
         """The same visibility rules for the tuner list and a single broadcast."""
         pid = str(pl["id"])
         try:
-            rows, cats = self.share.channels(pl)
+            rows, cats = (self.share.channels(pl) if recorded is None
+                          else self.share.cached_channels(pl))
         except Exception as e:
             log.info("server: %s left out (%s)", pl.get("name"), e)
             return
@@ -1145,6 +1152,8 @@ class HomeServer:
         shown = self._category_names(pid)
         wanted = set(self.config.sources.get(pid) or [])
         for r in rows:
+            if recorded is not None and str(r.get("name") or "").casefold() not in recorded:
+                continue
             sid = str(r.get("stream_id"))
             if stream and stream != sid:
                 continue

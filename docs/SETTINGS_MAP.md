@@ -75,6 +75,9 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   choices (`sub_lang`, `sub_lang2`) and live TV switch (`sub_live`) but keeps
   their values. The language also picks a teletext subtitle page. The
   player's menu stores per-channel choices in `teletext_pages` (no row).
+- **Prepare a second subtitle track** (`_prepare_second_subtitle`) is an
+  opt-in per profile for the next supported movie or episode. Hiding the
+  subtitle tool or turning subtitles off also disables preparation.
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Subtitles from the sound: `whisper_model` (the speech model whisper.cpp
   writes subtitles with - Fast, Balanced (the default), Most accurate; this
@@ -138,6 +141,10 @@ The tabs are **Subtitles** (languages, appearance and transcription),
 
 The tabs are **Storage**, **Scheduling** (including margins and series
 rules) and **Downloads**. Guide links to Scheduling and to Rewind live TV.
+The **Scheduled recordings** manager holds the per-profile conflict choices
+`rec_auto_showing`, `rec_auto_source` and `rec_auto_archive`. All start off.
+The **My TV channels** window has a separate sharing choice per channel.
+These permissions stay on this computer and outside sync and backups.
 - Folder: `recordings_dir`, `rec_save_mp4`, `rec_mp4_keep_subs` (only while saving as MP4),
   `rec_comskip` (Find the adverts in recordings: comskip, where it is installed - its
   presence said on the row - looks through a finished recording for "Skip ad"; off by

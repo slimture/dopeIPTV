@@ -234,6 +234,9 @@ def build_audio(ctx: SettingsContext) -> None:
     fallback_row = c.row(tr("setting_sub_lang_fallback"), slang2_box, badge=own())
     sub_live_box = c.toggle(tr("setting_sub_live"), is_on("sub_live", "true"),
                             tr("setting_sub_live_hint"), badge=own())
+    live_row = c.rows[-1][0]
+    sub_second_box = c.toggle(tr("setting_sub_second"), is_on("_prepare_second_subtitle", "false"),
+                              tr("setting_sub_second_hint"), badge=own())
 
     def subs_on() -> bool:
         return sub_box.currentData() != "off"
@@ -246,12 +249,12 @@ def build_audio(ctx: SettingsContext) -> None:
 
     sub_box.currentIndexChanged.connect(sub_hint)
     sub_hint()
-    c.dependent_rows(sub_row, (lang_row, fallback_row, c.rows[-1][0]), subs_on,
+    c.dependent_rows(sub_row, (lang_row, fallback_row, live_row, c.rows[-1][0]), subs_on,
                     sub_box.currentIndexChanged)
 
     def sub_values() -> dict:
         return {"sub_lang": slang_box.currentData(), "sub_lang2": slang2_box.currentData(),
-                "sub_live": flag(sub_live_box)}
+                "sub_live": flag(sub_live_box), "_prepare_second_subtitle": flag(sub_second_box)}
 
     subs_shown = sub_values()
     sub_size_box = win._combo(
