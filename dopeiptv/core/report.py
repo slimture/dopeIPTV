@@ -23,6 +23,9 @@ import os
 import platform
 import re
 import sys
+import threading
+import weakref
+from collections import deque
 from typing import Any, Callable, Iterable
 
 from . import build_check
@@ -695,21 +698,39 @@ def sent_times(raw: object) -> list[float]:
 
 # -- errors as they happen, and a crash from last time ------------------------------
 
-_listeners: list[Callable[[str], None]] = []
+_listeners: weakref.WeakSet[ErrorInbox] = weakref.WeakSet()
+_listener_lock = threading.RLock()
 _pending_crash = ""
 
 
-def add_listener(fn: Callable[[str], None]) -> None:
-    """*fn(trace)* hears of each uncaught error (from any thread)."""
-    _listeners.append(fn)
+class ErrorInbox:
+    """A window takes traces on its own thread. The exception hooks can
+    run on any thread, even while Qt destroys the window. A saved signal's
+    emit can then crash the process before Python can catch anything."""
+
+    def __init__(self) -> None:
+        # Bound the backlog during an error storm. The log still gets every trace.
+        self._traces: deque[str] = deque(maxlen=16)
+        with _listener_lock:
+            _listeners.add(self)
+
+    def take(self) -> str | None:
+        with _listener_lock:
+            return self._traces.popleft() if self._traces else None
+
+    def close(self) -> None:
+        with _listener_lock:
+            _listeners.discard(self)
+            self._traces.clear()
 
 
 def notify_error(trace: str) -> None:
-    for fn in list(_listeners):
-        try:
-            fn(trace)
-        except Exception:
-            pass
+    """Python data only. Never call into Qt from an exception hook."""
+    if sys.is_finalizing():
+        return
+    with _listener_lock:
+        for inbox in _listeners:
+            inbox._traces.append(trace)
 
 
 def set_pending_crash(text: str) -> None:

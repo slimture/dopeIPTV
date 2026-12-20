@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import agent_fallback
 from .dvr_store import SegmentStore
+from .connections import StreamReader
 from .log import log
 
 if TYPE_CHECKING:
@@ -324,8 +325,7 @@ class Ingest:
         self._rejoin: Rejoin | None = None
         self._joined_by = ""
         self._drops: list[float] = []
-        self._thread = threading.Thread(target=self._run, name="dvr-ingest",
-                                        daemon=True)
+        self._thread = StreamReader(target=self._run, name="dvr-ingest", daemon=True)
 
     @staticmethod
     def _default_open(url: str, **kw: Any) -> Any:

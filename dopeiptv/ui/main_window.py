@@ -678,6 +678,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # The desktop's media controls and the keyboard's media keys.
         self._start_media_session()
         self._report_init()
+        # Drain Python errors on the existing five-second GUI tick. The
+        # recorder owns this timer. Reporting never starts or stops it.
+        self.rec._timer.timeout.connect(self._report_next)
         # New episodes of the series the user follows.
         self._start_follow_checks()
 
@@ -2654,6 +2657,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             timer.stop()
             timer.deleteLater()
             self._virtual_timer = None
+        self._source_retry = None
+        self._source_ended = None
         self._diag_gen = getattr(self, "_diag_gen", 0) + 1
         self._diag_shown = False
         self._slow_reconnect_armed = False
@@ -3592,6 +3597,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.wake.release()
 
     def _playback_error(self, msg: str) -> None:
+        from . import source_retry
+        if source_retry.owns_recovery(self):
+            return
         if getattr(self, "_playing_group", None) == "virtual":
             self._virtual_failed()
             return
@@ -3679,7 +3687,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if live and live.follow == "host":
                 self._hs_retry_host(live, 1500)
             else:
-                probe = not live and not reading and self._stream_retries == 1
+                probe = (not live and not reading and self._stream_retries == 1
+                         and not source_retry.applies(self))
                 MainWindow._queue_retry(self, 1500, probe=probe)
             return
         self._stream_retries = 0
@@ -3711,8 +3720,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._show_stream_error(tr("status_stream_dropped"))
             return
         url = (lp or {}).get("url")
+        if url and source_retry.try_once(self, eof=False):
+            return
         # Nerd: the same channel from another source, before giving up.
-        if url and self._try_failover(lambda u=url: self._diagnose_stream_failure(u)):
+        if (url and not source_retry.configured(self)
+                and self._try_failover(lambda u=url: self._diagnose_stream_failure(u))):
             return
         if url:
             # mpv's "loading failed" is opaque. Probe the account and the stream
@@ -4021,6 +4033,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         reconnecting steals the connection back from whatever other device just
         took it, so users who share their account can turn this off and let the
         stream simply stop instead of fighting for the slot."""
+        from . import source_retry
+        if source_retry.owns_recovery(self):
+            return
         if getattr(self, "_hsw_cur", None) and self._hsw_changing_shared():
             return
         lp = getattr(self, "_last_playback", None)
@@ -4073,6 +4088,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # on its own instead of staying frozen. Armed once; re-armed each
             # slow attempt. A successful play resets the counters after 20 s.
             self._health_stuck()
+            if reason == "eof" and source_retry.try_once(self, eof=True):
+                return
             self._arm_slow_reconnect()
             # A box's channel it cannot decrypt is said so (ui/mw_box.py).
             told = getattr(self, "_box_no_picture", None)
@@ -4202,6 +4219,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return True
 
     def _retry_last_stream(self) -> None:
+        from . import source_retry
+        if source_retry.owns_recovery(self):
+            return
         if getattr(self, "_hsw_cur", None) and self._hsw_changing_shared():
             return
         # The early definitive probe already gave up on this stream (e.g. an
@@ -4597,6 +4617,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._rec_close_go_on():
             event.ignore()
             return
+        self._report_stop()
         MainWindow._invalidate_play_jobs(self, replacing=True)
         self._reconnect_off = True
         self._variant_origin = None

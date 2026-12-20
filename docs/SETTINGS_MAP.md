@@ -31,6 +31,12 @@ It also finds source types such as M3U and Xtream before setup.
   `skip_intro_show` (Skip intro over a marked intro, recap or credits; on),
   `seek_step` (the arrow keys and the wheel over the picture),
   `auto_reconnect_live`, `hide_upcoming_prompt` (inverted)
+- **Switch source if live TV stops** (`_channel_variants_every_retry`, this
+  profile's, off by default) requires `auto_reconnect_live`. After
+  reconnects fail and the old stream has closed, the player can try one
+  matching channel from an already loaded Xtream or M3U list. Open
+  **TV → Every source** to load the lists. This setting takes precedence
+  over `nerd_failover`. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
 - Stream and buffer: `stream_format`, `cache_secs`; link → Nerd › Player
   (channel start, buffer memory, HLS, low latency)
 - YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
@@ -103,6 +109,11 @@ It also finds source types such as M3U and Xtream before setup.
   (this profile's; synced as the other multiview settings)
 - Behavior: `mv_stop_docked`, `mv_new_unmuted`, `mv_conflict_mode`
 - Controls: `mv_autohide_secs`, `mv_seek_step_min`, show the tips again (`mv_info_seen`)
+- **Synchronise windows** is in the pane menu (right-click or `Shift`+`F10`).
+  **Sync multiview** under Appearance → Tools (`optional_tool_multiview`)
+  controls its visibility. **Keep current timing in sync** and **Match live
+  delays and keep in sync** start off. The choice lasts only for the current
+  group and is never saved in `mv_sets`. Uncheck the active mode to stop it.
 
 **Recording** (`recording`)
 - Folder: `recordings_dir`, `rec_save_mp4`, `rec_mp4_keep_subs` (only while saving as MP4),

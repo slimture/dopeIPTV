@@ -193,3 +193,222 @@ def test_disabled_sync_leaves_only_release_of_owned_pauses(app, tmp_path):
     assert cells[0].video.mpv.pause and not cells[1].video.mpv.pause
     sync.add_menu(hidden, win)
     assert not hidden.actions()
+
+
+def _running():
+    cells = _cells(2)
+    for cell in cells:
+        m = cell.video.mpv
+        m.speed = 1.0
+        m.track_list = [{"type": "video", "external": False}]
+        m.demuxer_cache_state.update({"cache-end": m.playback_time + 7, "eof": False,
+                                      "underrun": False, "idle": False})
+    return SimpleNamespace(cells=cells, _owner=SimpleNamespace(settings=None, _profile_gen=1))
+
+
+def _advance(win, dt=1, drift=0):
+    for i, cell in enumerate(win.cells):
+        m = cell.video.mpv
+        m.playback_time += dt - (drift if i else 0)
+        m.demuxer_cache_state["cache-end"] += dt
+        for r in m.demuxer_cache_state["seekable-ranges"]:
+            r["start"] += dt
+            r["end"] += dt
+
+
+def _auto_menu(win, live=False):
+    pop = QMenu()
+    sync.add_menu(pop, win)
+    menu = pop.actions()[0].menu()
+    menu.aboutToShow.emit()
+    action = next(a for a in menu.actions() if a.text() == tr("mv_sync_live" if live else "mv_sync_auto"))
+    return pop, action
+
+
+def test_auto_is_opt_in_preserves_offsets_and_corrects_only_sustained_drift(app, monkeypatch):
+    now = [0]
+    monkeypatch.setattr(sync, "monotonic", lambda: now[0])
+    win = _running()
+    a, b = [c.video.mpv for c in win.cells]
+    pop, action = _auto_menu(win)
+    assert action.isCheckable() and not action.isChecked() and action.isEnabled()
+    action.trigger()
+    for i in range(1, 7):
+        now[0] = i
+        _advance(win, drift=.25 if i <= 4 else 0)
+        sync.tick(win)
+        if i < 5:
+            assert not a.commands
+    assert len(a.commands) == 1 and not b.commands
+    name, target, flags = a.commands[0]
+    assert name == "seek" and flags == "absolute+exact" and target in (104, 105)
+    # A player ignoring a correction must not cause repeated seeks.
+    for i in range(7, 42):
+        now[0] = i
+        _advance(win)
+        sync.tick(win)
+    assert len(a.commands) == 1 and not b.commands and win._automatic_sync is None
+
+
+def test_live_delay_alignment_only_moves_ahead_panes_back_in_their_own_cache(app, monkeypatch):
+    now = [0]
+    monkeypatch.setattr(sync, "monotonic", lambda: now[0])
+    win = _running()
+    a, b = [c.video.mpv for c in win.cells]
+    # Independent PTS epochs. B is four more seconds behind its own edge.
+    b.demuxer_cache_state["cache-end"] += 4
+    b.demuxer_cache_state["seekable-ranges"][1]["end"] += 4
+    pop, action = _auto_menu(win, live=True)
+    assert action.isEnabled() and not action.isChecked()
+    action.trigger()
+    for i in range(1, 4):
+        now[0] = i
+        _advance(win)
+        sync.tick(win)
+    assert a.commands == [("seek", 99., "absolute+exact")] and not b.commands
+    a.playback_time = 99
+    for i in range(4, 12):
+        now[0] = i
+        _advance(win)
+        sync.tick(win)
+    assert len(a.commands) == 1 and not b.commands
+    other, stop = _auto_menu(win, live=True)
+    assert stop.isChecked() and stop.isEnabled()
+    stop.trigger()
+    assert win._automatic_sync is None
+
+
+@pytest.mark.parametrize("change", ["profile", "source", "player", "reload", "removed", "disable",
+                                    "individual", "group", "dragging", "paused", "speed", "stalled",
+                                    "unreliable", "cached_end", "gap", "unseekable", "external",
+                                    "timestamp", "partially_seekable", "seekable", "archive"])
+def test_auto_stops_before_a_stale_or_unsafe_group_correction(app, monkeypatch, tmp_path, change):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core.optional_tools import set_enabled
+
+    now = [0]
+    monkeypatch.setattr(sync, "monotonic", lambda: now[0])
+    win = _running()
+    win._owner.settings = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+    a, b = win.cells
+    p = b.video.mpv
+    p.demuxer_cache_state["cache-end"] += 4
+    p.demuxer_cache_state["seekable-ranges"][1]["end"] += 4
+    pop, action = _auto_menu(win, live=True)
+    action.trigger()
+    assert win._automatic_sync
+    _advance(win, 3)
+    now[0] = 3
+    if change == "profile":
+        win._owner._profile_gen += 1
+    elif change == "source":
+        b.source_id = "another"
+    elif change == "player":
+        b.video.mpv = Player(299)
+    elif change == "reload":
+        b._sync_generation += 1
+    elif change == "removed":
+        win.cells.pop()
+    elif change == "disable":
+        set_enabled(win._owner.settings, "multiview", False)
+    elif change == "individual":
+        _MultiviewCell.toggle_pause(b)
+        _MultiviewCell.toggle_pause(b)
+    elif change == "group":
+        sync._act(win, sync._lineup(win), tuple(win.cells))
+        assert p.pause and a.video.mpv.pause
+    elif change == "dragging":
+        b._seek = SimpleNamespace(dragging=True)
+    elif change == "paused":
+        p.pause = True
+    elif change == "speed":
+        p.speed = .9
+    elif change == "stalled":
+        p.playback_time -= 3
+    elif change == "unreliable":
+        p.demuxer_cache_state["cache-end"] = float("nan")
+    elif change == "cached_end":
+        p.demuxer_cache_state["cache-end"] += 2
+    elif change == "gap":
+        a.video.mpv.demuxer_cache_state["seekable-ranges"] = [
+            {"start": 80, "end": 100}, {"start": 101, "end": 110}]
+    elif change == "unseekable":
+        p.demuxer_cache_state = {}
+    elif change == "external":
+        p.track_list.append({"type": "sub", "external": True})
+    elif change == "timestamp":
+        p.playback_time += 1.5
+    elif change == "partially_seekable":
+        p.partially_seekable = True
+    elif change == "seekable":
+        p.seekable = True
+    elif change == "archive":
+        b._ts_seg_start = 100
+    sync.tick(win)
+    assert win._automatic_sync is None
+    assert not p.commands and not a.video.mpv.commands
+    assert p.pause == (change in ("paused", "group"))
+    assert not a._muted and b._muted
+
+
+def test_auto_disabled_stale_toggle_cannot_activate(app, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core.optional_tools import set_enabled
+
+    win = _running()
+    win._owner.settings = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+    pop, action = _auto_menu(win)
+    set_enabled(win._owner.settings, "multiview", False)
+    action.trigger()
+    assert not sync._current(win)
+    set_enabled(win._owner.settings, "multiview", True)
+    _MultiviewCell.toggle_pause(win.cells[-1])
+    _MultiviewCell.toggle_pause(win.cells[-1])
+    action.setChecked(False)
+    action.trigger()
+    assert not sync._current(win)
+
+
+def test_local_files_can_only_keep_their_relative_alignment(app):
+    win = _running()
+    for cell in win.cells:
+        cell.url = f"/local/test{cell.number}.ts"
+        m = cell.video.mpv
+        m.demuxer_via_network = False
+        m.seekable = True
+    pop, live = _auto_menu(win, live=True)
+    assert not live.isEnabled()
+    other, relative = _auto_menu(win)
+    assert relative.isEnabled()
+    relative.trigger()
+    assert sync._current(win)
+    sync._act(win, sync._lineup(win), (win.cells[0],), -1)
+    assert win._automatic_sync is None
+    assert win.cells[0].video.mpv.commands == [("seek", 99., "absolute+exact")]
+
+
+def test_auto_does_not_retry_a_partial_group_seek(app, monkeypatch):
+    now = [0]
+    monkeypatch.setattr(sync, "monotonic", lambda: now[0])
+    win = _running()
+    win.cells.extend(_running().cells)
+    a, b, c, d = [cell.video.mpv for cell in win.cells]
+    d.demuxer_cache_state["cache-end"] += 4
+    d.demuxer_cache_state["seekable-ranges"][1]["end"] += 4
+
+    def fail(*args):
+        b.commands.append(args)
+        raise RuntimeError("interrupted")
+
+    b.command = fail
+    pop, action = _auto_menu(win, live=True)
+    action.trigger()
+    _advance(win, 3)
+    now[0] = 3
+    sync.tick(win)
+    assert win._automatic_sync is None
+    _advance(win, 3)
+    now[0] = 6
+    sync.tick(win)
+    assert len(a.commands) == len(b.commands) == 1
+    assert not c.commands and not d.commands

@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import agent_fallback, rec_mp4
+from .connections import StreamReader
 from .log import log
 from .num import number
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
@@ -115,7 +116,7 @@ class Feed:
         self._strict = strict
         self.ingest = Ingest(url, _Pipe(self), opener=opener or opener_for(src),  # type: ignore[arg-type]
                              reconnects=live)
-        self._thread = threading.Thread(target=self._run, name="rec-feed", daemon=True)
+        self._thread = StreamReader(target=self._run, name="rec-feed", daemon=True)
 
     def start(self) -> None:
         self._thread.start()

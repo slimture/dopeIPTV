@@ -409,7 +409,9 @@ hand costs nothing either.
 | Play your own music | **Music** in the sidebar (it finds the songs in your Local files folders) |
 | Download a film or an episode | Right-click it → Download, or **Download** beside its poster; **Downloaded** in the sidebar has them |
 | TV mode for the sofa | View → TV mode, or `Ctrl`+`Shift`+`T` |
+| Keep Multiview windows in sync | Right-click a pane or press `Shift`+`F10` → **Synchronise windows**. Preserve your timing adjustments or match buffered live delays. Uncheck the selected option to stop. |
 | Switch source (playlist, provider, box) | The button with your source's initials at the foot of the sidebar, or Settings → Sources |
+| Try another source if live TV stops | Load the channel lists in **TV → Every source**. With **Auto-reconnect live streams** enabled, turn on **Settings → Playback → Switch source if live TV stops** for this profile. [How the app chooses a match](docs/FEATURES.md#switch-source-if-live-tv-stops) |
 
 </details>
 

@@ -274,6 +274,8 @@ s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFor
 s.setValue("playlists", json.dumps([{"id": "a", "name": "Anna TV", "kind": "m3u", "server": "http://anna-tv.example/l.m3u"}]))
 s.setValue("active_playlist", "a")
 w = MainWindow(DemoClient(), s, PlaylistStore(s))
+# Drive the same tick without waiting five seconds or retiming recordings.
+assert w.rec._timer.isActive() and w.rec._timer.interval() == 5000
 toasts = []
 w._show_toast = lambda text, ms=0: toasts.append(text)
 w._show_action_toast = lambda text, ms, act, **k: toasts.append(text)
@@ -310,6 +312,7 @@ dialogs.FeedbackDialog.exec = fake_feedback
 def boom():
     raise RuntimeError("cannot open http://anna-tv.example/live/x/y/1.ts")
 QTimer.singleShot(0, boom)
+QTimer.singleShot(0, w.rec._timer.timeout.emit)
 for _ in range(50):
     app.processEvents(); w.pool.waitForDone(5)
     if inbox.got: break
@@ -320,6 +323,7 @@ body = inbox.got[-1][2]
 assert body["kind"] == "error" and "RuntimeError" in body["text"] and "anna-tv" not in body["text"]
 # The same error again: not offered twice.
 QTimer.singleShot(0, boom)
+QTimer.singleShot(0, w.rec._timer.timeout.emit)
 for _ in range(20):
     app.processEvents()
 assert len(shown) == 1, shown
@@ -391,12 +395,15 @@ app = QApplication.instance() or QApplication([])
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 w = MainWindow(DemoClient(), s, PlaylistStore(s))
+# Drive the same tick without waiting five seconds or retiming recordings.
+assert w.rec._timer.isActive() and w.rec._timer.interval() == 5000
 report.ENDPOINT = "http://127.0.0.1:9/report"
 shown, notes = [], []
 dialogs.ReportDialog.exec = lambda self: shown.append(self.text.toPlainText()) or 0
 w._show_action_toast = lambda text, ms, on_click: notes.append((text, on_click))
 
 def spin(n=30):
+    QTimer.singleShot(0, w.rec._timer.timeout.emit)
     for _ in range(n):
         app.processEvents()
 
@@ -479,6 +486,123 @@ def test_an_error_is_offered_after_its_code_and_never_over_a_video():
     out = subprocess.run([sys.executable, "-c", _WAITS], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=120)
     assert "REPORT_WAITS_OK" in out.stdout, out.stdout + out.stderr[-3000:]
+
+
+_CLOSING = r"""
+import gc, logging, sys, threading, time
+from PyQt6 import sip
+from PyQt6.QtCore import QTimer
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QWidget
+from dopeiptv import app
+from dopeiptv.core import report
+from dopeiptv.core.log import log
+from dopeiptv.ui.mw_report import _ReportMixin
+
+app._install_crash_hooks()
+qa = QApplication([])
+logged, offered = [], []
+
+class Capture(logging.Handler):
+    def emit(self, record):
+        logged.append(record.getMessage())
+
+class Window(_ReportMixin, QWidget):
+    def _offer_report(self, kind, trace, intro):
+        offered.append((threading.get_ident(), trace))
+
+log.addHandler(Capture())
+# A worker can report while Qt destroys a window whose Python wrapper
+# is still referenced. Nothing left in flight can repopulate its inbox.
+old = Window()
+old._report_init()
+inbox = old._report_inbox
+started = threading.Event()
+
+def burst():
+    report.notify_error("queued before deletion")
+    started.set()
+    for _ in range(2000):
+        report.notify_error("during deletion")
+
+t = threading.Thread(target=burst)
+t.start()
+assert started.wait(5)
+sip.delete(old)
+t.join(5)
+report.notify_error("after deletion")
+assert not t.is_alive() and inbox.take() is None
+del old, inbox
+
+w = Window()
+w._report_init()
+tick = QTimer(w)
+tick.timeout.connect(w._report_next)
+tick.start(20)
+# The old hook retained a bound signal's emit after its QObject was gone.
+for _ in range(3):
+    old = Window()
+    old._report_init()
+    sip.delete(old)
+    del old
+gc.collect()
+
+def fail(text):
+    raise RuntimeError(text)
+
+def worker(text):
+    t = threading.Thread(target=fail, args=(text,))
+    t.start()
+    t.join(5)
+    assert not t.is_alive()
+
+worker("worker with window")
+assert not offered
+until = time.monotonic() + 5
+while not offered and time.monotonic() < until:
+    QTest.qWait(10)
+assert len(offered) == 1 and offered[0][0] == threading.get_ident()
+assert "worker with window" in offered[0][1]
+
+# A queued error is discarded on confirmed close. Closing one window
+# must leave the other live until the application quits.
+other = Window()
+other._report_init()
+report.notify_error("before close")
+w._report_stop()
+w._report_stop()
+w._report_next()
+other._report_next()
+assert [text for _, text in offered[1:]] == ["before close"]
+QTimer.singleShot(0, qa.quit)
+qa.exec()
+assert other._report_inbox is None
+sip.delete(qa)
+worker("worker after quit")
+try:
+    fail("main after quit")
+except RuntimeError:
+    sys.excepthook(*sys.exc_info())
+
+class Finalizer:
+    def __del__(self):
+        fail("unraisable after quit")
+
+Finalizer()
+gc.collect()
+assert len(offered) == 2
+for what in ("worker with window", "worker after quit", "main after quit", "unraisable after quit"):
+    assert any("CRASH:" in line and what in line for line in logged), logged
+print("REPORT_TEARDOWN_OK")
+"""
+
+
+def test_error_hooks_survive_deleted_windows_and_application(tmp_path):
+    env = dict(os.environ, HOME=str(tmp_path), XDG_STATE_HOME=str(tmp_path),
+               QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _CLOSING], cwd=_REPO_ROOT, env=env,
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0 and "REPORT_TEARDOWN_OK" in out.stdout, out.stdout + out.stderr[-3000:]
 
 
 @pytest.mark.parametrize("keep", ["21:05:03 INFO started", "std::string", "Qt::AlignLeft", "1.4.5", "a:b:c"])

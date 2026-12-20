@@ -259,20 +259,19 @@ def _install_crash_hooks() -> None:
         # Through the logger, so the traceback also lands in the log file
         # (DOPEIPTV_LOG_FILE) that gets attached to bug reports, redacted
         # like every other line; its stderr handler flushes each record.
+        text = buf.getvalue()
+        try:
+            log.error("CRASH: uncaught exception\n%s", text.rstrip())
+        except Exception:
+            try:
+                sys.stderr.write("\n[dopeIPTV] CRASH: uncaught exception\n" + text)
+                sys.stderr.flush()
+            except Exception:
+                pass
+        # A report is optional. Preserve the diagnostic first, even on exit.
         try:
             from .core import report
-            report.notify_error(buf.getvalue())
-        except Exception:
-            pass
-        try:
-            log.error("CRASH: uncaught exception\n%s", buf.getvalue().rstrip())
-            return
-        except Exception:
-            pass
-        try:
-            sys.stderr.write("\n[dopeIPTV] CRASH: uncaught exception\n"
-                             + buf.getvalue())
-            sys.stderr.flush()
+            report.notify_error(text)
         except Exception:
             pass
 

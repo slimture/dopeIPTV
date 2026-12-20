@@ -308,6 +308,13 @@ class Sources:
 
     # -- clients --------------------------------------------------------------------
 
+    def client_in(self, playlist: Mapping[str, Any]) -> Any:
+        """A client already in use for this exact source, without making one."""
+        pid, sig = str(playlist.get("id") or ""), signature(playlist)
+        with self._lock:
+            have = self._clients.get(pid)
+            return have[1] if have is not None and have[0] == sig else None
+
     def client(self, playlist: Mapping[str, Any]) -> Any:
         """The search's own client of *playlist*, made once while the source
         is as it was (on any thread: making one asks nothing of it)."""

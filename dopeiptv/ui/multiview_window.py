@@ -104,6 +104,8 @@ class _MultiviewWindow(WindowChanges, QWidget):
         self._state_timer = QTimer(self)
         self._state_timer.setInterval(500)
         self._state_timer.timeout.connect(self._refresh_states)
+        self._automatic_sync = None
+        self._state_timer.timeout.connect(self._maintain_sync)
         self._state_timer.start()
         self.apply_settings()
         self.setWindowFlags(self._flags())
@@ -413,6 +415,11 @@ class _MultiviewWindow(WindowChanges, QWidget):
     def _refresh_states(self) -> None:
         for c in self.cells:
             c.refresh_state()
+
+    def _maintain_sync(self) -> None:
+        if self._automatic_sync is not None:
+            from .multiview_sync import tick
+            tick(self)
 
     def _cell_key(self, cell: "_MultiviewCell", event) -> None:
         if event.key() == Qt.Key.Key_Left:

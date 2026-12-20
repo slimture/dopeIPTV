@@ -138,12 +138,17 @@ class _FailoverMixin:
     def _failover_stopped(self) -> None:
         """Stop was pressed: a lookup under way is no longer wanted."""
         self._failover_gen += 1
+        self._source_retry = None
+        self._source_switched_to = None
 
     def _failover_leave(self, url: str, key: Any) -> None:
         """Called as anything starts: the active source's options back once
         something other than the failover stream plays, and a new channel
         may fail over again."""
         self._failover_gen += 1
+        self._source_retry = None
+        if key != getattr(self, "_source_switched_to", None):
+            self._source_switched_to = None
         if self._failover_source is not None and url != self._failover_url:
             store = getattr(self, "playlist_store", None)
             nerd.set_source(store.active() if store is not None else None)

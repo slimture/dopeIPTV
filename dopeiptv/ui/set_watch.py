@@ -123,6 +123,11 @@ def build_playback(ctx: SettingsContext) -> None:
           search="seek step skip jump arrow keys mouse wheel scroll seconds")
     autorecon_box = c.toggle(tr("setting_auto_reconnect"),
                              is_on("auto_reconnect_live", "true"))
+    from . import source_retry
+    switch_box = c.toggle(tr("source_switch"), source_retry.configured(win),
+                          tr("source_switch_hint"))
+    _dependent_rows(c, c.rows[-2][0], [c.rows[-1][0]], autorecon_box.isChecked,
+                    autorecon_box.toggled)
     # Stored inverted (hide_upcoming_prompt): the setting the user
     # sees is "ask"; the "Don't show again" box in the prompt hides
     # it.
@@ -204,6 +209,8 @@ def build_playback(ctx: SettingsContext) -> None:
             put("skip_intro_show", flag(skip_box))      # on and never set: no setting
         put("seek_step", seek_box.currentData())
         put("auto_reconnect_live", flag(autorecon_box))
+        if switch_box.isChecked() != source_retry.configured(win):
+            put(source_retry.KEY, flag(switch_box))
         put("cache_secs", buf_box.currentData())
         put("live_rewind_minutes", rewind_box.currentData())
         space = space_box.currentData()

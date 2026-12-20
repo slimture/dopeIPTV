@@ -32,11 +32,26 @@ M3U - share that account's connections: counted and checked as one
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 from .num import digits, whole
+
+
+class StreamReader(threading.Thread):
+    """Mark a provider reader even if its owner has already gone away.
+
+    A cancelled recorder, an evicted rewind buffer and a retired bridge
+    can still be waiting for HTTP headers. The thread lives through the
+    connection cleanup. No extra registry or changes to its lifecycle.
+    """
+
+    @classmethod
+    def any_running(cls) -> bool:
+        return any(isinstance(thread, cls) for thread in threading.enumerate())
+
 
 #: The app's kinds of connection, in the order a sentence names them ("server":
 #: one server mode holds for a device watching through it; "home": one the

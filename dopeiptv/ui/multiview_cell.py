@@ -792,6 +792,7 @@ class _MultiviewCell(QWidget):
             log.warning("multiview set_sub(%r) failed: %s", tid, e)
 
     def toggle_pause(self) -> None:
+        self._sync_choice = object()
         self._sync_paused = False  # an individual pause belongs to the viewer
         m = self.video.mpv
         if m is None or self.url is None:
@@ -802,6 +803,7 @@ class _MultiviewCell(QWidget):
             pass
 
     def seek(self, secs: int) -> None:
+        self._sync_choice = object()
         m = self.video.mpv
         if m is None or self.url is None:
             return
@@ -835,6 +837,7 @@ class _MultiviewCell(QWidget):
     def _on_seek_value(self, val: int) -> None:
         """Slider released (or clicked): jump. On a timeshift cell the bar is
         the archive timeline (right edge = live, left = oldest archive)."""
+        self._sync_choice = object()
         if self._ts_capable:
             depth = self._ts_depth_min()
             back_min = depth * (1.0 - val / 1000.0)

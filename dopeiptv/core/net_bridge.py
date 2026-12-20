@@ -180,6 +180,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from . import (cert_pin, dash_rewrite, dest_guard, doh, hls_rewrite, net_route, offline,
                player_exec, stream_address)
+from .connections import StreamReader
 from .log import log
 from .net_route import Route
 
@@ -1338,8 +1339,8 @@ class Bridge:
                         self.turned_away += 1
                 conn.close()
                 continue
-            threading.Thread(target=self._serve_slot, args=(conn,), name="net-bridge-conn",
-                             daemon=True).start()
+            StreamReader(target=self._serve_slot, args=(conn,), name="net-bridge-conn",
+                         daemon=True).start()
 
     def _serve_slot(self, client: socket.socket) -> None:
         with self._lock:

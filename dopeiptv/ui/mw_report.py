@@ -3,11 +3,9 @@ scrubs them): "Send feedback…" in the app menu, an offer to send a report
 when something went wrong this run or the app went down last time - never
 sent until the person has read it and pressed Send.
 
-An error is offered after the code that raised it is done (a queued
-signal: the hook runs inside the failing slot - a paint event, the
-player's poll - and a window's own event loop there ran everything else
-inside it), and never over a video: while one plays or the window is
-fullscreen the report waits in the app menu, said by a note that opens it.
+The window checks its error inbox on a timer so an offer waits until the
+failing slot returns. While a video plays or the window is fullscreen the
+report waits in the app menu, said by a note that opens it.
 
 And the answers to feedback: asked of the site on one timer (soon after a
 report that wants one, then less often), kept here, shown in a window of
@@ -22,7 +20,7 @@ import time
 from functools import partial
 
 from PyQt6 import sip
-from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QAction, QGuiApplication
 
 from ..core import build_check, offline, report
@@ -37,28 +35,20 @@ from .notices import hub_of
 ANSWERS_KEY = "feedback-answers"
 
 
-class _Relay(QObject):
-    """An error from any thread, onto the window's."""
-
-    raised = pyqtSignal(str)
-
-
 class _ReportMixin:
-    _report_relay: _Relay | None = None
+    _report_inbox: report.ErrorInbox | None = None
     _report_offered: set | None = None
     _report_waiting: list | None = None
     _report_wait_action = None
     _report_crash = ""
 
     def _report_init(self) -> None:
+        if self._report_inbox is not None:
+            return
         self._report_offered = set()
         self._report_waiting = []
-        self._report_relay = _Relay()
-        # Queued: offered from the event loop once the failing code is
-        # done, never from inside it (the error hook runs there).
-        self._report_relay.raised.connect(self._offer_error_report,
-                                          Qt.ConnectionType.QueuedConnection)
-        report.add_listener(self._report_relay.raised.emit)
+        self._report_inbox = report.ErrorInbox()
+        self.destroyed.connect(self._report_inbox.close)
         # Answers to feedback: one timer, set to the next ask each time
         # (report.next_ask) and stopped while nothing is asked about; the
         # first a little after the start, not while the app is busy starting.
@@ -71,6 +61,7 @@ class _ReportMixin:
         # say: asked then too, not only on the timer.
         app = QGuiApplication.instance()
         if app is not None:
+            app.aboutToQuit.connect(self._report_stop)
             app.applicationStateChanged.connect(self._answers_front)
         self._show_unread()
         # Answers still unread from before: said again from what is kept
@@ -80,6 +71,21 @@ class _ReportMixin:
         self._report_crash = report.pending_crash()
         if self._report_crash:
             QTimer.singleShot(4000, self._offer_crash_report)
+
+    def _report_next(self) -> None:
+        if self._report_inbox is not None:
+            trace = self._report_inbox.take()
+            if trace is not None:
+                self._offer_error_report(trace)
+
+    def _report_stop(self) -> None:
+        """Once closing is confirmed, even a queued error must stay in the log."""
+        if self._report_inbox is not None:
+            self._report_inbox.close()
+            self._report_inbox = None
+            self._report_offered = None
+            self._report_crash = ""
+            self._report_waiting = []
 
     def _build_report_actions(self) -> dict[str, QAction]:
         """Send feedback…, Answers to feedback… and an error's report that
