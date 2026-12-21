@@ -548,3 +548,17 @@ def test_a_rapid_return_waits_for_the_old_connection_off_the_window_thread(tmp_p
         allow_close.set()
         s.close()
         s.join(2)
+
+
+def test_drops_and_failed_tries_can_be_read(provider, tmp_path):
+    # What tells of the account in use elsewhere (ui/mw_account_use.py).
+    p = provider(20)
+    ing = Fast(f"http://127.0.0.1:{p.server_address[1]}/live.ts",
+               SegmentStore(tmp_path / "s", 60, 10**9, min_free=0))
+    assert (ing.cuts, ing.failed_tries) == (0, 0)
+    ing.start()
+    assert wait_until(lambda: ing.cuts >= 2, 20)
+    assert ing.failed_tries == 0
+    p.status = 403
+    assert wait_until(lambda: ing.failed_tries >= 1, 20)
+    ing.stop(wait=5)

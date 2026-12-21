@@ -318,6 +318,7 @@ files = [
     "dopeiptv/core/gcguard.py",
     "dopeiptv/core/settings_files.py",
     "dopeiptv/core/contest.py",
+    "dopeiptv/core/account_use.py",
     "dopeiptv/core/connections.py",
     "dopeiptv/core/tuners.py",
     "dopeiptv/core/rtsp.py",

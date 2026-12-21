@@ -15,6 +15,7 @@ from PyQt6.QtCore import QTimer
 
 from ..core.log import log
 from ..i18n import tr
+from .mw_account_use import tell
 
 KINDS = ("movie", "vod", "episode")
 #: Seconds before each try; the last is kept to.
@@ -55,6 +56,7 @@ class _TitleDropMixin:
             self._on_player_finished()      # nothing known of it: as before
             return
         self._save_resume_position()
+        tell(self, "dropped")       # the account in use elsewhere?
         drop = self._title_drop
         if (drop is None or drop.key != lp["key"] or drop.kind != lp["kind"]
                 or abs(at - drop.at) > PROGRESS_S):

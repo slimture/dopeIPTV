@@ -158,6 +158,8 @@ class PopoutMirrorMixin:
         # pop-out has its size.
         self._origin_sync()
         QTimer.singleShot(0, self._origin_sync)
+        self.sync_account_notice()
+        QTimer.singleShot(0, self.sync_account_notice)
         self._sync_speed_badge()
         # Stats that were on come along: now, and once more against the
         # settled window (the caller adds the mirror and the bar after this).
@@ -368,6 +370,8 @@ class PopoutMirrorMixin:
         self._reveal_sleep_badge()
         self._origin_sync()
         QTimer.singleShot(0, self._origin_sync)
+        self.sync_account_notice()
+        QTimer.singleShot(0, self.sync_account_notice)
         self._sync_speed_badge()
         self._keep_stats_up()
         QTimer.singleShot(0, self._keep_stats_up)

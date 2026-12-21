@@ -720,7 +720,8 @@ class LoadingMixin:
             self._ld_wait_timer.stop()
             self._ld_wait_fired = False
         said = self._ld_note()
-        if said is None or getattr(self, "_paused", False):
+        card = getattr(self, "account_card_shown", None)    # it has this place
+        if said is None or getattr(self, "_paused", False) or (card is not None and card()):
             if not ov.isHidden():
                 ov.hide()
             return

@@ -408,6 +408,10 @@ class Ingest:
         #: connection is logged without its words, which may name the address.
         self.private = False
         self.merged = 0             # reconnects that went on in the same run
+        #: Told, never gone by here (ui/mw_account_use.py): streams that
+        #: were cut off, and tries that failed.
+        self.cuts = 0
+        self.failed_tries = 0
         self.renumbered = 0         # ... of them found without the counters
         self._tail = b""            # the current run's last bytes
         self._rejoin: Rejoin | None = None
@@ -738,8 +742,10 @@ class Ingest:
                 failures = 0
                 resume = True
                 self._drops = [*self._drops[-9:], time.monotonic()]
+                self.cuts += 1
             else:
                 failures += 1
+                self.failed_tries += 1
                 if got:
                     log.info("DVR ingest: %.0f KB and over - no stream, try "
                              "%d of %d", got / 1024, failures, self.MAX_FAILURES)
