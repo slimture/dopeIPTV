@@ -1452,6 +1452,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         a source of one's own taking its place leaves nothing of it behind
         (_leave_demo)."""
         self._leave_demo()
+        self._switch_turn = object()
         self.client = DemoClient()
         self._demo_stores()
         # Offline mode: the demo needs the network - nothing of it is listed.
@@ -1497,6 +1498,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             tv.refresh_source()
         previous = self.client
         profile = self._profile_gen
+        # Only the newest switch lands: an earlier one's late answer - or
+        # its error - is nobody's any more.
+        turn = self._switch_turn = object()
         self._show_busy(tr("status_connecting", name=pl['name']))
         # Offline mode: its downloads as its lists, nothing asked of it.
         candidate = (self._offline_source_switched(pid) if self._offline()
@@ -1509,6 +1513,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._switch_scan = candidate if hasattr(candidate, "stop_scan") else None
 
         def finish():
+            if self._switch_turn is not turn:
+                if tv is not None:
+                    self._tv_switching = ""
+                    tv.refresh_source()
+                return False        # the newer switch's busy line stays
             self._hide_busy()
             if tv is not None:
                 self._tv_switching = ""
@@ -1557,6 +1566,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         self._leave_demo()
         MainWindow._invalidate_play_jobs(self)
+        self._switch_turn = object()        # a switch still on its way is over
         self.playlist_store.set_active(pid)
         self.client = candidate
         if getattr(self, "_home_host", None) is not None:

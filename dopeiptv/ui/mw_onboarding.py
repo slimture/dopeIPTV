@@ -475,6 +475,7 @@ class _OnboardingMixin:
             return
         self._leave_demo()
         from ..providers.epg import XmltvGuide
+        self._switch_turn = object()        # a switch on its way is over
         self.client = OfflineClient()
         self._base_title = self._no_source_title()
         self.setWindowTitle(self._base_title)
