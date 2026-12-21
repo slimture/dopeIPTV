@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "우선순위가 더 높은 녹화가 연결을 가져갔습니다",
   "rec_priority_note": "우선순위가 더 높은 녹화가 연결을 쓸 수 있도록 {time}에 멈췄습니다. 제때 연결이 비면 나머지는 별도의 녹화로 녹화됩니다.",
   "rec_priority_rest_note": "{time}부터, 우선순위가 더 높은 녹화가 연결을 가져간 지점에서 이어집니다. 그 앞부분은 녹화 \"{part}\"입니다.",
+  "rec_drop_note": "{time}부터, 스트림이 끊긴 지점에서 이어집니다. 그 앞부분은 녹화 \"{part}\"입니다.",
+  "rec_retry": "스트림이 끊겨 녹화가 끝날 때까지 다시 시도합니다",
   "series_keep": "보관",
   "series_keep_all": "모든 녹화",
   "series_keep_latest": "최근 {n}개",

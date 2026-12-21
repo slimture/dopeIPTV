@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "rekodi yenye kipaumbele cha juu zaidi ilichukua muunganisho",
   "rec_priority_note": "Ilisimamishwa saa {time} ili rekodi yenye kipaumbele cha juu zaidi itumie muunganisho. Sehemu iliyobaki inarekodiwa kama rekodi yake yenyewe muunganisho ukiwa huru kwa wakati.",
   "rec_priority_rest_note": "Inaendelea kuanzia saa {time}, rekodi yenye kipaumbele cha juu zaidi ilipochukua muunganisho; sehemu iliyotangulia ni rekodi \"{part}\".",
+  "rec_drop_note": "Inaendelea kuanzia saa {time}, mtiririko ulipokatika; sehemu iliyotangulia ni rekodi \"{part}\".",
+  "rec_retry": "mtiririko ulikatika; inajaribiwa tena hadi mwisho wa rekodi",
   "series_keep": "Hifadhi",
   "series_keep_all": "Kila rekodi",
   "series_keep_latest": "{n} za karibuni",

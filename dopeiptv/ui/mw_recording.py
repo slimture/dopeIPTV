@@ -64,6 +64,10 @@ _REC_REASONS = {
     NO_NETWORK: "rec_reason_no_network",
     RecordingManager.SKIPPED: "rec_reason_kept_watching",
     RecordingManager.YIELDED: "rec_reason_yielded",
+    RecordingManager.STREAM_ENDED: "rec_reason_stream_error",
+    RecordingManager.BUFFER_ENDED: "rec_reason_stream_error",
+    "the buffer ended": "rec_reason_stream_error",
+    RecordingManager.RETRYING: "rec_retry",
 }
 
 
@@ -995,6 +999,8 @@ class _RecordingMixin(_TimeshiftMixin):
             return tr("rec_wins_row", time=time.strftime("%H:%M:%S", time.localtime(at)))
         if j.get("_held_why") == "priority":
             return tr("rec_held_priority")      # core/rec_priority.HELD
+        if j.get("_held_why") == RecordingManager.RETRYING:
+            return tr("rec_retry")
         return tr("rec_waiting_room")
 
     def _rec_win(self, j: dict, why: tuple) -> str | None:
@@ -1351,6 +1357,8 @@ class _RecordingMixin(_TimeshiftMixin):
         j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
         if j is None or j.get("status") != "scheduled" or not j.get("_held"):
             return                      # started, cancelled or over meanwhile
+        if j.get("_retry_at") is not None:
+            j["_retry_at"] = 0.0        # its stream ended: tried now, not in a moment
         if self._rec_win_now(job_id):
             return                      # about to stop what plays: now, not one more connection
         why = self._rec_held_why(j, wait=True)

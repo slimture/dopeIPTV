@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "uma gravação de prioridade mais alta assumiu a conexão",
   "rec_priority_note": "Parada às {time} para que uma gravação de prioridade mais alta pudesse usar a conexão. O restante é gravado como uma gravação separada se uma conexão ficar livre a tempo.",
   "rec_priority_rest_note": "Continua a partir das {time}, onde uma gravação de prioridade mais alta assumiu a conexão; a parte anterior é a gravação \"{part}\".",
+  "rec_drop_note": "Continua a partir das {time}, onde a transmissão caiu; a parte anterior é a gravação \"{part}\".",
+  "rec_retry": "a transmissão caiu; novas tentativas até o fim da gravação",
   "series_keep": "Manter",
   "series_keep_all": "Todas as gravações",
   "series_keep_latest": "As {n} mais recentes",

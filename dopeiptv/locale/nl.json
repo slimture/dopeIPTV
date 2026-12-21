@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "een opname met een hogere prioriteit nam de verbinding over",
   "rec_priority_note": "Om {time} gestopt zodat een opname met een hogere prioriteit de verbinding kon gebruiken. De rest wordt als aparte opname opgenomen als er op tijd een verbinding vrijkomt.",
   "rec_priority_rest_note": "Gaat verder vanaf {time}, waar een opname met een hogere prioriteit de verbinding overnam; het deel ervoor is de opname ‘{part}’.",
+  "rec_drop_note": "Gaat verder vanaf {time}, waar de stream wegviel; het deel ervoor is de opname ‘{part}’.",
+  "rec_retry": "de stream viel weg; tot het einde van de opname wordt het opnieuw geprobeerd",
   "series_keep": "Bewaren",
   "series_keep_all": "Elke opname",
   "series_keep_latest": "De nieuwste {n}",
