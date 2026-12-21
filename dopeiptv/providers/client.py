@@ -1635,6 +1635,17 @@ class M3UClient(OfflineClient):
                 if (category_id is None or c["category_id"] == category_id)
                 and not (hide and c.get("drm"))]
 
+    @property
+    def slow_links(self) -> bool:
+        """While the playlist is not in, a play address waits for its
+        download: the window asks for one off its thread then
+        (MainWindow._links_later), and a recording to come asks as it
+        starts. Once it is in, every address answers at once."""
+        return not self._loaded
+
+    def link_ready(self, method: str, ident: int | str) -> bool:
+        return self._loaded
+
     def live_url(self, stream_id: int | str, fmt: str = "ts") -> str:
         self._ensure(refresh=False)
         return (self._channel(stream_id) or {}).get("_url", "")

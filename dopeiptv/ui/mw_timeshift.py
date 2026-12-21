@@ -337,6 +337,13 @@ class _TimeshiftMixin:
         # Candidate archive-URL formats (providers differ). Play the first;
         # _playback_error walks to the next on an early failure so we auto-pick
         # whichever scheme this provider actually serves.
+        # A playlist not in yet is waited for off the window's thread.
+        later = getattr(self, "_links_later", None)
+        if later is not None and later(
+                lambda: self.client.timeshift_urls(sid, datetime.fromtimestamp(start), duration_min),
+                lambda: self._play_timeshift(it, back_min, prog, prog_origin, _depth_retry,
+                                             from_start)):
+            return
         urls = self.client.timeshift_urls(
             sid, datetime.fromtimestamp(start), duration_min)
         # Nerd: the source's own catch-up address goes first; the app's
