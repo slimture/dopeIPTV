@@ -202,6 +202,11 @@ class _VirtualChannelsMixin(VirtualServer):
         # A deliberate pause holds the picture. At natural EOF mpv also
         # reports paused, but the next slot should still start.
         if getattr(self.player, "_paused", False) and not getattr(self.player, "_eof_seen", False):
+            # Looked at all the while, so the time the pause takes is no
+            # missed interval: resumed, it goes on where it stood. A suspend
+            # or a changed clock meanwhile still is one.
+            if 0 <= now - item.get("_checked", now) < 10:
+                item["_checked"] = now
             self._virtual_timer.start(1000)
             return
         # A missed interval (suspend, a changed clock) rejoins the current
