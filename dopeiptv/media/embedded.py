@@ -494,6 +494,17 @@ def _option_value(value: str) -> str:
     return f"%{len(text.encode('utf-8', 'surrogatepass'))}%{text}"
 
 
+def without_reconnect(m) -> str:
+    """demuxer-lavf-o as it is set for this stream, less FFmpeg's own
+    reconnects: a stream's ClearKey keys and Nerd's low latency stay in it."""
+    try:
+        now = m["demuxer-lavf-o"]
+    except Exception:
+        now = None
+    return ",".join(f"{k}={_option_value(v)}" for k, v in (now or {}).items()
+                    if not str(k).startswith("reconnect")) if isinstance(now, dict) else ""
+
+
 def buffer_options(url: str) -> dict[str, str]:
     """Keep the player's own keyed loopback reads off FFmpeg's environment
     proxy. Never change the proxy of the upstream or a web playlist."""
@@ -2667,7 +2678,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
               and self._settings is not None
               and self._settings.value("auto_reconnect_live", "true") != "true"):
             # Override the core's HTTP reconnect flags for this file only.
-            options = {"demuxer-lavf-o": ""}
+            options = {"demuxer-lavf-o": without_reconnect(m)}
             if self._dvr_hls_hint:
                 options["demuxer-lavf-format"] = "hls"
             self._own_file_options = load_with_options(m, opened, options)

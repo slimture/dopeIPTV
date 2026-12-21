@@ -439,3 +439,47 @@ def test_a_buffer_that_is_still_reading_never_gets_a_second_probe(window):
     w._playback_error("local error")
     w.player._end_dvr.assert_called_once()
     assert not w.jobs
+
+
+def test_with_reconnect_off_a_channel_that_never_started_is_told_why(window):
+    w = window
+    w.settings["auto_reconnect_live"] = "false"
+    w._diagnose_stream_failure = Mock()
+    w._try_failover = Mock(return_value=False)
+    w.player._frame_told = False
+    w._playback_error("error")
+    w._diagnose_stream_failure.assert_called_once_with(w._last_playback["url"])
+    w._try_failover.assert_called_once()
+    assert not w.timers, "nothing opened again by itself"
+    w.player._frame_told = True
+    w._playback_error("error")
+    assert w._diagnose_stream_failure.call_count == 1, "one that played and dropped just stops"
+
+
+def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
+    from dopeiptv.core import stream_extras
+    from dopeiptv.media.embedded import load_with_options, without_reconnect
+    from dopeiptv.media.players import _libmpv, numeric_c
+    lib = _libmpv
+    if lib is None:
+        pytest.skip("no libmpv here")
+    numeric_c()
+    m = lib.MPV(vo="null", ao="null", idle=True)
+    try:
+        keys = (("11" * 16, "22" * 16), ("33" * 16, "44" * 16))
+        for url in ("http://x.invalid/a.mpd", "http://x.invalid/a.m3u8"):
+            for many in (True, False):
+                m["demuxer-lavf-o"] = {"reconnect": "1", "reconnect_streamed": "1",
+                                       "reconnect_delay_max": "5", "fflags": "+nobuffer",
+                                       **stream_extras.lavf_keys(keys, many, hls="m3u8" in url)}
+                want = {k: v for k, v in m["demuxer-lavf-o"].items()
+                        if not k.startswith("reconnect")}
+                assert len(want) >= 2
+                assert load_with_options(m, "av://lavfi:testsrc=duration=20",
+                                         {"demuxer-lavf-o": without_reconnect(m)}, plain=False)
+                m.wait_until_playing(timeout=10)
+                assert m["demuxer-lavf-o"] == want
+                m.command("stop")
+                m.wait_for_property("idle-active", timeout=10)
+    finally:
+        m.terminate()

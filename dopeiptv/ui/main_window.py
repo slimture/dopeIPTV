@@ -3718,7 +3718,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         if reading:
             self.player._end_dvr()
-        if not reconnect or reading:
+        # Automatic reconnect off is for a stream that dropped: one that never
+        # started is still told why, and Nerd's failover may find it elsewhere.
+        started = getattr(self.player, "_frame_told", True) is not False
+        if reading or (not reconnect and started):
             self._show_stream_error(tr("status_stream_dropped"))
             return
         url = (lp or {}).get("url")
