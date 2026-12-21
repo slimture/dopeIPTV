@@ -51,6 +51,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Callable
 
 from PyQt6 import sip
@@ -76,6 +77,9 @@ STATUS_EVERY_MS = 15_000
 #: How long the server's sources, as last asked, stand before they are asked
 #: again (as the record menu or the guide's Record needs them).
 SOURCES_KEEP_S = 600.0
+#: How often what this computer may do on the server is asked again while
+#: the server's activity is shown.
+LEARN_S = 60.0
 #: While the in-app player has a recording of the server loaded, how often
 #: the window looks whether it still has (the relay held until it has not).
 HOLD_LOOK_MS = 5_000
@@ -86,7 +90,11 @@ _ERRORS = {"address": "hs_err_address", "unreachable": "hs_err_unreachable",
            "expired": "hs_err_expired", "refused": "hs_err_refused",
            "wrong_server": "hs_err_wrong_server", "wrong_key": "hs_err_wrong_key",
            "gone": "hs_err_gone", "scope": "hs_err_scope", "kids": "hs_err_scope",
-           "busy": "hs_err_busy", "disk_full": "hs_err_disk_full"}
+           "busy": "hs_err_busy", "disk_full": "hs_err_disk_full",
+           "devices_full": "hs_err_devices_full"}
+#: Why a pairing did not come about with its code still good - it never
+#: reached the server, or the server had no room: put back in its field.
+_CODE_KEPT = ("unreachable", "address", "not_server", "busy", "code", "devices_full")
 
 
 #: core/server_link.K_PAIRED, read before that module is imported: with
@@ -108,6 +116,14 @@ def _sl() -> Any:
 def error_words(code: str) -> str:
     """What a LinkError's code is said as."""
     return tr(_ERRORS.get(code, "hs_err_other"))
+
+
+def pair_again_words(err: Any) -> str:
+    """The words where pairing again is what helps - the server no longer
+    knows this computer, or shows another key (*err* a LinkError or its
+    code) -, "" for any other failure."""
+    code = getattr(err, "code", err)
+    return error_words(code) if code in ("gone", "wrong_key") else ""
 
 
 def _learnt(paired: Any) -> Any:
@@ -171,7 +187,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
     _hs_relay: Any = None
     _hs_relay_external: bool = False
     _hs_hold_timer: QTimer | None = None
-    _hs_sources_at: float = 0.0
+    _hs_sources_at: float = -1e9
+    _hs_learn_at: float = -1e9
 
     # -- the pairing ------------------------------------------------------------------
     def _hs_paired(self) -> sl_types.Paired | None:
@@ -201,6 +218,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         self._hs_menu_play = ()
         self._hs_next_action = None
         self._hs_wake_stop()
+        self._hsw_new_pairing()
         getattr(self, "_virtual_server_reset", lambda: None)()
         sl = _sl()
         if paired is None:
@@ -211,7 +229,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             sl.save(self.settings, paired)
             self.settings.remove(sl.K_SOURCES)
         self._hs_cache = None
-        self._hs_sources_at = 0.0
+        self._hs_sources_at = self._hs_learn_at = -1e9
         self._update_playlist_btn()
         relay = self._hs_relay
         if relay is not None:
@@ -238,6 +256,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
         sl = _sl()
         if learnt is None or paired is None or not sl.same_pairing(learnt, paired):
             return
+        # Its address may have changed since it was asked (_hs_keep_moved).
+        learnt = replace(learnt, host=paired.host, port=paired.port)
         rights = (learnt.scopes, learnt.kids) != (paired.scopes, paired.kids)
         renamed = learnt.name != paired.name
         if not rights and not renamed and learnt.away == paired.away:
@@ -254,6 +274,24 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             log.info("home server: the server goes by another name now")
         if rights or renamed:
             self._hs_rights_changed(paired, learnt)
+
+    def _hs_keep_moved(self) -> None:
+        """The server answered: found at another address at home meanwhile
+        (core/server_link.moved: its own pinned key there), the pairing
+        keeps that address in place of its own - the same pairing still. A
+        home name is kept: it may lead there again."""
+        paired = self._hs_paired()
+        if paired is None:
+            return
+        sl = _sl()
+        at = sl.moved(paired)
+        if at is None or not sl.literal(paired.host):
+            return
+        now = replace(paired, host=at[0], port=at[1])
+        sl.save(self.settings, now)
+        self._hs_cache = None
+        if self._hs_relay is not None:
+            self._hs_relay.paired = now
 
     def _hs_rights_changed(self, old: sl_types.Paired, new: sl_types.Paired) -> None:
         """The same pairing with other rights, or the server by another
@@ -314,7 +352,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                               < SOURCES_KEEP_S):
             return
         sl = _sl()
-        self._hs_sources_at = time.monotonic()
+        self._hs_sources_at = self._hs_learn_at = time.monotonic()
 
         def done(got: tuple[str, Any]) -> None:
             if got[0] == "ok" and self._hs_paired() == paired:
@@ -324,6 +362,16 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 self._hs_wake_keep(paired, wake)
         run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired),
                                            wake_learnt(paired))), done, lambda _m: None)
+
+    def _hs_learn_soon(self, paired: sl_types.Paired) -> None:
+        """What this computer may do on the server and its name asked again
+        (core/server_link.learn), off this thread, at most every LEARN_S:
+        control granted there is this computer's within a minute, not with
+        the sources."""
+        if time.monotonic() - self._hs_learn_at < LEARN_S:
+            return
+        self._hs_learn_at = time.monotonic()
+        run_async(self.pool, lambda: _learnt(paired), self._hs_keep_learnt, lambda _m: None)
 
     def _hs_rec_source(self, local: str) -> str:
         """The server's id of this computer's source *local* for what is
@@ -868,35 +916,38 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             pair_btn.setEnabled(False)
             say(tr("hs_pairing"))
 
-            def work() -> tuple[sl_types.Paired, Any]:
-                new = sl.pair(where, given_code, who)
-                if old is not None and (old.sid != new.sid or old.device != new.device):
-                    try:
-                        sl.revoke_self(old)         # its old device, where it answers
-                    except sl.LinkError as e:
-                        log.info("home server: the old pairing not taken away there (%s)",
-                                 e.code)
-                new = _learnt(new) or new
-                return new, wake_learnt(new)
+            def revoke_old(new: sl_types.Paired) -> None:
+                """The device of the pairing before taken away there, where
+                it answers - only once the new one is kept, never waited for."""
+                if old is None or (old.sid == new.sid and old.device == new.device):
+                    return
+
+                def told(got: tuple[str, Any]) -> None:
+                    if got[0] != "ok":
+                        log.info("home server: the old pairing not taken away there (%s)", got[1])
+                run_async(self.pool, _try(lambda: sl.revoke_self(old)), told, lambda _m: None)
 
             def done(got: tuple[str, Any]) -> None:
                 state["busy"] = False
                 if got[0] == "ok":
-                    new, wake = got[1]
+                    new = got[1]
                     self._hs_set(new)
-                    self._hs_wake_keep(new, wake)
+                    # What it says of itself, its sources and its card with it.
+                    self._hs_sources_soon(force=True)
+                    revoke_old(new)
                 if not alive():
                     return
                 pair_btn.setEnabled(True)
                 if got[0] != "ok":
                     say(error_words(got[1]), error=True)
+                    if got[1] in _CODE_KEPT and not sip.isdeleted(code) and not code.text():
+                        code.setText(given_code)
                     return
                 state["reached"] = True
                 say(tr("hs_paired_ok", name=new.name))
                 window = form["window"]
                 if window is not None and not sip.isdeleted(window) and window.isVisible():
                     window.accept()
-                self._hs_sources_soon(force=True)
                 admin.reset()
                 show_watching()
                 redraw()
@@ -907,7 +958,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
 
             def failed(_m: str) -> None:
                 done(("err", sl.BAD_ANSWER))
-            run_async(self.pool, _try(work), done, failed)
+            run_async(self.pool, _try(lambda: sl.pair(where, given_code, who)), done, failed)
 
         pair_btn.clicked.connect(do_pair)
         code.returnPressed.connect(do_pair)
@@ -931,7 +982,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             redraw()
 
             def done(got: tuple[str, Any]) -> None:
-                if got[0] != "ok" and alive():
+                if got[0] != "ok" and got[1] != sl.GONE and alive():
                     message_box.information(d, tr("hs_title"),
                                             tr("hs_forgot_offline", name=p.name))
             run_async(self.pool, _try(lambda: sl.revoke_self(p)), done, lambda _m: None)
