@@ -63,6 +63,11 @@ UA = f"{APP_NAME}/{VERSION} UPnP/1.0 DLNADOC/1.50"
 POLL_S = 1.5
 # How long a TV gets to start playing before the cast counts as refused.
 START_WAIT_S = 20.0
+# A TV says only that it stopped, never why. This near a title's length it
+# played to its end; the TV's own word for the length is the file's, the one
+# the cast was started with is often a provider's, rounded to the minute.
+END_NEAR_S = 20.0
+END_NEAR_ROUGH_S = 60.0
 
 _MIME = {
     ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".mts": "video/mp2t",
@@ -701,6 +706,11 @@ class DlnaManager:
         self.position_at = 0.0
         self._volume: tuple[float, bool] = (0.0, False)
         self._played = False
+        # The title's length as the TV tells it, for judging its end alone;
+        # and how many polls in a row found it stopped.
+        self._track_length = 0.0
+        self._stopped = 0
+        self._dvr = False
         self._poll_gen = 0
         self._lock = threading.RLock()
 
@@ -848,6 +858,7 @@ class DlnaManager:
         self.active = r
         self.state = ""
         self._played = False
+        self._track_length, self._stopped, self._dvr = 0.0, 0, bool(dvr)
         self.last_position = self.position_offset = self.position_at = 0.0
         self.duration = 0.0 if dvr else float(duration or 0.0)
         log.info("dlna -> %s: %s (%s)", device_name, url_for_log(target), mime)
@@ -950,10 +961,20 @@ class DlnaManager:
             new = "BUFFERING/None"
         elif status == "ERROR_OCCURRED":
             new = "IDLE/ERROR"
+        elif not self._played:
+            new = "IDLE/None"           # the TV is still getting round to it
+        elif self._dvr or self._at_end():
+            new = "IDLE/FINISHED"
+        elif self._stopped:
+            new = "IDLE/STOPPED"        # stopped on the TV itself
         else:
-            # Stopped after playing is the end of the title; before, the TV
-            # is still getting round to it.
-            new = "IDLE/FINISHED" if self._played else "IDLE/None"
+            new = "IDLE/None"           # told once: asked again first
+        if new.startswith("IDLE") and self._played and status != "ERROR_OCCURRED":
+            self._stopped += 1
+            if self.state.startswith("PLAYING"):
+                self.last_position = self.position()    # its clock stands still
+        else:
+            self._stopped = 0
         if new != self.state:
             log.info("dlna %s: renderer %s", getattr(self.active, "name", "?"),
                      new)
@@ -963,10 +984,21 @@ class DlnaManager:
         # broadcast's buffer as its "duration", and a bar measuring that
         # would be measuring nothing.
         at = parse_hms(pos.get("RelTime"))
+        if new.startswith(("PLAYING", "PAUSED")):
+            self._track_length = parse_hms(pos.get("TrackDuration")) or self._track_length
         if at > 0 or new.startswith("PLAYING"):
             self.last_position, self.position_at = at, time.monotonic()
         if n % 4 == 0:
             self._read_volume()
+
+    def _at_end(self) -> bool:
+        """The TV stopped where the title ends - not before it, as its own
+        remote's Stop does, nor where its length is not known."""
+        length, near = self._track_length, END_NEAR_S
+        if length <= 0:
+            length, near = self.duration, END_NEAR_ROUGH_S
+        # Never more than a tenth of a short one.
+        return length > 0 and self.position() >= length - min(near, length / 10)
 
     def _read_volume(self) -> None:
         if self.active is None or not self.active.rc_url:

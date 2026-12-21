@@ -1641,6 +1641,26 @@ class _CastMixin(_CastMomentMixin):
         self.show_cast_strip(None)
         return True
 
+    def _cast_stopped_there(self) -> bool:
+        """A title stopped on the TV with its own remote, before its end: a
+        DLNA TV that stopped short of it (IDLE/STOPPED), a Chromecast told to
+        stop by somebody else (IDLE/CANCELLED). It ends the cast as Stop
+        here does - how far it got kept, no next episode. A channel's card
+        stays: its end and a dropped stream look the same."""
+        ctx = self._cast_ctx or {}
+        state = str(getattr(self.cast, "state", "") or "").upper()
+        if state.startswith("PLAYING"):
+            ctx["_has_played"] = True
+        if (not self._cast_device or ctx.get("sid") is not None
+                or ctx.get("kind") in (None, "live", "radio")
+                or not (state == "IDLE/STOPPED"
+                        or state == "IDLE/CANCELLED" and ctx.get("_has_played"))
+                or getattr(self, "_cast_zap_busy", False)
+                or getattr(self, "_cast_inflight", 0)):
+            return False
+        self._end_cast("stopped on the device itself")
+        return True
+
     def _show_cast_progress(self) -> None:
         """The cast's tick (and the card shown again): where the TV is, then
         how it goes - its state, a stall, the rows that show
@@ -1686,7 +1706,7 @@ class _CastMixin(_CastMomentMixin):
         if not self._cast_tick.isActive():
             self._cast_tick.start()
         self._show_cast_label()
-        if self._cast_title_ended():
+        if self._cast_title_ended() or self._cast_stopped_there():
             return
         self._cast_continue_archive()
         if span is not None:

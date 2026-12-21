@@ -219,9 +219,47 @@ def test_a_cast_tells_the_tv_and_follows_it(tv, monkeypatch):
     m.stop()
     assert tv.state == "STOPPED" and m.active is None
     # When the title runs out on its own, the window hears it ended.
-    m.cast(name, "http://p/movie/1.mp4", "Film")
+    m._start_polling = lambda: None             # polled by hand from here
+    m.cast(name, "http://p/movie/1.mp4", "Film", duration=3600)
     m._played = True
+    m.last_position, m.position_at = 3590.0, time.monotonic()
     tv.state = "STOPPED"
+    m._poll(1)
+    assert m.state == "IDLE/FINISHED"
+    m.stop()
+
+
+@pytest.mark.parametrize("length, told, at, ends", [
+    (3600, "0:00:00", 600, "IDLE/STOPPED"),     # Stop on the TV's own remote
+    (3600, "0:59:50", 3500, "IDLE/STOPPED"),    # the TV knows the length better
+    (3600, "0:58:40", 3510, "IDLE/FINISHED"),
+    (3600, "NOT_IMPLEMENTED", 3560, "IDLE/FINISHED"),
+    (0, "0:00:00", 2700, "IDLE/STOPPED"),       # no length: never taken for the end
+    (60, "0:00:00", 30, "IDLE/STOPPED"),        # half of a short one
+])
+def test_a_stop_on_the_tv_is_not_the_titles_end(tv, monkeypatch, length, told, at, ends):
+    m, name = _manager(tv)
+    m._start_polling = lambda: None             # polled by hand
+    m.cast(name, "http://p/movie/1.mp4", "Film", duration=length)
+    real = m._call
+
+    def call(action, args, **k):
+        got = real(action, args, **k)
+        if action == "GetPositionInfo":
+            got = {"RelTime": dlna.hms(at) if tv.state == "PLAYING" else "0:00:00",
+                   "TrackDuration": told}
+        return got
+
+    m._call = call
+    m._poll(1)
+    tv.state = "STOPPED"
+    m._poll(1)
+    assert m.state in (ends, "IDLE/None")       # stopped is asked twice
+    m._poll(1)
+    assert m.state == ends
+    assert abs(m.position() - at) < 3           # where it got to is kept
+    # A stretch of the archive runs out: its end is what the window waits for.
+    m._dvr = True
     m._poll(1)
     assert m.state == "IDLE/FINISHED"
     m.stop()
