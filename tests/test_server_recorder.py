@@ -1149,10 +1149,10 @@ def test_a_call_that_timed_out_is_never_run_later(served, monkeypatch):
     assert ran == [], "a call given up is never run"
 
 
-def test_the_window_bridge_gives_up_a_late_job_only_when_asked(app, monkeypatch):
-    """ui/mw_remote._Bridge: with *abandon* (the home server's rec_call) a
-    job the window's thread did not take in time is never done; without it
-    (the phone remote, the remote API) it is, as before."""
+def test_the_window_bridge_never_does_what_was_reported_failed(app, monkeypatch):
+    """ui/mw_remote._Bridge (the remote API, the phone remote, the home
+    server): what the window's thread did not take in time was answered as
+    failed - it is never done after all; one it took is."""
     import threading
 
     from PyQt6.QtCore import QCoreApplication
@@ -1161,14 +1161,17 @@ def test_the_window_bridge_gives_up_a_late_job_only_when_asked(app, monkeypatch)
     monkeypatch.setattr(mw_remote, "_WAIT_S", 0.2)
     done: list = []
     bridge = mw_remote._Bridge(lambda action, params: done.append(action))
-    for action, abandon in (("given_up", True), ("late", False)):
-        t = threading.Thread(target=lambda a=action, b=abandon: (
-            pytest.raises(TimeoutError, bridge.call, a, {}, abandon=b)))
-        t.start()
-        t.join(5)
+    t = threading.Thread(target=lambda: pytest.raises(TimeoutError, bridge.call, "play", {}))
+    t.start()
+    t.join(5)
     for _ in range(20):
         QCoreApplication.processEvents()
-    assert done == ["late"], done
+    assert done == [], done
+    t = threading.Thread(target=bridge.call, args=("stop", {}))
+    t.start()
+    while t.is_alive():
+        QCoreApplication.processEvents()
+    assert done == ["stop"]
 
 
 def test_x3_a_recording_whose_connection_gave_up_holds_no_connection(tmp_path):

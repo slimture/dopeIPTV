@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "eine Aufnahme mit höherer Priorität hat die Verbindung übernommen",
   "rec_priority_note": "Um {time} angehalten, damit eine Aufnahme mit höherer Priorität die Verbindung nutzen konnte. Der Rest wird als eigene Aufnahme aufgenommen, wenn rechtzeitig eine Verbindung frei wird.",
   "rec_priority_rest_note": "Geht ab {time} weiter, wo eine Aufnahme mit höherer Priorität die Verbindung übernahm; der Teil davor ist die Aufnahme „{part}“.",
+  "rec_drop_note": "Geht ab {time} weiter, wo der Stream abbrach; der Teil davor ist die Aufnahme „{part}“.",
+  "rec_retry": "der Stream brach ab; bis zum Ende der Aufnahme wird es weiter versucht",
   "series_keep": "Behalten",
   "series_keep_all": "Jede Aufnahme",
   "series_keep_latest": "Die neuesten {n}",

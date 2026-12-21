@@ -210,8 +210,12 @@ def test_no_address_is_said_not_recorded_blind(app, tmp_path):
                       extra=w._rec_extra(portal.chans[0]))
     rec.update_job_times(job["id"], now - 1, now + H)
     rec.tick()
-    assert _wait(app, lambda: job["status"] == "failed")
-    assert job["error"] == RecordingManager.NO_ADDRESS
+    assert _wait(app, lambda: job.get("_held_why") == RecordingManager.RETRYING)
+    assert job["status"] == "scheduled"     # asked again in a moment, until its end
+    job["_retry_at"] = 0.0
+    job["stop"] = time.time() - 1
+    rec.tick()
+    assert job["status"] == "failed" and job["error"] == RecordingManager.NO_ADDRESS
     assert rec_reason(job["error"]) == tr("rec_reason_no_address")
     assert len(portal.asked) == 1
     # Its source deleted meanwhile: failed at once, nothing asked.
@@ -238,10 +242,10 @@ def test_no_answer_in_time_gives_up_and_a_late_one_is_ignored(app, tmp_path):
                       extra={RecordingManager.LATER: {"source": "pl1", "stream_id": 7}})
     time.sleep(0.1)
     rec.tick()
-    assert job["status"] == "failed" and job["error"] == RecordingManager.NO_ADDRESS
+    assert job["status"] == "scheduled" and job["_held_why"] == RecordingManager.RETRYING
     release.set()
     _wait(app, lambda: False, 0.3)
-    assert job["status"] == "failed" and job["url"] == ""
+    assert job["status"] == "scheduled" and job["url"] == ""
 
 
 def test_a_job_without_its_address_survives_a_restart(app, tmp_path):

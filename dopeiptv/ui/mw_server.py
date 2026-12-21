@@ -127,7 +127,7 @@ class _WindowHost:
     def host_title(self, title: Any, answers: Any, expected: dict | None = None) -> dict:
         """Only server-resolved rows and their autoplay queue reach the window."""
         return self.bridge.call("host_title", {"title": title, "answers": answers,
-                                              "expected": expected}, abandon=True)
+                                              "expected": expected})
 
     def host_play(self, source: str, stream: str, answers: Any, expected: dict | None = None) -> dict:
         """(the API's thread) Channel *stream* of *source* played in the
@@ -144,15 +144,13 @@ class _WindowHost:
         if not rows:
             return {"ok": False, "note": "the window's lists have no such channel"}
         return self.bridge.call("host_play", {"row": rows[0], "answers": answers,
-                                             "source": source, "expected": expected}, abandon=True)
+                                             "source": source, "expected": expected})
 
     def host_stop(self, expected: str = "") -> bool:
-        return self.bridge.call("host_stop", {"expected": expected} if expected else {},
-                                abandon=True) is True
+        return self.bridge.call("host_stop", {"expected": expected} if expected else {}) is True
 
     def host_seek(self, ident: str, seconds: float) -> bool:
-        return self.bridge.call("host_seek", {"id": ident, "position": seconds},
-                                abandon=True) is True
+        return self.bridge.call("host_seek", {"id": ident, "position": seconds}) is True
 
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
@@ -269,7 +267,7 @@ class _WindowHost:
         """(the API's threads) *fn* run on the window's thread with its
         recorder (services/server_rec.py) - the window records what the API
         schedules while it hosts the server."""
-        return self.bridge.call("rec_call", {"fn": fn}, abandon=True)
+        return self.bridge.call("rec_call", {"fn": fn})
 
     def resume_call(self, profile: str, source: str, fn: Any) -> Any:
         """(the API's threads) *fn* run on the window's thread with profile

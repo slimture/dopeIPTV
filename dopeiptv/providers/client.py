@@ -173,6 +173,10 @@ class ListCache:
     # button clears this (see clear_list_cache), so a manual refresh is
     # always a real re-fetch.
     LIST_CACHE_SECS = 300
+    #: How long a provider has to go on answering an empty list where it had
+    #: one before it is believed: a busy or half-started panel answers []
+    #: for everything, and the good line-up - and its copy on disk - went.
+    EMPTY_SURE_SECS = 86400
     # What this client's log lines start with.
     LOG_NAME = "list"
     #: Whether a list only a provider that does not answer would be served
@@ -211,6 +215,10 @@ class ListCache:
         # Refresh forces a real re-fetch while the disk copy stays as a
         # network-failure fallback.
         self._refetch_after = 0.0
+        # Lists answered empty while a good copy is kept: when it was first
+        # so (on disk too, _empty_believed), and when last asked.
+        self._empty_first: dict[tuple, float] = {}
+        self._empty_asked: dict[tuple, float] = {}
         with _CACHES_LOCK:
             _CACHES.add(self)
 
@@ -443,6 +451,10 @@ class ListCache:
             disk = self._disk_copy(key, fresh_after)
             if disk is not None:
                 return self._as_kept(key, disk, drop, whole=True)
+        if self._empty_asked.get(key, 0.0) > fresh_after:
+            good = self._good_copy(key, drop)
+            if good is not None:        # answered empty a moment ago
+                return good[1]
         self._tls.want_reply = True
         self._tls.reply = None
         try:
@@ -467,6 +479,14 @@ class ListCache:
         finally:
             self._tls.want_reply = False
         got, self._tls.reply = self._tls.reply, None
+        if not data:
+            good = self._good_copy(key, drop)
+            if good is not None and not self._empty_believed(key, now):
+                log.warning("%s %s @ %s: an empty answer - keeping the list from %.0f min ago",
+                            self.LOG_NAME, key[0], self.server, (now - good[0]) / 60)
+                self._empty_asked[key] = now
+                return good[1]
+        self._empty_over(key)
         # The disk keeps the reply whole, as it came; memory keeps no row of
         # a hidden category (core/source_load.py).
         body = self._reply_body(data, got)
@@ -479,6 +499,56 @@ class ListCache:
             self._dropped[key] = drop or frozenset()
         self._save_list(key, now, body)
         return data
+
+    def _good_copy(self, key: tuple, drop: frozenset[str] | None) -> tuple[float, Any] | None:
+        """*key*'s last list that had anything in it, in memory or on disk -
+        its time, and its rows as memory keeps them - or None."""
+        with self._list_lock:
+            hit = self._list_cache.get(key)
+        if hit is not None and hit[1]:
+            return hit[0], self._served(key, hit, drop)
+        disk = self._disk_copy(key)
+        if disk is None or not disk[1]:
+            return None
+        if drop is not None:
+            return disk[0], self._as_kept(key, disk, drop, whole=True)
+        with self._list_lock:
+            self._list_cache[key] = disk
+            self._dropped.pop(key, None)
+        return disk
+
+    def _empty_believed(self, key: tuple, now: float) -> bool:
+        """Whether *key* has been answered empty for EMPTY_SURE_SECS, across
+        restarts: noted beside its copy on disk, with nothing but its time."""
+        from ..core.source_files import write_private
+        path = self._list_file(key)
+        first = self._empty_first.get(key)
+        if first is None and path is not None:
+            try:
+                first = os.stat(path + ".empty").st_mtime
+            except OSError:
+                pass
+        if first is None or first > now + 60:       # a clock set back
+            first = now
+            if path is not None:
+                try:
+                    write_private(path + ".empty", b"", now)
+                except Exception:
+                    log.debug("%s list cache: empty answer not noted", self.LOG_NAME,
+                              exc_info=True)
+        self._empty_first[key] = first
+        return now - first >= self.EMPTY_SURE_SECS
+
+    def _empty_over(self, key: tuple) -> None:
+        """*key* answered with rows, or its emptiness is believed."""
+        self._empty_first.pop(key, None)
+        self._empty_asked.pop(key, None)
+        path = self._list_file(key)
+        if path is not None:
+            try:
+                os.unlink(path + ".empty")
+            except OSError:
+                pass
 
     def held(self, key: tuple) -> Any:
         """*key*'s list as this client holds it - in memory, else its disk
@@ -1210,6 +1280,11 @@ class M3UClient(OfflineClient):
         self._stale = False
         self._failed_at = 0.0
         self._load_lock = threading.Lock()
+        # Each try to load, counted, with what it failed with: the first
+        # login and the first list asked for at once share it.
+        self._tries = 0
+        self._load_error: Exception | None = None
+        self._login_due = True
         # EPG URL advertised by the playlist's #EXTM3U header
         # (url-tvg / x-tvg-url), auto-detected while parsing.
         self.epg_url = ""
@@ -1546,7 +1621,36 @@ class M3UClient(OfflineClient):
 
     def authenticate(self) -> dict:
         # Fetching + parsing the list is this provider's "auth": it proves the
-        # URL is reachable and yields at least one channel.
+        # URL is reachable and yields at least one channel. The start's login
+        # and its first list want it at the same moment: whichever comes
+        # second takes what the first one brought, its error too. A login
+        # asked for again later downloads the list again.
+        tries = self._tries
+        with self._load_lock:
+            first, self._login_due = self._login_due, False
+            if self._tries != tries and self._load_error is not None:
+                raise self._load_error
+            if (self._loaded and not self._stale
+                    and (first or self._tries != tries)):
+                return {"user_info": {"auth": 1}}
+            self._load()
+        return {"user_info": {"auth": 1}}
+
+    def _load(self) -> None:
+        """(under _load_lock) The list fetched and parsed, once."""
+        try:
+            self._load_once()
+        except Exception as e:
+            self._load_error = e
+            self._failed_at = time.monotonic()
+            raise
+        else:
+            self._load_error = None
+            self._failed_at = 0.0
+        finally:
+            self._tries += 1
+
+    def _load_once(self) -> None:
         old = (self._channels, self._by_stream_id, self._by_line, self.epg_url,
                self._groups, self._groups_dropped, self._guide_keys)
         text = self._fetch()
@@ -1558,7 +1662,6 @@ class M3UClient(OfflineClient):
             raise LocalizedError(self.why_empty(text))
         self._loaded = True
         self._stale = False
-        return {"user_info": {"auth": 1}}
 
     #: What a list with no channel in it is said as (why_empty).
     EMPTY_KEYS = ("err_m3u_empty", "err_m3u_html", "err_m3u_no_channels")
@@ -1596,10 +1699,8 @@ class M3UClient(OfflineClient):
                     and time.monotonic() - self._failed_at < self.RETRY_SECS):
                 return
             try:
-                self.authenticate()
-                self._failed_at = 0.0
+                self._load()
             except Exception as e:
-                self._failed_at = time.monotonic()
                 log.warning("m3u: loading the playlist failed - %s: %s",
                             type(e).__name__, e)
 
@@ -1634,6 +1735,17 @@ class M3UClient(OfflineClient):
         return [c for c in self._channels
                 if (category_id is None or c["category_id"] == category_id)
                 and not (hide and c.get("drm"))]
+
+    @property
+    def slow_links(self) -> bool:
+        """While the playlist is not in, a play address waits for its
+        download: the window asks for one off its thread then
+        (MainWindow._links_later), and a recording to come asks as it
+        starts. Once it is in, every address answers at once."""
+        return not self._loaded
+
+    def link_ready(self, method: str, ident: int | str) -> bool:
+        return self._loaded
 
     def live_url(self, stream_id: int | str, fmt: str = "ts") -> str:
         self._ensure(refresh=False)

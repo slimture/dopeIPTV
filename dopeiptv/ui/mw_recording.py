@@ -64,6 +64,10 @@ _REC_REASONS = {
     NO_NETWORK: "rec_reason_no_network",
     RecordingManager.SKIPPED: "rec_reason_kept_watching",
     RecordingManager.YIELDED: "rec_reason_yielded",
+    RecordingManager.STREAM_ENDED: "rec_reason_stream_error",
+    RecordingManager.BUFFER_ENDED: "rec_reason_stream_error",
+    "the buffer ended": "rec_reason_stream_error",
+    RecordingManager.RETRYING: "rec_retry",
 }
 
 
@@ -91,6 +95,9 @@ REC_WINS_S = 30.0
 #: After what played was stopped, how long the account may take to have
 #: room before the recording waits as before (_rec_win).
 REC_WAY_S = 10.0
+#: How long a recording whose rewind buffer lost its connection waits for the
+#: player to open the channel again, before it asks for room of its own.
+REC_BUFFER_BACK_S = 60.0
 #: How long a recording about to stop what plays waits for the home server's
 #: word on the player's channel (another device watching it too) - none by
 #: then, the channel is counted as kept.
@@ -231,6 +238,31 @@ class _RecordingMixin(_TimeshiftMixin):
                 "_path": j.get("path") or "",
                 # The recorded channel's logo, so the row isn't iconless.
                 "stream_icon": j.get("stream_icon") or ""}
+
+    def _rec_disk(self, folder: str | None = None) -> tuple[list[dict], list[str]]:
+        """The recordings in *folder* (None: all) and the folders there are,
+        never waiting for a disk that sleeps or a share that is gone: what
+        was known then, shown again once the disk has answered."""
+        return self.rec.listing(folder, self._rec_disk_late,
+                                known=getattr(self, "_rec_disk_shown", False))
+
+    def _rec_disk_late(self) -> None:
+        """The recordings' disk answered at last: the place, while it shows,
+        drawn from what it said - without asking it once more."""
+        self._rec_own_n = None
+        if self.mode != "rec" or self._rec_server_shown():
+            return
+        self._rec_disk_shown = True
+        try:
+            cats = self.cat_list
+            shown = [cats.item(i).data(Qt.ItemDataRole.UserRole) for i in range(cats.count())]
+            if [d for _n, d in self._rec_categories()] != shown:
+                self._load_categories()
+            else:
+                cur = cats.currentItem()
+                self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
+        finally:
+            self._rec_disk_shown = False
 
     def _recordings_changed(self) -> None:
         tv = getattr(self, "_tv_rec_changed", None)
@@ -910,8 +942,19 @@ class _RecordingMixin(_TimeshiftMixin):
             if source_capacity.available(self, str(j.get("source") or ""), booking=j):
                 return RecordingManager.OPEN
             return RecordingManager.HOLD
-        if self._rec_plays(j) and self._rec_ride(j):
-            return RecordingManager.RIDE
+        if self._rec_plays(j):
+            over = self._rec_player_buffer_over()
+            if over and self._auto_reconnect_live() \
+                    and time.monotonic() - j.setdefault("_buffer_over", time.monotonic()) \
+                    < REC_BUFFER_BACK_S:
+                # Its buffer lost its connection and the player, still
+                # showing what it holds, opens the channel again itself: the
+                # recording waits quietly to be made from that one.
+                return RecordingManager.HOLD
+            if not over:
+                j.pop("_buffer_over", None)
+                if self._rec_ride(j):
+                    return RecordingManager.RIDE
         ride_server = getattr(self, "_rec_ride_server", None)
         if callable(ride_server) and ride_server(j):
             return RecordingManager.RIDE    # what a device watches through server mode
@@ -970,6 +1013,8 @@ class _RecordingMixin(_TimeshiftMixin):
             return tr("rec_wins_row", time=time.strftime("%H:%M:%S", time.localtime(at)))
         if j.get("_held_why") == "priority":
             return tr("rec_held_priority")      # core/rec_priority.HELD
+        if j.get("_held_why") == RecordingManager.RETRYING:
+            return tr("rec_retry")
         return tr("rec_waiting_room")
 
     def _rec_win(self, j: dict, why: tuple) -> str | None:
@@ -1177,6 +1222,12 @@ class _RecordingMixin(_TimeshiftMixin):
         playing = row.get("stream_id")
         return sid not in (None, "") and playing is not None and str(playing) == str(sid)
 
+    def _rec_player_buffer_over(self) -> bool:
+        """The player reads a rewind buffer whose connection is over: what
+        it still shows is the past, nothing to record from."""
+        dvr = getattr(getattr(self, "player", None), "_dvr", None)
+        return getattr(dvr, "state", "") in ("failed", "stopped")
+
     def _rec_ride(self, j: dict) -> bool:
         """Record *j* from what the player plays (as a recording started by
         hand on the channel watched is): its rewind buffer from the
@@ -1326,6 +1377,8 @@ class _RecordingMixin(_TimeshiftMixin):
         j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
         if j is None or j.get("status") != "scheduled" or not j.get("_held"):
             return                      # started, cancelled or over meanwhile
+        if j.get("_retry_at") is not None:
+            j["_retry_at"] = 0.0        # its stream ended: tried now, not in a moment
         if self._rec_win_now(job_id):
             return                      # about to stop what plays: now, not one more connection
         why = self._rec_held_why(j, wait=True)
@@ -1571,7 +1624,7 @@ class _RecordingMixin(_TimeshiftMixin):
         stop_edit.setDisplayFormat("yyyy-MM-dd HH:mm")
         folder_box = QComboBox()
         folder_box.addItem(tr("rec_folder_default"), "")
-        for rel in self.rec.folders():
+        for rel in self._rec_disk()[1]:
             folder_box.addItem(rel, rel)
         f.addRow(tr("playlist_name"), name_edit)
         f.addRow(tr("field_start"), start_edit)
@@ -1876,8 +1929,7 @@ class _RecordingMixin(_TimeshiftMixin):
         cur = self.cat_list.currentItem()
         sel = cur.data(Qt.ItemDataRole.UserRole) if cur else None
         folder = "" if (sel in (None, "__all__", "__jobs__")) else sel
-        items = [it for it in self.rec.files(
-                     None if folder == "" else folder)
+        items = [it for it in self._rec_disk(None if folder == "" else folder)[0]
                  if it.get("_path")]
         if not items:
             return
@@ -2069,7 +2121,7 @@ class _RecordingMixin(_TimeshiftMixin):
             move.addAction(
                 tr("rec_move_root"),
                 lambda: self._move_recordings(items, ""))
-            for rel in self.rec.folders():
+            for rel in self._rec_disk()[1]:
                 move.addAction(
                     rel,
                     lambda rel=rel: self._move_recordings(items, rel))

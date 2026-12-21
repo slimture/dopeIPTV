@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "một bản ghi có mức ưu tiên cao hơn đã lấy kết nối",
   "rec_priority_note": "Đã dừng lúc {time} để một bản ghi có mức ưu tiên cao hơn dùng kết nối. Phần còn lại được ghi thành một bản ghi riêng nếu kịp có kết nối trống.",
   "rec_priority_rest_note": "Tiếp tục từ {time}, nơi một bản ghi có mức ưu tiên cao hơn đã lấy kết nối; phần trước đó là bản ghi \"{part}\".",
+  "rec_drop_note": "Tiếp tục từ {time}, nơi luồng bị ngắt; phần trước đó là bản ghi \"{part}\".",
+  "rec_retry": "luồng bị ngắt; sẽ thử lại cho đến khi bản ghi kết thúc",
   "series_keep": "Giữ lại",
   "series_keep_all": "Mọi bản ghi",
   "series_keep_latest": "{n} bản mới nhất",

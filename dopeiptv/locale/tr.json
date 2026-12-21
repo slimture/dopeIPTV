@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "daha yüksek öncelikli bir kayıt bağlantıyı aldı",
   "rec_priority_note": "Daha yüksek öncelikli bir kayıt bağlantıyı kullanabilsin diye {time} itibarıyla durduruldu. Zamanında bir bağlantı boşalırsa geri kalanı ayrı bir kayıt olarak kaydedilir.",
   "rec_priority_rest_note": "Daha yüksek öncelikli bir kaydın bağlantıyı aldığı {time} anından devam eder; önceki bölüm \"{part}\" kaydıdır.",
+  "rec_drop_note": "Yayının kesildiği {time} anından devam eder; önceki bölüm \"{part}\" kaydıdır.",
+  "rec_retry": "yayın kesildi; kaydın sonuna kadar yeniden denenir",
   "series_keep": "Sakla",
   "series_keep_all": "Her kaydı",
   "series_keep_latest": "Son {n}",

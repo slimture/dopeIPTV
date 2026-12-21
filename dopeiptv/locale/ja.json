@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "優先度の高い録画が接続を引き継ぎました",
   "rec_priority_note": "優先度の高い録画が接続を使えるよう、{time} に停止しました。間に合ううちに接続が空けば、残りは別の録画として録画されます。",
   "rec_priority_rest_note": "{time} から、優先度の高い録画が接続を引き継いだところの続きです。その前の部分は録画「{part}」です。",
+  "rec_drop_note": "{time} から、配信が途切れたところの続きです。その前の部分は録画「{part}」です。",
+  "rec_retry": "配信が途切れました。録画の終了まで再試行します",
   "series_keep": "保持",
   "series_keep_all": "すべての録画",
   "series_keep_latest": "最新の {n} 件",

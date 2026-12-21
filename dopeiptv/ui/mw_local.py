@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import QListWidgetItem
 from ..core.audiotags import display_name, read_tags
 from ..core import library, local_art
 from ..core import local_listing as local_order
+from ..core.disk_look import DiskLook
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
@@ -141,6 +142,29 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             log.warning("mounted-share scan failed: %s", e)
         return out
 
+    def _mounts_now(self, late=None) -> list[tuple[str, str]]:
+        """(window's thread) ``_mounted_roots`` without waiting for a share
+        whose server is gone (core/disk_look.py): those known then."""
+        look = self.__dict__.get("_mount_look")
+        if look is None:
+            look = self._mount_look = DiskLook(lambda _k: self._mounted_roots(), [], "mounted shares")
+        return look.known() if getattr(self, "_mounts_known", False) else look.look(late)
+
+    def _local_mounts_late(self) -> None:
+        """The shares and discs known at last: in the column."""
+        if self.mode != "local" or getattr(self, "_local_server_shown", lambda: False)():
+            return
+        self._mounts_known = True
+        try:
+            rows = [self.cat_list.item(i).data(Qt.ItemDataRole.UserRole)
+                    for i in range(self.cat_list.count())]
+            now = [p for _n, p in local_order.roots_in_order(self._local_dirs(),
+                                                             self._mounts_now())]
+            if [p for p in rows if p not in ADD_ROWS] != now:
+                self._local_reload_roots()
+        finally:
+            self._mounts_known = False
+
     # -- category column -----------------------------------------------------
 
     def _load_local_categories(self) -> None:
@@ -166,7 +190,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         # The folders added and the system's shares and discs in one list
         # A-Z (#71), "Add folder…" last.
         for label, path in local_order.roots_in_order(self._local_dirs(),
-                                                      self._mounted_roots()):
+                                                      self._mounts_now(self._local_mounts_late)):
             it = QListWidgetItem(label)
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)
@@ -1119,7 +1143,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         d = os.path.normpath(os.path.dirname(path))
         root = None
         for cand in list(self._local_dirs()) + \
-                [p for _n, p in self._mounted_roots()]:
+                [p for _n, p in self._mounts_now()]:
             base = os.path.normpath(cand)
             if d == base or d.startswith(base.rstrip(os.sep) + os.sep):
                 root = cand

@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "rekaman berprioritas lebih tinggi mengambil koneksi",
   "rec_priority_note": "Dihentikan pada {time} agar rekaman berprioritas lebih tinggi dapat memakai koneksi. Sisanya direkam sebagai rekaman tersendiri jika koneksi kosong tepat waktu.",
   "rec_priority_rest_note": "Berlanjut dari {time}, saat rekaman berprioritas lebih tinggi mengambil koneksi; bagian sebelumnya adalah rekaman \"{part}\".",
+  "rec_drop_note": "Berlanjut dari {time}, saat siaran terputus; bagian sebelumnya adalah rekaman \"{part}\".",
+  "rec_retry": "siaran terputus; dicoba lagi sampai rekaman berakhir",
   "series_keep": "Simpan",
   "series_keep_all": "Semua rekaman",
   "series_keep_latest": "{n} terbaru",

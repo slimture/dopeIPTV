@@ -4083,6 +4083,8 @@
   "rec_reason_yielded": "una grabación de mayor prioridad tomó la conexión",
   "rec_priority_note": "Se detuvo a las {time} para que una grabación de mayor prioridad pudiera usar la conexión. El resto se graba como una grabación aparte si una conexión queda libre a tiempo.",
   "rec_priority_rest_note": "Continúa desde las {time}, donde una grabación de mayor prioridad tomó la conexión; la parte anterior es la grabación «{part}».",
+  "rec_drop_note": "Continúa desde las {time}, donde se cortó la emisión; la parte anterior es la grabación «{part}».",
+  "rec_retry": "la emisión se cortó; se sigue intentando hasta el final de la grabación",
   "series_keep": "Conservar",
   "series_keep_all": "Todas las grabaciones",
   "series_keep_latest": "Las {n} más recientes",

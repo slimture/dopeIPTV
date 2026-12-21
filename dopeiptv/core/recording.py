@@ -23,6 +23,7 @@ from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import agent_fallback, rec_mp4, rec_target
 from .connections import StreamReader
+from .disk_look import DiskLook
 from .log import log
 from .num import number
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
@@ -522,7 +523,8 @@ _TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead"
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_stopping", "_validating",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
-              "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown")
+              "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown",
+              "_retry_at", "_retry_why", "_tries", "_began", "_buffer_over")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority", "sport_original_stop", "stream_key", "url_later",
@@ -659,6 +661,7 @@ class RecordingManager(QObject):
         #: A save that waited for the other recorder's lock: done at the
         #: next tick (_save).
         self._save_due = False
+        self._disk = DiskLook(self._listing, ([], []), "recordings folder")
         self._load()
         self._timer = QTimer(self)
         self._timer.setInterval(5000)
@@ -730,9 +733,10 @@ class RecordingManager(QObject):
     def set_directory(self, d: str) -> None:
         self.settings.setValue("recordings_dir", d)
 
-    def folders(self) -> list[str]:
-        """All subfolders (relative paths) below the recordings directory."""
-        root = self.directory()
+    def folders(self, root: str | None = None) -> list[str]:
+        """All subfolders (relative paths) below the recordings directory
+        (*root*). Reads the disk: the window asks ``listing``."""
+        root = root or self.directory()
         found: list[str] = []
         if os.path.isdir(root):
             for base, dirs, _files in os.walk(root):
@@ -741,9 +745,10 @@ class RecordingManager(QObject):
                     found.append(os.path.relpath(os.path.join(base, d), root))
         return found
 
-    def files(self, folder: str | None = None) -> list[dict]:
-        """Recording files as list items."""
-        root = self.directory()
+    def files(self, folder: str | None = None, root: str | None = None) -> list[dict]:
+        """Recording files as list items. Reads the disk: the window asks
+        ``listing``."""
+        root = root or self.directory()
         base = os.path.join(root, folder) if folder else root
         out: list[dict] = []
         if not os.path.isdir(base):
@@ -775,6 +780,28 @@ class RecordingManager(QObject):
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
+
+    def _listing(self, root: str) -> tuple[list[dict], list[str]]:
+        return self.files(None, root), self.folders(root)
+
+    def listing_waits(self) -> bool:
+        """Whether the disk has yet to answer the last ``listing``."""
+        return self._disk.waiting
+
+    def listing(self, folder: str | None = None, late: Callable[[], Any] | None = None,
+                known: bool = False) -> tuple[list[dict], list[str]]:
+        """(window's thread) ``files(folder)`` and ``folders()`` without
+        waiting for a sleeping disk or a share that is gone
+        (core/disk_look.py): what was found last then, and *late* called
+        once the disk has answered. *known*: what was
+        found last, nothing asked."""
+        root = self.directory()
+        rows, folders = (self._disk.known() if known
+                         else self._disk.look(late, key=root))
+        if folder:
+            base = os.path.normpath(os.path.join(root, folder))
+            rows = [r for r in rows if os.path.normpath(os.path.dirname(r["_path"])) == base]
+        return [dict(r) for r in rows], list(folders)
 
     def saving(self) -> int:
         """How many finished recordings are being saved as MP4 now (the
@@ -1761,8 +1788,18 @@ class RecordingManager(QObject):
         QTimer.singleShot(1500, validate)
 
     def finish_all_inplayer(self, reason: str = "") -> None:
+        """The recordings of what the player plays end - one read from its
+        rewind buffer, when the picture ended with an error, goes on by
+        itself where it can (_try_again): the error is the picture's."""
         for j in list(self.jobs):
             if j.get("inplayer") and j["status"] == "recording":
+                rec = j.get("recorder")
+                if (reason == "stream error" and rec is not None
+                        and self._try_again(j, getattr(rec, "error", "") or self.BUFFER_ENDED)):
+                    self._claims_settle()
+                    self._save()
+                    self.jobs_changed.emit()
+                    continue
                 self.finish_inplayer(j["id"], reason)
 
     def cancel(self, job_id: str) -> None:
@@ -1777,8 +1814,7 @@ class RecordingManager(QObject):
             elif j["status"] == "recording" and j.get("recorder") is not None:
                 self._finish_buffer(j, "stopped")
             elif j["status"] == "recording":
-                self._stop_proc(j)
-                j["status"] = "done"
+                self._stop_soon(j)
             elif j["status"] == "scheduled":
                 j["status"] = "cancelled"
                 self._cancel_claim(j)
@@ -2601,6 +2637,8 @@ class RecordingManager(QObject):
     def _no_address(self, j: dict, why: str) -> None:
         j.pop("_asking", None)
         j.pop("_ask_target", None)
+        if why not in ("the source changed", "its source is not there") and self._try_again(j, self.NO_ADDRESS):
+            return
         j["status"] = "failed"
         j["error"] = rec_target.ARCHIVE_UNAVAILABLE if rec_target.is_archive(j) else self.NO_ADDRESS
         log.info("record: %s not started - %s (%s)", for_log(j.get("title")),
@@ -3002,9 +3040,40 @@ class RecordingManager(QObject):
                 p.kill()
         RecordingManager._let_go(j)
 
-    def _stop_at_limit(self, j: dict, reason: str) -> None:
+    #: How long the window's thread waits for a recorder told to stop: most
+    #: end at once; one on a slow or sleeping disk ends by itself later.
+    STOP_WAIT_S = 0.25
+
+    def _stop_soon(self, j: dict) -> None:
+        """Recording *j* stopped by the person: over at once when its
+        recorder ends within STOP_WAIT_S, else as soon as it does - still
+        recording until then, its provider connection closed already."""
+        if j.get("_stopping"):
+            return
+        if self._ended_soon(j):
+            j["status"] = "done"
+        else:
+            self._stop_at_limit(j, "stopped", by_hand=True)
+
+    def _ended_soon(self, j: dict) -> bool:
+        """*j*'s connection closed and its recorder told to stop: whether it
+        ended within STOP_WAIT_S - else _stop_at_limit sees it out."""
+        feed, proc = j.get("_feed"), j.get("proc")
+        if feed is not None:
+            feed.stop()                 # the provider's connection first
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(self.STOP_WAIT_S)
+            except subprocess.TimeoutExpired:
+                return False
+        self._stop_proc(j)              # it ended: nothing left to wait for
+        return True
+
+    def _stop_at_limit(self, j: dict, reason: str, by_hand: bool = False) -> None:
         """End the job without waiting for a slow writer on the Qt thread.
-        Keep it claimed until the process has actually exited."""
+        Keep it claimed until the process has actually exited. *by_hand*:
+        done then, as _stop_soon has it."""
         proc = j["proc"]
         feed = j.get("_feed")
         if feed is not None:
@@ -3027,8 +3096,15 @@ class RecordingManager(QObject):
             j.pop("_stopping", None)
             j.pop("_feed", None)
             self._let_go(j)
+            if by_hand:
+                j.update(status="done", error="")
+                self._drop_empty(j.get("path"))
+                self._claims_settle()
+                self._save()
+                self.jobs_changed.emit()
+                return
             if getattr(getattr(feed, "ingest", None), "state", "") == "failed":
-                j["error"] = "the stream ended unexpectedly"
+                j["error"] = self.STREAM_ENDED
             if not self._has_data(j.get("path") or ""):
                 j["error"] = j.get("error") or "no data captured"
                 self._drop_empty(j.get("path"))
@@ -3060,7 +3136,7 @@ class RecordingManager(QObject):
 
     def folder_used_bytes(self) -> int:
         """Bytes currently occupied by recordings in the folder."""
-        return sum(int(f.get("_size") or 0) for f in self.files(None))
+        return sum(int(f.get("_size") or 0) for f in self.listing()[0])
 
     def total_cap_exceeded(self) -> bool:
         """True when a total cap is set and the folder already meets/exceeds
@@ -3123,6 +3199,8 @@ class RecordingManager(QObject):
         for j in self._in_turn(now):
             if j.get("_elsewhere"):
                 continue                # the other recorder's (_share_look)
+            if j["status"] == "recording":
+                j.setdefault("_began", now)
             if j["status"] == "scheduled" and j.get("_asking") is not None:
                 # Its address is being asked for.
                 if time.monotonic() - j["_asking"] > self.ADDRESS_TIMEOUT_S:
@@ -3136,9 +3214,21 @@ class RecordingManager(QObject):
                 if not self._claim(j):
                     changed = True      # the other recorder's, or over
                     continue
+                if j.get("_retry_at") is not None and not j.get("_go_ahead"):
+                    if (j["_retry_at"] > time.monotonic()
+                            and (j.get("stop") is None or j["stop"] > now)):
+                        continue        # its stream ended: tried again a moment later
+                    j["_retry_at"] = None
+                    j.pop("_held", None)    # held for room now, it is said as any is
+                    j.pop("_held_why", None)
                 if j.get("stop") is not None and j["stop"] <= now:
                     j["status"] = "failed"
-                    if j.pop("_held", None):
+                    if j.get("_retry_why"):
+                        j.pop("_held", None)
+                        j["error"] = j["_retry_why"]
+                        log.info("record: %s - over, its stream never came back",
+                                 for_log(j.get("title")))
+                    elif j.pop("_held", None):
                         j["error"] = self.NO_ROOM
                         log.info("record: %s not started - %s", for_log(j.get("title")),
                                  self.NO_ROOM)
@@ -3199,8 +3289,15 @@ class RecordingManager(QObject):
                 changed = True
             elif j["status"] == "recording" and j.get("inplayer"):
                 why = self._limit_of(j, cap)
-                if getattr(j.get("recorder"), "error", ""):
-                    self.finish_inplayer(j["id"], "the buffer ended")
+                rec = j.get("recorder")
+                if getattr(rec, "error", "") or (
+                        getattr(rec, "alive", None) is False
+                        and getattr(rec, "stopping", None) is False
+                        and (j.get("stop") is None or j["stop"] > now)):
+                    if self._try_again(j, getattr(rec, "error", "") or self.BUFFER_ENDED):
+                        changed = True
+                    else:
+                        self.finish_inplayer(j["id"], "the buffer ended")
                 elif j.get("stop") is not None and j["stop"] <= now:
                     self.finish_inplayer(j["id"], "finished")
                 elif why:
@@ -3228,7 +3325,8 @@ class RecordingManager(QObject):
                     changed = True
                 elif not rec.alive:
                     # Its buffer went (the app's buffer turned off, ...).
-                    self._finish_buffer(j, "the buffer ended")
+                    if not self._try_again(j, getattr(rec, "error", "") or self.BUFFER_ENDED):
+                        self._finish_buffer(j, "the buffer ended")
                     changed = True
             elif j["status"] == "recording":
                 if j.get("_stopping"):
@@ -3258,13 +3356,18 @@ class RecordingManager(QObject):
                         changed = True
                         continue
                     failed = getattr(getattr(feed, "ingest", None), "state", "") == "failed"
+                    if ((failed or rc != 0 and feed is None) and not ended and not why
+                            and self._try_again(j, self.STREAM_ENDED if failed
+                                                else f"recorder exited early (code {rc})")):
+                        changed = True
+                        continue
                     ok = rc == 0 and not failed and self._has_data(j.get("path") or "")
                     j["status"] = "done" if ok else "failed"
                     if ok:
                         self._after(j)
                     else:
                         self._drop_empty(j.get("path"))
-                        j["error"] = ("the stream ended unexpectedly" if failed
+                        j["error"] = (self.STREAM_ENDED if failed
                                       else f"recorder exited early (code {rc})")
                     self.recording_stopped.emit(
                         j["title"], "finished" if ok
@@ -3369,11 +3472,12 @@ class RecordingManager(QObject):
             self.jobs.append(part)
             if part.get("recorder") is not None:
                 self._finish_buffer(part, self.YIELDED)     # stopped; its _after follows
-            else:
-                self._stop_proc(part)
+            elif self._ended_soon(part):
                 part["status"] = "done"
                 self.recording_stopped.emit(str(part.get("title") or ""), self.YIELDED)
                 self._after(part)
+            else:
+                self._stop_at_limit(part, self.YIELDED)     # done once its recorder ended
             if path:
                 self._note(path, self._words("rec_priority_note", time=_clock(at)))
             for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own",
@@ -3395,6 +3499,91 @@ class RecordingManager(QObject):
             return
         # Its connection lets go a moment later: then the higher one asks again.
         QTimer.singleShot(1000, self.tick)
+
+    #: Why a recording ended before its time, its provider's doing: the
+    #: stream (its connection given up on after its tries), the buffer it
+    #: read, and - held meanwhile - what its row says (recording_stopped's
+    #: reason the first time too).
+    STREAM_ENDED = "the stream ended unexpectedly"
+    BUFFER_ENDED = "the buffer ended unexpectedly"
+    RETRYING = "retry"
+    #: Seconds until a recording whose stream ended is tried again, longer
+    #: each time in a row; one that then recorded for RETRY_GOOD_S begins
+    #: anew. Never within RETRY_LEAST_S of its stop.
+    RETRY_S = (5.0, 15.0, 30.0, 60.0, 120.0)
+    RETRY_GOOD_S = 60.0
+    RETRY_LEAST_S = 20.0
+
+    def _try_again(self, j: dict, why: str) -> bool:
+        """Recording *j* lost its stream (*why*) with time left to its stop:
+        its provider is busy, restarting or dropped it. What it recorded
+        stays a recording of its own (as _yield's part), and it goes back on
+        the list to be tried again a moment later (RETRY_S) until its stop -
+        each time through may_open as any that comes due, so never over the
+        one connection. One without a stop goes on once after the rewind
+        buffer it read ended, over a connection of its own. False where it
+        ends as it did: an archive's, one of what plays privately, a file
+        that could not be written, no time left. Never raises."""
+        try:
+            now = time.time()
+            stop = j.get("stop")
+            rec = j.get("recorder")
+            if (self._shut or rec_target.is_archive(j) or j.get("_private")
+                    or not (j.get("url") or self.address_later(j))
+                    or (stop is None and rec is None)
+                    or (stop is not None and stop - now < self.RETRY_LEAST_S)):
+                return False
+            if rec is not None and why not in (self.BUFFER_ENDED, "no data captured") \
+                    and not why.startswith("the provider sent "):
+                return False            # its file could not be written: a try changes nothing
+            path = str(j.get("path") or "")
+            tries = int(j.get("_tries") or 0)
+            if now - float(j.get("_began") or now) >= self.RETRY_GOOD_S:
+                tries = 0
+            feed = j.pop("_feed", None)
+            if feed is not None:
+                feed.stop()
+            # A buffer's writer still at its last bytes: its own ending
+            # (_finish_buffer) waits for them.
+            writing = rec is not None and getattr(rec, "alive", False) is True
+            self._let_go(j)
+            kept = writing or self._has_data(path)
+            if kept:
+                part = dict(j)
+                part["id"] = uuid.uuid4().hex[:10]
+                for key in ("_claim_state", "_claim_info", self.CARRY, "_carry_noted",
+                            "inplayer", "_retry_at", "_retry_why", "_tries"):
+                    part.pop(key, None)
+                part.update(status="done", error="", proc=None,
+                            recorder=rec if writing else None)
+                self.jobs.append(part)
+                if writing:
+                    self._finish_buffer(part, self.RETRYING)
+                else:
+                    self._after(part)
+            else:
+                self._drop_empty(path)
+            for key in ("proc", "recorder", "inplayer", "background", "_own", "_since",
+                        "_alias", "_listed", "_reader", "_classic", "_go_ahead", "_after_ran",
+                        "_carry_noted", "_opening", "_win_now", "_began"):
+                j.pop(key, None)
+            if "_way_made" not in j:
+                j.pop("_wins_at", None) # an old deadline stops nothing: asked anew
+            wait = self.RETRY_S[min(tries, len(self.RETRY_S) - 1)]
+            j.update(status="scheduled", path="", error="", proc=None, _held=True,
+                     _held_why=self.RETRYING, edited=now, _tries=tries + 1, _retry_why=why,
+                     _retry_at=time.monotonic() + wait)
+            if kept:
+                j[self.CARRY] = {"at": now, "part": os.path.basename(path)[:255], "drop": True}
+            log.info("record: %s - %s; tried again in %.0f s%s", for_log(j.get("title")), why,
+                     wait, " - what it recorded is kept" if kept else "")
+            if tries == 0 and not writing:
+                self.recording_stopped.emit(str(j.get("title") or ""), self.RETRYING)
+            QTimer.singleShot(int(wait * 1000) + 100, self.tick)
+            return True
+        except Exception:               # never out of the tick
+            log.warning("record: a recording that lost its stream not tried again", exc_info=True)
+            return False
 
     def shutdown(self, carry: Any = ()) -> None:
         """The app closes: every recording ends. The command after a
@@ -3566,7 +3755,8 @@ class RecordingManager(QObject):
                            if c >= " ")[:255]
             cut = (j.get(self.CARRY) or {}).get("cut") is True
             yielded = (j.get(self.CARRY) or {}).get("priority") is True
-            key = ("rec_crash_note" if cut else "rec_priority_rest_note" if yielded
+            dropped = (j.get(self.CARRY) or {}).get("drop") is True
+            key = ("rec_drop_note" if dropped else "rec_crash_note" if cut else "rec_priority_rest_note" if yielded
                    else "rec_carry_note")
             self._note(str(j["path"]), self._words(key, time=_clock(at), part=part or "?"))
 

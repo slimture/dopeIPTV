@@ -603,6 +603,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "rec_reason_yielded": {"en": "a higher-priority recording took the connection"},
     "rec_priority_note": {"en": "Stopped at {time} so that a recording of a higher priority could use the connection. The rest is recorded as a recording of its own if a connection comes free in time."},
     "rec_priority_rest_note": {"en": "Goes on from {time}, where a recording of a higher priority took the connection; the part before it is the recording \"{part}\"."},
+    "rec_drop_note": {"en": "Goes on from {time}, where the stream ended; the part before it is the recording \"{part}\"."},
+    "rec_retry": {"en": "the stream ended; it is tried again until the recording's end"},
     "series_keep": {"en": "Keep"},
     "series_keep_all": {"en": "Every recording"},
     "series_keep_latest": {"en": "The latest {n}"},
