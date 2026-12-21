@@ -77,6 +77,7 @@ w._start_playback = lambda url, *a, **k: started.append((url, k.get("catchup")))
 room = [None]
 w._hsw_owns_player = lambda: True
 w._hsw_room = lambda plan, keep_player=False, leaving=None: room[0]
+w._conn_cap = lambda account: 3         # the account's own count has room (_ts_may_look)
 from types import SimpleNamespace as N
 from PyQt6.QtCore import QThreadPool
 def past():

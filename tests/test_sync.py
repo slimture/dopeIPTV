@@ -1636,7 +1636,7 @@ def test_keep_mine_leaves_them_and_the_computer_that_set_them_is_asked(
 def test_the_card_comes_once_and_the_sync_page_goes_on_offering_the_review(
         tmp_path, site, qapp, monkeypatch):
     from PyQt6.QtCore import Qt
-    from PyQt6.QtWidgets import QDialog
+    from PyQt6.QtWidgets import QDialog, QLabel
 
     from dopeiptv.ui.mw_sync import _SyncCard
     from dopeiptv.ui.notices import NoticeHub, hub_of
@@ -1654,7 +1654,9 @@ def test_the_card_comes_once_and_the_sync_page_goes_on_offering_the_review(
     assert b._sync_state.held == {pid: {"proxy": PROXY}}         # they wait on
     assert tr("sync_review_title") in _shown_rows(card)
     hint = ui.held_row.hint_label
-    assert hint.textFormat() == Qt.TextFormat.PlainText          # a playlist's name
+    # A playlist's name in it is words, never markup: the only tag is More's.
+    assert (hint.textFormat() == Qt.TextFormat.PlainText
+            or QLabel.text(hint).replace("<br>", "").count("<") == 2)
     assert PROVIDER["name"] in hint.text() and tr("nerd_proxy") in hint.text()
     opened = []
     monkeypatch.setattr(b, "_sync_review_held", lambda parent=None: opened.append(parent))

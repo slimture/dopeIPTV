@@ -164,6 +164,7 @@ def _cell_says(url: str) -> bool:
     class Cell:
         title = ""
         video = Video()
+        _again = None
     cell = Cell()
     assert _MultiviewCell._mpv_play(cell, url) is False     # no mpv here either way
     return not cell.video.shown

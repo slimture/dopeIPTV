@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from PyQt6.QtCore import QSettings, QTimer
 
-from dopeiptv.core import dvr_session, net_bridge, net_route
+from dopeiptv.core import dvr_ingest, dvr_session, net_bridge, net_route
 from dopeiptv.core.dvr_pool import DvrPool
 from dopeiptv.core.recording import Feed, RecordingManager
 from dopeiptv.ui.source_release import capture
@@ -34,7 +34,14 @@ def _unanswered(server):
             assert request.readline().startswith(b"GET /previous.")
             while (line := request.readline()) != b"\r\n":
                 assert line
-            yield
+            yield conn
+
+
+@pytest.fixture
+def slow_to_end(monkeypatch):
+    """A reader whose request cannot be cut off - a program that opens the
+    stream itself: it stays until its provider lets go."""
+    monkeypatch.setattr(dvr_ingest.Opening, "cut", lambda self: None)
 
 
 def _waiting(player):
@@ -44,7 +51,7 @@ def _waiting(player):
     return guard
 
 
-def test_zap_evicts_empty_buffer_before_its_connection_closes(provider, tmp_path, monkeypatch):
+def test_zap_evicts_empty_buffer_before_its_connection_closes(provider, tmp_path, monkeypatch, slow_to_end):
     monkeypatch.setattr(dvr_session, "LocalServer", lambda *_: SimpleNamespace(close=lambda: None))
     server, base = provider
     player = Player()
@@ -74,7 +81,7 @@ def recorder(tmp_path, monkeypatch):
     return rec, job
 
 
-def test_cancelled_transport_stream_recording_still_has_a_reader(provider, recorder):
+def test_cancelled_transport_stream_recording_still_has_a_reader(provider, recorder, slow_to_end):
     server, base = provider
     rec, job = recorder
     feed = job["_feed"] = Feed(SimpleNamespace(stdin=None), base + ".ts", None)
@@ -88,6 +95,26 @@ def test_cancelled_transport_stream_recording_still_has_a_reader(provider, recor
         feed.stop()
         feed._thread.join(5)
     assert not feed.alive and not feed.ingest.alive and guard.ready()
+
+
+def test_a_request_without_an_answer_is_cut_off_at_once(provider, tmp_path, monkeypatch):
+    """The provider sees the connection go though it never answered, and
+    nothing is left to wait for."""
+    monkeypatch.setattr(dvr_session, "LocalServer", lambda *_: SimpleNamespace(close=lambda: None))
+    server, base = provider
+    player = Player()
+    pool = player._dvr_pool = DvrPool(tmp_path, 120, 10**8, min_free=0)
+    old = player._dvr = pool.open(base + ".ts", "live:7", source="b")
+    try:
+        with _unanswered(server) as conn:
+            player._end_dvr()
+            assert conn.recv(1) == b"", "closed from here, within the socket's timeout"
+            old.ingest.join(5)
+            assert not old.ingest.alive
+    finally:
+        pool.close_all()
+        old.join(5)
+        pool._thread.join(5)
 
 
 class _RecorderBridge(net_bridge.Bridge):

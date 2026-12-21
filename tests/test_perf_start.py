@@ -62,12 +62,15 @@ TOTAL_S = 1.8
 #: ui/mw_home_controls, ui/mw_home_activity), 406 once the crash file's note
 #: of what plays came (ui/mw_crash_note; its words, core/crash_note, are read
 #: at its first look, off the start), 411 once the Snap was told from the
-#: other packages (core/snap), so a little room over that; the whole count
+#: other packages (core/snap), so a little room over that, 426 once the account's use elsewhere, a
+#: title that drops and multiview's own reconnect came (core/account_use,
+#: core/disk_look, media/account_notice, ui/mw_account_use, ui/mw_title_drop,
+#: ui/multiview_reconnect); the whole count
 #: above is what keeps a library chain out - 660, as Python 3.14 and 3.15
 #: import more of their own than 3.12 and 3.13 (635 in all on 3.13 and 648
 #: on 3.15 with those 411; 645 was too tight for 3.15 from 410 on).
 MODULES = 660
-OWN_MODULES = 420
+OWN_MODULES = 430
 
 _CHILD = r"""
 import os, sys, time

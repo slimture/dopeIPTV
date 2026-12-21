@@ -384,8 +384,7 @@ def test_a_connection_taken_on_the_old_port_is_answered_after_the_move(admin):
         status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
         assert status == 200
         assert _until(lambda: home.port == new and home.moving_to is None)
-        time.sleep(0.3)
-        assert not _answers(old), "the old port takes nothing new"
+        assert _until(lambda: not _answers(old)), "the old port takes nothing new"
         early.sendall(b"GET /discover.json HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n"
                       b"Connection: close\r\n\r\n" % old)
         assert early.recv(4096).startswith(b"HTTP/1."), "answered on after the swap"

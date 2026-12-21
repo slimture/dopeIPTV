@@ -87,6 +87,7 @@ _CROSS_EDGES = {("dopeiptv.media.embedded", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.audio_effects", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.sleep_timer", "dopeiptv.ui.theme"),
                 ("dopeiptv.media.origin_pill", "dopeiptv.ui.theme"),
+                ("dopeiptv.media.account_notice", "dopeiptv.ui.theme"),
                 # ... and its messages and questions in the app's own look
                 # (ui/message_box.py: an external player not found, the sleep
                 # timer's minutes, a teletext page).
