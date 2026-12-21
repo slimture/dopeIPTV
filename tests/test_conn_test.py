@@ -236,6 +236,63 @@ def test_tls_against_a_server_that_speaks_none(xtream):
     assert st["tls"].key == "ct_tls_fail" and st["login"].state == ct.SKIP
 
 
+def _https_steps(srv, cert, tmp_path, monkeypatch, options=None):
+    """The test's steps against *srv* behind TLS with *cert*, on a computer
+    whose Python finds no list of authorities of the system's - as in a
+    packaged app."""
+    import ssl
+    empty = tmp_path / "none"
+    empty.mkdir(exist_ok=True)
+    monkeypatch.setenv("SSL_CERT_FILE", str(empty / "cert.pem"))
+    monkeypatch.setenv("SSL_CERT_DIR", str(empty))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(*cert)
+    srv.httpd.socket = ctx.wrap_socket(srv.httpd.socket, server_side=True)
+    src = source(srv.url.replace("http://", "https://"))
+    if options:
+        src["options"] = options
+    return {x.name: x for x in run(src).snapshot()}
+
+
+def test_tls_trusts_what_the_app_carries_where_the_system_has_no_list(xtream, tmp_path, monkeypatch):
+    # A packaged app's Python looks for the system's authorities where the
+    # build machine had them: every https source failed here while its
+    # lists, guide and streams - on the list the app carries - were fine.
+    import certifi
+
+    from tests.test_net_advanced import _make_cert
+    cert = _make_cert(tmp_path, "localhost", "t")
+    monkeypatch.setattr(certifi, "where", lambda: cert[0])
+    st = _https_steps(xtream(), cert, tmp_path, monkeypatch)
+    assert st["tls"].state in (ct.OK, ct.WARN), st["tls"]
+
+
+def test_tls_still_refuses_a_certificate_nobody_vouches_for(xtream, tmp_path, monkeypatch):
+    from tests.test_net_advanced import _make_cert
+    srv = xtream()
+    st = _https_steps(srv, _make_cert(tmp_path, "localhost", "u"), tmp_path, monkeypatch)
+    assert st["tls"].state == ct.FAIL and st["tls"].key == "ct_tls_fail"
+    assert st["login"].state == ct.SKIP and not srv.asked
+
+
+def test_tls_takes_the_certificate_trusted_for_the_source_and_no_other(xtream, tmp_path, monkeypatch):
+    from dopeiptv.core import cert_pin
+    from tests.test_net_advanced import _fp, _make_cert
+    cert, other = _make_cert(tmp_path, "nas.example", "p"), _make_cert(tmp_path, "nas.example", "o")
+    nerd.install(_S({"nerd_enabled": True}))
+    srv = xtream()
+    port = urlsplit(srv.url).port
+    st = _https_steps(srv, cert, tmp_path, monkeypatch,
+                      cert_pin.pin_options("127.0.0.1", port, _fp(cert)))
+    assert st["tls"].state in (ct.OK, ct.WARN), st["tls"]
+    assert st["tls"].params["date"] != "?"
+    srv = xtream()
+    port = urlsplit(srv.url).port
+    st = _https_steps(srv, cert, tmp_path, monkeypatch,
+                      cert_pin.pin_options("127.0.0.1", port, _fp(other)))
+    assert st["tls"].state == ct.FAIL and not srv.asked
+
+
 def test_hls_is_read_segment_by_segment(xtream):
     srv = xtream(hls=True)
     t = run(source(srv.url))

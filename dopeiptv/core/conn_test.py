@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import unquote, urljoin, urlsplit
 
-from . import mirrors, nerd, rtsp
+from . import cert_pin, mirrors, nerd, net_route, rtsp
 from .log import log
 from .num import whole
 
@@ -346,11 +346,14 @@ class ConnTest:
             try:
                 if via is not None:
                     self._tunnel(sock, via, host, port)
-                ctx = ssl.create_default_context()
-                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-                tls = ctx.wrap_socket(sock, server_hostname=host)
+                pinned = net_route.route_for(self.opts, self._nerd).pin(host, port)
+                tls = self._handshake(sock, host, pinned)
                 self._hold(tls)
                 sock = tls
+                if pinned is not None:
+                    got = cert_pin.fingerprint(tls.getpeercert(binary_form=True) or b"")
+                    if got != pinned:
+                        raise cert_pin.PinMismatch(host, port, pinned, got)
             except (OSError, ValueError) as e:
                 self._set("tls", FAIL, "ct_tls_fail", {"error": _err(e)}, _ms(t0),
                           f"{host}:{port}: {type(e).__name__}: {e}")
@@ -360,6 +363,21 @@ class ConnTest:
             return True
         finally:
             self._let_go(sock)
+
+    @staticmethod
+    def _handshake(sock: socket.socket, host: str, pinned: str | None) -> ssl.SSLSocket:
+        """TLS with the trust the app's own connections have: the system's
+        authorities and the list the app carries (cert_pin.trust_context) -
+        a packaged app's Python looks for the system's where the build
+        machine kept them, and on the system's alone every certificate
+        failed here while the source played. One the person trusted for the
+        source (*pinned*) is judged by its fingerprint, by the caller."""
+        if pinned is None:
+            return cert_pin.trust_context().wrap_socket(sock, server_hostname=host)
+        ctx = cert_pin.at_least_tls12(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx.wrap_socket(sock, server_hostname=host)
 
     def _tunnel(self, sock: socket.socket, via: Any, host: str, port: int) -> None:
         """Through an http proxy, as requests goes: CONNECT host:port."""
@@ -398,6 +416,14 @@ class ConnTest:
                 days = int((ts - time.time()) // 86400)
             except ValueError:
                 date = str(end)
+        elif not cert:
+            # A certificate the person trusted for the source: Python tells
+            # nothing of one it did not check.
+            info = cert_pin.read(tls.getpeercert(binary_form=True) or b"")
+            issuer = info.issuer.get("O") or info.issuer.get("CN") or ""
+            if info.not_after is not None:
+                date = info.not_after.strftime("%Y-%m-%d")
+                days = (info.not_after - datetime.now(timezone.utc)).days
         cipher = (tls.cipher() or ("", "", 0))[0]
         detail = f"{proto}, {cipher}; issuer {issuer or '?'}; valid until {date or '?'}"
         params = {"proto": proto, "issuer": issuer or "?", "date": date or "?", "days": days or 0}

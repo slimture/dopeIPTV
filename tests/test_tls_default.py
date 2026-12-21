@@ -103,3 +103,17 @@ def test_the_source_page_switch_takes_it_back():
     assert f.values()["options"][nerd.TLS_UNCHECKED] == "true"
     f.tls_box.setChecked(False)
     assert f.values()["options"] == {"proxy": "http://x"}
+
+
+def test_a_package_without_a_list_of_authorities_fails_its_check(monkeypatch, tmp_path):
+    import certifi
+
+    from dopeiptv import app
+    assert app._authorities_missing() == ""
+    empty = tmp_path / "cacert.pem"
+    for text in ("", "nothing\n"):
+        empty.write_text(text)
+        monkeypatch.setattr(certifi, "where", lambda: str(empty))
+        assert "authorities" in app._authorities_missing()
+    monkeypatch.setattr(certifi, "where", lambda: str(tmp_path / "gone.pem"))
+    assert "no list" in app._authorities_missing()
