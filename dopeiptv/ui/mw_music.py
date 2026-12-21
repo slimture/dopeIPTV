@@ -173,6 +173,18 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             page.filter.clear()
             page.filter.blockSignals(blocked)
 
+    def _mu_restyle(self) -> None:
+        """A new theme (mw_settings' _apply_theme_now) or language: the page
+        - its rows, the queue and the covers' ground - in the new colours,
+        its words again, and the cards dressed anew (their place and the
+        choice kept)."""
+        page = self._mu_page
+        if page is None or sip.isdeleted(page):
+            return
+        page.restyle()
+        page.retranslate()
+        page.view.redress()
+
     def _mu_showing(self) -> bool:
         page, stack = self._mu_page, getattr(self, "_mid_stack", None)
         return (page is not None and stack is not None and not sip.isdeleted(page)
