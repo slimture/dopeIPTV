@@ -1,0 +1,111 @@
+"""Full screen on a real Wayland compositor: the picture never stops.
+
+In full screen the picture lies over its whole window, so the compositor may
+say that window is covered and send it no more frames. A renderer that held
+its frames back for that froze the picture for everyone in full screen
+(2.0.1, 2.0.2). weston, without a screen, stands in for the desktop."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("weston"),
+                                reason="weston is not installed")
+
+_CHILD = r"""
+import locale, os, sys, time
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
+app = QApplication([])
+locale.setlocale(locale.LC_NUMERIC, "C")
+from dopeiptv.media import video_thread as vt
+covered = "covered" in sys.argv
+state = {"covered": False, "slow": False}
+exposed, present = vt._VideoWindow.isExposed, vt._QtGL.present
+vt._VideoWindow.isExposed = lambda s: not state["covered"] and exposed(s)
+
+def slowly(self, window):
+    if state["slow"]:
+        time.sleep(0.1)         # as a swap waits for a frame callback that never comes
+    present(self, window)
+
+vt._QtGL.present = slowly
+
+def spin(secs):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+def frames(secs):
+    before = s._renderer.frames
+    spin(secs)
+    return s._renderer.frames - before
+
+host = QWidget()
+host.resize(800, 600)
+box = QVBoxLayout(host)
+box.setContentsMargins(0, 0, 0, 0)
+s = vt.ThreadedVideoSurface(host)
+box.addWidget(s)
+host.show()
+spin(1)
+s.mpv.play("av://lavfi:testsrc=size=640x360:rate=25")
+end = time.monotonic() + 20
+while not s._renderer.frames and time.monotonic() < end:
+    spin(0.1)
+host.showFullScreen()
+spin(1.5)
+if covered:
+    state["covered"] = True
+    s._window_changed()
+steady = frames(2)
+state["slow"] = True
+spin(0.6)
+state["slow"] = False
+print("RESULT", app.platformName(), steady, frames(2.5), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.fixture(scope="module")
+def desktop(tmp_path_factory):
+    run = tmp_path_factory.mktemp("wl")
+    run.chmod(0o700)
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "HOME": str(run)}
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    log = open(run / "weston.log", "wb")
+    weston = subprocess.Popen(["weston", "--backend=headless", "--renderer=gl", "--width=1280",
+                               "--height=720", "--socket=wl-test", "--idle-time=0"],
+                              env=env, stdout=log, stderr=log)
+    try:
+        until = time.monotonic() + 20
+        while not (run / "wl-test").exists():
+            assert weston.poll() is None and time.monotonic() < until, \
+                (run / "weston.log").read_text(errors="replace")[-2000:]
+            time.sleep(0.1)
+        yield {**env, "WAYLAND_DISPLAY": "wl-test", "QT_QPA_PLATFORM": "wayland",
+               "PYTHONPATH": str(ROOT)}
+    finally:
+        weston.terminate()
+        weston.wait(10)
+        log.close()
+
+
+@pytest.mark.parametrize("how", ["shown", "covered"])
+def test_the_picture_goes_on_in_full_screen_after_a_slow_moment(desktop, how):
+    got = subprocess.run([sys.executable, "-c", _CHILD, how], env=desktop, cwd=ROOT,
+                         capture_output=True, text=True, timeout=90)
+    line = [x for x in got.stdout.splitlines() if x.startswith("RESULT")]
+    assert line, got.stdout[-1500:] + got.stderr[-3000:]
+    _r, platform, steady, after = line[0].split()
+    assert platform == "wayland"
+    assert int(steady) >= 15, "the picture plays in full screen"
+    assert int(after) >= 15, "and goes on after a slow moment"

@@ -79,20 +79,6 @@ STUCK_S = 4.0
 #: Where mpv's update callback is not used (Windows), how often the render
 #: thread asks mpv for a new frame while none is waiting.
 POLL_S = 0.008
-#: Wayland: a frame handed to a window drawn into while the system counts
-#: it as not exposed (``_Target.covered``) that took this long to hand over
-#: was held back by the compositor - the window covered by another
-#: program, so no frame callbacks come and Qt waits up to 100 ms a swap,
-#: holding the window's surface meanwhile; the window's own thread stalled
-#: behind it for seconds (a zap from a home server's client failed).
-SLOW_SWAP_S = 0.08
-#: This many such frames in a row and frames are kept off that window...
-SLOW_SWAPS = 2
-#: ...for this long: mpv's frames taken without drawing, then one tried
-#: again - at once when the window is exposed again. Full screen, where
-#: the picture covers its own window and is the one that is not exposed,
-#: hands its frames over fast and is drawn as before.
-HOLD_S = 3.0
 #: At most this often an overlay is drawn again (it changes far less often).
 OVERLAY_MS = 25
 #: An overlay this big (logical pixels) is drawn again at most this often.
@@ -462,15 +448,11 @@ class _VideoWindow(QWindow):
 
 class _Target:
     """Where the render thread draws: a window, its size in pixels, whether
-    it is on screen - and, on Wayland, whether it is drawn into though the
-    system counts it as not exposed (``covered``: under a full-screen
-    picture of its own, or covered by another program; ``_on_screen``)."""
-    __slots__ = ("window", "w", "h", "exposed", "covered")
+    it is on screen."""
+    __slots__ = ("window", "w", "h", "exposed")
 
-    def __init__(self, window: QWindow | None, w: int, h: int, exposed: bool,
-                 covered: bool = False) -> None:
+    def __init__(self, window: QWindow | None, w: int, h: int, exposed: bool) -> None:
         self.window, self.w, self.h, self.exposed = window, w, h, exposed
-        self.covered = covered
 
 
 _WAYLAND = [False]        # set when the first surface is made (the platform)
@@ -510,8 +492,8 @@ def _target_of(win: QWindow | None, shown: bool) -> _Target:
         return _Target(None, 0, 0, False)
     dpr = win.devicePixelRatio() or 1.0
     w, h = max(1, round(win.width() * dpr)), max(1, round(win.height() * dpr))
-    exposed = bool(shown and win.width() > 0 and win.height() > 0 and _on_screen(win))
-    return _Target(win, w, h, exposed, bool(exposed and _WAYLAND[0] and not win.isExposed()))
+    return _Target(win, w, h, bool(shown and win.width() > 0 and win.height() > 0
+                                   and _on_screen(win)))
 
 
 def _picture_window(owner: QWidget, changed: Callable[[], None], going: Callable[[Any], bool | None],
@@ -1026,9 +1008,6 @@ class _Renderer(QThread):
     def _loop(self, gl, rctx) -> None:
         current = None              # the window drawn into last
         failed_makes = 0
-        slow = 0                    # frames held back in a row (SLOW_SWAP_S)
-        hold_until = 0.0            # frames kept off a covered window until
-        held = False                # held since the window was last exposed
         while not self._quit:
             if self._poll:
                 self._wake.wait(POLL_S)
@@ -1065,21 +1044,6 @@ class _Renderer(QThread):
                 if frame:
                     self._skip(gl, rctx)
                 continue
-            if not target.covered:
-                slow, hold_until = 0, 0.0
-                if held:
-                    held = False
-                    log.info("video thread: its window is exposed again - drawn into (%s)",
-                             self.objectName())
-            elif time.monotonic() < hold_until:
-                # Covered by another program: nothing handed to it, so
-                # nothing waits for the compositor (SLOW_SWAP_S).
-                if current is not None:
-                    gl.idle()
-                    current = None
-                if frame:
-                    self._skip(gl, rctx)
-                continue
             if not (frame or redraw):
                 continue
             if not _usable(target.window):
@@ -1093,7 +1057,6 @@ class _Renderer(QThread):
                     self._skip(gl, rctx)
                 continue
             t0 = time.monotonic()
-            swap_s = 0.0
             try:
                 ok = gl.begin(target.window, remake or current is not target.window)
                 if ok is None:
@@ -1110,9 +1073,7 @@ class _Renderer(QThread):
                             rctx.render(flip_y=True, opengl_fbo={
                                 "fbo": gl.fbo(), "w": target.w, "h": target.h},
                                 **gl.render_args)
-                        t1 = time.monotonic()
                         gl.present(target.window)
-                        swap_s = time.monotonic() - t1
                 finally:
                     gl.end(ok)
                 if not ok:
@@ -1133,18 +1094,6 @@ class _Renderer(QThread):
                 continue
             if not blank:
                 rctx.report_swap()
-            if target.covered and swap_s >= SLOW_SWAP_S:
-                slow += 1
-                if slow >= SLOW_SWAPS or held:
-                    # Held back by the compositor: kept off the window for
-                    # HOLD_S (one held back again after a try: at once).
-                    if not held:
-                        log.info("video thread: its window is covered by another - frames "
-                                 "kept off it until it shows again (%s)", self.objectName())
-                    held, slow = True, 0
-                    hold_until = time.monotonic() + HOLD_S
-            else:
-                slow = 0
             self.render_ms = (time.monotonic() - t0) * 1000.0
             self.pending_since = 0.0
             self.frames += 1
