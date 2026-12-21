@@ -264,10 +264,7 @@ class RecServer:
 
     def _rec_own_count(self) -> int:
         if self._rec_own_n is None:
-            try:
-                self._rec_own_n = len(self.rec.files())
-            except OSError:
-                self._rec_own_n = 0
+            self._rec_own_n = len(self._rec_disk()[0])
         return self._rec_own_n
 
     def _rec_side_libs_refresh(self) -> None:
@@ -324,7 +321,7 @@ class RecServer:
         if self._rec_server_shown():
             rows += [(name, (FOLDER, name)) for name in self._rec_srv_folders(self._rec_srv[1])]
         else:
-            rows += [(rel, rel) for rel in self.rec.folders()]
+            rows += [(rel, rel) for rel in self._rec_disk()[1]]
         return rows
 
     def _rec_srv_rows(self, recs: list) -> list[dict]:

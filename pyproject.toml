@@ -214,6 +214,7 @@ files = [
     "dopeiptv/core/music.py",
     "dopeiptv/core/lyrics.py",
     "dopeiptv/core/audiotags.py",
+    "dopeiptv/core/disk_look.py",
     "dopeiptv/core/downloads.py",
     "dopeiptv/core/offline.py",
     "dopeiptv/core/num.py",

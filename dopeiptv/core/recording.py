@@ -23,6 +23,7 @@ from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import agent_fallback, rec_mp4, rec_target
 from .connections import StreamReader
+from .disk_look import DiskLook
 from .log import log
 from .num import number
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
@@ -659,6 +660,7 @@ class RecordingManager(QObject):
         #: A save that waited for the other recorder's lock: done at the
         #: next tick (_save).
         self._save_due = False
+        self._disk = DiskLook(self._listing, ([], []), "recordings folder")
         self._load()
         self._timer = QTimer(self)
         self._timer.setInterval(5000)
@@ -730,9 +732,10 @@ class RecordingManager(QObject):
     def set_directory(self, d: str) -> None:
         self.settings.setValue("recordings_dir", d)
 
-    def folders(self) -> list[str]:
-        """All subfolders (relative paths) below the recordings directory."""
-        root = self.directory()
+    def folders(self, root: str | None = None) -> list[str]:
+        """All subfolders (relative paths) below the recordings directory
+        (*root*). Reads the disk: the window asks ``listing``."""
+        root = root or self.directory()
         found: list[str] = []
         if os.path.isdir(root):
             for base, dirs, _files in os.walk(root):
@@ -741,9 +744,10 @@ class RecordingManager(QObject):
                     found.append(os.path.relpath(os.path.join(base, d), root))
         return found
 
-    def files(self, folder: str | None = None) -> list[dict]:
-        """Recording files as list items."""
-        root = self.directory()
+    def files(self, folder: str | None = None, root: str | None = None) -> list[dict]:
+        """Recording files as list items. Reads the disk: the window asks
+        ``listing``."""
+        root = root or self.directory()
         base = os.path.join(root, folder) if folder else root
         out: list[dict] = []
         if not os.path.isdir(base):
@@ -775,6 +779,28 @@ class RecordingManager(QObject):
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
+
+    def _listing(self, root: str) -> tuple[list[dict], list[str]]:
+        return self.files(None, root), self.folders(root)
+
+    def listing_waits(self) -> bool:
+        """Whether the disk has yet to answer the last ``listing``."""
+        return self._disk.waiting
+
+    def listing(self, folder: str | None = None, late: Callable[[], Any] | None = None,
+                known: bool = False) -> tuple[list[dict], list[str]]:
+        """(window's thread) ``files(folder)`` and ``folders()`` without
+        waiting for a sleeping disk or a share that is gone
+        (core/disk_look.py): what was found last then, and *late* called
+        once the disk has answered. *known*: what was
+        found last, nothing asked."""
+        root = self.directory()
+        rows, folders = (self._disk.known() if known
+                         else self._disk.look(late, key=root))
+        if folder:
+            base = os.path.normpath(os.path.join(root, folder))
+            rows = [r for r in rows if os.path.normpath(os.path.dirname(r["_path"])) == base]
+        return [dict(r) for r in rows], list(folders)
 
     def saving(self) -> int:
         """How many finished recordings are being saved as MP4 now (the
@@ -3060,7 +3086,7 @@ class RecordingManager(QObject):
 
     def folder_used_bytes(self) -> int:
         """Bytes currently occupied by recordings in the folder."""
-        return sum(int(f.get("_size") or 0) for f in self.files(None))
+        return sum(int(f.get("_size") or 0) for f in self.listing()[0])
 
     def total_cap_exceeded(self) -> bool:
         """True when a total cap is set and the folder already meets/exceeds

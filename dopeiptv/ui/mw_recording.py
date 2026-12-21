@@ -232,6 +232,31 @@ class _RecordingMixin(_TimeshiftMixin):
                 # The recorded channel's logo, so the row isn't iconless.
                 "stream_icon": j.get("stream_icon") or ""}
 
+    def _rec_disk(self, folder: str | None = None) -> tuple[list[dict], list[str]]:
+        """The recordings in *folder* (None: all) and the folders there are,
+        never waiting for a disk that sleeps or a share that is gone: what
+        was known then, shown again once the disk has answered."""
+        return self.rec.listing(folder, self._rec_disk_late,
+                                known=getattr(self, "_rec_disk_shown", False))
+
+    def _rec_disk_late(self) -> None:
+        """The recordings' disk answered at last: the place, while it shows,
+        drawn from what it said - without asking it once more."""
+        self._rec_own_n = None
+        if self.mode != "rec" or self._rec_server_shown():
+            return
+        self._rec_disk_shown = True
+        try:
+            cats = self.cat_list
+            shown = [cats.item(i).data(Qt.ItemDataRole.UserRole) for i in range(cats.count())]
+            if [d for _n, d in self._rec_categories()] != shown:
+                self._load_categories()
+            else:
+                cur = cats.currentItem()
+                self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
+        finally:
+            self._rec_disk_shown = False
+
     def _recordings_changed(self) -> None:
         tv = getattr(self, "_tv_rec_changed", None)
         if callable(tv):
@@ -1571,7 +1596,7 @@ class _RecordingMixin(_TimeshiftMixin):
         stop_edit.setDisplayFormat("yyyy-MM-dd HH:mm")
         folder_box = QComboBox()
         folder_box.addItem(tr("rec_folder_default"), "")
-        for rel in self.rec.folders():
+        for rel in self._rec_disk()[1]:
             folder_box.addItem(rel, rel)
         f.addRow(tr("playlist_name"), name_edit)
         f.addRow(tr("field_start"), start_edit)
@@ -1876,8 +1901,7 @@ class _RecordingMixin(_TimeshiftMixin):
         cur = self.cat_list.currentItem()
         sel = cur.data(Qt.ItemDataRole.UserRole) if cur else None
         folder = "" if (sel in (None, "__all__", "__jobs__")) else sel
-        items = [it for it in self.rec.files(
-                     None if folder == "" else folder)
+        items = [it for it in self._rec_disk(None if folder == "" else folder)[0]
                  if it.get("_path")]
         if not items:
             return
@@ -2069,7 +2093,7 @@ class _RecordingMixin(_TimeshiftMixin):
             move.addAction(
                 tr("rec_move_root"),
                 lambda: self._move_recordings(items, ""))
-            for rel in self.rec.folders():
+            for rel in self._rec_disk()[1]:
                 move.addAction(
                     rel,
                     lambda rel=rel: self._move_recordings(items, rel))

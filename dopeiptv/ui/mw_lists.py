@@ -788,11 +788,13 @@ class _ListsMixin(_SmartFoldersMixin):
                     if j["status"] == "scheduled"]
                 self._apply_filter()
                 return
-            files = self.rec.files(category_id)
+            files = self._rec_disk(category_id)[0]
             if category_id is None:
                 self._rec_own_n = len(files)    # LIBRARY's count (mw_rec_server)
                 self._rec_side_libs_refresh()
             self._load_recordings_grouped(files, show_pending=category_id is None)
+            if self.rec.listing_waits():
+                self._set_status(tr("status_loading_content"))   # a disk that sleeps
             return
         if self.mode == "fav":
             # category_id is a (section, group) tuple (or None as a
