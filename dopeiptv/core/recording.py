@@ -1814,8 +1814,7 @@ class RecordingManager(QObject):
             elif j["status"] == "recording" and j.get("recorder") is not None:
                 self._finish_buffer(j, "stopped")
             elif j["status"] == "recording":
-                self._stop_proc(j)
-                j["status"] = "done"
+                self._stop_soon(j)
             elif j["status"] == "scheduled":
                 j["status"] = "cancelled"
                 self._cancel_claim(j)
@@ -3041,9 +3040,40 @@ class RecordingManager(QObject):
                 p.kill()
         RecordingManager._let_go(j)
 
-    def _stop_at_limit(self, j: dict, reason: str) -> None:
+    #: How long the window's thread waits for a recorder told to stop: most
+    #: end at once; one on a slow or sleeping disk ends by itself later.
+    STOP_WAIT_S = 0.25
+
+    def _stop_soon(self, j: dict) -> None:
+        """Recording *j* stopped by the person: over at once when its
+        recorder ends within STOP_WAIT_S, else as soon as it does - still
+        recording until then, its provider connection closed already."""
+        if j.get("_stopping"):
+            return
+        if self._ended_soon(j):
+            j["status"] = "done"
+        else:
+            self._stop_at_limit(j, "stopped", by_hand=True)
+
+    def _ended_soon(self, j: dict) -> bool:
+        """*j*'s connection closed and its recorder told to stop: whether it
+        ended within STOP_WAIT_S - else _stop_at_limit sees it out."""
+        feed, proc = j.get("_feed"), j.get("proc")
+        if feed is not None:
+            feed.stop()                 # the provider's connection first
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(self.STOP_WAIT_S)
+            except subprocess.TimeoutExpired:
+                return False
+        self._stop_proc(j)              # it ended: nothing left to wait for
+        return True
+
+    def _stop_at_limit(self, j: dict, reason: str, by_hand: bool = False) -> None:
         """End the job without waiting for a slow writer on the Qt thread.
-        Keep it claimed until the process has actually exited."""
+        Keep it claimed until the process has actually exited. *by_hand*:
+        done then, as _stop_soon has it."""
         proc = j["proc"]
         feed = j.get("_feed")
         if feed is not None:
@@ -3066,6 +3096,13 @@ class RecordingManager(QObject):
             j.pop("_stopping", None)
             j.pop("_feed", None)
             self._let_go(j)
+            if by_hand:
+                j.update(status="done", error="")
+                self._drop_empty(j.get("path"))
+                self._claims_settle()
+                self._save()
+                self.jobs_changed.emit()
+                return
             if getattr(getattr(feed, "ingest", None), "state", "") == "failed":
                 j["error"] = self.STREAM_ENDED
             if not self._has_data(j.get("path") or ""):
@@ -3435,11 +3472,12 @@ class RecordingManager(QObject):
             self.jobs.append(part)
             if part.get("recorder") is not None:
                 self._finish_buffer(part, self.YIELDED)     # stopped; its _after follows
-            else:
-                self._stop_proc(part)
+            elif self._ended_soon(part):
                 part["status"] = "done"
                 self.recording_stopped.emit(str(part.get("title") or ""), self.YIELDED)
                 self._after(part)
+            else:
+                self._stop_at_limit(part, self.YIELDED)     # done once its recorder ended
             if path:
                 self._note(path, self._words("rec_priority_note", time=_clock(at)))
             for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own",
