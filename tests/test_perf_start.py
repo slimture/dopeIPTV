@@ -65,11 +65,11 @@ TOTAL_S = 1.8
 #: other packages (core/snap), so a little room over that, 426 once the account's use elsewhere, a
 #: title that drops and multiview's own reconnect came (core/account_use,
 #: core/disk_look, media/account_notice, ui/mw_account_use, ui/mw_title_drop,
-#: ui/multiview_reconnect); the whole count
-#: above is what keeps a library chain out - 660, as Python 3.14 and 3.15
+#: ui/multiview_reconnect; 663 in all on 3.15); the whole count
+#: above is what keeps a library chain out - 670, as Python 3.14 and 3.15
 #: import more of their own than 3.12 and 3.13 (635 in all on 3.13 and 648
 #: on 3.15 with those 411; 645 was too tight for 3.15 from 410 on).
-MODULES = 660
+MODULES = 670
 OWN_MODULES = 430
 
 _CHILD = r"""

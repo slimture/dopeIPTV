@@ -76,6 +76,8 @@ os._exit(0)
 
 @pytest.fixture(scope="module")
 def desktop(tmp_path_factory):
+    if not shutil.which("weston"):      # used from other files too
+        pytest.skip("weston is not installed")
     run = tmp_path_factory.mktemp("wl")
     run.chmod(0o700)
     env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "HOME": str(run)}
