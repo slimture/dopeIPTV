@@ -32,6 +32,10 @@ WORDS = {
 
 CARD, STRIP = "card", "strip"
 
+#: A little denser than the loading indicator's: a button must stand out
+#: from it over a white picture too.
+PLATE_ALPHA = 0.96
+
 
 class _Button(QPushButton):
     """A flat button; a ring in the text's colour while the keyboard is on it."""
@@ -43,7 +47,7 @@ class _Button(QPushButton):
 
     def dress(self, size: int, pad: int, primary: bool, bare: bool = False) -> None:
         back, over, ink = ((P["accent"], P["accent_hi"], P["on_accent"]) if primary
-                           else (P["btn"], P["btn_hover"], P["text"]))
+                           else (P["btn_hover"], P["scroll"], P["text"]))
         edge = "transparent" if primary or bare else P["border_in"]
         if bare:
             back, ink = "transparent", P["text2"]
@@ -204,6 +208,7 @@ class AccountNotice(QWidget):
 
     def paintEvent(self, _event) -> None:             # noqa: N802 - Qt hook
         plate, text, muted = colours()
+        plate.setAlphaF(PLATE_ALPHA)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setPen(Qt.PenStyle.NoPen)

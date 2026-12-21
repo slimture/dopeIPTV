@@ -106,6 +106,12 @@ win.listw.setCurrentIndex(win.list_model.index(0, 0))
 spin(0.5)
 win.player.show()
 win.player.play(film, "Nature One")
+if args.shot:                   # software GL draws mpv's better scalers black
+    core = win.player.video.mpv
+    for key in ("scale", "dscale", "cscale"):
+        core[key] = "bilinear"
+    for key in ("dither-depth", "correct-downscaling", "linear-downscaling", "sigmoid-upscaling"):
+        core[key] = "no"
 spin(6)
 if args.popout:
     win._toggle_popout()
