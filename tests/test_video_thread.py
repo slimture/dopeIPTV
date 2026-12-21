@@ -1327,3 +1327,32 @@ def test_shutdown_during_deferred_teardown_never_falls_back(monkeypatch):
     surface._start()
     assert log == [("close",)]
     assert surface._ending not in video_thread._WAITING
+
+
+def test_closing_while_the_render_thread_is_stuck_never_terminates_its_core(monkeypatch):
+    # A 2.0.2 crash report: the window closed while the render thread was
+    # inside mpv's render(); shutdown() gave the thread five seconds, then
+    # terminated the core under it, and libmpv aborted the process. The
+    # core waits for the thread now, however long, and only then goes.
+    surface, log = _surface_with("now")
+    timers = []
+    renderer = surface._renderer
+    renderer.finish = lambda: False
+    running = [True]
+    renderer.isRunning = lambda: running[0]
+
+    class _Core:
+        def terminate(self):
+            log.append(("terminate",))
+
+    surface.mpv = _Core()
+    monkeypatch.setattr(video_thread.QTimer, "singleShot", lambda ms, cb: timers.append(cb))
+    surface.shutdown()
+    assert ("terminate",) not in log
+    assert surface._ending in video_thread._WAITING and surface.mpv is None
+    timers.pop()()                       # still rendering: asked again later
+    assert ("terminate",) not in log and timers
+    running[0] = False
+    timers.pop()()
+    assert log.count(("terminate",)) == 1
+    assert surface._ending not in video_thread._WAITING
