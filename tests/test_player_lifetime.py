@@ -92,7 +92,7 @@ def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(windo
                  "_apply_seek_mode"):
         setattr(w, name, Mock(return_value=None))
     w._extras_gate = w._sm_takes = lambda *a: False
-    w._play_may_start = lambda *a: True
+    w._play_may_start = w._cast_let_go = lambda *a: True
     w._play_start_at = lambda *a: 0.0
     w._play_leave = lambda url, key, catchup: w._failover_leave(url, key)
     w._item_key = lambda row: row["stream_id"]
