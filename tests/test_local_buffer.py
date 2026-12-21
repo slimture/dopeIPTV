@@ -49,7 +49,7 @@ def player():
     p = SimpleNamespace(
         video=SimpleNamespace(mpv=m), current_url="http://stream.invalid/live.ts",
         _local_buffer_enabled=True, _local_slider_window=BufferWindow(0, 90),
-        _dvr=None)
+        _dvr=None, at_drop=lambda: False)
     p.local_buffer_window = lambda: EmbeddedPlayer.local_buffer_window(p)
     p._seek_local_target = lambda t, w: EmbeddedPlayer._seek_local_target(p, t, w)
     p.playback_position = lambda: m.playback_time

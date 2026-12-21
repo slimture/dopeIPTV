@@ -80,6 +80,7 @@ from .mw_events import _EventsMixin
 from .mw_media import _MediaServerMixin
 from .mw_report import _ReportMixin
 from .mw_sync import _SyncMixin
+from .mw_title_drop import _TitleDropMixin
 from .mw_together import _TogetherMixin
 from .mw_simkl import _SimklMixin
 from .mw_discord import _DiscordMixin
@@ -216,7 +217,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
-                 _TvLibraryMixin, _SideMusicMixin,
+                 _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _ReviewMixin,
                  _CrashNoteMixin,
                  _BuildMixin,
@@ -2870,6 +2871,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 # on with the next (mw_portal_archive).
                 if it is not None and self._portal_archive_next(it):
                     return
+                if it is not None and self._ts_go_on(it):
+                    return      # dropped, not over: on from where it was
                 if not (dur and dur > 10):
                     self._set_status(tr("ts_archive_unavailable"),
                                      emphasis=True)
@@ -2919,7 +2922,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Replay the last-played title after a Stop (the mini-player Play
         button routes here when the player is empty)."""
         last = getattr(self, "_last_playback", None)
-        if not last:
+        if not last or self._title_resume():
             return
         item = last.get("item")
         if last.get("kind") == "virtual":
@@ -3647,6 +3650,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 if lp and lp.get("item"):
                     self.play_live_channel(lp["item"])
                 return
+        if self._title_failed():
+            return      # a title that dropped, tried again (mw_title_drop)
         # Live streams drop briefly all the time (single-connection accounts,
         # HLS segment hiccups, the window being dragged). Reconnect silently a
         # couple of times before surfacing the error. Reset the counter when

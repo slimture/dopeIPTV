@@ -22,7 +22,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _host(last: dict) -> tuple[SimpleNamespace, list]:
     calls: list = []
     h = SimpleNamespace(
-        _diag_shown=False, _playing_catchup=False, _last_playback=last,
+        _diag_shown=False, _playing_catchup=False, _title_resume=lambda: False, _last_playback=last,
         _health_retry=lambda: None, client=None,
         play_live_channel=lambda it: calls.append(("channel", it)),
         _start_playback=lambda *a, **k: calls.append((a, k)))

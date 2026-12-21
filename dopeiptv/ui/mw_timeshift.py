@@ -280,7 +280,10 @@ class _TimeshiftMixin:
 
     def _play_timeshift(self, it, back_min=None, prog=None,
                         prog_origin=None, _depth_retry=False,
-                        from_start: bool = False) -> None:
+                        from_start: bool = False, go_on: bool = False) -> None:
+        # go_on: a stretch whose connection dropped, opened again where it
+        # was (_ts_go_on): the archive answered a moment ago, so it is played
+        # without a look first, and nothing is learnt of the channel from it.
         # prog_origin: the picked programme's *original* start (the seek-bar's
         # 0-point). Set when re-loading the archive at a scrubbed position so
         # the bar keeps spanning the whole programme with the playhead offset,
@@ -425,6 +428,11 @@ class _TimeshiftMixin:
             self._ts_candidate_idx = 0
             self._ts_candidate_started = time.monotonic()
             self._ts_segment_start = start
+            # Where what was asked for ends (past it a minute or two are
+            # asked for besides), at the latest now: what ends well before
+            # it dropped (_ts_go_on).
+            self._ts_segment_end = min(now, start + (
+                duration_min - (1 if on_air or not prog else 2)) * 60)
             # The programme on the air from its start: the live timeline
             # (_apply_seek_mode), not a bar of the programme alone.
             self._ts_catchup_program = bool(prog) and not on_air
@@ -447,7 +455,7 @@ class _TimeshiftMixin:
             self._start_playback(found[0], title, it.get("stream_icon"), key,
                                  "live", record=False, item=it, catchup=True)
 
-        if not self._hsw_may_look_beside():
+        if go_on or not self._hsw_may_look_beside():
             # The channel comes through the home server on an account with no
             # room known beside it: a look at the archive would be a second
             # connection. Played without one, each format in turn - and
@@ -463,6 +471,37 @@ class _TimeshiftMixin:
                   lambda u=list(urls): self._probe_ts_candidates(u),
                   # A crashed probe proves nothing either - never mark on it.
                   done, lambda _e: done((None, False)))
+
+    def _ts_go_on(self, it) -> bool:
+        """An archive stretch ended: opened again where it was when that is
+        well before the end of what was asked for - its connection dropped.
+        False for its real end, for one that gets no further, and with the
+        reconnect off."""
+        start, end = self._ts_segment_start, getattr(self, "_ts_segment_end", None)
+        if self._ts_from_portal or start is None or end is None or not self.player or not self._auto_reconnect_live():
+            return False
+        played = self.player.playback_position()
+        at = start + played
+        if played < 10 or end - at <= max(60.0, 0.05 * (end - start)):
+            return False
+        # A gap in the archive ends it at the same place again: twice is it.
+        last = getattr(self, "_ts_went_on", None)
+        tries = last[1] + 1 if last is not None and abs(at - last[0]) < 15 else 0
+        if tries >= 2:
+            return False
+        self._ts_went_on = (at, tries)
+        log.info("[ts] the archive broke off %.0f min before its end - on from there",
+                 (end - at) / 60)
+        self._set_status(tr("status_reconnecting"), emphasis=True)
+        at -= self._replay_delay_minutes() * 60
+        origin, stop = self._ts_program_start, self._ts_program_stop
+        if self._ts_catchup_program and origin and stop:
+            self._play_timeshift(it, prog={"start_timestamp": at, "stop_timestamp": int(stop),
+                                           "title": self._ts_program_title or ""},
+                                 prog_origin=origin, go_on=True)
+        else:
+            self._play_timeshift(it, back_min=(time.time() - at) / 60, go_on=True)
+        return True
 
     def _nerd_catchup_url(self, it, start: float, end: float) -> str | None:
         """Nerd: the active source's own catch-up address (Add/Edit source >

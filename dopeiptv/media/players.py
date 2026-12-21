@@ -465,6 +465,9 @@ class _EndFileRelay(QObject):
     def __init__(self, owner: QObject) -> None:
         super().__init__(owner)
         self.generation = 0
+        #: Told, on mpv's event thread, once the file loaded now is let go
+        #: of - whatever ended it (EmbeddedPlayer._file_leaving).
+        self.let_go: list[Any] = []
         self.ended.connect(self.deliver)
 
     def deliver(self, generation: int, error: str | None) -> None:
@@ -499,6 +502,9 @@ def _register_error_callback(mpv_instance: Any, owner: Any) -> None:
 
     @mpv_instance.event_callback("end-file")
     def _on_end_file(evt):
+        told, relay.let_go = relay.let_go, []
+        for fn in told:
+            fn()
         try:
             data = evt.data
             ended = getattr(data, "playlist_entry_id", None)

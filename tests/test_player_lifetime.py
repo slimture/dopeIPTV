@@ -40,6 +40,7 @@ def window(monkeypatch):
     w = NS(_last_playback=_live(), _diag_gen=1, _diag_shown=False, _stream_retries=0,
            MAX_STREAM_RETRIES=2, player=NS(current_url="A", isVisible=lambda: True),
            _set_status=Mock(), _health_drop=Mock(), _health_retry=Mock(), _health_failed=Mock(),
+           _title_failed=Mock(return_value=False),
            client=None, play_live_channel=Mock(), _start_playback=Mock(), settings=Settings(),
            rec=NS(finish_all_inplayer=Mock()), _release_wake=Mock(), stream_error=NS(hide=Mock()),
            _player_fs=False, health=NS(current="A"), pool=None, _mirror_probe_said=Mock(),

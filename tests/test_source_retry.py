@@ -62,6 +62,7 @@ def host(monkeypatch):
     w._stream_retries = w.MAX_STREAM_RETRIES = 2
     w._last_stream_error_ts = time.time()
     w.jobs, w.plays, w.timers, w.pool = [], [], [], None
+    w._title_failed = lambda: False
     w._show_stream_error, w._show_toast, w._arm_slow_reconnect = Mock(), Mock(), Mock()
     w._release_wake = w._health_failed = w._health_stuck = w._health_drop = Mock()
     w._events_failed = w._discord_stopped = w._ms_leave = w._together_stopped = Mock()

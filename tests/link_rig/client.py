@@ -97,9 +97,12 @@ def said(name, wait):
     connections the provider ever had meanwhile."""
     end, plays = time.monotonic() + wait, False
     spin(1.5)
-    while not plays and time.monotonic() < end:
-        plays = moving()
     now = ask()
+    # What was held plays on for a moment after its server is gone: it plays
+    # once somebody reads the provider again.
+    while not (plays and now["now"]) and time.monotonic() < end:
+        plays = moving()
+        now = ask()
     print(json.dumps({"scene": name, "plays": plays, "key": w._playing_key, **now}), flush=True)
     ask("reset")
 
