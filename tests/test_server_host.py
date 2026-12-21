@@ -536,6 +536,52 @@ def test_busy_desktop_never_reports_no_window_and_the_same_stream_recovers(serve
         stream.close()
 
 
+@pytest.mark.parametrize("busy", [1, 3])
+def test_a_zap_the_busy_window_did_is_never_answered_as_failed(served, busy):  # noqa: F811
+    """The window changed channel and its thread then stalled (its frames held
+    by the compositor behind another program): the answer waits for it, and
+    the command is done once."""
+    home, api, host, _s = served
+    home.mark = "window"
+    token, _ = _device(api, ["watch", "control"])
+    client = Client(api, token)
+    box = _window(host, _live("1"))
+    version = client.call("GET", "/api/v1/host")[2]["version"]
+    play, left = host.host_play, []
+
+    def now():
+        if left:
+            left.pop()
+            raise TimeoutError("host_now")
+        return box["state"]
+
+    def slow(*a, **k):
+        got = play(*a, **k)
+        left.extend([1] * busy)
+        return got
+    host.host_now, host.host_play = now, slow
+    left.extend([1] * busy)         # busy before it, too
+    status, _h, got = client.call("POST", f"/api/v1/host/play?if_version={version}",
+                                  {"source": "p1", "stream": "2"})
+    assert status == 200 and got["playing"]["stream"] == "2", got
+    assert [p[1] for p in box["played"]] == ["2"]
+
+
+def test_a_window_that_never_answers_is_still_said_to_be_busy(served, monkeypatch):  # noqa: F811
+    home, api, host, _s = served
+    home.mark = "window"
+    token, _ = _device(api, ["watch", "control"])
+    box = _window(host, _live("1"))
+    monkeypatch.setattr(sh, "PATIENCE_S", 0.3)
+
+    def busy():
+        raise TimeoutError("host_now")
+    host.host_now = busy
+    status, _h, got = Client(api, token).call("POST", "/api/v1/host/stop")
+    assert status == 503 and got["error"]["code"] == "unavailable"
+    assert box["stopped"] <= 1
+
+
 @pytest.mark.parametrize("reconnect", [False, True])
 def test_phone_gets_the_current_channel_even_when_the_first_frame_is_hidden(served, reconnect):  # noqa: F811
     _home, api, host, _s = served

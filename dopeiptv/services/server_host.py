@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any
 
 from ..core import server_devices as sd
@@ -59,6 +60,10 @@ from ..core.log import log
 #: long the watcher sleeps between looks at whether one is.
 LOOK_S = 2.0
 QUIET_S = 30.0
+#: How long a command waits for a window too busy to say what it plays
+#: (its thread stalled behind a compositor that holds a covered window's
+#: frames, a slow disk): the zap is done, and only its answer is late.
+PATIENCE_S = 12.0
 _creation = threading.Lock()
 #: A source's or stream's id as the window may name them.
 _ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
@@ -191,6 +196,19 @@ class HostWatch:
         self._poked = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+
+    def settled(self) -> tuple[dict[str, Any], int]:
+        """``now`` for a command, asked again for PATIENCE_S while the window
+        is too busy to answer: a channel it changed to is never told as a
+        failure because its answer came late."""
+        until = time.monotonic() + PATIENCE_S
+        while True:
+            try:
+                return self.now()
+            except TimeoutError:
+                if self._stop.is_set() or time.monotonic() >= until:
+                    raise
+                self._stop.wait(0.1)
 
     def now(self) -> tuple[dict[str, Any], int]:
         """The window asked now: (its state, the version) - a change told."""
@@ -355,7 +373,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         if rest == "seek":
             _seek(api, dev, watch, body)
         elif "if_version" in q or "if_idle" in q:
-            state, version = watch.now()
+            state, version = watch.settled()
             if (not state["window"] or ("if_version" in q and q["if_version"] != str(version))
                     or ("if_idle" in q and state["playing"] is not None)):
                 raise _api_error(409, "conflict", "the server player has changed")
@@ -367,7 +385,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
                     raise _api_error(409, "conflict", "no shared playback to stop")
         if rest != "seek":
             _command(api, dev, rest, body, expected, guard)
-        state, version = watch.now()
+        state, version = watch.settled()
     finally:
         watch.command.release()
     h._send(200, view(api, dev, state, version))
@@ -421,7 +439,7 @@ def _command(api: Any, dev: sd.Device, rest: str, body: Any, expected: str = "",
         if guard is None:
             return None
         watch, version, stamp = guard
-        if watch.now()[1] != version:
+        if watch.settled()[1] != version:
             raise _api_error(409, "conflict", "the server player has changed")
         return stamp
 

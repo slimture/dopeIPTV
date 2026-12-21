@@ -1234,7 +1234,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     finish()
                     return
                 def missed(err: Any) -> None:
-                    if getattr(err, "code", "") == sl.UNREACHABLE:
+                    if getattr(err, "code", "") in (sl.UNREACHABLE, sl.BUSY):
                         answered[0] = False
                         changed(None, remaining - 1)
                     else:
@@ -1562,7 +1562,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         finish()
                         return
                     def missed(e: Any) -> None:
-                        changed(None, remaining - 1 if getattr(e, "code", "") == sl.UNREACHABLE else 0)
+                        changed(None, remaining - 1 if getattr(e, "code", "") in (sl.UNREACHABLE, sl.BUSY) else 0)
                     self._hsw_gate_job(lambda: sl.host_channel(p), lambda c: changed(c, remaining - 1), missed)
                 QTimer.singleShot(350, retry)
             else:
@@ -1575,7 +1575,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 self._show_toast(tr("hsw_not_played"), 5000)
 
         def retry(err: Any) -> None:
-            if current() and getattr(err, "code", "") == sl.UNREACHABLE:
+            if current() and getattr(err, "code", "") in (sl.UNREACHABLE, sl.BUSY):
                 self._hsw_gate_job(look, offer, failed)
             else:
                 failed(err)
@@ -1831,7 +1831,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     # The command may already have taken effect. Never send
                     # it twice. Resolve the requested broadcast by reading
                     # the window, with the usual source and profile checks.
-                    if (previous or self._hs_switch_pending()) and valid() and getattr(e, "code", "") == sl.UNREACHABLE:
+                    # BUSY: its window had no time to answer - a server
+                    # window behind another program's, on some desktops.
+                    if ((previous or self._hs_switch_pending()) and valid()
+                            and getattr(e, "code", "") in (sl.UNREACHABLE, sl.BUSY)):
                         changed(None)
                     else:
                         failed(e)
@@ -1841,7 +1844,16 @@ class _HomeActivityMixin(_HomeControlsMixin):
 
             if previous:
                 read = sl.host_playback if previous.media else sl.host_channel
-                self._hsw_gate_job(lambda: read(p), post, failed)
+
+                def look(tries: int) -> None:
+                    # Only a read, so a window too busy to answer is asked again.
+                    def missed(e: Any) -> None:
+                        if tries and valid() and getattr(e, "code", "") == sl.BUSY:
+                            QTimer.singleShot(350, lambda: look(tries - 1))
+                        else:
+                            failed(e)
+                    self._hsw_gate_job(lambda: read(p), post, missed)
+                look(3)
             else:
                 post()
 

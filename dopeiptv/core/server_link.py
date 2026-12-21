@@ -114,6 +114,9 @@ STREAM_TIMEOUT = 30.0
 #: How long connecting to the server may take where a person waits on it
 #: (watching through it: core/server_watch.py) - at home it answers at once.
 CONNECT_TIMEOUT = 2.0
+#: How long the server's window may take to change what it plays: longer
+#: than the server waits for a busy window (server_host.PATIENCE_S).
+CHANGE_TIMEOUT = 30.0
 TEXT_MAX = 200
 #: Pages of a list read at most (each at most 500).
 PAGES_MAX = 20
@@ -1406,7 +1409,8 @@ def play_on_host(paired: Paired, source: str, stream: str, answers: list[dict],
     if answers:
         body["answers"] = answers
     guard = "?if_idle=1" if idle else (f"?if_version={version}" if version else "")
-    return _host_item(request(paired, "POST", "/api/v1/host/play" + guard, body))
+    return _host_item(request(paired, "POST", "/api/v1/host/play" + guard, body,
+                              timeout=CHANGE_TIMEOUT))
 
 
 def _pages(paired: Paired, path: str, read: Any, most: int = PAGES_MAX) -> list[Any]:

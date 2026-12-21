@@ -22,6 +22,8 @@ import sys
 
 import pytest
 
+from dopeiptv.core import server_link as sl
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _PRE = r"""
@@ -828,8 +830,9 @@ os._exit(0)
     assert result == [["p1", "2"]]
 
 
-def test_shared_switch_recovers_lost_reply_and_ignores_old_eof(tmp_path_factory):
-    result = _child(_PRE + r"""
+@pytest.mark.parametrize("lost", [sl.UNREACHABLE, sl.BUSY])
+def test_shared_switch_recovers_lost_reply_and_ignores_old_eof(tmp_path_factory, lost):
+    result = _child(_PRE + f"\nLOST = {lost!r}\n" + r"""
 from dataclasses import replace
 shown = {str(n): row for n, row in ROW.items()}
 w._hsw_shown = lambda source, cb: cb(shown)
@@ -853,12 +856,12 @@ def change(p, source, stream, answers, **kw):
     commands.append(stream)
     assert kw == {"version": host.version}
     host = replace(host, stream=stream, name="C" + stream, version=host.version + 1)
-    raise sl.LinkError(sl.UNREACHABLE)  # command applied, reply lost
+    raise sl.LinkError(LOST)  # command applied, reply lost
 
 def read_host(p):
     if not reads:
         reads.append(1)
-        raise sl.LinkError(sl.UNREACHABLE)
+        raise sl.LinkError(LOST)
     return host
 
 reads = []
