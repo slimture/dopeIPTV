@@ -1,21 +1,28 @@
-"""The prototype of the "your account seems to be playing on another device"
-message: it stays inside the picture at every size, nothing in it lies on
-anything else, its buttons say what was picked, and the app makes none."""
+"""The "your account seems to be playing on another device" message itself
+(media/account_notice.py): it stays inside the picture at every size and in
+every language, nothing in it lies on anything else, and its buttons - or a
+remote's keys - say what was picked. When it comes: test_account_use.py,
+test_account_use_window.py, test_account_real.py."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
-from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
+from dopeiptv.i18n import LANGUAGES, set_language, tr
 from dopeiptv.media.account_notice import CARD, STRIP, AccountNotice
 from dopeiptv.ui.a11y import unnamed
 from dopeiptv.ui.theme import apply_theme
 
 app = QApplication.instance() or QApplication([])
 apply_theme(theme="graphite")
+
+
+def made(host, form):
+    note = AccountNotice(host, form, tr("acct_title"), tr("acct_body_one"))
+    note.place(host.rect())
+    return note
 
 
 @pytest.mark.parametrize("form", [CARD, STRIP])
@@ -26,8 +33,7 @@ def test_it_fits_the_picture_and_nothing_overlaps(form, rtl, size):
     if rtl:
         host.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     host.resize(*size)
-    note = AccountNotice(host, form)
-    note.place(QRect(0, 0, *size))
+    note = made(host, form)
     assert host.rect().contains(note.geometry())
     parts = [r for r in (note._mark.toAlignedRect(), note._title, note._body,
                          note._on.geometry(), note._stop.geometry()) if not r.isEmpty()]
@@ -41,8 +47,7 @@ def test_it_fits_the_picture_and_nothing_overlaps(form, rtl, size):
 def test_a_click_says_which_way(form):
     host = QWidget()
     host.resize(1280, 720)
-    note = AccountNotice(host, form)
-    note.place(host.rect())
+    note = made(host, form)
     said = []
     note.go_on.connect(lambda: said.append("on"))
     note.stop.connect(lambda: said.append("stop"))
@@ -53,7 +58,36 @@ def test_a_click_says_which_way(form):
     assert said == ["on", "stop"]
 
 
-def test_the_app_makes_none_yet():
-    root = Path(__file__).resolve().parent.parent / "dopeiptv"
-    users = [p.name for p in root.rglob("*.py") if "account_notice import" in p.read_text(encoding="utf-8")]
-    assert users == []
+def test_the_remotes_arrows_ok_and_back():
+    host = QWidget()
+    host.resize(1280, 720)
+    said = []
+    for form, taken in ((CARD, True), (STRIP, False)):
+        note = made(host, form)
+        note.go_on.connect(lambda: said.append("on"))
+        note.stop.connect(lambda: said.append("stop"))
+        note.choose()
+        assert note.tv_action("ok") and note.tv_action("right") and note.tv_action("ok")
+        assert note.tv_action("back")
+        assert said == ["on", "stop", "on"]
+        said.clear()
+        assert note.tv_action("up") is taken        # over a picture it changes the channel
+        assert not note.tv_action("digit_1")
+
+
+@pytest.mark.parametrize("lang", sorted(LANGUAGES))
+def test_every_language_has_room_and_no_word_is_cut_off_the_buttons(lang):
+    set_language(lang)
+    try:
+        for size in ((320, 180), (478, 244), (1280, 720)):
+            for form in (CARD, STRIP):
+                host = QWidget()
+                host.resize(*size)
+                note = made(host, form)
+                assert host.rect().contains(note.geometry())
+                for b in (note._on, note._stop):
+                    if not b.geometry().isEmpty() and b.text():
+                        assert note.rect().contains(b.geometry())
+                        assert b.fontMetrics().horizontalAdvance(b.text()) <= b.width()
+    finally:
+        set_language("en")

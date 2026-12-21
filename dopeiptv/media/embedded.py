@@ -28,6 +28,7 @@ from ..core.privacy import for_log, url_for_log
 from ..core.local_buffer import buffer_window, rewind_bytes
 from ..i18n import tr
 from .ab_loop import AbLoopMixin
+from .account_notice import AccountNoticeMixin
 from .audio_effects import AudioEffectsMixin
 from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
@@ -603,7 +604,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, OriginPillMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
                      AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
-                     QWidget):
+                     AccountNoticeMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -651,6 +652,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # The app's own buffer keeps losing its provider connection: another
     # device or app on the account, most likely. Once per stream.
     contested = pyqtSignal()
+    #: "Continue here" (True) or "Stop here" pressed on the message that the
+    #: account seems to play elsewhere (media/account_notice.py).
+    account_answered = pyqtSignal(bool)
     # LIVE in the DVR row with the buffer far behind the channel: open it again.
     reopen_live = pyqtSignal()
     # The channel watched privately has its buffer on the disk and the
@@ -1867,6 +1871,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # visible - it stayed where the picture had been.
         if self._ld_overlay is not None and not self._ld_overlay.isHidden():
             self._place_loading()
+        self.sync_account_notice()
         if self.ts_timeline.isVisible():
             self._place_ts_timeline()
         if self.local_buffer_bar.isVisible():
@@ -3640,6 +3645,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._apply_mute_icon()
         if self._ld_overlay is not None:
             self._ld_overlay.update()  # it reads the palette as it draws
+        self.sync_account_notice()
 
     def _apply_mute_icon(self) -> None:
         name = "mute" if getattr(self, "_muted", False) else "volume"

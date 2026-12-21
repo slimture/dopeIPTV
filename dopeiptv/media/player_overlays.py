@@ -56,6 +56,10 @@ class PlayerOverlaysMixin:
         paused = bool(getattr(self, "_paused", False))
         if not paused and self.loading_shown():
             return      # the loading indicator has the centre
+        said = getattr(self, "account_card_shown", None)
+        if said is not None and said():
+            self.center_btn.hide()
+            return      # ... and so has the account's card
         if paused is not getattr(self, "_center_icon_paused", None):
             self._update_center_icon()
         if not self.center_btn.isVisible():

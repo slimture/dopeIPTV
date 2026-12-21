@@ -153,6 +153,13 @@ class DvrSession:
             getattr(self.ingest, "contested", False))
 
     @property
+    def interruptions(self) -> tuple[int, int, int]:
+        """(its connection's own number, how often its stream was cut off,
+        how many tries failed): only to be read."""
+        i = self.ingest
+        return id(i), int(getattr(i, "cuts", 0)), int(getattr(i, "failed_tries", 0))
+
+    @property
     def state(self) -> str:
         if self._closed:
             return "stopped"

@@ -205,6 +205,7 @@ dopeiptv/
     wakelock.py        Screensaver/suspend inhibitor (DBus + caffeinate)
     gcguard.py         Cyclic garbage collection on the GUI thread only
     contest.py         ContestWatch: another device taking the account's connection
+    account_use.py     Whether the account seems to play somewhere else (pure)
     cast_watch.py      A running cast watched: the receiver's state as one word,
                        the watchdog for a TV stuck buffering (pure)
     connections.py     Connections to the account: the app's own counted, the
@@ -374,6 +375,8 @@ dopeiptv/
                        expands itself judged where that playlist is
     rewind_bar.py      DVR row + timeshift timeline over the video
     dvr_player.py      The player's side of the app-kept buffer
+    account_notice.py  "Your account seems to be playing on another device":
+                       the card, the strip
     loading_overlay.py The loading indicator over the video: spinner, logo or
                        poster, Still loading, Buffering… 45%
     audio_only.py      Whether the stream that plays is sound alone (for the

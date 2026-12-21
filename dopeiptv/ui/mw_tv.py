@@ -62,6 +62,7 @@ from PyQt6.QtCore import QEvent, QObject, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeyEvent, QKeySequence, QWindow
 from PyQt6.QtWidgets import QApplication, QWidget
 
+from .mw_account_use import tell
 from ..core import tv_input
 from ..core.log import log
 from ..core.stores import FAV_DEFAULT_GROUP
@@ -825,6 +826,9 @@ class _TvMixin:
         if p is None:
             return
         action = tv_input.OVER_PICTURE.get(action, action)     # a pad's shoulders (#49)
+        said = getattr(p, "account_notice_key", None)
+        if said is not None and not self._chan_buffer and said(action):
+            return                  # the account's message is up: its buttons
         live = (getattr(self, "_last_playback", None) or {}).get("kind") == "live"
         n = tv_input.digit(action)
         if n is not None:
@@ -1065,6 +1069,7 @@ class _TvMixin:
         self._tv_info.place(p.rect())
         self._tv_info.show()
         self._tv_info.raise_()
+        tell(self, "refresh")           # the account's message above it
         self._tv_info_timer.start(INFO_MS)
         self._tv_info_tick.start()
 
@@ -1073,6 +1078,7 @@ class _TvMixin:
             self._tv_info_tick.stop()
         if self._tv_info is not None and not sip.isdeleted(self._tv_info):
             self._tv_info.hide()
+            tell(self, "refresh")
 
     def tv_info(self) -> dict:
         """What the info bar says about what plays."""

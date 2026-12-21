@@ -80,6 +80,7 @@ from .mw_events import _EventsMixin
 from .mw_media import _MediaServerMixin
 from .mw_report import _ReportMixin
 from .mw_sync import _SyncMixin
+from .mw_account_use import _AccountUseMixin, tell
 from .mw_title_drop import _TitleDropMixin
 from .mw_together import _TogetherMixin
 from .mw_simkl import _SimklMixin
@@ -217,7 +218,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
-                 _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin,
+                 _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin, _AccountUseMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _ReviewMixin,
                  _CrashNoteMixin,
                  _BuildMixin,
@@ -2261,6 +2262,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                "kind": "live", "item": it}
         privacy.playback_started("live", self._item_key(it))
         note_titles(self._last_playback)
+        tell(self, "begin")
         self._sync_player_buttons()
         self.listw.viewport().update()
         self.setWindowTitle(title or self._base_title)
@@ -2698,6 +2700,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.listw.viewport().update()
         self.setWindowTitle(self._base_title)
         self._source_status_stopped()     # the list's line again, its source with it
+        tell(self, "stopped")
         self._sp_refresh_soon()        # where it stopped, on a series' page
         pf = getattr(self, "_pf_refresh_soon", None)
         if pf is not None:
@@ -3024,6 +3027,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._agent_began = {"url": url, "key": key, "start_at": resume_at,
                                  "as_vlc": bool(agent_fallback.agent_for(url))}
             self._play_tell(title, key, kind, item, restart)
+            tell(self, "begin", reconnect)
             log.info("play: embedded path kind=%s player=%s %s",
                      kind, "yes" if self.player else "NO", for_log(title))
             if self.player:
@@ -3652,6 +3656,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 if lp and lp.get("item"):
                     self.play_live_channel(lp["item"])
                 return
+        tell(self, "failed")        # the account in use elsewhere? (mw_account_use)
         if self._title_failed():
             return      # a title that dropped, tried again (mw_title_drop)
         # Live streams drop briefly all the time (single-connection accounts,
@@ -3756,6 +3761,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # a sentence that says itself what happened (the home server's:
         # "This account is in use...") - shown without "Stream error:".
         self._stream_failed_quietly()
+        if tell(self, "instead", text, notice):
+            if self.player:         # the card over the picture says it
+                self.player.title_lbl.setText("")
+                self.player.hide_loading()
+            return
         shown = text if notice else tr("status_stream_error", msg=text)
         if self._player_fs and self.player:
             self.player.set_overlay_info(shown)
@@ -3852,6 +3862,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     and not self._upcoming_prompt_plausible(item)):
                 reason = tr("diag_generic")
             self._health_failed(reason, hkey)
+            tell(self, "why", reason)
             self._show_stream_error(reason)
             if reason == tr("diag_not_started"):
                 self._offer_upcoming_actions(item)
@@ -3905,6 +3916,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     and not self._upcoming_prompt_plausible(it)):
                 reason = tr("diag_generic")
             self._health_failed(reason, hkey)
+            tell(self, "why", reason)
             self._show_stream_error(reason)
             if reason == tr("diag_not_started"):
                 self._offer_upcoming_actions(it)
@@ -4007,6 +4019,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Say the account is being fought over: its figures when the
         provider gives them ("all 1/1 connections are in use"), else what it
         looks like."""
+        if tell(self, "covers"):
+            return      # said over the picture (mw_account_use)
         from ..providers.diagnostics import account_reason
         client = self.client
 
@@ -4069,6 +4083,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         MainWindow._live_was_shown(self, lp)
         self._health_drop()
+        tell(self, "ended" if reason == "eof" else "stall")
         if not self._auto_reconnect_live():
             msg = tr("status_stream_dropped")
             self._set_status(msg, emphasis=True)

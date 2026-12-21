@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import QMenu
 from ..core import expiry
 from ..core.log import log
 from ..i18n import tr
+from .mw_account_use import tell
 from .source_page import KIND_NAMES
 
 #: The places whose list is the active source's: Local files, Radio,
@@ -231,6 +232,7 @@ class _SourceLabelMixin:
         way to its account in Settings - from the login's own answer, no
         request of its own. Never to a kids profile: the account is the
         household's."""
+        tell(self, "login", pl, answer)     # in use elsewhere already?
         try:
             ui = answer.get("user_info") if isinstance(answer, dict) else None
             ends = expiry.expires_at(ui)
