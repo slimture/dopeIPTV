@@ -82,6 +82,12 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.3" date="2026-12-22">
+      <description>
+        <p>The picture no longer freezes in full screen on Linux with Wayland. Films, episodes, channels and recordings carry on by themselves when a connection drops, and the app says when your account seems to be playing on another device.</p>
+        <p>Also new: optional tools for each profile, such as Sport, smart folders and TV channels of your own, finding a programme by name in the guide, help with recordings that clash, and Settings that are easier to read.</p>
+      </description>
+    </release>
     <release version="2.0.2" date="2026-12-17">
       <description>
         <p>Rate dopeIPTV with a few stars from the Help menu, and put your downloads in the order you want. The home server's name now shows on everything it plays, and a stream whose server turns dopeIPTV away is asked once more as VLC.</p>

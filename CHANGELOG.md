@@ -5,6 +5,37 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [2.0.3]
+
+### Added
+
+- **Playing on another device?** When the stream keeps being cut off or refused because your account seems to be in use somewhere else, the app says so over the picture - for channels, films and series, in TV mode too - with **Continue here** and **Stop here**. A calm strip while the picture runs, a card when there is none. It never opens a stream of its own to find out.
+- **Optional tools for each profile** (Settings → Appearance → Tools), so the app stays as simple as you want it: **Sport** (follow a team or a league in the guide, be reminded or record, hide the results), **Review channels** (duplicates gathered on one row, channels without a guide), **smart folders** for films and series, **Picks for me** worked out on this computer alone, and **My TV channels** - a channel of your own made of your videos and recordings, shared through the home server if you like.
+- **Find a programme in the guide** by typing its name, and **Only channels with a guide** to hide the rest.
+- **A guide file on this computer** (.xml or .gz) in place of a web address (#80).
+- **Recording conflicts:** find another showing, or let the app move a recording by itself to a repeat, another source or catch-up.
+- **Multiview in step:** line up the windows by hand or keep them in sync, from what each has in its buffer.
+- **A second subtitle language** for films and episodes.
+- **A portal address pasted with its MAC**, or a whole playlist link, fills in the form by itself (#79).
+
+### Changed
+
+- **Settings** are easier to read: long explanations show their first sentence with **More**, long pages are arranged by task, and one switch on Playback chooses another source when a live channel is cut off. What you had turned on stays on.
+- Without a reachable home server a channel starts straight from your provider, with no wait.
+- A song's page follows a new theme at once, and a see-through channel logo shows in macOS' Now Playing.
+
+### Fixed
+
+- **Full screen on Linux with Wayland froze again and again** in 2.0.1 and 2.0.2. The picture is drawn as in 2.0.0 again, and a test on a real compositor now plays in full screen before every release.
+- A film, an episode or the archive whose connection drops goes on from where it was. A live channel that played is tried again for as long as you leave it on, and a multiview window whose stream drops opens its channel again by itself.
+- A recording its provider refuses or drops is tried again until its end, and turning automatic reconnect off no longer ends a recording.
+- The home server keeps to one connection in every case found, a paired computer finds a server that moved to another address at home, and a pairing that no longer holds says so.
+- Closing Settings, refreshing a source or choosing a guide channel never starts the selected channel in place of what plays.
+- An empty answer from a provider no longer wipes a good channel list, and an M3U playlist is downloaded once at start, not twice.
+- Casting: something played here waits until the TV has let go of the stream, and stopping with the TV's own remote ends the cast instead of starting the next episode.
+- A live HLS playlist sent under another name opens as HLS, and the log says what the player said when a stream never starts (#78).
+- Test connection checks certificates the way the rest of the app does.
+
 ## [2.0.2]
 
 ### Added
