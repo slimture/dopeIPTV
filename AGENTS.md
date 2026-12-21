@@ -898,7 +898,10 @@ row in the table above; in short:
   `_cast_decrypted`, `_cast_clearkey_feed` -, one only a DRM opens never,
   `_cast_refused_row`; a title stopped with the TV's own remote before its end
   ends the cast as Stop does, the point kept and no next episode,
-  `_cast_stopped_there`), `mw_cast_watch` (the card's picture, words
+  `_cast_stopped_there`; something played here ends the cast and waits for
+  the TV's answer that it stopped before the stream is opened, in an event
+  loop, `CAST_LET_GO_S` 4 s at most, a newer play or Stop winning - never
+  for a file, a station or a web page, `_cast_let_go`), `mw_cast_watch` (the card's picture, words
   and state; the watchdog: a TV stuck buffering 10 s sent the stream again,
   twice, then Try again; the skips; what the TV plays marked "On TV"),
   `mw_airplay` (AirPlay to an Apple TV on macOS: the receiver added, its
