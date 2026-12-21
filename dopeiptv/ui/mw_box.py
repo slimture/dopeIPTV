@@ -117,7 +117,7 @@ class _BoxMixin:
         self._guide_keep_channels()
         cur = self.listw.currentIndex()
         if cur.isValid():
-            self._on_current_changed(cur)
+            self._detail_show_again(cur)
 
     def _guide_match_kept(self, it: dict) -> bool:
         """Whether a channel has a guide channel kept from a match
@@ -148,7 +148,7 @@ class _BoxMixin:
         self.listw.viewport().update()
         cur = self.listw.currentIndex()
         if cur.isValid():
-            self._on_current_changed(cur)
+            self._detail_show_again(cur)
 
     def _match_guide_channels(self, parent=None) -> None:
         """The source in use's channels the guide finds no programmes
