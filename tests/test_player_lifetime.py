@@ -543,7 +543,7 @@ def test_what_may_come_back_is_told_in_every_language():
 
 def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
     from dopeiptv.core import stream_extras
-    from dopeiptv.media.embedded import load_with_options, without_reconnect
+    from dopeiptv.media.embedded import end_file_options, load_with_options, without_reconnect
     from dopeiptv.media.players import _libmpv, numeric_c
     lib = _libmpv
     if lib is None:
@@ -566,7 +566,6 @@ def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
                 while m["demuxer-lavf-o"] != want and time.monotonic() < end:
                     time.sleep(0.02)
                 assert m["demuxer-lavf-o"] == want
-                m.command("stop")
-                m.wait_for_property("idle-active", timeout=10)
+                assert end_file_options(m, 10)  # as play() does: the file's options back first
     finally:
         m.terminate()
