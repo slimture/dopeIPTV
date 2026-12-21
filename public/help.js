@@ -1,6 +1,7 @@
 /* Help page: one thing at a time beside the topics - the questions asked
- * most, one topic's questions, or what the search found - and one answer
- * open at a time.
+ * most, one topic's questions, or what the search found. Answers open
+ * and close one by one: opening one never closes another, so nothing on
+ * the page moves while it is read.
  *
  * An EXTERNAL file, not an inline <script>: the site's CSP is
  * `script-src 'self'` with no 'unsafe-inline'.
@@ -66,25 +67,11 @@
 
   body.classList.add('help-js');
 
-  // One answer open at a time, wherever it is shown. The question clicked
-  // stays where it was on the screen: an answer above it closing would
-  // otherwise pull it up, out of sight, and its text with it.
+  // Opening an answer leaves the others as they are - several may be open
+  // at once - and the address names the one opened last.
   items.forEach(function (el) {
-    var sum = el.querySelector('summary');
-    var was = null;
-    if (sum) {
-      sum.addEventListener('click', function () {
-        was = el.open ? null : sum.getBoundingClientRect().top;
-      });
-    }
     el.addEventListener('toggle', function () {
       if (!el.open) return;
-      items.forEach(function (o) { if (o !== el && o.open) o.open = false; });
-      if (was !== null && sum) {
-        var moved = sum.getBoundingClientRect().top - was;
-        if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
-      }
-      was = null;
       if (window.history && history.replaceState) history.replaceState(null, '', '#' + el.id);
     });
   });
