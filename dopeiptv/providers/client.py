@@ -1210,6 +1210,11 @@ class M3UClient(OfflineClient):
         self._stale = False
         self._failed_at = 0.0
         self._load_lock = threading.Lock()
+        # Each try to load, counted, with what it failed with: the first
+        # login and the first list asked for at once share it.
+        self._tries = 0
+        self._load_error: Exception | None = None
+        self._login_due = True
         # EPG URL advertised by the playlist's #EXTM3U header
         # (url-tvg / x-tvg-url), auto-detected while parsing.
         self.epg_url = ""
@@ -1546,7 +1551,36 @@ class M3UClient(OfflineClient):
 
     def authenticate(self) -> dict:
         # Fetching + parsing the list is this provider's "auth": it proves the
-        # URL is reachable and yields at least one channel.
+        # URL is reachable and yields at least one channel. The start's login
+        # and its first list want it at the same moment: whichever comes
+        # second takes what the first one brought, its error too. A login
+        # asked for again later downloads the list again.
+        tries = self._tries
+        with self._load_lock:
+            first, self._login_due = self._login_due, False
+            if self._tries != tries and self._load_error is not None:
+                raise self._load_error
+            if (self._loaded and not self._stale
+                    and (first or self._tries != tries)):
+                return {"user_info": {"auth": 1}}
+            self._load()
+        return {"user_info": {"auth": 1}}
+
+    def _load(self) -> None:
+        """(under _load_lock) The list fetched and parsed, once."""
+        try:
+            self._load_once()
+        except Exception as e:
+            self._load_error = e
+            self._failed_at = time.monotonic()
+            raise
+        else:
+            self._load_error = None
+            self._failed_at = 0.0
+        finally:
+            self._tries += 1
+
+    def _load_once(self) -> None:
         old = (self._channels, self._by_stream_id, self._by_line, self.epg_url,
                self._groups, self._groups_dropped, self._guide_keys)
         text = self._fetch()
@@ -1558,7 +1592,6 @@ class M3UClient(OfflineClient):
             raise LocalizedError(self.why_empty(text))
         self._loaded = True
         self._stale = False
-        return {"user_info": {"auth": 1}}
 
     #: What a list with no channel in it is said as (why_empty).
     EMPTY_KEYS = ("err_m3u_empty", "err_m3u_html", "err_m3u_no_channels")
@@ -1596,10 +1629,8 @@ class M3UClient(OfflineClient):
                     and time.monotonic() - self._failed_at < self.RETRY_SECS):
                 return
             try:
-                self.authenticate()
-                self._failed_at = 0.0
+                self._load()
             except Exception as e:
-                self._failed_at = time.monotonic()
                 log.warning("m3u: loading the playlist failed - %s: %s",
                             type(e).__name__, e)
 

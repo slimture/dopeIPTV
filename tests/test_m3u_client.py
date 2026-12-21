@@ -288,3 +288,55 @@ def test_a_successful_refresh_alone_can_clear_an_old_guide():
     c._fetch = lambda: SAMPLE
     c.authenticate()
     assert c.epg_url == ""
+
+
+def _at_once(c, fetch):
+    """The start's login and its first list, asked for at the same moment."""
+    import threading
+    import time
+    c._fetch = fetch
+    got = {}
+
+    def login():
+        try:
+            got["login"] = c.authenticate()
+        except Exception as e:
+            got["login"] = e
+    ts = [threading.Thread(target=login),
+          threading.Thread(target=lambda: got.setdefault("rows", c.live_streams(None)))]
+    for t in ts:
+        t.start()
+        time.sleep(0.05)
+    for t in ts:
+        t.join(10)
+    return got
+
+
+def test_the_login_and_the_first_list_share_one_download():
+    import time
+    for swap in (False, True):
+        c, calls = M3UClient("http://x"), []
+
+        def fetch(calls=calls):
+            calls.append(1)
+            time.sleep(0.2)
+            return SAMPLE
+        if swap:                       # the list first, the login after it
+            c._fetch = fetch
+            assert len(c.live_streams(None)) == 4 and c.authenticate()["user_info"]
+        else:
+            got = _at_once(c, fetch)
+            assert len(got["rows"]) == 4 and got["login"]["user_info"]["auth"] == 1
+        assert calls == [1]
+
+
+def test_a_list_that_fails_is_asked_for_once_at_the_start_too():
+    import time
+    c, calls = M3UClient("http://x"), []
+
+    def down():
+        calls.append(1)
+        time.sleep(0.2)
+        raise OSError("offline")
+    got = _at_once(c, down)
+    assert isinstance(got["login"], OSError) and got["rows"] == [] and calls == [1]
