@@ -132,6 +132,8 @@ class _MultiviewCell(QWidget):
     #: Its client may be asked for a new address of its channel - the one
     #: it is from (mw_multiview._mv_fresh_address).
     relink = False
+    #: Its stream opened again after a drop (ui/multiview_reconnect.py).
+    _again: CellReconnect | None = None
     hovered = pyqtSignal(object)
     maximize_requested = pyqtSignal()
 
@@ -259,7 +261,7 @@ class _MultiviewCell(QWidget):
         self._loading_timer.setInterval(300)
         self._loading_timer.timeout.connect(self._loading_due)
         # A live stream that drops opened again by itself.
-        self._again = CellReconnect(self)
+        self._again: CellReconnect = CellReconnect(self)
         # Bottom controls, as DIRECT children of the GL widget - the one
         # arrangement macOS reliably composites over the video (a nested
         # container bar did not paint there): pause/play, the docked player's
@@ -484,7 +486,8 @@ class _MultiviewCell(QWidget):
         for archive-segment / go-live swaps). *start* is an offset in seconds
         to begin at - a film or episode handed over from the docked player
         continues where it was, instead of restarting from zero."""
-        self._again.loading()
+        if self._again is not None:
+            self._again.loading()
         self._sync_generation = object()
         self._sync_paused = False
         from ..core import nerd
