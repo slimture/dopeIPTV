@@ -153,3 +153,88 @@ def test_the_row_says_it_is_tried_again(qapp):
     assert _RecordingMixin._rec_wait_words(
         SimpleNamespace(), {"_held_why": recording.RecordingManager.RETRYING}) == tr("rec_retry")
     assert rec_reason(RecordingManager.RETRYING) == tr("rec_retry")
+
+
+# -- read from the player's rewind buffer, whose connection ended ------------------------
+
+
+class _Reader:
+    """A buffer's recorder: ended by itself with its buffer."""
+
+    def __init__(self, error=RecordingManager.BUFFER_ENDED, alive=False):
+        self.error, self.alive, self.stopping, self.bytes = error, alive, False, 188
+
+    def stop(self, *_a):
+        self.stopping, self.alive = True, False
+
+
+def _by_hand(rec, tmp_path, stop=None, reader=None):
+    path = tmp_path / "Now.ts"
+    path.write_bytes(b"G" * 188)
+    return rec.add_inplayer_job("Now", str(path), stop and time.time() + stop, url=URL,
+                                recorder=reader or _Reader(), extra={"source": "a"})
+
+
+@pytest.mark.parametrize("stop", [None, 3600.0])
+@pytest.mark.parametrize("error", [RecordingManager.BUFFER_ENDED, ""])
+def test_reconnects_off_a_recording_from_the_buffer_goes_on(rec, tmp_path, stop, error):
+    """The buffer of a player told not to reconnect ends at the first drop,
+    cut or closed cleanly: the recording goes on by itself."""
+    j = _by_hand(rec, tmp_path, stop, _Reader(error))
+    rec.tick()
+    assert j["status"] == "scheduled" and not j.get("inplayer")
+    assert any(k["status"] == "done" and k["path"].endswith("Now.ts") for k in rec.jobs)
+    rec.due(j)
+    assert j["status"] == "recording" and rec.spawned == [j["id"]]
+
+
+def test_the_pictures_error_does_not_end_it(rec, tmp_path):
+    reader = _Reader("", alive=True)
+    j = _by_hand(rec, tmp_path, None, reader)
+    rec.finish_all_inplayer("stream error")
+    assert j["status"] == "scheduled" and reader.stopping
+    rec.due(j)
+    assert j["status"] == "recording"
+
+
+@pytest.mark.parametrize("why", ["playback stopped", "channel changed", "stopped"])
+def test_the_persons_own_stop_ends_it(rec, tmp_path, why):
+    j = _by_hand(rec, tmp_path, None, _Reader("", alive=True))
+    rec.finish_all_inplayer(why)
+    rec.tick()
+    assert j["status"] == "done" and not rec.spawned
+
+
+def _window(rec, reconnect):
+    from tests.test_recording_due import Buffer, Window
+    w = Window(rec)
+    w.client.max_connections = 1
+    w._auto_reconnect_live = lambda: reconnect
+    dvr = Buffer(URL)
+    dvr.state = "failed"
+    w.plays(URL, 1, dvr)
+    w.player.current_url = URL
+    rec.may_open = w._rec_may_open
+    return w
+
+
+def test_reconnects_off_the_buffers_dead_connection_is_not_counted(rec, tmp_path):
+    """One connection to the account: the buffer's is over and stays so, the
+    recording takes it - the player's stream is not opened, nothing asked."""
+    w = _window(rec, False)
+    j = _by_hand(rec, tmp_path)
+    rec.tick()
+    rec.due(j)
+    assert rec.spawned == [j["id"]] and not w.asked
+    assert w.player.current_url == URL and not w.player.recorded and not w.player.stops
+
+
+def test_reconnects_on_it_waits_for_the_player_to_open_it_again(rec, tmp_path):
+    w = _window(rec, True)
+    j = _by_hand(rec, tmp_path)
+    rec.tick()
+    rec.due(j)
+    assert j["status"] == "scheduled" and not rec.spawned and not w.asked
+    w.player._dvr.state = "streaming"       # the player is back: from its buffer
+    rec.tick()
+    assert j["status"] == "recording" and j["inplayer"] and not rec.spawned

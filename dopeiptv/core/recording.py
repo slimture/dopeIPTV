@@ -524,7 +524,7 @@ _TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead"
               "_stopping", "_validating",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
               "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown",
-              "_retry_at", "_retry_why", "_tries", "_began")
+              "_retry_at", "_retry_why", "_tries", "_began", "_buffer_over")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority", "sport_original_stop", "stream_key", "url_later",
@@ -1788,8 +1788,18 @@ class RecordingManager(QObject):
         QTimer.singleShot(1500, validate)
 
     def finish_all_inplayer(self, reason: str = "") -> None:
+        """The recordings of what the player plays end - one read from its
+        rewind buffer, when the picture ended with an error, goes on by
+        itself where it can (_try_again): the error is the picture's."""
         for j in list(self.jobs):
             if j.get("inplayer") and j["status"] == "recording":
+                rec = j.get("recorder")
+                if (reason == "stream error" and rec is not None
+                        and self._try_again(j, getattr(rec, "error", "") or self.BUFFER_ENDED)):
+                    self._claims_settle()
+                    self._save()
+                    self.jobs_changed.emit()
+                    continue
                 self.finish_inplayer(j["id"], reason)
 
     def cancel(self, job_id: str) -> None:
@@ -3242,8 +3252,15 @@ class RecordingManager(QObject):
                 changed = True
             elif j["status"] == "recording" and j.get("inplayer"):
                 why = self._limit_of(j, cap)
-                if getattr(j.get("recorder"), "error", ""):
-                    self.finish_inplayer(j["id"], "the buffer ended")
+                rec = j.get("recorder")
+                if getattr(rec, "error", "") or (
+                        getattr(rec, "alive", None) is False
+                        and getattr(rec, "stopping", None) is False
+                        and (j.get("stop") is None or j["stop"] > now)):
+                    if self._try_again(j, getattr(rec, "error", "") or self.BUFFER_ENDED):
+                        changed = True
+                    else:
+                        self.finish_inplayer(j["id"], "the buffer ended")
                 elif j.get("stop") is not None and j["stop"] <= now:
                     self.finish_inplayer(j["id"], "finished")
                 elif why:
@@ -3488,19 +3505,24 @@ class RecordingManager(QObject):
             feed = j.pop("_feed", None)
             if feed is not None:
                 feed.stop()
-            if rec is not None:
-                rec.stop()
+            # A buffer's writer still at its last bytes: its own ending
+            # (_finish_buffer) waits for them.
+            writing = rec is not None and getattr(rec, "alive", False) is True
             self._let_go(j)
-            kept = self._has_data(path)
+            kept = writing or self._has_data(path)
             if kept:
                 part = dict(j)
                 part["id"] = uuid.uuid4().hex[:10]
                 for key in ("_claim_state", "_claim_info", self.CARRY, "_carry_noted",
                             "inplayer", "_retry_at", "_retry_why", "_tries"):
                     part.pop(key, None)
-                part.update(status="done", error="", recorder=None, proc=None)
+                part.update(status="done", error="", proc=None,
+                            recorder=rec if writing else None)
                 self.jobs.append(part)
-                self._after(part)
+                if writing:
+                    self._finish_buffer(part, self.RETRYING)
+                else:
+                    self._after(part)
             else:
                 self._drop_empty(path)
             for key in ("proc", "recorder", "inplayer", "background", "_own", "_since",
@@ -3517,7 +3539,7 @@ class RecordingManager(QObject):
                 j[self.CARRY] = {"at": now, "part": os.path.basename(path)[:255], "drop": True}
             log.info("record: %s - %s; tried again in %.0f s%s", for_log(j.get("title")), why,
                      wait, " - what it recorded is kept" if kept else "")
-            if tries == 0:
+            if tries == 0 and not writing:
                 self.recording_stopped.emit(str(j.get("title") or ""), self.RETRYING)
             QTimer.singleShot(int(wait * 1000) + 100, self.tick)
             return True

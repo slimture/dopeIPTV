@@ -245,8 +245,12 @@ class _ConnectionsMixin:
             # Given up on: none held - from the buffer, once its own
             # connection gave up too (one still streaming is read still).
             dead = p is not None and self._conn_player_dead(p)
+            again = getattr(self, "_auto_reconnect_live", None)
             if callable(through) and through():
                 pass
+            elif (dvr is not None and getattr(dvr, "state", "") in ("failed", "stopped")
+                    and callable(again) and not again()):
+                pass    # the buffer's connection is over and, reconnects off, stays so
             elif (dvr is not None and dvr.streaming
                     and not (dead and getattr(dvr, "state", "") in ("failed", "stopped"))):
                 if not free_player or dvr.recording:

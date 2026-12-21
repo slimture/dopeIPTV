@@ -95,6 +95,9 @@ REC_WINS_S = 30.0
 #: After what played was stopped, how long the account may take to have
 #: room before the recording waits as before (_rec_win).
 REC_WAY_S = 10.0
+#: How long a recording whose rewind buffer lost its connection waits for the
+#: player to open the channel again, before it asks for room of its own.
+REC_BUFFER_BACK_S = 60.0
 #: How long a recording about to stop what plays waits for the home server's
 #: word on the player's channel (another device watching it too) - none by
 #: then, the channel is counted as kept.
@@ -939,8 +942,19 @@ class _RecordingMixin(_TimeshiftMixin):
             if source_capacity.available(self, str(j.get("source") or ""), booking=j):
                 return RecordingManager.OPEN
             return RecordingManager.HOLD
-        if self._rec_plays(j) and self._rec_ride(j):
-            return RecordingManager.RIDE
+        if self._rec_plays(j):
+            over = self._rec_player_buffer_over()
+            if over and self._auto_reconnect_live() \
+                    and time.monotonic() - j.setdefault("_buffer_over", time.monotonic()) \
+                    < REC_BUFFER_BACK_S:
+                # Its buffer lost its connection and the player, still
+                # showing what it holds, opens the channel again itself: the
+                # recording waits quietly to be made from that one.
+                return RecordingManager.HOLD
+            if not over:
+                j.pop("_buffer_over", None)
+                if self._rec_ride(j):
+                    return RecordingManager.RIDE
         ride_server = getattr(self, "_rec_ride_server", None)
         if callable(ride_server) and ride_server(j):
             return RecordingManager.RIDE    # what a device watches through server mode
@@ -1207,6 +1221,12 @@ class _RecordingMixin(_TimeshiftMixin):
             or getattr(self, "_playing_item", None) or {}
         playing = row.get("stream_id")
         return sid not in (None, "") and playing is not None and str(playing) == str(sid)
+
+    def _rec_player_buffer_over(self) -> bool:
+        """The player reads a rewind buffer whose connection is over: what
+        it still shows is the past, nothing to record from."""
+        dvr = getattr(getattr(self, "player", None), "_dvr", None)
+        return getattr(dvr, "state", "") in ("failed", "stopped")
 
     def _rec_ride(self, j: dict) -> bool:
         """Record *j* from what the player plays (as a recording started by
