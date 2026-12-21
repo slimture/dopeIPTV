@@ -1366,7 +1366,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self.mode != mode or str(getattr(self, "_current_cat", None)) != str(cat):
             return
         if not self.listw.currentIndex().isValid():
-            self._try_select_key(key)
+            # Picked again, not by the person: it never plays by itself.
+            again, self._detail_again = getattr(self, "_detail_again", False), True
+            try:
+                self._try_select_key(key)
+            finally:
+                self._detail_again = again
 
     def _source_refresh_state(self, pid) -> dict:
         """For a source's own page (#46): whether *pid* is the source in use
