@@ -223,9 +223,10 @@ def test_ts_probe_distinguishes_network_failure_from_dead_archive():
     from dopeiptv.ui.mw_recording import _RecordingMixin
 
     class _Resp:
-        def __init__(self, ctype, body):
+        def __init__(self, ctype, body, code=200):
             self.headers = {"Content-Type": ctype}
             self._body = body
+            self.status_code = code
 
         def iter_content(self, _n):
             yield self._body
@@ -240,6 +241,8 @@ def test_ts_probe_distinguishes_network_failure_from_dead_archive():
         def get(self, _u, **_kw):
             if self.mode == "timeout":
                 raise OSError("timed out")
+            if isinstance(self.mode, int):
+                return _Resp("text/html", b"<html>no</html>", self.mode)
             if self.mode == "html":
                 return _Resp("text/html", b"<html>not found</html>")
             return _Resp("video/mp2t", b"\x47" + b"\x00" * 187)
@@ -256,6 +259,11 @@ def test_ts_probe_distinguishes_network_failure_from_dead_archive():
 
     stub.client.session = _Sess("html")
     assert probe(stub, ["http://x/a.ts"]) == (None, True)
+
+    # An account in use, a server in trouble: no word about the archive.
+    for code, dead in ((403, False), (458, False), (503, False), (404, True)):
+        stub.client.session = _Sess(code)
+        assert probe(stub, ["http://x/a.ts"]) == (None, dead), code
 
     stub.client.session = _Sess("ok")
     assert probe(stub, ["http://x/a.ts"]) == ("http://x/a.ts", False)

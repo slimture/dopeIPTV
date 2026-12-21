@@ -106,6 +106,118 @@ os._exit(0)
 """, tmp_path_factory)
 
 
+_ARCHIVE = _PRE + r"""
+import threading
+from dopeiptv.core import connections
+from dopeiptv.core.connections import Use
+w._hs_paired = lambda: None
+w._timeshift_days = lambda it: 9
+w._effective_ts_minutes = lambda it: 9 * 1440
+w.client.timeshift_urls = lambda sid, when, minutes: [
+    f"http://192.0.2.1/{f}/{int(when.timestamp())}.ts" for f in "abc"]
+looked, started, live, shown, dead = [], [], [], [], []
+class Held:
+    def __init__(self): self.go = threading.Event(); self.answer = None
+held = Held()
+def look(urls):
+    looked.append(list(urls)); held.go.wait(5); return held.answer(urls)
+w._probe_ts_candidates = look
+def start(url, *a, **k):
+    started.append(url); w._playing_catchup = True; player.current_url = url
+w._start_playback = start
+w.play_live_channel = lambda it: live.append(1)
+w._mark_ts_broken = lambda it: dead.append(1)
+player.playback_position = lambda: 0.0
+held_now, cap = [1], [None]
+w._conn_uses = lambda *a, **k: [Use("player", w._conn_source(), "http://192.0.2.1/1.ts")] * held_now[0]
+w._conn_cap = lambda account: cap[0]
+LIVE = {"kind": "live", "item": ROW[1], "key": 1, "url": "http://192.0.2.1/1.ts"}
+def reset():
+    for x in (looked, started, live, dead): x.clear()
+    held.go.clear(); player.current_url = LIVE["url"]; w._last_playback = dict(LIVE)
+    w._playing_catchup = False; w._reconnect_off = False
+def back(minutes): w._play_timeshift(ROW[1], back_min=minutes)
+def settle():
+    held.go.set()
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end:
+        app.processEvents(); time.sleep(0.01)
+"""
+
+
+def test_the_archive_is_never_looked_for_over_a_second_connection(tmp_path_factory):
+    src = _ARCHIVE + r"""
+# What plays holds the account and its limit is full, or not known: no look.
+for cap[0] in (None, 1):
+    reset(); back(120)
+    assert started and not looked, cap
+# Another format plays: it is asked first the next time.
+assert started[0].split("/")[3] == "a"
+w._ts_candidate_started = time.monotonic()
+w._playback_error("no")
+assert [u.split("/")[3] for u in started] == ["a", "b"]
+w._ts_format_plays()
+reset(); back(60)
+assert started[0].split("/")[3] == "b" and not looked
+# None plays: looked for less far back, now that nothing holds the account.
+held.answer = lambda urls: (None, True)
+held_now[0] = 1
+w._ts_candidate_started = time.monotonic()
+conn = w._conn_uses
+w._conn_uses = lambda *a, **k: conn() if player.current_url else []
+for _ in range(3):
+    w._playback_error("no")
+assert len(started) == 3, started
+wait_for(lambda: looked); settle(); wait_for(lambda: live)
+assert live, "the channel's live picture is put back"
+# Room for one more, said by the provider: looked for beside it, as ever.
+reset(); w._conn_uses = conn; cap[0] = 2
+held.answer = lambda urls: (urls[0], False)
+back(120); wait_for(lambda: looked)
+assert not started
+settle(); wait_for(lambda: started)
+assert started
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+"""
+    assert _child(src, tmp_path_factory)
+
+
+def test_an_archive_found_late_never_starts_over_what_was_picked_since(tmp_path_factory):
+    src = _ARCHIVE + r"""
+cap[0] = 2
+held.answer = lambda urls: (urls[0], False)
+for since in ("channel", "film", "stop", None):
+    reset(); back(120); wait_for(lambda: looked)
+    if since == "channel": w._last_playback = dict(LIVE, key=2)
+    if since == "film": w._last_playback = {"kind": "movie", "key": 1}
+    if since == "stop": w._reconnect_off = True
+    settle(); wait_for(lambda: started) if since is None else None
+    assert bool(started) == (since is None), (since, started)
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+"""
+    assert _child(src, tmp_path_factory)
+
+
+def test_offline_mode_waits_for_a_channel_between_two_tries(tmp_path_factory):
+    src = _ARCHIVE + r"""
+LIVE["url"] = "http://tv.example.com/1.ts"
+reset()
+w._playing_group, w._diag_shown = "live", False
+assert w._off_network_plays()
+player.current_url = None               # between two tries of the reconnect
+assert w._off_network_plays()
+w._diag_shown = True                    # given up for good
+assert not w._off_network_plays()
+w._slow_reconnect_armed = True          # said why, and tried again in a while
+assert w._off_network_plays()
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+"""
+    assert _child(src, tmp_path_factory)
+
+
 @pytest.fixture(scope="module")
 def real(desktop, clips, tmp_path_factory):  # noqa: F811
     if not sys.platform.startswith("linux") or not shutil.which("weston"):

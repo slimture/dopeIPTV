@@ -582,11 +582,25 @@ class DvrPlayerMixin:
                              "from segment %d", live.seq)
                     self._dvr_open(live)
                     return True
-            QTimer.singleShot(1000, self._dvr_on_eof)
+            # One look at a time, and of this end alone: looks piled up, and
+            # one left from the channel before acted on the next.
+            if getattr(self, "_dvr_eof_look", None) != (session, self._dvr_reopened):
+                self._dvr_eof_look = look = (session, self._dvr_reopened)
+                QTimer.singleShot(1000, lambda: self._dvr_eof_again(look))
             return True
         log.info("DVR: on from segment %d after the end of a run", seg.seq)
         self._dvr_open(seg)
         return True
+
+    def _dvr_eof_again(self, look: tuple) -> None:
+        """The look again at an end of file with no run after it yet - unless
+        it is another channel's by now, or it was opened again since."""
+        if getattr(self, "_dvr_eof_look", None) != look:
+            return
+        self._dvr_eof_look = None
+        if self._dvr is None or (self._dvr, self._dvr_reopened) != look:
+            return
+        self._dvr_on_eof()
 
     def _dvr_on_stall(self) -> bool:
         """mpv sat starved: answer from the store, where it was. True when

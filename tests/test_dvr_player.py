@@ -222,6 +222,27 @@ def test_going_on_at_live_never_plays_the_same_runs_end_again(monkeypatch):
     assert m.played == []                         # waits for the next run
 
 
+def test_one_look_at_a_time_and_never_at_the_next_channel(monkeypatch):
+    import dopeiptv.media.dvr_player as dp
+    clock, looks = [100.0], []
+    monkeypatch.setattr(dp.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dp, "QTimer", SimpleNamespace(singleShot=lambda ms, cb: looks.append(cb)))
+    p = Player(Mpv(playback_time=5.0), Session())       # the next run not begun
+    p._dvr_open_wall, p._dvr_open_seq = 1006.0, 3
+    for _ in range(6):                                  # the poll says it each time
+        assert p._dvr_on_eof() is True
+        clock[0] += 0.2
+    assert len(looks) == 1
+    looks.pop()()
+    assert len(looks) == 1                              # still nothing: one more
+    m = p.video.mpv
+    p._dvr = Session()                                  # another channel by now
+    p._dvr.segs[-1].run = 5
+    clock[0] += 60
+    looks.pop()()
+    assert not looks and m.played == []
+
+
 def test_the_end_of_a_short_run_does_not_reopen_it():
     # A run of one segment, read to its end within half a second: playback
     # opened that same segment again and again.

@@ -394,7 +394,9 @@ class _DownloadsMixin:
         stoppable = getattr(self, "_stoppable", None)
         try:
             if p is None or not callable(stoppable) or not stoppable() \
-                    or getattr(p, "current_url", None) or getattr(self, "_diag_shown", False):
+                    or getattr(p, "current_url", None) \
+                    or (getattr(self, "_diag_shown", False)
+                        and not getattr(self, "_slow_reconnect_armed", False)):
                 return []
             if getattr(getattr(p, "_dvr", None), "streaming", False):
                 return []               # its buffer's connection: counted as it is
