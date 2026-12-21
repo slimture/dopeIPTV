@@ -154,6 +154,7 @@ class _BuildDetailMixin:
             self.player.stopped.connect(self._lb_end)
             self.player.playback_error.connect(self._lb_end)
             self.player.resume_requested.connect(self._resume_last)
+            self.player.dropped.connect(self._title_dropped)
             self.player.stalled.connect(self._on_player_stalled)
             self.player.contested.connect(self._on_stream_contested)
             self.player.reopen_live.connect(self._reopen_live_edge)

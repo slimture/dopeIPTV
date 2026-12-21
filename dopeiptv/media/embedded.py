@@ -646,6 +646,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     docked_context_menu = pyqtSignal(object)   # right-click on the docked video
     stopped = pyqtSignal()
     resume_requested = pyqtSignal()
+    dropped = pyqtSignal(float)     # a title's stream ended there, far from its end
     stalled = pyqtSignal()
     # The app's own buffer keeps losing its provider connection: another
     # device or app on the account, most likely. Once per stream.
@@ -1685,12 +1686,43 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 return      # the app's own buffer goes on from the store
             self._eof_seen = True
             log.info("eof event: %s", url_for_log(self.current_url))
-            self.finished.emit()
+            self._tell_end()
         except RuntimeError:
             # This arrives from mpv's event thread via a queued connection,
             # so it can land after the player's C++ object is gone (quit
             # while a file happens to end). Nothing left to tell.
             pass
+
+    def _tell_end(self) -> None:
+        """What played ended: finished() - or, a film or an episode from the
+        network that broke off far from its end, dropped(): its connection
+        went, and mpv says the same of both."""
+        at = self._broke_off()
+        if at is None:
+            self.finished.emit()
+            return
+        log.info("eof: at %.0f s of %.0f s - its stream broke off", at, self.playback_duration())
+        self._at_drop = True
+        self.dropped.emit(at)
+
+    def _broke_off(self) -> float | None:
+        """Where a title's stream broke off, None for its end - and for
+        whatever has no end to compare with."""
+        args = getattr(self, "_play_args", None)
+        key = (args[3].get("buffer_key") or "") if args else ""
+        if (not str(key).startswith(("movie:", "episode:", "vod:")) or self._loop_this
+                or getattr(self, "_joined_movie", False)
+                or not str(self.current_url or "").lower().startswith(("http://", "https://"))):
+            return None
+        whole, at = self.playback_duration(), self.playback_position()
+        # A header says a little more than there is: 30 s or 5 % is its end.
+        if whole <= 0 or at <= 0 or whole - at <= max(30.0, 0.05 * whole):
+            return None
+        return at
+
+    def at_drop(self) -> bool:
+        """The picture stands where a title's stream broke off."""
+        return bool(self._at_drop and self._eof_seen)
 
     def _wire_video(self, w) -> None:
         """Connect a video widget's signals/filters to the player."""
@@ -2192,6 +2224,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # such a stream to another player (main_window._start_playback,
         # which empties it before each play()).
         self.refusal = ""
+        self._at_drop = False
         # A file played over and over (loop_next, one-shot): never through
         # the rewind buffer - mpv loops the file itself.
         self._loop_this, self._loop_armed = self._loop_armed, False
@@ -2355,6 +2388,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             raise TunerRefused(why)
         # buffer_key: the channel, whatever its address - a portal hands
         # out a new one each time - so its history is found again.
+        leaving = self._file_leaving() if source is None and live and own_buffer else None
         if source is None and local_buffer and own_buffer:
             source = self._dvr_start(url, buffer_key)
         elif source is None and live and (own_buffer and self.server_shares(url) or tuner):
@@ -2362,6 +2396,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # server's buffer all the same - a device asking for it joins
             # this connection - with no rewind row (local_buffer stays off).
             source = self._dvr_start(url, buffer_key)
+        if leaving is not None and source is None:
+            leaving()               # mpv opens it itself, the one before closed
         if tuner and source is None:
             raise TunerRefused(dvb_tuner.words(url))
         self._local_buffer_enabled = local_buffer
@@ -2466,6 +2502,27 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["hwdec"] = hwdec.mpv_value(self._hwdec_base(), _mpv_api())
         except Exception:
             pass
+
+    def _file_leaving(self):
+        """The film mpv reads from a provider now, as a connection on its way
+        out: the rewind buffer's to the same provider opens once it is closed
+        (core/dvr_ingest.Leaving) - it opened some milliseconds before, two
+        on an account with one. What ends the waiting, or None for none."""
+        m = self.video.mpv
+        relay = getattr(self.video, "_end_files", None)
+        try:
+            path = m.path if m is not None and relay is not None else None
+        except Exception:
+            path = None
+        if not isinstance(path, str) or not path.lower().startswith(("http://", "https://")):
+            return None
+        from ..core.dvr_ingest import Leaving
+
+        leaving = Leaving(path)
+        relay.let_go = [*relay.let_go, leaving.gone]
+        # Never for good, whatever becomes of the load.
+        QTimer.singleShot(3000, leaving.gone)
+        return leaving.gone
 
     def _play_nerd(self, m, url: str, source: str | None, chan, buffer_key: str | None,
                    live: bool, web: bool, outside: bool) -> None:
@@ -2944,7 +3001,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # Pressing play after a Stop replays the last item (the main window
         # remembers what it was and resumes where it left off) rather than
         # doing nothing on an empty player.
-        if self.current_url is None:
+        if self.current_url is None or self.at_drop():
+            # (at_drop: nothing more to play here - it is opened again)
             self.resume_requested.emit()
             return
         m = self.video.mpv
@@ -3460,7 +3518,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 # if this never appears, mpv never reported end-of-file and
                 # nothing downstream was ever asked to play the next one.
                 log.info("eof reached: %s", url_for_log(self.current_url))
-                self.finished.emit()
+                self._tell_end()
         else:
             self._eof_seen = False
         if local_window is not None and self._seek_mode == "live":

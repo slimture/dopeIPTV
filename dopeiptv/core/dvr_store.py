@@ -47,9 +47,19 @@ class Segment:
     closed: bool = False
 
 
+class LowDisk(OSError):
+    """So little is free that a buffer may not be written at all."""
+
+
 class SegmentStore:
     SEG_SECONDS = 2.0
     MIN_FREE_BYTES = 1 << 30
+    #: With less than that free the channel plays on, the buffer kept to what
+    #: playing it takes - no longer than this, no more than this. Less than a
+    #: sixteenth of it free and nothing more is written (LowDisk): the
+    #: channel then plays without a buffer (DvrPool.open).
+    LOW_SECONDS = 30.0
+    LOW_BYTES = 128 << 20
 
     def __init__(self, root: Path, keep_seconds: float, max_bytes: int,
                  clock: Callable[[], float] = time.time,
@@ -112,8 +122,6 @@ class SegmentStore:
 
     def _write(self, view: memoryview, now: float) -> None:
         assert self._cur is not None and self._fh is not None
-        if self._low_disk:
-            return
         self._fh.write(view)
         self._fh.flush()
         self._cur.size += len(view)
@@ -188,6 +196,8 @@ class SegmentStore:
         except OSError:
             return
         self._low_disk = free < self.min_free
+        if free < self.min_free // 16:
+            raise LowDisk("too little free where the buffer is kept")
 
     # -- retention -----------------------------------------------------------
 
@@ -197,7 +207,9 @@ class SegmentStore:
             oldest = self._segs[0]
             too_old = now - oldest.t1 > self.keep_seconds
             too_big = total > self.max_bytes
-            if not (too_old or too_big or self._low_disk):
+            low = self._low_disk and (now - oldest.t1 > self.LOW_SECONDS
+                                      or total > self.LOW_BYTES)
+            if not (too_old or too_big or low):
                 break
             if not too_old:
                 self.trimmed = True
@@ -205,8 +217,6 @@ class SegmentStore:
             del self._by_seq[oldest.seq]
             total -= oldest.size
             self._forget(oldest)
-            if self._low_disk and total <= self.max_bytes // 4:
-                break
 
     def _forget(self, seg: Segment) -> None:
         """Delete a segment that is out of the store - once no reader has it

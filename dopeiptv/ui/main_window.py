@@ -80,6 +80,7 @@ from .mw_events import _EventsMixin
 from .mw_media import _MediaServerMixin
 from .mw_report import _ReportMixin
 from .mw_sync import _SyncMixin
+from .mw_title_drop import _TitleDropMixin
 from .mw_together import _TogetherMixin
 from .mw_simkl import _SimklMixin
 from .mw_discord import _DiscordMixin
@@ -216,7 +217,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
-                 _TvLibraryMixin, _SideMusicMixin,
+                 _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _ReviewMixin,
                  _CrashNoteMixin,
                  _BuildMixin,
@@ -2870,6 +2871,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 # on with the next (mw_portal_archive).
                 if it is not None and self._portal_archive_next(it):
                     return
+                if it is not None and self._ts_go_on(it):
+                    return      # dropped, not over: on from where it was
                 if not (dur and dur > 10):
                     self._set_status(tr("ts_archive_unavailable"),
                                      emphasis=True)
@@ -2919,7 +2922,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Replay the last-played title after a Stop (the mini-player Play
         button routes here when the player is empty)."""
         last = getattr(self, "_last_playback", None)
-        if not last:
+        if not last or self._title_resume():
             return
         item = last.get("item")
         if last.get("kind") == "virtual":
@@ -3642,11 +3645,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 self._playing_catchup = False
                 if self.player:
                     self.player.current_url = None
+                if self._ts_step_shallower():
+                    return
                 self._set_status(tr("ts_archive_unavailable"), error=True)
                 lp = getattr(self, "_last_playback", None)
                 if lp and lp.get("item"):
                     self.play_live_channel(lp["item"])
                 return
+        if self._title_failed():
+            return      # a title that dropped, tried again (mw_title_drop)
         # Live streams drop briefly all the time (single-connection accounts,
         # HLS segment hiccups, the window being dragged). Reconnect silently a
         # couple of times before surfacing the error. Reset the counter when
@@ -3656,6 +3663,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._stream_retries = 0
         self._last_stream_error_ts = now
         lp = getattr(self, "_last_playback", None)
+        MainWindow._live_was_shown(self, lp)
         # A DIFFERENT stream than the one we were retrying is a fresh user play,
         # so give it a fresh retry budget - which is what makes the fast
         # definitive probe (gated on retries == 0) fire on its first failure.
@@ -3902,6 +3910,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 self._offer_upcoming_actions(it)
             elif reason == tr("diag_certificate"):
                 self._tls_offer(lp)
+            else:
+                MainWindow._keep_trying(self, lp, reason)
 
         run_async(self.pool, lambda: diagnose_stream(url, client),
                   show, lambda _e: show(tr("diag_generic")))
@@ -4057,6 +4067,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # (that yanked the user out of the archive) - the segment is
             # seekable, so let mpv settle after the seek.
             return
+        MainWindow._live_was_shown(self, lp)
         self._health_drop()
         if not self._auto_reconnect_live():
             msg = tr("status_stream_dropped")
@@ -4126,24 +4137,53 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         MainWindow._queue_retry(self, 300)
 
     SLOW_RECONNECT_MS = 15000
+    #: After a try that failed for good, the next: this many times that.
+    SLOW_RECONNECT_STEPS = (1, 2, 4)
 
-    def _arm_slow_reconnect(self) -> None:
+    def _live_was_shown(self, lp: dict | None) -> None:
+        """Remember a channel that has played (asked as it fails): one that
+        did is tried again for as long as it is left on, one that never did
+        is told why."""
+        if lp and lp.get("kind") == "live" and getattr(self.player, "_frame_told", False) is True:
+            self._live_shown_key, self._slow_tries = lp.get("key"), 0
+
+    def _keep_trying(self, lp: dict | None, reason: str) -> None:
+        """*reason*, why a live channel would not open again, was said. One
+        that played before its server went away is still tried, further and
+        further apart, for as long as it is left on: it stayed dead for good
+        after about a minute. Not for what trying cannot help."""
+        from ..providers.diagnostics import may_come_back
+        if (not lp or lp.get("kind") != "live" or lp.get("key") is None
+                or lp.get("key") != getattr(self, "_live_shown_key", None)
+                or getattr(self, "_playing_catchup", False)
+                or not self._auto_reconnect_live() or not may_come_back(reason)):
+            return
+        n = getattr(self, "_slow_tries", 0)
+        self._slow_tries = n + 1
+        self._arm_slow_reconnect(
+            self.SLOW_RECONNECT_MS
+            * self.SLOW_RECONNECT_STEPS[min(n, len(self.SLOW_RECONNECT_STEPS) - 1)])
+
+    def _arm_slow_reconnect(self, after_said: int = 0) -> None:
+        """*after_said*: why it would not play stands on the picture - it
+        stays there; tried again after so many ms."""
         if getattr(self, "_slow_reconnect_armed", False):
             return
         self._slow_reconnect_armed = True
         # Remember which channel this is for, so a fire after the user zapped
         # away doesn't yank a working channel offline.
         self._slow_reconnect_key = self._playing_key
-        self._set_status(tr("status_reconnecting"), emphasis=True)
-        if self.player:
-            self.player.set_overlay_info(tr("status_reconnecting"))
+        if not after_said:
+            self._set_status(tr("status_reconnecting"), emphasis=True)
+            if self.player:
+                self.player.set_overlay_info(tr("status_reconnecting"))
         gen = getattr(self, "_diag_gen", 0)
 
         def retry() -> None:
             if gen == getattr(self, "_diag_gen", 0):
                 self._slow_reconnect()
 
-        QTimer.singleShot(self.SLOW_RECONNECT_MS, retry)
+        QTimer.singleShot(after_said or self.SLOW_RECONNECT_MS, retry)
 
     def _slow_reconnect(self) -> None:
         self._slow_reconnect_armed = False
@@ -4160,6 +4200,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         self._stream_retries = 0   # a fresh quick budget for this slow attempt
         self._last_stream_error_ts = 0.0
+        self._diag_shown = False   # said; this is the try after it
         self._retry_last_stream()
 
     def _verify_catchup(self, token: int, recheck: bool = False) -> None:
@@ -4191,6 +4232,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         except Exception:
             return   # can't tell - leave it be
         if seekable:
+            self._ts_format_plays()
             return   # genuine archive segment
         if not recheck:
             QTimer.singleShot(

@@ -128,8 +128,12 @@ class Opening:
 #: Connections told to stop that are not gone yet, by their provider: the
 #: next one to it waits for them (``Ingest._after_leaving``), so an account
 #: with one connection never has two.
-_LEAVING: dict[str, set["Ingest"]] = {}
+_LEAVING: dict[str, set[Any]] = {}
 _LEAVING_LOCK = threading.Condition()
+
+
+def _provider_of(url: str) -> str:
+    return urlsplit(url).netloc.lower()
 
 
 class NotAStream(Exception):
@@ -306,6 +310,27 @@ class _WriteFailed(Exception):
     """The local writer failed. Retrying the stream cannot fix it."""
 
 
+class Leaving:
+    """A connection to *url*'s provider that something else is letting go of
+    - mpv's own, of the film played until now: a new one waits for ``gone``
+    as it waits for a stopped Ingest (``_after_leaving``)."""
+
+    def __init__(self, url: str) -> None:
+        self._provider = _provider_of(url)
+        with _LEAVING_LOCK:
+            _LEAVING.setdefault(self._provider, set()).add(self)
+
+    def gone(self) -> None:
+        """(any thread) Closed; told again it does nothing."""
+        with _LEAVING_LOCK:
+            going = _LEAVING.get(self._provider)
+            if going is not None:
+                going.discard(self)
+                if not going:
+                    del _LEAVING[self._provider]
+            _LEAVING_LOCK.notify_all()
+
+
 class Ingest:
     CHUNK = 64 * 1024
     MAX_FAILURES = 5            # in a row, without a run that streamed between
@@ -371,7 +396,7 @@ class Ingest:
         self._opening = Opening()
         self._given_up = False      # told that nothing answers (give_up)
         self._gone = False          # its thread is through with the provider
-        self._provider = urlsplit(url).netloc.lower()
+        self._provider = _provider_of(url)
         self._lock = threading.Lock()
         self.state = "connecting"   # streaming / reconnecting / failed / stopped
         # What the provider sent instead of a stream, when that was why it

@@ -54,7 +54,7 @@ from typing import NamedTuple
 
 from .dvr_ingest import Ingest, NotAStream
 from .dvr_session import DvrSession, IngestFactory
-from .dvr_store import MEMORY_MIN_FREE, NotInMemory, SegmentStore, memory_budget
+from .dvr_store import MEMORY_MIN_FREE, LowDisk, NotInMemory, SegmentStore, memory_budget
 from .log import log
 from .privacy import url_for_log
 
@@ -173,6 +173,8 @@ class DvrPool:
                 # Its history (if it streamed before) stays, as any
                 # channel left's, until time or space lets it go.
                 raise said.error(url, source)
+            if (s is None or s.frozen) and not (private and self.memory is not None):
+                self._room()
             if s is None:
                 s = self._new_session(url, key, private, ingest_factory)
                 s.on_recording_done = self._recording_done
@@ -528,6 +530,20 @@ class DvrPool:
             del self._sessions[_slot(s.key, s.source)]
         s.close()
         log.info("DVR pool: a channel's history let go (%s)", why)
+
+    def _room(self) -> None:
+        """LowDisk when so little is free that no buffer may be written: the
+        channels left are let go first, their space may be all it takes."""
+        def full() -> bool:
+            try:
+                return shutil.disk_usage(self.base).free < self.min_free // 16
+            except OSError:
+                return False
+        if full():
+            for s in [s for s in self._sessions.values() if s.frozen and not s.memory_cap]:
+                self._drop(s, "the disk is full")
+            if full():
+                raise LowDisk("too little free where the buffer is kept")
 
     def _low_disk(self) -> bool:
         try:

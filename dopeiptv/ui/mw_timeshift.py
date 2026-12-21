@@ -17,7 +17,7 @@ import time
 from ..providers.client import b64, epg_times
 from ..i18n import tr
 from ..core.log import log
-from ..core import privacy
+from ..core import connections, privacy
 from ..core.privacy import for_log, url_for_log
 from .notices import hub_of
 from ..core.workers import run_async
@@ -280,7 +280,10 @@ class _TimeshiftMixin:
 
     def _play_timeshift(self, it, back_min=None, prog=None,
                         prog_origin=None, _depth_retry=False,
-                        from_start: bool = False) -> None:
+                        from_start: bool = False, go_on: bool = False) -> None:
+        # go_on: a stretch whose connection dropped, opened again where it
+        # was (_ts_go_on): the archive answered a moment ago, so it is played
+        # without a look first, and nothing is learnt of the channel from it.
         # prog_origin: the picked programme's *original* start (the seek-bar's
         # 0-point). Set when re-loading the archive at a scrubbed position so
         # the bar keeps spanning the whole programme with the playhead offset,
@@ -362,11 +365,17 @@ class _TimeshiftMixin:
         # gets a status message, with no stutter.
         probe_token = getattr(self, "_ts_probe_token", 0) + 1
         self._ts_probe_token = probe_token
+        was, client = self._ts_what_plays(), self.client
 
         def done(res):
             if probe_token != getattr(self, "_ts_probe_token", 0):
                 return   # a newer play/probe superseded this one
             hub_of(self).end_key("ts_check")
+            if self.client is not client or self._ts_what_plays() != was:
+                # Another channel, a film or Stop came while it looked: the
+                # archive never starts over what the person picked since.
+                log.info("[ts] archive found too late - something else was picked")
+                return
             url, proven_dead = (res if isinstance(res, tuple)
                                 else (res, True))
             if not url:
@@ -405,6 +414,10 @@ class _TimeshiftMixin:
                         self._mark_ts_broken(it)
                 if proven_dead:
                     self._flash_status(tr("ts_archive_unavailable"), ms=6000)
+                back, self._ts_live_after = self._ts_live_after, None
+                if back == was and self.player and not self.player.current_url:
+                    self.play_live_channel(it)      # let go for the look
+                    return
                 # The live video never stopped. Restore the live timeline (not
                 # plain live) so the user can still scrub to a shallower point
                 # without restarting the channel.
@@ -421,10 +434,16 @@ class _TimeshiftMixin:
             play_from([url])
 
         def play_from(found: list) -> None:
+            self._ts_unlooked = self._ts_live_after = None
             self._ts_candidates = found
             self._ts_candidate_idx = 0
             self._ts_candidate_started = time.monotonic()
             self._ts_segment_start = start
+            # Where what was asked for ends (past it a minute or two are
+            # asked for besides), at the latest now: what ends well before
+            # it dropped (_ts_go_on).
+            self._ts_segment_end = min(now, start + (
+                duration_min - (1 if on_air or not prog else 2)) * 60)
             # The programme on the air from its start: the live timeline
             # (_apply_seek_mode), not a bar of the programme alone.
             self._ts_catchup_program = bool(prog) and not on_air
@@ -447,13 +466,21 @@ class _TimeshiftMixin:
             self._start_playback(found[0], title, it.get("stream_icon"), key,
                                  "live", record=False, item=it, catchup=True)
 
-        if not self._hsw_may_look_beside():
-            # The channel comes through the home server on an account with no
-            # room known beside it: a look at the archive would be a second
-            # connection. Played without one, each format in turn - and
-            # nothing learnt of the channel's archive from it.
+        if go_on or not self._ts_may_look():
+            # The account has no room known beside what plays (here, or
+            # through the home server): a look at the archive would be a
+            # second connection. Played without one, each format in turn, the
+            # one that played last first - and nothing learnt of the
+            # channel's archive from it.
             hub_of(self).end_key("ts_check")
-            play_from(list(urls))
+            source, order = self._conn_source(), list(range(len(urls)))
+            good = self._ts_formats.get((source, len(urls)))
+            if good is not None:
+                order.insert(0, order.pop(good))
+            play_from([urls[i] for i in order])
+            self._ts_unlooked = {
+                "source": source, "order": order, "it": it,
+                "back": None if prog or go_on else int(round(requested_back_min))}
             return
         # The check is work the window does: a job of its own (a newer
         # check replaces it), ended with its answer.
@@ -463,6 +490,93 @@ class _TimeshiftMixin:
                   lambda u=list(urls): self._probe_ts_candidates(u),
                   # A crashed probe proves nothing either - never mark on it.
                   done, lambda _e: done((None, False)))
+
+    # -- the archive without a look first ---------------------------------------
+
+    #: The address format that played for a source, (source, how many there
+    #: are) -> which: asked first the next time (this run of the app's).
+    _ts_formats: dict = {}
+    #: The play begun without a look: its source, its formats' order, the
+    #: channel and how far back was asked for (None: a programme).
+    _ts_unlooked: dict | None = None
+    #: What played before it was let go for an archive that is looked for.
+    _ts_live_after: tuple | None = None
+
+    def _ts_what_plays(self) -> tuple:
+        lp = getattr(self, "_last_playback", None) or {}
+        return lp.get("key"), lp.get("kind"), bool(getattr(self, "_reconnect_off", False))
+
+    def _ts_may_look(self) -> bool:
+        """Whether the archive may be asked for beside what plays: nothing
+        else holds the account, or its limit is known to have room."""
+        if not self._hsw_may_look_beside():
+            return False
+        try:
+            listed, account = self._conn_by_account(self._conn_uses(), self._conn_source())
+            own = connections.own_count(listed, account)
+            if not own:
+                return True
+            cap = self._conn_cap(account)
+            return cap is not None and own + 1 <= cap
+        except Exception as e:
+            log.debug("[ts] the account's connections not counted: %s", e)
+            return False
+
+    def _ts_format_plays(self) -> None:
+        """The archive segment that plays is a real one: its format is the
+        source's."""
+        un, i = self._ts_unlooked, getattr(self, "_ts_candidate_idx", 0)
+        if un is not None and i < len(un["order"]):
+            self._ts_formats = {**self._ts_formats,
+                                (un["source"], len(un["order"])): un["order"][i]}
+
+    def _ts_step_shallower(self) -> bool:
+        """No format played, asked without a look: the archive may be
+        shorter than stated. Nothing holds the account now, so it is looked
+        for less far back, as ever - and the channel's live picture is put
+        back if there is none (_ts_live_after)."""
+        un = self._ts_unlooked
+        self._ts_unlooked = None
+        if un is None or un["back"] is None:
+            return False
+        step = self._next_shallower_step(un["back"])
+        if step is None:
+            return False
+        self._flash_status(tr("ts_shorter_archive"))
+        self._ts_live_after = self._ts_what_plays()
+        self._play_timeshift(un["it"], back_min=step, _depth_retry=True)
+        return True
+
+    def _ts_go_on(self, it) -> bool:
+        """An archive stretch ended: opened again where it was when that is
+        well before the end of what was asked for - its connection dropped.
+        False for its real end, for one that gets no further, and with the
+        reconnect off."""
+        start, end = self._ts_segment_start, getattr(self, "_ts_segment_end", None)
+        if self._ts_from_portal or start is None or end is None or not self.player or not self._auto_reconnect_live():
+            return False
+        played = self.player.playback_position()
+        at = start + played
+        if played < 10 or end - at <= max(60.0, 0.05 * (end - start)):
+            return False
+        # A gap in the archive ends it at the same place again: twice is it.
+        last = getattr(self, "_ts_went_on", None)
+        tries = last[1] + 1 if last is not None and abs(at - last[0]) < 15 else 0
+        if tries >= 2:
+            return False
+        self._ts_went_on = (at, tries)
+        log.info("[ts] the archive broke off %.0f min before its end - on from there",
+                 (end - at) / 60)
+        self._set_status(tr("status_reconnecting"), emphasis=True)
+        at -= self._replay_delay_minutes() * 60
+        origin, stop = self._ts_program_start, self._ts_program_stop
+        if self._ts_catchup_program and origin and stop:
+            self._play_timeshift(it, prog={"start_timestamp": at, "stop_timestamp": int(stop),
+                                           "title": self._ts_program_title or ""},
+                                 prog_origin=origin, go_on=True)
+        else:
+            self._play_timeshift(it, back_min=(time.time() - at) / 60, go_on=True)
+        return True
 
     def _nerd_catchup_url(self, it, start: float, end: float) -> str | None:
         """Nerd: the active source's own catch-up address (Add/Edit source >
@@ -523,9 +637,17 @@ class _TimeshiftMixin:
                 ctype = (r.headers.get("Content-Type") or "").lower()
                 chunk = next(r.iter_content(4096), b"") or b""
                 r.close()
+                code = r.status_code
             except Exception as e:
                 log.debug("[ts] probe network error for %s: %s",
                           url_for_log(u), e)
+                network_failed = True
+                continue
+            if code >= 400 and code not in (404, 410):
+                # Turned away or in trouble - an account in use answers so
+                # too. It says nothing of the archive: a 403 once hid a
+                # working channel's for two weeks.
+                log.debug("[ts] probe answered %s for %s", code, url_for_log(u))
                 network_failed = True
                 continue
             head = chunk.lstrip()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -40,6 +41,7 @@ def window(monkeypatch):
     w = NS(_last_playback=_live(), _diag_gen=1, _diag_shown=False, _stream_retries=0,
            MAX_STREAM_RETRIES=2, player=NS(current_url="A", isVisible=lambda: True),
            _set_status=Mock(), _health_drop=Mock(), _health_retry=Mock(), _health_failed=Mock(),
+           _title_failed=Mock(return_value=False),
            client=None, play_live_channel=Mock(), _start_playback=Mock(), settings=Settings(),
            rec=NS(finish_all_inplayer=Mock()), _release_wake=Mock(), stream_error=NS(hide=Mock()),
            _player_fs=False, health=NS(current="A"), pool=None, _mirror_probe_said=Mock(),
@@ -456,6 +458,89 @@ def test_with_reconnect_off_a_channel_that_never_started_is_told_why(window):
     assert w._diagnose_stream_failure.call_count == 1, "one that played and dropped just stops"
 
 
+def _outage(w, reason):
+    """The quick tries fail, and *reason* is what the look says."""
+    w.player._frame_told = True             # it played, then dropped
+    for _ in range(w.MAX_STREAM_RETRIES + 1):
+        w._playback_error("error")
+        w.player._frame_told = False        # no try shows a picture
+    assert w._last_playback and not w.player.current_url
+    w.jobs[-1][1](reason)
+    w.jobs.clear()
+
+
+def test_a_channel_that_played_is_tried_for_as_long_as_it_is_left_on(window, monkeypatch):
+    from dopeiptv.i18n import tr
+    w, waits = window, []
+    _bind(w, MainWindow, "_slow_reconnect", "_arm_slow_reconnect")
+    w.SLOW_RECONNECT_MS, w.SLOW_RECONNECT_STEPS = MainWindow.SLOW_RECONNECT_MS, (1, 2, 4)
+    w._playing_key, w._try_failover = w._last_playback["key"], Mock(return_value=False)
+    monkeypatch.setattr(main_window, "QTimer", NS(singleShot=lambda ms, cb: (
+        waits.append(ms), w.timers.append(cb))))
+    for n, wait in enumerate((15000, 30000, 60000, 60000)):
+        w.timers.clear()
+        _outage(w, tr("diag_unreachable")) if not n else w._diagnose_stream_failure("https://a.invalid/42")
+        if n:
+            w.player.current_url = None
+            w.jobs.pop()[1](tr("diag_unreachable"))
+        w._show_stream_error.assert_called_with(tr("diag_unreachable"))
+        assert waits[-1] == wait
+        w.play_live_channel.reset_mock()
+        w.timers[-1]()
+        w.play_live_channel.assert_called_once()        # asked for again
+        w._slow_reconnect_armed = False                 # as every play does
+
+
+@pytest.mark.parametrize("why", ["never played", "no", "off", "stopped", "zapped"])
+def test_a_channel_is_not_tried_for_ever_when_it_should_not(window, monkeypatch, why):
+    from dopeiptv.i18n import tr
+    w = window
+    _bind(w, MainWindow, "_slow_reconnect", "_arm_slow_reconnect")
+    w.SLOW_RECONNECT_MS, w.SLOW_RECONNECT_STEPS = 15000, (1, 2, 4)
+    w._playing_key, w._try_failover = w._last_playback["key"], Mock(return_value=False)
+    if why == "never played":
+        w.player._frame_told = False
+        w._diagnose_stream_failure("u")
+        w.player.current_url = None
+        w.jobs.pop()[1](tr("diag_unreachable"))
+    else:
+        if why == "off":
+            w._diagnose_stream_failure("u")
+            w.settings["auto_reconnect_live"] = "false"
+            w._live_shown_key = w._playing_key
+            w.player.current_url = None
+            w.jobs.pop()[1](tr("diag_unreachable"))
+        else:
+            _outage(w, tr("diag_expired" if why == "no" else "diag_unreachable"))
+    armed = bool(getattr(w, "_slow_reconnect_armed", False))
+    assert armed == (why in ("stopped", "zapped"))
+    if why == "stopped":
+        w._reconnect_off = True
+    if why == "zapped":
+        w._playing_key = 7
+    w.play_live_channel.reset_mock()
+    if armed:
+        w.timers[-1]()
+    w.play_live_channel.assert_not_called()
+
+
+def test_what_may_come_back_is_told_in_every_language():
+    from dopeiptv import i18n
+    from dopeiptv.providers import diagnostics as d
+    try:
+        for lang in i18n.LANGUAGES:
+            i18n.set_language(lang)
+            tr = i18n.tr
+            for yes in (tr("diag_timeout"), tr("diag_unreachable"), d.reason_for_code(503),
+                        d.reason_for_code(521), tr("diag_conn_limit", active=1, maxc=1)):
+                assert d.may_come_back(yes), (lang, yes)
+            for no in (tr("diag_expired"), d.reason_for_code(403), d.reason_for_code(404),
+                       tr("diag_certificate"), tr("diag_account_status", status="Banned")):
+                assert not d.may_come_back(no), (lang, no)
+    finally:
+        i18n.set_language("en")
+
+
 def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
     from dopeiptv.core import stream_extras
     from dopeiptv.media.embedded import load_with_options, without_reconnect
@@ -477,7 +562,9 @@ def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
                 assert len(want) >= 2
                 assert load_with_options(m, "av://lavfi:testsrc=duration=20",
                                          {"demuxer-lavf-o": without_reconnect(m)}, plain=False)
-                m.wait_until_playing(timeout=10)
+                end = time.monotonic() + 5      # the core takes the file up in its own time
+                while m["demuxer-lavf-o"] != want and time.monotonic() < end:
+                    time.sleep(0.02)
                 assert m["demuxer-lavf-o"] == want
                 m.command("stop")
                 m.wait_for_property("idle-active", timeout=10)

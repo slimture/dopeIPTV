@@ -194,6 +194,12 @@ class _OfflineMixin:
         looked up, no file read). Never raises."""
         try:
             urls = [getattr(getattr(self, "player", None), "current_url", None)]
+            # A channel between two tries of the app's reconnect has no
+            # address in the player, but it is what plays: offline mode
+            # that slipped in there ended it for good.
+            waiting = getattr(self, "_dl_player_waiting", None)
+            if not urls[0] and callable(waiting):
+                urls += [u.url for u in waiting()]
             mv = getattr(self, "_multiview_win", None)
             if mv is not None and not sip.isdeleted(mv):
                 urls += [getattr(c, "url", None) for c in getattr(mv, "cells", ())]

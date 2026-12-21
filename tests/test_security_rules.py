@@ -114,6 +114,9 @@ UNCHECKED_TLS = {
     # The pinned server of a source: its fingerprint, after the handshake,
     # is the check (core/net_adapter.py).
     ("core/net_adapter.py", "connect"),
+    # Test connection, on a source with a pin alone: its fingerprint, right
+    # after the handshake, is the check (as net_adapter's).
+    ("core/conn_test.py", "_handshake"),
     # The bridge: a pin's read, and an alias's server neither the player
     # nor the recorder would check (a server at home without Nerd's strict
     # check, a source the person let play unchecked) - exactly the trust

@@ -116,6 +116,21 @@ def definitive(code: object) -> bool:
     return code in DEFINITIVE_CODES or turned_away(code)
 
 
+def may_come_back(reason: str) -> bool:
+    """Whether what *reason* says (diagnose_stream's sentence) may pass by
+    itself: a server that does not answer, or is in trouble, or still counts
+    a connection just ended. Never a no, an account that ended, or a stream
+    that cannot be shown here."""
+    if reason in (tr("diag_timeout"), tr("diag_unreachable"), tr("diag_generic"),
+                  tr("diag_http_ok_no_play")):
+        return True
+    if any(reason == reason_for_code(c) for c in (429, 500, 502, 503, 504, *_CDN)):
+        return True
+    # "2 of 2 connections in use": the numbers are the account's.
+    head, tail = tr("diag_conn_limit", active="\0", maxc="\0").split("\0")[::2]
+    return bool(head or tail) and reason.startswith(head) and reason.endswith(tail)
+
+
 def reason_for_code(code: int) -> str:
     """Map an HTTP status from the stream probe to a human sentence."""
     if code == 200:

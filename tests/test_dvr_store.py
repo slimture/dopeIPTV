@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from dopeiptv.core.dvr_store import TS_PACKET, SegmentStore, sweep_abandoned
 
 
@@ -179,14 +181,47 @@ def test_wiping_waits_for_a_reader_where_an_open_file_cannot_go(tmp_path, monkey
     assert not s.root.exists()
 
 
-def test_low_disk_keeps_little_and_drops_what_has_no_room(tmp_path):
+def test_low_disk_plays_on_with_little_kept(tmp_path, monkeypatch):
+    """Under a gigabyte free nothing at all was written: the channel froze, or
+    never began. It plays on what playing takes, and no rewind."""
+    import shutil
+    from types import SimpleNamespace
+    free = [500 << 20]
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=free[0]))
     clock = Clock()
-    s = SegmentStore(tmp_path / "s", 3600.0, 10**9, clock=clock,
-                     min_free=1 << 62)
-    for _ in range(5):
+    s = SegmentStore(tmp_path / "s", 3600.0, 10**9, clock=clock)
+    for _ in range(60):
         s.append(b"z" * 188)
         clock.t += 2.5
-    assert len(s._segs) == 1
+    assert s.newest().path.read_bytes() == b"z" * 188
+    span = s.span()
+    assert span and 20 <= span[1] - span[0] <= s.LOW_SECONDS + 3
+    free[0] = 5 << 30                   # room again: it is kept as ever
+    for _ in range(40):
+        s.append(b"z" * 188)
+        clock.t += 2.5
+    span = s.span()
+    assert span[1] - span[0] > 90
+
+
+def test_a_full_disk_is_written_no_further_and_the_channel_plays_without(tmp_path, monkeypatch):
+    import shutil
+    from types import SimpleNamespace
+
+    from dopeiptv.core.dvr_pool import DvrPool
+    from dopeiptv.core.dvr_store import LowDisk
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=20 << 20))
+    s = SegmentStore(tmp_path / "s", 3600.0, 10**9)
+    with pytest.raises(LowDisk):
+        s.append(b"z" * 188)
+    asked = []
+    pool = DvrPool(tmp_path / "p", 600, 10**9, ingest_factory=lambda *a, **k: asked.append(a))
+    try:
+        with pytest.raises(LowDisk):        # the player then plays the address itself
+            pool.open("http://h.test/1.ts", "live:1")
+        assert not asked                    # and no connection was opened for a try
+    finally:
+        pool.close_all()
 
 
 def test_abandoned_session_folders_are_swept(tmp_path):

@@ -81,6 +81,25 @@ def _qt_modules_missing() -> list[str]:
     return missing
 
 
+def _authorities_missing() -> str:
+    """Why this package cannot check a certificate, "" when it can: the list
+    of authorities it carries (certifi's) - all a packaged Python has, which
+    does not find the system's."""
+    import ssl
+
+    from .core import nerd
+    path = nerd.ca_file()
+    if not path:
+        return "this package has no list of certificate authorities"
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.load_verify_locations(cafile=path)
+    except (OSError, ssl.SSLError) as e:
+        return f"the list of certificate authorities could not be read ({e})"
+    found = ctx.cert_store_stats()["x509_ca"]
+    return "" if found >= 50 else f"the list of certificate authorities holds only {found}"
+
+
 def _media_readers_missing() -> str:
     """Why this package's player or ffmpeg cannot read every kind of stream
     the app opens (core/media_check.py), "" when both can. A package's own
@@ -541,6 +560,11 @@ def main() -> int:
             log.error("self-check: %s", problem)
             return 1
         log.info("self-check: the player and ffmpeg read DASH, HLS, MP4 and MPEG-TS")
+        problem = _authorities_missing()
+        if problem:
+            log.error("self-check: %s", problem)
+            return 1
+        log.info("self-check: the list of certificate authorities is in the package")
         if sys.platform == "win32" and getattr(sys, "frozen", False):
             # libmpv hard-links vulkan-1.dll, which Windows does not ship:
             # graphics drivers do. The build machine has one, so the load
