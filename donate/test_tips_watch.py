@@ -1,0 +1,101 @@
+"""A tip reaches the admins once, and every tip is counted.
+
+A fifth tip came with no notice, and the admin page said four: Stripe's
+search lags behind its writes (up to an hour, Stripe says), and the watcher
+told only payments begun after the newest it had seen - a tip begun earlier
+and paid later was never told. The payments are read from Stripe's list as
+it is now, and the watcher remembers what it told by id.
+"""
+from __future__ import annotations
+
+import importlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import admin  # noqa: E402
+
+NOW = 1_800_000_000.0
+
+
+def _donate():
+    return importlib.import_module("donate")
+
+
+def _row(i, t):
+    return {"id": f"pi_{i}", "t": int(t), "amount": 500, "currency": "SEK", "how": "Tip", "who": ""}
+
+
+def test_a_tip_begun_before_another_but_paid_after_it_is_told():
+    d = _donate()
+    first, told = d.donations_to_tell([_row(1, NOW - 100)], None, NOW)
+    assert first == [] and told == {"pi_1"}                    # a first start tells nothing old
+    # pi_3 begun later is paid and listed first; pi_2, begun earlier, after it.
+    new, told = d.donations_to_tell([_row(3, NOW + 50), _row(1, NOW - 100)], told, NOW + 60)
+    assert [r["id"] for r in new] == ["pi_3"]
+    new, told = d.donations_to_tell([_row(3, NOW + 50), _row(2, NOW + 10), _row(1, NOW - 100)], told, NOW + 200)
+    assert [r["id"] for r in new] == ["pi_2"]
+    new, _ = d.donations_to_tell([_row(3, NOW + 50), _row(2, NOW + 10), _row(1, NOW - 100)], told, NOW + 300)
+    assert new == []                                           # told once
+
+
+def test_an_empty_memory_is_not_a_start_and_an_old_file_keeps_its_time():
+    d = _donate()
+    new, _ = d.donations_to_tell([_row(1, NOW - 50)], set(), NOW)
+    assert [r["id"] for r in new] == ["pi_1"]                  # nothing remembered: it is new
+    rows = [_row(2, NOW - 10), _row(1, NOW - 50)]
+    new, told = d.donations_to_tell(rows, set(), NOW, before=NOW - 30)
+    assert [r["id"] for r in new] == ["pi_2"] and told == {"pi_1", "pi_2"}
+    old = [_row(9, NOW - d.TOLD_KEEP_S - 5)]
+    assert d.donations_to_tell(old, set(), NOW) == ([], set())  # older than kept: never told
+
+
+def test_the_watchers_file_is_read_as_from_outside():
+    d = _donate()
+    folder = tempfile.mkdtemp()
+    path = os.path.join(folder, "notified.json")
+    assert d._told_load(path) == (None, 0.0)
+    for text, want in (('{"t": 5}', (set(), 5.0)), ('{"t": 5, "ids": ["pi_1", 3]}', ({"pi_1"}, 0.0)),
+                       ("[1]", (set(), 0.0)), ("not json", (set(), 0.0)), ('{"t": "x"}', (set(), 0.0))):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        assert d._told_load(path) == want, text
+
+
+class _Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_the_payments_are_read_from_stripes_list_every_page(monkeypatch):
+    pages = {
+        "": {"data": [{"id": "pi_5", "status": "succeeded", "created": 5, "amount_received": 900, "currency": "sek"},
+                      {"id": "pi_4", "status": "requires_payment_method", "created": 4, "amount": 500,
+                       "currency": "sek"}], "has_more": True},
+        "pi_4": {"data": [{"id": "pi_3", "status": "succeeded", "created": 3, "amount": 500, "currency": "eur",
+                           "invoice": "in_1"}], "has_more": False},
+    }
+    asked = []
+
+    def urlopen(req, timeout=0):
+        url = req.full_url
+        assert url.startswith("https://api.stripe.com/v1/payment_intents?") and "search" not in url
+        after = url.partition("starting_after=")[2]
+        asked.append(after)
+        return _Answer(json.dumps(pages[after]).encode())
+
+    monkeypatch.setattr(admin.urllib.request, "urlopen", urlopen)
+    admin._CACHE.update(at=0, data=None)
+    got = admin.donations("sk_test", "2024-01-01", max_age=0)
+    assert asked == ["", "pi_4"]
+    assert [(r["id"], r["amount"], r["currency"], r["how"]) for r in got["list"]] == [
+        ("pi_5", 900, "SEK", "Tip"), ("pi_3", 500, "EUR", "Monthly support")]
+    admin._CACHE.update(at=0, data=None)

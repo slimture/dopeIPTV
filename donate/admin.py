@@ -23,8 +23,9 @@ the visits judged likely robots added (kept apart there; how many different
 people and robots in the days' sketches, kept in memory beside the month
 keys - stats_collect.sketches_now); the all-time
 download counts from the site's downloads.json; tips and monthly support
-from Stripe itself - the succeeded payments on dopeIPTV's own account, found
-with Stripe's search and kept for five minutes. Donations taken before the
+from Stripe itself - the succeeded payments on dopeIPTV's own account, read
+from Stripe's list of payments as it is now (its search lags behind) and
+kept for five minutes. Donations taken before the
 move to that account (on Solecraft AB's) are not in it.
 """
 from __future__ import annotations
@@ -96,23 +97,38 @@ _CACHE: dict = {"at": 0.0, "data": None}
 _LOCK = threading.Lock()
 
 
-def _stripe_search(key: str, query: str, api_version: str) -> list:
-    out, page = [], None
-    for _ in range(5):                       # up to 500 payments
-        params = {"query": query, "limit": "100"}
-        if page:
-            params["page"] = page
+#: How far back the payments are read: Stripe's list of PaymentIntents, the
+#: newest first, a hundred a page. The list is read as it is now - Stripe's
+#: search lags behind its writes by up to an hour, and a tip it had not yet
+#: found was neither counted nor told.
+LIST_PAGES = 5                               # up to 500 payments
+
+
+def _stripe_list(key: str, api_version: str, pages: int = LIST_PAGES) -> list:
+    """The account's PaymentIntents, the newest first: what Stripe's list
+    holds now (every status - the caller keeps the succeeded)."""
+    out: list = []
+    after = ""
+    for _ in range(pages):
+        params = {"limit": "100"}
+        if after:
+            params["starting_after"] = after
         req = urllib.request.Request(
-            "https://api.stripe.com/v1/payment_intents/search?" + urllib.parse.urlencode(params),
+            "https://api.stripe.com/v1/payment_intents?" + urllib.parse.urlencode(params),
             headers={"Authorization": "Bearer " + key})
         if api_version:
             req.add_header("Stripe-Version", api_version)
         with urllib.request.urlopen(req, timeout=15) as resp:
             body = json.loads(resp.read() or b"{}")
-        out += body.get("data") or []
-        if not body.get("has_more") or not body.get("next_page"):
+        data = body.get("data") or []
+        if not isinstance(data, list):
             break
-        page = body["next_page"]
+        out += [pi for pi in data if isinstance(pi, dict)]
+        if not body.get("has_more") or not data or not isinstance(data[-1], dict):
+            break
+        after = str(data[-1].get("id") or "")
+        if not after:
+            break
     return out
 
 
@@ -130,7 +146,9 @@ def donations(key: str, api_version: str = "", max_age: int = 300) -> dict:
         return {"error": "not configured", "list": []}
     rows = []
     try:
-        for pi in _stripe_search(key, "status:'succeeded'", api_version):
+        for pi in _stripe_list(key, api_version):
+            if pi.get("status") != "succeeded":
+                continue
             monthly = bool(pi.get("invoice")) or "subscription" in str(pi.get("description") or "").lower()
             rows.append({
                 "id": str(pi.get("id") or ""),

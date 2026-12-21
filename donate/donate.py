@@ -1166,35 +1166,78 @@ def admin_notice(title: str, body: str) -> None:
         threading.Thread(target=push, args=(title, body, "/admin/#account", "account"), daemon=True).start()
 
 
-def _watch_donations() -> None:
-    """Every minute and a half: any payment newer than the newest already
-    told - a tip, monthly support - goes to the devices. The first look only
-    notes where it is, so a start never repeats old ones; nor does a device
-    turned on later."""
-    path = os.path.join(_stats_dir(), "notified.json")
+#: The payments the watcher has told of are remembered for this long, by
+#: their id: a tip is told once, whenever Stripe lists it as paid - one
+#: begun earlier than another, paid after it, too.
+TOLD_KEEP_S = 7 * 86400
+
+
+def _told_load(path: str) -> tuple[set | None, float]:
+    """(the ids told, the time before which the payments count as told) from
+    the watcher's file. (None, 0) when there is no file - a first start, so
+    what is there is taken as told. A file from before the ids were kept -
+    its time alone - gives no ids and that time; one that cannot be read
+    gives no ids and none (whatever is listed is new)."""
     try:
         with open(path, encoding="utf-8") as fh:
-            last = float(json.load(fh).get("t") or 0)
-    except (OSError, ValueError, AttributeError):
-        last = 0.0
+            data = json.load(fh)
+    except FileNotFoundError:
+        return None, 0.0
+    except (OSError, ValueError):
+        return set(), 0.0
+    if not isinstance(data, dict):
+        return set(), 0.0
+    ids = data.get("ids")
+    if isinstance(ids, list):
+        return {i for i in ids if isinstance(i, str)}, 0.0
+    try:
+        return set(), float(data.get("t") or 0)
+    except (TypeError, ValueError):
+        return set(), 0.0
+
+
+def donations_to_tell(rows: list, told: set | None, now: float, before: float = 0.0) -> tuple[list, set]:
+    """The payments not yet told, the oldest first, and the ids to remember
+    from now on. *told* None (a first start): what is there is taken as
+    told. *before* (a file from before the ids were kept, or a time when
+    nobody listened): a payment begun before it counts as told. Only the
+    last TOLD_KEEP_S of payments are remembered, and only they are told."""
+    recent = [r for r in rows if isinstance(r, dict) and r.get("id") and r.get("t", 0) >= now - TOLD_KEEP_S]
+    if told is None:
+        return [], {r["id"] for r in recent}
+    if before:
+        told = told | {r["id"] for r in recent if r.get("t", 0) <= before}
+    new = sorted((r for r in recent if r["id"] not in told), key=lambda r: r.get("t", 0))
+    return new, {r["id"] for r in recent}
+
+
+def _watch_donations() -> None:
+    """Every minute and a half: any paid tip or monthly support not yet told
+    goes to the devices, once - remembered by its id, so a tip that took a
+    while to pay, or that Stripe listed late, is told all the same. The
+    first look only notes what is there, so a start never repeats old ones;
+    nor does a device turned on later."""
+    path = os.path.join(_stats_dir(), "notified.json")
+    told, before = _told_load(path)
     while True:
         try:
+            now = time.time()
             if not push_subs():
-                last = time.time()          # nobody to tell: not saved up for later
+                told = None                 # nobody to tell: not saved up for later
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump({"t": now}, fh)   # a restart takes what came meanwhile as told
             else:
                 import admin
                 got = admin.donations(_secret(), API_VERSION, max_age=60)
-                rows = got.get("list") or []
                 if not got.get("error"):
-                    newest = max([r["t"] for r in rows] + [last])
-                    if last:
-                        for r in sorted((r for r in rows if r["t"] > last), key=lambda r: r["t"]):
-                            who = f" · {r['who']}" if r.get("who") else ""
-                            push(f"New {r['how'].lower()}: {_amount_text(r['amount'], r['currency'])}",
-                                 f"dopeIPTV{who}", tag=f"support-{r.get('id', '')}")
-                    last = newest or time.time()
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"t": last}, fh)
+                    new, told = donations_to_tell(got.get("list") or [], told, now, before)
+                    before = 0.0
+                    for r in new:
+                        who = f" · {r['who']}" if r.get("who") else ""
+                        push(f"New {r['how'].lower()}: {_amount_text(r['amount'], r['currency'])}",
+                             f"dopeIPTV{who}", tag=f"support-{r.get('id', '')}")
+                    with open(path, "w", encoding="utf-8") as fh:
+                        json.dump({"t": now, "ids": sorted(told)}, fh)
         except Exception as e:  # noqa: BLE001 - the watcher keeps watching
             print(f"[donate] donation watcher: {e!r}", file=sys.stderr, flush=True)
         time.sleep(PUSH_EVERY)
