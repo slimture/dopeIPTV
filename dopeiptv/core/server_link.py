@@ -53,6 +53,19 @@ addresses in its sealed blob are tried when they are newer than ``/info``'s
 (``_meet``, core/meet.py): its find secret, kept with the pairing like the
 hidden name, opens it, and never goes to the site.
 
+**A revoked token** opens nothing (GONE): remembered (``dead``) and never
+sent again - the server counts wrong tokens, and shuts out an address that
+keeps sending one, a new pairing from it with them.
+
+**A new address at home** (the router gave the server another one): when no
+way reached it, one search at home (core/server_find.py) runs on a thread of
+its own, at most every ``MOVED_EVERY_S`` (``_seek_moved``) - the call that
+found nothing never waits for it. An answer is believed for nothing: only
+one with this server's id is looked at, and only one that shows the stored
+pin, compared before a byte is sent, and then names the same id is taken
+(``_try_moved``; no token sent for it). From then on that address stands in
+for the pairing's own (``_routes``, ``moved``), and the window keeps it.
+
 **What the server answers is outside data** (``read_*``): read no further
 than ``ANSWER_MAX``, JSON through core/safe_json, numbers through core/num
 in range, text without control or format characters and bounded - shown by
@@ -60,10 +73,12 @@ the window as plain text alone.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import http.client
 import ipaddress
 import json
+import math
 import re
 import socket
 import ssl
@@ -151,6 +166,7 @@ SCOPE = "scope"              # the device may not
 KIDS = "kids"                # not for a kids device
 BUSY = "busy"                # the server is busy or starting, or asked too often
 DISK_FULL = "disk_full"
+DEVICES_FULL = "devices_full"  # the server keeps as many devices as it may
 NOT_FOUND = "not_found"
 CONFLICT = "conflict"
 INVALID = "invalid"
@@ -201,11 +217,12 @@ def _whole(value: Any, lo: int = 0, hi: int = 10 ** 15) -> int | None:
 class Paired:
     """The server this computer paired with. Its *name* is what the server
     calls itself (its admin sets it on the server's page) - learnt again
-    with the rest (``learn``), and no part of which pairing it is."""
+    with the rest (``learn``), and no part of which pairing it is; nor is
+    its address at home, which the router may change (``moved``)."""
     sid: str
     name: str = field(compare=False)
-    host: str
-    port: int
+    host: str = field(compare=False)
+    port: int = field(compare=False)
     pin: bytes
     device: str
     scopes: tuple[str, ...]
@@ -291,7 +308,8 @@ class Away:
 
 # -- the address --------------------------------------------------------------------------------
 
-def _literal(host: str) -> bool:
+def literal(host: str) -> bool:
+    """Whether *host* is an IP address, not a name."""
     try:
         ipaddress.ip_address(host)
         return True
@@ -301,12 +319,15 @@ def _literal(host: str) -> bool:
 
 def parse_address(given: Any) -> tuple[str, int]:
     """(host, port) of an address as typed: ``192.168.1.20``,
-    ``nas.local:3676``, ``[fd00::5]:3676`` or ``https://...`` without a path.
+    ``nas.local:3676``, ``[fd00::5]:3676`` or either with ``https://`` or
+    ``http://`` before it and no path (the scheme is dropped: always TLS).
     An IP address of the home network or a home name (home_net.home_host)
     alone; LinkError(ADDRESS) for anything else."""
     t = given.strip() if isinstance(given, str) else ""
-    if t.lower().startswith("https://"):
-        t = t[8:]
+    for scheme in ("https://", "http://"):
+        if t.lower().startswith(scheme):
+            t = t[len(scheme):]
+            break
     t = t.rstrip("/")
     if not t or len(t) > 255 or any(c in t for c in "/?#@ \t\\"):
         raise LinkError(ADDRESS)
@@ -328,7 +349,7 @@ def parse_address(given: Any) -> tuple[str, int]:
     host = host.strip().lower().rstrip(".")
     if not host:
         raise LinkError(ADDRESS)
-    if _literal(host):
+    if literal(host):
         if not home_gate.at_home(host):
             raise LinkError(ADDRESS)
     elif not home_net.home_host(host):
@@ -422,7 +443,7 @@ def _tls(sock: socket.socket, host: str, pin: bytes | None,
     *sni*: the name asked for in the ClientHello - the hidden name from
     away -, else the host's own when it is a name."""
     from .server_identity import pin_of
-    name = sni or (None if _literal(host) else host)
+    name = sni or (None if literal(host) else host)
     try:
         tls = _context().wrap_socket(sock, server_hostname=name,
                                      do_handshake_on_connect=False)
@@ -525,7 +546,7 @@ class _Conn(http.client.HTTPSConnection):
 
 _CODES = {"scope": SCOPE, "kids": KIDS, "cursor_expired": CONFLICT, "conflict": CONFLICT,
           "connection_limit": FULL, "busy_tuner": CONFLICT, "not_found": NOT_FOUND,
-          "invalid": INVALID, "disk_full": DISK_FULL, "pairing_expired": EXPIRED,
+          "invalid": INVALID, "disk_full": DISK_FULL, "devices_full": DEVICES_FULL, "pairing_expired": EXPIRED,
           "pair_refused": REFUSED, "too_many": BUSY, "starting": BUSY, "unavailable": BUSY,
           "no_data": NO_DATA, "private_unavailable": PRIVATE, "too_many_sessions": CONFLICT}
 
@@ -622,10 +643,11 @@ _HOME_TRIED: dict[str, float] = {}
 
 def _routes(paired: Paired) -> list[_Route]:
     """The ways to try, in order: the one that answered last, the pairing's
-    own address, then what the meeting point gave when it is newer than
-    ``/info``, then what ``/info`` named - the home's, then the server's
-    IPv6 and IPv4 on the internet with the hidden name."""
-    home = _Route(paired.host, paired.port)
+    own address (the one it moved to at home in its place: ``moved``), then
+    what the meeting point gave when it is newer than ``/info``, then what
+    ``/info`` named - the home's, then the server's IPv6 and IPv4 on the
+    internet with the hidden name."""
+    home = _Route(*(moved(paired) or (paired.host, paired.port)))
     out = [home]
     away = paired.away
     if away is not None:
@@ -694,6 +716,114 @@ def _forget_ways() -> None:
     with _MET_LOCK:
         _MET.clear()
         _MET_ASKED.clear()
+    with _MOVED_LOCK:
+        _MOVED.clear()
+        _MOVED_ASKED.clear()
+
+
+# -- a token the server no longer takes -------------------------------------------------------
+
+#: The tokens (their hashes) a server said it does not know, this run. A
+#: revoked token never opens anything again: pairing anew gives another.
+_DEAD: set[bytes] = set()
+
+
+def _token_mark(paired: Paired) -> bytes:
+    return hashlib.sha256(paired.token.encode("utf-8")).digest()
+
+
+def dead(paired: Paired | None) -> bool:
+    """Whether the server said it no longer takes this pairing's token
+    (GONE): nothing is asked of it with that token again (``request``,
+    ``_open``)."""
+    return paired is not None and bool(_DEAD) and _token_mark(paired) in _DEAD
+
+
+def _note_dead(paired: Paired) -> None:
+    if not dead(paired):
+        _DEAD.add(_token_mark(paired))
+        log.info("home server: it no longer knows this computer - not asked again until it is "
+                 "paired again")
+
+
+# -- the server at another address at home (core/server_find.py) ------------------------------
+
+#: At most once in so long the home network is searched for a server none of
+#: whose ways answered; the other networks at home (a network split in
+#: VLANs: an address at a time) at most every MOVED_ALL_EVERY_S.
+MOVED_EVERY_S = 60.0
+MOVED_ALL_EVERY_S = 600.0
+#: The most answers with this server's id tried in one search.
+MOVED_TRIES = 8
+#: Where a server now answers, by the pairing's own address: (server id,
+#: host, port) -> (host, port).
+_MOVED: dict[tuple[str, str, int], tuple[str, int]] = {}
+#: When a server was last searched for, and when the other networks too.
+_MOVED_ASKED: dict[str, tuple[float, float]] = {}
+_MOVED_LOCK = threading.Lock()
+
+
+def moved(paired: Paired) -> tuple[str, int] | None:
+    """The address at home (host, port) the server was found at, with its
+    own pinned key, in place of the pairing's; None while it has not moved."""
+    with _MOVED_LOCK:
+        return _MOVED.get((paired.sid, paired.host, paired.port))
+
+
+def _seek_moved(paired: Paired) -> threading.Thread | None:
+    """No way reached the server: the home network searched for it on a
+    thread of its own, never waited for - None when it was less than
+    MOVED_EVERY_S ago."""
+    now = time.monotonic()
+    with _MOVED_LOCK:
+        asked, wide = _MOVED_ASKED.get(paired.sid, (-math.inf, -math.inf))
+        if now - asked < MOVED_EVERY_S:
+            return None
+        everywhere = now - wide >= MOVED_ALL_EVERY_S
+        _MOVED_ASKED[paired.sid] = (now, now if everywhere else wide)
+    t = threading.Thread(target=_look_moved, args=(paired, everywhere),
+                         name="home-server-moved", daemon=True)
+    try:
+        t.start()
+    except RuntimeError:                # no thread to be had, or the app is closing
+        return None
+    return t
+
+
+def _answering(sid: str, everywhere: bool) -> list[tuple[str, int]]:
+    """The home addresses that answer a search as server *sid* - every one
+    of them: a stranger's answer hides nobody's."""
+    from . import server_find
+    others = home_net.configured() if everywhere else ()
+    return [(f.host, f.port) for f in server_find.search(unicast=others, only=sid)]
+
+
+def _look_moved(paired: Paired, everywhere: bool) -> None:
+    try:
+        tried = moved(paired) or (paired.host, paired.port)
+        for host, port in _answering(paired.sid, everywhere)[:MOVED_TRIES]:
+            if (host, port) != tried and _try_moved(paired, host, port):
+                return
+    except Exception as e:  # noqa: BLE001 - looked for again in a while
+        log.debug("home server: not searched for at home (%s)", type(e).__name__)
+
+
+def _try_moved(paired: Paired, host: str, port: int) -> bool:
+    """Whether the paired server itself answers at *host*: its pinned key on
+    the connection, compared before a byte is sent, then its id in ``/info``
+    asked without the token. Only then is the address its new one."""
+    try:
+        status, answer, _seen = call(host, port, paired.pin, "GET", "/api/v1/info",
+                                     connect_timeout=CONNECT_TIMEOUT)
+        if status != 200 or read_info(answer)[0] != paired.sid:
+            return False
+    except LinkError as e:
+        log.info("home server: an answer as it at another address not taken (%s)", e.code)
+        return False
+    with _MOVED_LOCK:
+        _MOVED[(paired.sid, paired.host, paired.port)] = (host, port)
+    log.info("home server: found at another address at home")
+    return True
 
 
 # -- the meeting point (core/meet.py) ---------------------------------------------------------
@@ -802,6 +932,8 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
                 continue
             _went(paired, route)
             return got
+        if not again and silent is None:
+            _seek_moved(paired)         # on its own thread: this call ends as it would
         if again or not _meet(paired):
             break
     err = said or silent or last
@@ -814,13 +946,19 @@ def request(paired: Paired, method: str, path: str, body: Any = None,
             connect_timeout: float | None = None) -> Any:
     """A request to the paired server with its token, over TLS to its pin
     alone, on the first way that connects (``_routes``): the answer, or
-    LinkError for one refused."""
+    LinkError for one refused. A token it no longer takes is not sent again
+    (``dead``)."""
+    if dead(paired):
+        raise LinkError(GONE, 401)
     def attempt(route: _Route, within: float | None) -> tuple[int, Any, bytes]:
         return call(route.host, route.port, paired.pin, method, path, paired.token, body,
                     timeout, within, route.sni, route.away)
     status, answer, _seen = _each_way(paired, attempt, timeout, connect_timeout)
     if status not in expected:
-        raise error_of(status, answer)
+        err = error_of(status, answer)
+        if err.code == GONE:
+            _note_dead(paired)
+        raise err
     return answer
 
 
@@ -929,8 +1067,8 @@ def read_rights(device: Any, paired: Paired) -> tuple[tuple[str, ...], bool]:
 
 def same_pairing(a: Paired, b: Paired) -> bool:
     """Whether *a* and *b* are one pairing - the same server, device, token,
-    key and address -, whatever each says this computer may do there and
-    whatever the server is called."""
+    and key -, whatever each says this computer may do there, whatever the
+    server is called and at whichever address."""
     return replace(a, scopes=b.scopes, kids=b.kids) == b
 
 
@@ -956,6 +1094,8 @@ def pair(address: Any, code: Any, name: Any, kind: str = "desktop",
     except sp.PairError:
         raise LinkError(CODE) from None
     status, info, seen = call(host, port, None, "GET", "/api/v1/info")
+    if status in (429, 503):
+        raise LinkError(BUSY, status)   # it asks to be left alone a while, or is starting
     if status != 200:
         raise LinkError(NOT_SERVER, status)
     sid, server_name = read_info(info)
@@ -980,6 +1120,8 @@ def pair(address: Any, code: Any, name: Any, kind: str = "desktop",
     if not scopes:
         raise LinkError(BAD_ANSWER)
     log.info("home server: paired with %s (%s)", host, ", ".join(scopes))
+    with _MOVED_LOCK:
+        _MOVED.pop((sid, host, port), None)     # it answers there itself
     return Paired(sid, server_name, host, port, seen, did, scopes, kids, token)
 
 
@@ -1737,6 +1879,7 @@ def add_rule(paired: Paired, source: str, kind: str, words: str, stream: str | N
 def revoke_self(paired: Paired) -> None:
     """This computer's device taken away on the server (Forget, Pair again)."""
     request(paired, "DELETE", f"/api/v1/devices/{paired.device}", expected=(204, 404))
+    _DEAD.add(_token_mark(paired))      # an ask of it on its way sends it no more
 
 
 def open_file(paired: Paired, rid: str, range_header: str = "",
@@ -1826,7 +1969,10 @@ def _open(paired: Paired, path: str, range_header: str, method: str,
           connect_timeout: float | None = None) -> tuple[int, dict[str, str], Any, Any]:
     """*connect_timeout*: watching's own (``open_session_stream``); a
     recording's file connects within STREAM_TIMEOUT, as before. On the first
-    way that connects (``_routes``)."""
+    way that connects (``_routes``); GONE for a token it no longer takes."""
+    if dead(paired):
+        raise LinkError(GONE, 401)
+
     def attempt(route: _Route, within: float | None) -> _Conn:
         conn = _Conn(route.host, route.port, paired.pin, STREAM_TIMEOUT, within,
                      route.sni, route.away)
@@ -1849,4 +1995,6 @@ def _open(paired: Paired, path: str, range_header: str, method: str,
     except (OSError, ssl.SSLError, http.client.HTTPException):
         conn.close()
         raise LinkError(UNREACHABLE) from None
+    if int(r.status) == 401:
+        _note_dead(paired)
     return int(r.status), {k.lower(): v for k, v in r.getheaders()[:64]}, r, conn

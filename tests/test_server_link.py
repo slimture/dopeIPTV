@@ -6,15 +6,18 @@ not prove the code refused, the token kept in the settings alone, and a
 recording played through the relay with Range."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
 
 import pytest
 
+from dopeiptv.core import server_devices as sd
 from dopeiptv.core import server_link as sl
 from dopeiptv.core import server_pair as sp
 from dopeiptv.core.log import redact
@@ -59,7 +62,6 @@ def test_pairing_pins_the_server_s_key_and_its_token_opens_the_api(server):
 def test_a_server_that_shows_another_key_is_never_asked(server):
     api, _fake, _root = server
     p = _paired(api)
-    import dataclasses
     other = dataclasses.replace(p, pin=b"\x01" * 32)
     with pytest.raises(sl.LinkError) as e:
         sl.status(other)
@@ -206,6 +208,8 @@ def test_the_pairing_is_kept_in_the_settings_alone_and_read_as_from_outside(serv
     ("https://nas.local:3676/", ("nas.local", 3676)),
     ("[fd00::5]:3676", ("fd00::5", 3676)),
     ("fd00::5", ("fd00::5", 3676)),
+    ("http://10.77.0.1:3676/", ("10.77.0.1", 3676)),
+    ("HTTP://nas.local", ("nas.local", 3676)),
     ("NAS.lan", ("nas.lan", 3676)),
 ])
 def test_an_address_as_typed(given, want):
@@ -424,3 +428,145 @@ def test_try_another_is_forwarded_to_the_home_recorder_only_by_request(server):
         rid = sl.add_rule(paired, "p1", "title", "Show", "1", new_only=True, try_another=choice)
         stored = SeriesRuleStore(api.store.settings, "p1").get(rid)
         assert stored.get("try_another", False) is expected
+
+
+def _sent(monkeypatch):
+    """Every call that leaves: (host, port, path, whether with a token)."""
+    real, sent = sl.call, []
+
+    def call(host, port, pin, method, path, token=None, *a, **k):
+        sent.append((host, port, path, token is not None))
+        return real(host, port, pin, method, path, token, *a, **k)
+    monkeypatch.setattr(sl, "call", call)
+    return sent
+
+
+def test_a_token_the_server_no_longer_takes_is_sent_once_and_never_again(server, monkeypatch):
+    """The card asks every second: ten dead tokens shut this address out for
+    ten minutes, the pairing made anew with it."""
+    api, _fake, _root = server
+    p = _paired(api)
+    api.revoke(p.device, api.store.get(p.device))
+    sent = _sent(monkeypatch)
+    for _ in range(12):
+        with pytest.raises(sl.LinkError) as e:
+            sl.activity(p)
+        assert e.value.code == sl.GONE
+    assert len(sent) == 1 and sl.dead(p)
+    connected = []
+    monkeypatch.setattr(sl, "_Conn", lambda *a: connected.append(a))
+    with pytest.raises(sl.LinkError) as e:
+        sl.open_session_stream(p, "s_" + "1" * 20)
+    assert e.value.code == sl.GONE and not connected, "a stream's open neither"
+    monkeypatch.undo()
+    again = _paired(api)
+    assert not sl.dead(again) and sl.status(again).total >= 1
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_server_that_is_busy_as_it_is_paired_is_said_to_be(monkeypatch, status):
+    monkeypatch.setattr(sl, "call", lambda *a, **k: (status, {"error": {"code": "too_many"}}, b""))
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair("192.168.1.20", "33333-33333", "x", rounds=1000)
+    assert e.value.code == sl.BUSY
+
+
+def _closed_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _looked(paired):
+    """One ask no way answers, and the search it began, to its end."""
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(paired)
+    assert e.value.code == sl.UNREACHABLE
+    for t in threading.enumerate():
+        if t.name == "home-server-moved":
+            t.join(10)
+
+
+def test_a_server_at_a_new_address_is_found_by_its_own_key(server, monkeypatch):
+    api, _fake, _root = server
+    p = _paired(api)
+    old = dataclasses.replace(p, port=_closed_port())
+    assert old == p, "at whichever address, the same pairing"
+    looked = []
+    monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: (
+        looked.append((sid, everywhere)), [("127.0.0.1", api.port)])[1])
+    sent = _sent(monkeypatch)
+    _looked(old)
+    assert looked == [(api.sid, True)] and sl.moved(old) == ("127.0.0.1", api.port)
+    assert sent[-1] == ("127.0.0.1", api.port, "/api/v1/info", False), "looked at without the token"
+    ways = len(sl._routes(old))
+    assert sl.status(old).total >= 1 and sent[-1][1] == api.port
+    assert ways == 1, "in the old address's place: no way more to wait for"
+    assert sl.moved(dataclasses.replace(old, port=api.port)) is None
+
+
+def test_a_stranger_that_answers_with_our_server_s_id_is_never_trusted(server, monkeypatch):
+    """Its id is no secret: another machine may answer with it. Its key is
+    not the pinned one, so nothing is sent to it - and it does not hide the
+    server's own answer beside it."""
+    api, _fake, _root = server
+    p = _paired(api)
+    old = dataclasses.replace(p, pin=b"\x01" * 32, port=_closed_port())
+    monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: [("127.0.0.1", api.port)])
+    _looked(old)
+    assert sl.moved(old) is None and [r.port for r in sl._routes(old)] == [old.port]
+    sent = []
+    monkeypatch.setattr(sl, "call", lambda host, port, pin, *a, **k: (
+        sent.append((host, pin, a)), (200, {"id": "f" * 32, "name": "x"}, b""))[1])
+    assert not sl._try_moved(p, "10.0.0.9", 3676), "another id at that address"
+    assert sent == [("10.0.0.9", p.pin, ("GET", "/api/v1/info"))]
+
+
+def test_the_search_for_it_is_waited_for_by_nobody_and_once_a_minute(server, monkeypatch):
+    api, _fake, _root = server
+    old = dataclasses.replace(_paired(api), port=_closed_port())
+    go, looked = threading.Event(), []
+    monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: (
+        looked.append((everywhere, threading.current_thread())), go.wait(10), [])[2])
+    began = time.monotonic()
+    for _ in range(5):
+        with pytest.raises(sl.LinkError):
+            sl.status(old)
+    assert time.monotonic() - began < 3 and not go.is_set()
+    go.set()
+    _looked(old)
+    [(everywhere, thread)] = looked
+    assert everywhere and thread is not threading.current_thread()
+    with sl._MOVED_LOCK:
+        asked, wide = sl._MOVED_ASKED[old.sid]
+        sl._MOVED_ASKED[old.sid] = (asked - sl.MOVED_EVERY_S - 1, wide)
+    _looked(old)
+    assert [e for e, _t in looked] == [True, False], "the other networks more seldom"
+
+
+def test_no_search_while_the_server_answers_or_takes_the_connection(server, monkeypatch):
+    api, _fake, _root = server
+    p = _paired(api)
+    began = []
+    monkeypatch.setattr(sl, "_seek_moved", began.append)
+    sl.status(p)
+
+    def silent(*_a, **_k):
+        raise sl.LinkError(sl.UNREACHABLE, detail=sl.SILENT)
+    monkeypatch.setattr(sl, "call", silent)
+    with pytest.raises(sl.LinkError):
+        sl.status(p)
+    assert began == []
+
+
+def test_no_room_for_a_device_more_leaves_the_code_good(server, monkeypatch):
+    api, _fake, _root = server
+    monkeypatch.setattr(sd, "MAX_DEVICES", len(api.store.devices()) + 1)
+    first = _paired(api)
+    offer = api.new_pairing(("watch",), False, by="a test")
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair(f"127.0.0.1:{api.port}", offer.code, "x", rounds=1000)
+    assert e.value.code == sl.DEVICES_FULL
+    assert api.pairing.live() is offer and offer.wrong == 0
+    sl.revoke_self(first)
+    assert sl.pair(f"127.0.0.1:{api.port}", offer.code, "x", rounds=1000).scopes == ("watch",)

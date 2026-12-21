@@ -1166,7 +1166,9 @@ class ApiServer:
         try:
             dev, token = self.store.add(device.get("name"), device.get("kind"), offer.scopes,
                                         offer.kids, offer.profile)
-        except (sd.Full, ValueError) as e:
+        except sd.Full as e:
+            raise ApiError(409, "devices_full", str(e)) from e
+        except ValueError as e:
             raise ApiError(409, "conflict", str(e)) from e
         if offer.away and not self.remote:
             self.away_on()
@@ -1184,8 +1186,12 @@ class ApiServer:
                      headers: Any, limiter: Any) -> sp.Offer:
         """The live code's offer for a proof over *f* - the API's and the web
         player's alike: 410 for no live code, 401 (counted towards *who*'s
-        lock-out, a quarter of a second's wait) for a wrong proof."""
-        said, offer = self.pairing.take(f, n_d, device, proof)
+        lock-out, a quarter of a second's wait) for a wrong proof, 409 for a
+        right one with no room for a device more - the code still good."""
+        said, offer = self.pairing.take(f, n_d, device, proof, self.store.room)
+        if said == sp.NO_ROOM:
+            raise ApiError(409, "devices_full",
+                           f"the server keeps {sd.MAX_DEVICES} devices - take one away first")
         if said == sp.NONE:
             raise ApiError(410, "pairing_expired", "no pairing code is live - make a new one")
         if said == sp.WRONG or offer is None:
@@ -1216,7 +1222,9 @@ class ApiServer:
         register_secrets(key)
         try:
             dev = self.store.add_browser(device.get("name"), offer.kids, offer.profile, key)
-        except (sd.Full, ValueError) as e:
+        except sd.Full as e:
+            raise ApiError(409, "devices_full", str(e)) from e
+        except ValueError as e:
             raise ApiError(409, "conflict", str(e)) from e
         p_s = sp.server_proof(offer.k_server, sp.F_WEB, self.pairing.sid, n_d, n_s, dev.id)
         log.info("server: a web browser paired - %s%s", dev.name, " (kids)" if dev.kids else "")

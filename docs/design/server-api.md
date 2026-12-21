@@ -596,6 +596,12 @@ comes after the code.
   few dozen at a time, cancelable (`core/server_find.search`'s *unicast*);
   Bonjour (DNS-SD below) needs the router's mDNS reflector or repeater to
   cross. A typed address always works.
+- **A server at a new address** (its router gave it another): when no way
+  answers, the desktop asks the same question by itself, at most once a
+  minute and never making a request wait (`core/server_link._seek_moved`),
+  tries only the answers that name its server's id, and takes one only
+  when the stored pin checks out there and `/info` - asked without the
+  token - names that id. The new address is kept with the pairing.
 - **DNS-SD:** `_dopeiptv._tcp.local` with `id` and `api` in its TXT record.
   The Apple apps need it: iOS lets an app browse Bonjour with the local
   network permission, while sending a broadcast needs an entitlement Apple
@@ -769,7 +775,7 @@ comes after the code.
 | 403 | `scope`, `cross_site`, `proxied`, `kids` | the device may not; a web page; through a proxy; not for a kids device |
 | 404 | `not_found` | no such thing (or not this device's to see) |
 | 405 | `method` | |
-| 409 | `connection_limit`, `conflict`, `busy_tuner` | the account is full; the thing changed meanwhile; a box's tuners are all taken |
+| 409 | `connection_limit`, `conflict`, `busy_tuner`, `devices_full` | the account is full; the thing changed meanwhile; a box's tuners are all taken; pairing while the server keeps as many devices as it may (the code is not used up) |
 | 410 | `cursor_expired`, `pairing_expired` | |
 | 413 | `too_large` | |
 | 415 | `media_type` | |

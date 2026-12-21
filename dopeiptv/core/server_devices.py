@@ -466,6 +466,10 @@ class DeviceStore:
         return self.get(found)
 
     # -- writing ---------------------------------------------------------------------------
+    def room(self) -> bool:
+        """Whether one device more may be kept (``Full`` otherwise)."""
+        return len(self.devices()) < MAX_DEVICES
+
     def _write(self, devices: list[Device]) -> None:
         raw = json.dumps([d.stored() for d in devices], ensure_ascii=False,
                          separators=(",", ":")) if devices else ""
