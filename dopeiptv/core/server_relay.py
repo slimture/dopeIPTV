@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
 
 from . import home_gate
 from .exclusive_bind import ExclusiveBindMixin, IdleTimeoutMixin
@@ -221,6 +221,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         except LinkError as e:
             relay.say(e.code)
             self._plain(502)
+            told = relay.on_gone
+            if told is not None and e.gone:
+                told(alias)
             return
         try:
             if status != 200:
@@ -286,6 +289,9 @@ class Relay:
         self._said: set[str] = set()
         #: Watch aliases (``watch``): alias -> the server's session id.
         self._watching: dict[str, str] = {}
+        #: Told, on the relay's thread, each time a watch alias found no
+        #: server program at all (the home address refused the connection).
+        self.on_gone: Callable[[str], None] | None = None
         self._srv = _Server(self)
         self.port = int(self._srv.server_address[1])
         self._srv.timeout = 0.5

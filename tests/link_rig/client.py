@@ -1,0 +1,135 @@
+"""The window as a device of the home server's, on a real desktop: its scenes
+played one after another, a line of JSON each. argv: the clips' folder, the
+scene."""
+import json
+import locale
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLIPS, SCENE = sys.argv[1:3]
+
+
+def started(name, *args):
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, name), *args],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                         env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    return p, json.loads(p.stdout.readline())
+
+
+provider, at = started("provider.py", CLIPS)
+home, server = started("home.py", str(at["port"]))
+
+
+def ask(word="state"):
+    provider.stdin.write(word + "\n")
+    provider.stdin.flush()
+    return json.loads(provider.stdout.readline())
+
+
+from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
+app = QApplication([])
+locale.setlocale(locale.LC_NUMERIC, "C")
+from dopeiptv.core import connections, server_link as sl  # noqa: E402
+from dopeiptv.core.stores import PlaylistStore  # noqa: E402
+from dopeiptv.providers.client import DemoClient  # noqa: E402
+from dopeiptv.ui import main_window as mw  # noqa: E402
+
+
+class Client(DemoClient):
+    max_connections = 1
+
+    def loops(self, _sid):
+        return False
+
+    def live_url(self, sid, fmt="ts"):
+        return f"http://127.0.0.1:{at['port']}/direct/{sid}.ts"
+
+
+settings = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
+w = mw.MainWindow(Client(), settings, PlaylistStore(settings))
+w.show()
+paired = sl.pair(f"127.0.0.1:{server['port']}", server["code"], "Mac", rounds=1000)
+w._hs_paired = lambda: paired
+w._hs_served = lambda: {"p1"}
+w._hs_sources_soon = lambda force=False: None
+w._conn_source = lambda: "p1"
+w._conn_cap = lambda a: 1
+real = connections.is_network
+connections.is_network = lambda u: "direct" in str(u) or real(u)
+w._choice_dialog = lambda *a, **k: None
+
+
+def spin(seconds, until=None):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not (until and until()):
+        app.processEvents()
+        time.sleep(0.005)
+
+
+def position():
+    try:
+        return w.player.video.mpv.time_pos or 0
+    except Exception:
+        return 0
+
+
+def play(n):
+    w._start_playback(w.client.live_url(n), f"C{n}", None, n, "live",
+                      item={"name": f"C{n}", "stream_id": n, "category_id": "demo-x"})
+
+
+def moving():
+    before = position()
+    spin(1)
+    return position() - before > 0.4
+
+
+def said(name, wait):
+    """*name*'s end: what plays within *wait* seconds, and how many
+    connections the provider ever had meanwhile."""
+    end, plays = time.monotonic() + wait, False
+    spin(1.5)
+    while not plays and time.monotonic() < end:
+        plays = moving()
+    now = ask()
+    print(json.dumps({"scene": name, "plays": plays, "key": w._playing_key, **now}), flush=True)
+    ask("reset")
+
+
+spin(1.5)
+ask("reset")
+play(1)
+said("first", 12)
+if SCENE == "zap":
+    play(2)
+    said("one", 12)
+    for n in (3, 1, 2, 3):
+        play(n)
+        spin(0.15)
+    said("quick", 12)
+    ask("drop")
+    said("dropped", 12)
+elif SCENE == "frozen":
+    home.send_signal(signal.SIGSTOP)
+    spin(1)
+    play(3)
+    spin(3)
+    home.send_signal(signal.SIGCONT)
+    said("frozen", 14)
+elif SCENE == "dead":
+    home.kill()
+    home.wait()
+    said("killed", 14)
+    play(3)
+    said("without", 8)
+provider.kill()
+home.kill()
+os._exit(0)

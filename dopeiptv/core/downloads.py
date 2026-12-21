@@ -991,6 +991,7 @@ class Downloads:
         self._halted = threading.Event()
         self._halt = ""
         self._resp: Any = None
+        self._ask: Any = None       # the request on its way now (dvr_ingest.Opening)
         self._current: Job | None = None
         self._jobs: list[Job] = self._load()
         self._items: dict[tuple[str, str, str], Item] = {}
@@ -1404,6 +1405,8 @@ class Downloads:
             return
         self._halt = reason
         self._halted.set()
+        if self._ask is not None:
+            self._ask.cut()         # one the provider has not answered yet
         resp = self._resp
         if resp is not None:
             from .dvr_ingest import _hard_close
@@ -1704,6 +1707,7 @@ class Downloads:
 
     def _fetch_http(self, job: Job, url: str, src: dict | None,
                     opener: Callable[..., Any] | None = None) -> str:
+        from .dvr_ingest import Opening
         open_ = opener or self._open
         part = self._part_for(job)
         folder = os.path.dirname(part)
@@ -1719,8 +1723,13 @@ class Downloads:
                 if job.etag:
                     headers["If-Range"] = job.etag
             self._got = 0
+            with self._lock:
+                ask = self._ask = Opening()
+                if self._halt:
+                    ask.cut()
             try:
-                resp = open_(src, url, stream=True, timeout=TIMEOUT, headers=headers)
+                with ask:
+                    resp = open_(src, url, stream=True, timeout=TIMEOUT, headers=headers)
             except _Stopped:
                 raise
             except Exception as e:

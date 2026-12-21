@@ -89,7 +89,7 @@ from PyQt6.QtCore import QTimer
 from ..core import privacy
 from ..core.connections import Use
 from ..core.log import log
-from ..core.workers import run_async
+from ..core.workers import on_gui_thread, run_async
 from ..i18n import tr
 
 #: How often the server is asked while a served source plays (renewals, its
@@ -103,6 +103,17 @@ BUFFER_PREFIX = "srv:"
 #: at again this often, and said on the video after HELD_MAX_S.
 HELD_EVERY_MS = 15_000
 HELD_MAX_S = 120.0
+#: While what played through the server cannot be asked about - no way to it,
+#: yet nothing says its program ended -, the most its provider connection may
+#: go on there: a session nobody reads, then its channel's grace.
+LET_GO_S = 45.0
+#: How long an open waits for a server that is there and busy, asked again
+#: every PATIENT_EVERY_S; then it is said.
+PATIENT_S = 12.0
+PATIENT_EVERY_S = 0.7
+#: The next channel waits this long for the answer to the one before it;
+#: then it is asked for all the same and the server gives that one up.
+TURN_S = 1.5
 #: Counts older than this that let a play go here while the server does not
 #: answer are said so.
 COUNTS_OLD_S = 60.0
@@ -225,6 +236,7 @@ class _Live:
     follow_retry: bool = False
     control: bool = False   # this play's explicit consent to further shared changes
     solo: bool = False      # only here, the idle host can adopt this session
+    refused: int = 0        # reads of it that found no server program
 
 
 @dataclass
@@ -239,6 +251,13 @@ class _Direct:
     proc: Any = None                # the external player's process, once started
     telling: bool = False           # its hold on its way to the server: not told twice
     file: bool = False              # server file session instead of a direct hold
+
+
+@dataclass
+class _Turn:
+    """The channel being opened on the server now (``_hsw_in_turn``)."""
+    began: float
+    next: Callable[["_Turn", str], None] | None = None
 
 
 def _host_took(err: Any) -> bool:
@@ -298,6 +317,10 @@ class _HomeWatchMixin:
     _hsw_sweep = False                  # an open did not answer: its session looked for there
     _hsw_idle_out = False               # the server's idle channels counted out (_hsw_idle_wait)
     _hsw_marked_soon = False            # an ask of the counts for an end's mark coming
+    _hsw_turn: _Turn | None = None      # the channel being opened there now
+    _hsw_ended_meanwhile = False        # ... and what played ended while it was
+    _hsw_gone = False                   # its program was not running when last asked
+    _hsw_lost_at: float | None = None   # no way to it since then
     _hsw_at_once = False                # the player hands over to a connection of its own
     _hsw_ext_others: list | None = None  # older external players still playing (D4)
 
@@ -316,7 +339,117 @@ class _HomeWatchMixin:
     def _hsw_changing_shared(self) -> bool:
         # EOF of the old broadcast must not start a competing play.
         cur = self._hsw_cur
+        if cur is not None and self._hsw_turn is not None:
+            # A change of channel: the server closes the one that plays
+            # first. Its end opens nothing - looked at again should the new
+            # one be refused (``_hsw_turn_over``).
+            self._hsw_ended_meanwhile = True
+            return True
         return self._hs_switch_pending() or bool(cur and cur.follow and self._hsw_asking)
+
+    # -- one change of channel at a time ----------------------------------------------------
+    def _hsw_in_turn(self, start: Callable[[_Turn, str], None]) -> None:
+        """A channel opened on the server, in turn: sent side by side, quick
+        changes of channel reached it in any order, each to take the place
+        of a session another had just replaced - and none played. *start*
+        (its turn, the session an earlier change opened for nothing: this
+        one takes its place) runs at once, or once the one before it is
+        answered - TURN_S at the most, for a channel that never comes - and
+        of those waiting the newest alone runs at all."""
+        turn = self._hsw_turn
+        if turn is None:
+            self._hsw_ended_meanwhile = False
+            self._hsw_turn = _Turn(time.monotonic())
+            start(self._hsw_turn, "")
+            return
+        first, turn.next = turn.next is None, start
+        if first:
+            left = max(0.0, TURN_S - (time.monotonic() - turn.began))
+            QTimer.singleShot(int(left * 1000), lambda: self._hsw_turn_over(turn))
+
+    def _hsw_turn_over(self, turn: _Turn, left: str = "", played: bool = False) -> None:
+        """*turn* is answered (or waited for long enough): the change waiting
+        for it runs. *left*: the session it opened that nobody plays - the
+        next takes its place, else it is ended. Nothing more to open and
+        nothing *played*: what played, if it ended meanwhile, reconnects."""
+        if sip.isdeleted(self):
+            return
+        if self._hsw_turn is not turn:
+            if left:
+                self._hsw_end_soon([left])
+            return
+        start, self._hsw_turn = turn.next, None
+        if start is not None:
+            self._hsw_turn = _Turn(time.monotonic())
+            start(self._hsw_turn, left)
+            return
+        if left:
+            self._hsw_end_soon([left])
+        ended, self._hsw_ended_meanwhile = self._hsw_ended_meanwhile, False
+        cur = self._hsw_cur
+        if ended and not played and cur is not None:
+            def again() -> None:
+                if self._hsw_cur is cur and self._hsw_turn is None and self._stoppable():
+                    self._reconnect_live("eof")
+            QTimer.singleShot(0, again)
+
+    def _hsw_note_err(self, err: Any) -> None:
+        """What a failed ask says of the server: remembered as down only
+        when no connection to it was made - one that took it and said
+        nothing, or whose answer was lost, is there."""
+        sl = _sl()
+        if getattr(err, "code", "") != sl.UNREACHABLE:
+            return
+        self._hsw_gone = bool(getattr(err, "gone", False))
+        if getattr(err, "detail", "") == sl.SILENT:
+            return
+        self._hsw_reach_now().note(False)
+        if self._hsw_lost_at is None:
+            self._hsw_lost_at = time.monotonic()
+
+    def _hsw_none_there(self) -> bool:
+        """The server holds no connection to the provider for this computer
+        any more: its program is not running, or it has been out of reach
+        for as long as it keeps a channel nobody reads."""
+        lost = self._hsw_lost_at
+        return self._hsw_gone or (lost is not None and time.monotonic() - lost >= LET_GO_S)
+
+    def _hsw_without(self, plan: _Plan, go: Callable[[], None]) -> None:
+        """The server is not running: played here at once, its session
+        forgotten - there is none any more, and nobody to tell."""
+        log.info("home server: it is not running - played here")
+        cur = self._hsw_cur
+        if cur is not None:
+            self._hsw_cur = None
+            self._hs_follow_stop()
+            self._hsw_forget(cur)
+        plan.live = False
+        self._hsw_bypass = (plan.ident, True)
+        go()
+
+    def _hsw_told_gone(self, alias: str) -> None:
+        """(the relay's thread) A read of the channel found no server
+        program: looked at on the window's thread."""
+        on_gui_thread(self._hsw_program_gone, alias)
+
+    def _hsw_program_gone(self, alias: str) -> None:
+        """The server's program ended while its channel plays here: found so
+        twice, the buffer gives up now, not after every try - what it holds
+        plays out and the app's reconnect plays the channel here. Not beside
+        a recording of that buffer nor with the reconnect off: both wait for
+        the server as long as they did."""
+        cur = self._hsw_cur
+        if sip.isdeleted(self) or cur is None or cur.alias != alias or cur.dvr is None:
+            return
+        cur.refused += 1
+        if (cur.refused < 2 or cur.follow or self._hsw_asking
+                or not self._auto_reconnect_live() or self._hsw_read_by_recording(cur)):
+            return
+        give_up = getattr(cur.dvr.ingest, "give_up", None)
+        if give_up is not None:
+            log.info("home server: its program ended - the channel is played here")
+            self._hsw_gone = True
+            give_up()
 
     def _hsw_reach_now(self) -> Any:
         if self._hsw_reach is None:
@@ -917,9 +1050,27 @@ class _HomeWatchMixin:
             self._hsw_end_soon([opened.session])
         if not plan.join and self._hsw_reach_now().down():
             return self._hsw_unanswered(plan, go, reconnect)
+        self._hsw_gen += 1
+        stamp = self._hsw_stamp()
+        self._hsw_wait_show(plan, reconnect, stamp)
+
+        def start(turn: _Turn, left: str) -> None:
+            if not self._hsw_same(stamp):
+                self._hsw_turn_over(turn, left)     # another play, or Stop, came meanwhile
+                return
+            self._hsw_live_ask(plan, go, reconnect, stamp, turn, left)
+        self._hsw_in_turn(start)
+        return True
+
+    def _hsw_live_ask(self, plan: _Plan, go: Callable[[], None], reconnect: bool,
+                      stamp: tuple, turn: _Turn, left: str) -> None:
+        """(its turn) The channel asked of the server, in place of *left* -
+        the session an earlier change opened for nothing - or of the one
+        the player reads."""
         paired = self._hs_paired()
         cur = self._hsw_cur
-        replaces = cur.sid if cur is not None and not self._hsw_read_by_recording(cur) else ""
+        replaces = left or (cur.sid if cur is not None and not self._hsw_read_by_recording(cur)
+                            else "")
         d = self._hsw_direct
         # An external player's hold is never what a channel here replaces:
         # that player plays on beside it, told to its own end.
@@ -937,6 +1088,8 @@ class _HomeWatchMixin:
         stopped = not keep and self._hsw_playing_direct_here()
         if stopped:
             self._hsw_stop_first(plan)
+            stamp = self._hsw_stamp()
+            self._hsw_wait_show(plan, reconnect, stamp)
             # Stop's path ended its hold (``_hsw_moot``): this ask waits for
             # that end (``_hsw_after_ends``) and ends nothing more.
             d = self._hsw_direct
@@ -944,11 +1097,34 @@ class _HomeWatchMixin:
         # Nothing plays here: its own hold may give its room to the channel.
         idle = reconnect or not getattr(getattr(self, "player", None), "current_url", None)
         ended = {"hold": False}
-        self._hsw_gen += 1
-        stamp = self._hsw_stamp()
         sw, sl = _sw(), _sl()
 
+        def over(session: str = "", played: bool = False) -> None:
+            self._hsw_turn_over(turn, session, played)
+
         def open_it() -> Any:
+            """The channel opened, a busy server waited for (PATIENT_S)
+            while this is still the play asked for; one whose answer was
+            lost asked once more - it is the same session or its place."""
+            until, lost = time.monotonic() + PATIENT_S, False
+            while True:
+                try:
+                    return open_once()
+                except sl.LinkError as e:
+                    busy = e.code == sl.BUSY or (
+                        # An older server that still opens the change before.
+                        e.code == sl.CONFLICT and e.error.get("code") == "too_many_sessions"
+                        and time.monotonic() < until - PATIENT_S / 2)
+                    if e.code == sl.UNREACHABLE and e.detail == sl.SILENT:
+                        busy = True
+                    elif e.code == sl.UNREACHABLE and e.detail != sl.UNMADE and not lost:
+                        busy = lost = True
+                    if (plan.join or not busy or time.monotonic() >= until
+                            or self._hsw_gen != stamp[0]):
+                        raise
+                time.sleep(PATIENT_EVERY_S)
+
+        def open_once() -> Any:
             kw = {"follow": plan.follow} if plan.join else {}
             try:
                 return sw.open_session(paired, plan.source, plan.stream, plan.private, replaces, **kw)
@@ -992,8 +1168,9 @@ class _HomeWatchMixin:
                         self._hsw_timer_on()
             if not self._hsw_same(stamp):
                 self._hsw_wait_hide(stamp)
-                self._hsw_end_soon([opened.session])
+                over(opened.session)
                 return
+            over(played=True)
             self._hsw_answered()
             if own_direct and self._hsw_direct is not None and self._hsw_direct.sid == own_direct:
                 self._hsw_direct = None
@@ -1014,7 +1191,9 @@ class _HomeWatchMixin:
                     self._hsw_timer_on()
             if not self._hsw_same(stamp):
                 self._hsw_wait_hide(stamp)
+                over()
                 return
+            over()
             self._hsw_wait_hide()
             if not plan.join and keep and not ended["hold"] and getattr(err, "code", "") == sl.FULL:
                 # The channel it plays here picked again while its own hold
@@ -1028,7 +1207,6 @@ class _HomeWatchMixin:
                 self._hsw_refused(plan, err, go, reconnect)
             if kept is not None and self._hsw_direct is kept and not self._hsw_asking:
                 self._hsw_tick()                # told now, the counts with it
-        self._hsw_wait_show(plan, reconnect, stamp)
         def refused(err: Any) -> None:
             if not (plan.only_here and paired.may("control") and not plan.private
                     and getattr(err, "code", "") == sl.FULL and self._hsw_same(stamp)):
@@ -1044,6 +1222,7 @@ class _HomeWatchMixin:
                     failed(err)
                     return
                 if not self._hsw_confirm_transfer(paired, plan, host, current):
+                    over()
                     return
 
                 def transfer() -> Any:
@@ -1055,7 +1234,6 @@ class _HomeWatchMixin:
             self._hsw_gate_job(lambda: sl.host_playback(paired), ask, failed)
 
         self._hsw_gate_job(work, done, refused)
-        return True
 
     def _hsw_refused(self, plan: _Plan, err: Any, go: Callable[[], None],
                      reconnect: bool) -> None:
@@ -1079,7 +1257,7 @@ class _HomeWatchMixin:
             # its dead player covering the server card. A local Stop keeps
             # the host, other viewers and any recording's buffer running.
             if code == sl.UNREACHABLE:
-                self._hsw_reach_now().note(False)
+                self._hsw_note_err(err)
                 self._hsw_sweep = True
             self._hsw_back_to_activity()
             return
@@ -1124,11 +1302,14 @@ class _HomeWatchMixin:
                 go()
         else:
             if code == sl.UNREACHABLE:
-                self._hsw_reach_now().note(False)
+                self._hsw_note_err(err)
                 # It may have opened the channel after all: its session
                 # looked for once the server answers again (_hsw_sweep_soon).
                 self._hsw_sweep = True
-            self._hsw_unanswered(plan, go, reconnect, code)
+            # One that is there and does not answer has what it had: no
+            # counts held say what it opened since.
+            busy = code == sl.UNREACHABLE and getattr(err, "detail", "") != sl.UNMADE
+            self._hsw_unanswered(plan, go, reconnect, sl.BUSY if busy else code)
 
     def _hsw_zapped_to(self, paired: Any, plan: _Plan) -> bool:
         """*plan* joins the channel this computer itself just put on the
@@ -1195,7 +1376,10 @@ class _HomeWatchMixin:
         still told, while the server is down or its answer did not come -
         never past counts held that say the account has no room for it, nor
         for a token the server no longer takes."""
-        if self._hsw_shared_only(plan):
+        if not plan.join and self._hsw_none_there():
+            self._hsw_without(plan, go)
+            return True
+        if self._hsw_shared_only(plan) and not (reconnect and not plan.join):
             self._hsw_say(tr("hsw_unanswered_status"), reconnect)
             return True
         d = self._hsw_direct
@@ -1309,7 +1493,6 @@ class _HomeWatchMixin:
                 str(getattr(self, "_playing_key", None)) != str(plan.key):
             self._hsw_held = None               # something else came meanwhile
             return
-        sl = _sl()
 
         def later() -> None:
             if self._hsw_held is not held:
@@ -1340,8 +1523,13 @@ class _HomeWatchMixin:
             plan.again()
 
         def failed(err: Any) -> None:
-            if getattr(err, "code", "") == sl.UNREACHABLE:
-                self._hsw_reach_now().note(False)
+            self._hsw_note_err(err)
+            if self._hsw_held is held and self._hsw_same(stamp) and self._hsw_none_there():
+                # Nothing of its left there: the channel is this computer's.
+                self._hsw_held = None
+                self._reconnect_key = plan.key
+                plan.again()
+                return
             later()
         self._hsw_job(self._hsw_after_ends(self._hsw_counts_call(paired)), done, failed)
 
@@ -1550,8 +1738,7 @@ class _HomeWatchMixin:
         def failed(err: Any) -> None:
             if not self._hsw_same(stamp):
                 return
-            if getattr(err, "code", "") == _sl().UNREACHABLE:
-                self._hsw_reach_now().note(False)
+            self._hsw_note_err(err)
             self._hsw_unanswered(plan, go, reconnect)
         self._hsw_gate_job(self._hsw_counts_call(paired), done, failed)
         return True
@@ -1736,8 +1923,7 @@ class _HomeWatchMixin:
         def failed(err: Any) -> None:
             if not self._hsw_same(stamp):
                 return
-            if getattr(err, "code", "") == _sl().UNREACHABLE:
-                self._hsw_reach_now().note(False)
+            self._hsw_note_err(err)
             log.info("home server: a play here not told (%s)", getattr(err, "code", "error"))
             let_go_leaving()
             old = self._hsw_direct
@@ -1772,7 +1958,7 @@ class _HomeWatchMixin:
                                    (tr("hsw_play_anyway"), "normal")])
         return idx == 1
 
-    def _hsw_room(self, plan: _Plan, keep_player: bool = False,
+    def _hsw_room(self, plan: _Plan | _Live, keep_player: bool = False,
                   leaving: _Live | None = None) -> bool | None:
         """Room for this play on the account, as the server's fresh counts
         and this computer's own other connections say - the player's in
@@ -1801,7 +1987,20 @@ class _HomeWatchMixin:
         own += self._hsw_ext_held(plan.source, c.at)
         if leaving is not None and leaving.source == plan.source and leaving.opened <= c.at:
             own += 1
+        cur = self._hsw_cur
+        if leaving is None and cur is not None and cur.source == plan.source \
+                and cur.opened > c.at:
+            here += 1       # opened there since the counts were asked: not in them
         return _sw().room(count, cap, own_direct=own, here=here)
+
+    def _hsw_may_look_beside(self) -> bool:
+        """Whether a short request to the provider may go out beside what
+        plays (the archive's look, mw_timeshift): not while the player reads
+        a channel through the server and no room for one more is known."""
+        cur = self._hsw_cur
+        if cur is None or not self._hsw_owns_player():
+            return True
+        return self._hsw_room(cur, keep_player=True) is True
 
     def _hsw_hold_soon(self, plan: _Plan, until: float | None = None,
                        external: bool = False) -> None:
@@ -1869,8 +2068,7 @@ class _HomeWatchMixin:
 
         def failed(err: Any) -> None:
             held.telling = False
-            if getattr(err, "code", "") == _sl().UNREACHABLE:
-                self._hsw_reach_now().note(False)
+            self._hsw_note_err(err)
             if mine():
                 self._hsw_timer_on()            # kept untold: the tick tells it later
         log.debug("home server: told of a play here (%s)", "private" if private else plan.kind)
@@ -2204,6 +2402,7 @@ class _HomeWatchMixin:
                      time.monotonic(), shared=bool(getattr(opened, "shared", False)),
                      shared_at=time.monotonic(), follow=plan.follow, solo=solo)
         self._hsw_cur = live
+        relay.on_gone = self._hsw_told_gone
         self._hs_follow_start(live)
         self._hs_player_controls(live, plan)
         self._hsw_timer_on()
@@ -2740,7 +2939,8 @@ class _HomeWatchMixin:
         whose answer did not come looked for there now (``_hsw_sweep_soon``)
         - whatever the answer was to."""
         self._hsw_reach_now().note(True)
-        self._hsw_said_here = False
+        self._hsw_said_here = self._hsw_gone = False
+        self._hsw_lost_at = None
         self._hsw_sweep_later()
 
     def _hsw_sweep_later(self) -> None:

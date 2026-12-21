@@ -43,6 +43,12 @@ DOWN_RETRY_S = 10.0
 #: behind it (``_hs_check_account``). Each such ask, and the activity poll,
 #: says it again; any answer forgets it.
 UNMADE_S = 120.0
+#: A reconnect whose account check got no answer is asked again, this often
+#: and this many times (two minutes): a server that restarts is back by then.
+ACCOUNT_AGAIN_MS = 5_000
+ACCOUNT_TRIES = 24
+#: How long a play's account check waits for a server that is there and busy.
+ACCOUNT_PATIENT_S = 12.0
 #: Past UNMADE_S, while no way reached the server the last time it was
 #: asked: a play waits this long for its answer at most, then plays here as
 #: the answer "no way" would have had it - the ask going on behind it.
@@ -107,6 +113,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_own_said = 0.0          # when this computer's own change there was last said
     _hs_accounts: tuple | None = None
     _hs_account_pending: tuple | None = None
+    _hs_account_tries = 0       # a reconnect's asks in a row that got no answer
     #: When the last ask of the paired server found no way to it at all (the
     #: account check's, the activity poll's), on time.monotonic(); None once
     #: it answered (``_hs_reached``).
@@ -210,8 +217,25 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hsw_wait_title(str(title), reconnect, stamp, icon)
         over = [False]          # the play went on without the answer
 
+        if not reconnect:
+            self._hs_account_tries = 0
+
+        def again() -> None:
+            if (resume and self._hsw_same(stamp) and self._conn_source() == local
+                    and self._stoppable()):
+                go_on()
+
+        def go_on() -> None:
+            if reconnect:
+                # Still the app's reconnect: it asks no question.
+                self._reconnect_key = getattr(self, "_playing_key", None)
+            if resume:
+                resume()
+
         def done(result: Any, err: Any = None) -> None:
             self._hs_reached(None if result is not None else err)
+            if result is not None:
+                self._hs_account_tries = 0
             if self._hs_account_pending is key:
                 self._hs_account_pending = None
             try:
@@ -224,14 +248,22 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 if result is None:
                     if unavailable and self._hs_can_play_off_server(p, err):
                         unavailable()
+                    elif resume and reconnect and getattr(err, "code", "") in (
+                            sl.UNREACHABLE, sl.BUSY) and self._hs_account_tries < ACCOUNT_TRIES:
+                        # The server is on its way back up, or its computer
+                        # busy: the channel is asked for again, as a held
+                        # reconnect is - never left standing.
+                        self._hs_account_tries += 1
+                        self._set_status(tr("hsw_unanswered_status"), error=True)
+                        QTimer.singleShot(ACCOUNT_AGAIN_MS, again)
                     elif resume:
-                        self._hsw_say(tr("hsw_not_played"), False)
+                        self._hsw_say(tr("hsw_unanswered_status" if getattr(err, "code", "")
+                                         in (sl.UNREACHABLE, sl.BUSY) else "hsw_not_played"), False)
                     return
                 self._hs_accounts = (key, time.monotonic() + 60, *result)
                 if self._hs_activity_context:
                     self._hs_activity_draw()
-                if resume:
-                    resume()
+                go_on()
             finally:
                 if shown:
                     # Nothing took the indicator over (a play, another wait): gone.
@@ -251,7 +283,19 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 go_here()
 
             QTimer.singleShot(ACCOUNT_QUICK_MS, no_answer)
-        self._hsw_job(lambda: sl.match_live_account(p, key[-1]), done, lambda e: done(None, e))
+        def ask() -> Any:
+            """A server that is there and busy waited for a while."""
+            until = time.monotonic() + ACCOUNT_PATIENT_S
+            while True:
+                try:
+                    return sl.match_live_account(p, key[-1])
+                except sl.LinkError as e:
+                    busy = e.code == sl.BUSY or (e.code == sl.UNREACHABLE and e.detail == sl.SILENT)
+                    if (not resume or not busy or time.monotonic() >= until
+                            or self._hsw_gen != stamp[0]):
+                        raise
+                time.sleep(0.7)
+        self._hsw_job(ask, done, lambda e: done(None, e))
         return True
 
     def _hs_can_play_off_server(self, p: Any, err: Any) -> bool:
@@ -260,6 +304,11 @@ class _HomeActivityMixin(_HomeControlsMixin):
         what played here, the archive, the list's preview. A lost reply, an
         active stream of the server's or a denied request cannot qualify."""
         from ..core import server_link as sl
+        if isinstance(err, sl.LinkError) and err.gone:
+            # Its program is not running: nothing of it plays here either,
+            # whatever was on the screen when it went.
+            return bool(self._hs_activity_allowed(p)
+                        and not self._offline())
         return bool(isinstance(err, sl.LinkError) and err.code == sl.UNREACHABLE
                     and err.detail == sl.UNMADE and self._hs_activity_allowed(p)
                     and not self._hsw_cur and not self._hs_movie_follow and not self._hs_menu_play

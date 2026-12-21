@@ -1663,31 +1663,103 @@ def test_a_device_s_session_slots_are_taken_before_its_channel_is_asked_for(watc
     token, _d = _pair(api, "watch", name="TV")
     dev = api.store.by_token(token)
     sessions = ss.sessions_of(api)
-    monkeypatch.setattr(home, "total", lambda: 1)
-    first = home.restream.first_data
-    asking, go_on = threading.Event(), threading.Event()
+    monkeypatch.setattr(home, "total", lambda: 2)
+    asking, go_on = threading.Semaphore(0), threading.Event()
 
-    def slow(v, timeout=None):
-        asking.set()
+    def slow(dev, ch, asked, *a, **k):
+        asking.release()
         go_on.wait(5)
-        return first(v, timeout)
-    monkeypatch.setattr(home.restream, "first_data", slow)
+        raise sa.ApiError(503, "no_data", "x")
+    monkeypatch.setattr(sessions, "_open_channel", slow)
     got: list = []
 
-    def first_post() -> None:
+    def post(n) -> None:
         try:
-            got.append(sessions.open(dev, {"source": "p1", "stream": "1"}, "c", ""))
-        except Exception as e:  # noqa: BLE001 - said below
-            got.append(e)
-    t = threading.Thread(target=first_post, daemon=True)
-    t.start()
-    assert asking.wait(5), got
+            got.append(sessions.open(dev, {"source": "p1", "stream": n}, "c", ""))
+        except sa.ApiError as e:
+            got.append(e.code)
+    ts = [threading.Thread(target=post, args=(n,), daemon=True) for n in "12"]
+    for t in ts:
+        t.start()
+    assert asking.acquire(timeout=5) and asking.acquire(timeout=5), got
     with pytest.raises(sa.ApiError) as e:
-        sessions.open(dev, {"source": "p1", "stream": "2"}, "c", "")
-    assert e.value.code == "too_many_sessions", "its slot was taken under the lock"
+        sessions.open(dev, {"source": "p1", "stream": "3"}, "c", "")
+    assert e.value.code == "too_many_sessions", "its slots were taken under the lock"
     go_on.set()
+    for t in ts:
+        t.join(5)
+    assert got == ["no_data", "no_data"]
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("last", ["1", "2"])
+def test_the_newest_change_of_channel_wins_and_the_one_before_is_given_up(
+        watching, monkeypatch, first, last):
+    """Two quick zaps: the second is asked for while the first still waits
+    for its provider. The first is given up at once - answered "superseded",
+    its connection closed -, the second opens, one connection all along,
+    whether or not a channel plays already (*first*), back on that very
+    channel too (*last* "1")."""
+    import threading
+    home, api, _host, _prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    body = {"source": "p1"}
+    if first:
+        s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+        _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", mac)
+        body["replaces"] = s["session"]
+    waits = home.restream.first_data
+    asking = threading.Event()
+
+    def slow(v, timeout=None):
+        if v.channel.stream != "3":
+            return waits(v, timeout)
+        asking.set()                    # its provider never sends a byte
+        while not home.restream.viewer_gone(v):
+            time.sleep(0.01)
+        return False
+    monkeypatch.setattr(home.restream, "first_data", slow)
+    got: list = []
+    t = threading.Thread(target=lambda: got.append(_open(api, mac, {**body, "stream": "3"})),
+                         daemon=True)
+    t.start()
+    assert asking.wait(5)
+    began = time.monotonic()
+    status, _h, new = _open(api, mac, {**body, "stream": last})
+    assert time.monotonic() - began < 3
     t.join(5)
-    assert got and got[0][0] == 201
+    assert got[0][0] == 409 and got[0][2]["error"]["code"] == "superseded"
+    assert status in (200, 201), new
+    status, _h, data = _read(api, f"/api/v1/sessions/{new['session']}/stream.ts", mac)
+    assert status == 200 and data[:1] == b"\x47"
+    assert home.restream.in_use() == 1
+    assert len(ss.sessions_of(api).all()) == 1 and not ss.sessions_of(api)._zaps
+
+
+def test_a_window_busy_for_a_moment_never_throws_away_a_channel_that_opened(watching,
+                                                                            monkeypatch):
+    """The window is asked once more just before a session is handed out;
+    busy then, the channel - open, its connection counted - was ended and
+    the device told of a failure, though its zap was done. Kept, and the
+    window asked again on the maintenance thread."""
+    from dopeiptv.services import server_host
+    _home, api, _host, _prov = watching
+    tv, _ = _pair(api, "watch", name="TV")
+    asked = []
+
+    def window(_home):
+        asked.append(1)
+        if len(asked) == 2:
+            raise TimeoutError
+        return {"playing": None}
+    monkeypatch.setattr(server_host, "read_window", window)
+    sessions = ss.sessions_of(api)
+    looked = []
+    monkeypatch.setattr(sessions, "_check_viewers", lambda s: looked.append(len(s)))
+    status, _h, s = _open(api, tv, {"source": "p1", "stream": "1"})
+    assert status == 201 and len(asked) >= 2
+    _until(lambda: looked)          # the window is asked again
+    assert _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", tv)[0] == 200
 
 
 def test_a_busy_tuner_a_stopping_server_and_full_tuners_are_said_as_they_are(watching,

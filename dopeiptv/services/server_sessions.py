@@ -153,6 +153,8 @@ ALIVE_S = 5.0
 WRITE_S = 30.0
 #: Seconds a newer read of a session sends before the one before it ends.
 OVERLAP_S = 5.0
+#: The most a change of channel waits for the change before it, given up.
+SUPERSEDE_S = 5.0
 #: Where a session's stream came from in the buffer, kept for this many
 #: segments at most (two seconds each: over two hours).
 MARKS_MAX = 4096
@@ -241,6 +243,8 @@ class Session:
     file_live: int = 0
     file_starting: bool = False
     file_resp: Any = field(default=None, repr=False)
+    #: The request to the provider on its way now (dvr_ingest.Opening).
+    file_ask: Any = field(default=None, repr=False)
     #: Held while a read opens the provider's answer: the next waits for
     #: it - and closes it - before it opens its own.
     file_opening: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -281,6 +285,17 @@ class Asked:
     series: str = ""
     episode: str = ""
     cast: str = ""
+
+
+@dataclass
+class _Zap:
+    """A channel a device asks for, until it is answered: a newer channel
+    asked for in its place takes its place (``Sessions._supersede``)."""
+    asked: Asked
+    viewer: Any = None
+    superseded: bool = False
+    session: Any = None
+    done: threading.Event = field(default_factory=threading.Event)
 
 
 def read_ask(body: Any) -> Asked:
@@ -416,6 +431,8 @@ class Sessions:
         self._asking: dict[str, int] = {}
         self._joining: set[tuple[str, str]] = set()
         self._opening_live: dict[tuple[str, Asked], threading.Event] = {}
+        #: The channels each device asks for now (``_supersede``).
+        self._zaps: dict[str, list[_Zap]] = {}
         #: Of those, the direct hold asked of each device, kind and source -
         #: one at a time (``_hold_done`` tells those waiting it is through).
         self._asking_hold: dict[tuple[str, bool, str], _HoldAsked] = {}
@@ -450,7 +467,14 @@ class Sessions:
         try:
             if stopped:
                 raise _api_error(503, "unavailable", "the server is stopping")
-            self._check_host(dev, asked)
+            try:
+                self._check_host(dev, asked)
+            except TimeoutError:
+                # The window was busy for a moment. It was asked before the
+                # channel was opened, and is asked again off this request
+                # (``_check_viewers``): the channel that plays is not thrown
+                # away for it.
+                self.host_changed.set()
             if s.ended or self._stop.is_set():
                 raise _api_error(503, "unavailable", "the session ended while opening")
         except Exception:
@@ -712,6 +736,65 @@ class Sessions:
         a new session, with its own key: the device that left it knows
         neither its id nor its key."""
         playing_file = bool(asked.film or asked.series)
+        zap = None
+        if not playing_file and not follow and not attempt and unread is None:
+            zap, taken = self._supersede(dev, asked)
+            unread = taken
+        try:
+            return self._admitted(dev, asked, ch, title, who, host, alive, follow, attempt,
+                                  unread, zap)
+        finally:
+            if zap is not None:
+                with self._lock:
+                    mine = self._zaps[dev.id]
+                    mine.remove(zap)
+                    if not mine:
+                        del self._zaps[dev.id]
+                zap.done.set()
+
+    def _supersede(self, dev: sd.Device, asked: Asked) -> tuple[_Zap, Session | None]:
+        """A device changes channel again before the server has answered its
+        change before: that one, asked for in the same place, is given up -
+        its connection closed now - and waited for, so the newest channel
+        asked for is the one that opens, on the one connection. (this ask;
+        the session the one before opened after all, to take the place of.)"""
+        most = max(1, int(self.api.home.total()))
+        zap = _Zap(asked)
+
+        def earlier() -> list[_Zap]:
+            # The same channel asked for twice is one change, not two; with
+            # none to replace, only where there is no room beside it.
+            return [z for z in self._zaps.get(dev.id, ()) if z.asked.replaces == asked.replaces
+                    and (z.asked.source, z.asked.stream) != (asked.source, asked.stream)
+                    and bool(z.asked.cast) == bool(asked.cast)
+                    and (asked.replaces or most == 1)]
+        with self._lock:
+            some = bool(earlier())
+        if some:
+            # One the server's own player leaves no room for gives up nothing.
+            self._check_host(dev, asked)
+        with self._lock:
+            before = earlier()
+            mine = self._zaps.setdefault(dev.id, [])
+            for z in before:
+                z.superseded = True
+            mine.append(zap)
+        r = self._restream()
+        for z in before:
+            if z.viewer is not None:
+                r.leave(z.viewer, at_once=True)
+        until = time.monotonic() + SUPERSEDE_S
+        for z in before:
+            z.done.wait(max(0.0, until - time.monotonic()))
+        opened = [z.session for z in before if z.session is not None and not z.session.ended]
+        if before:
+            log.info("server: %s changed channel again - the change before given up", dev.name)
+        return zap, opened[-1] if opened else None
+
+    def _admitted(self, dev: sd.Device, asked: Asked, ch: Any, title: Any, who: str, host: str,
+                  alive: Any, follow: str, attempt: tuple, unread: Session | None,
+                  zap: _Zap | None) -> tuple[int, dict[str, Any]]:
+        playing_file = bool(asked.film or asked.series)
         old: Session | None = unread
         if asked.replaces and unread is None:
             old = self.find(dev, asked.replaces)
@@ -723,7 +806,11 @@ class Sessions:
                 old.file == title if playing_file
                 else old.stream == asked.stream and old.source == asked.source):
             self._check_host(dev, asked)
-            return 200, self._view(old, dev, key=None)
+            # Its connection may have gone for a change given up since.
+            if old.viewer is None or self._restream().take_back(old.viewer):
+                return 200, self._view(old, dev, key=None)
+            self.end(old, "its channel could not be opened again", at_once=True)
+            old = None
         most = max(1, int(self.api.home.total()))
         if old is None and not playing_file:
             # A zap can retire this viewer before the periodic sweep sees it.
@@ -775,8 +862,8 @@ class Sessions:
                 if gone is not None:
                     log.info("server: a session of %s nobody read gives way to its new one",
                              dev.name)
-                    return self._admit(dev, asked, ch, title, who, host, alive, follow, attempt,
-                                       unread=gone)
+                    return self._admitted(dev, asked, ch, title, who, host, alive, follow,
+                                          attempt, gone, zap)
             raise _api_error(409, "too_many_sessions",
                              "this device holds as many sessions as the server has tuners")
         try:
@@ -785,7 +872,8 @@ class Sessions:
             self._check_host(dev, asked)
             if playing_file:
                 return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
-            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow, attempt), alive)
+            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host, follow, attempt,
+                                                       zap), alive)
         finally:
             with self._lock:
                 if recover:
@@ -815,7 +903,8 @@ class Sessions:
         raise _api_error(401, "unauthorized", "this token opens nothing")
 
     def _open_channel(self, dev: sd.Device, ch: Any, asked: Asked, old: Session | None,
-                      who: str, host: str, follow: str = "", attempt: tuple = ()) -> tuple[int, dict[str, Any]]:
+                      who: str, host: str, follow: str = "", attempt: tuple = (),
+                      zap: _Zap | None = None) -> tuple[int, dict[str, Any]]:
         home = self.api.home
         url = home.stream_url(ch)
         if not url:
@@ -837,7 +926,16 @@ class Sessions:
             err = self._refusal(dev, ch.source, b)
             self._old_ended(r, old, err)
             raise err from b
-        if not r.first_data(v):
+        if zap is not None:
+            with self._lock:
+                zap.viewer = v
+        plays = not (zap is not None and zap.superseded) and r.first_data(v)
+        if zap is not None and zap.superseded:
+            # The channel before stays as it is: the newer change takes its
+            # place, or gives it back.
+            r.leave(v, at_once=True)
+            raise _api_error(409, "superseded", "a newer change of channel took its place")
+        if not plays:
             # Refused (a page, a message) or silent: the device is told so
             # and the session it would leave plays on - opened again where
             # its connection had to go first.
@@ -872,6 +970,8 @@ class Sessions:
             raise
         if old is not None:
             self.end(old, "its device changed channel", at_once=True)
+        if zap is not None:
+            zap.session = s
         self._started()
         log.info("server: %s watches %s through a session", dev.name,
                  "<private>" if asked.private or v.channel.private else "a channel")
@@ -984,6 +1084,9 @@ class Sessions:
         from ..core.dvr_ingest import _hard_close
         with self._lock:
             resp, s.file_resp = s.file_resp, None
+            ask = s.file_ask
+        if ask is not None:
+            ask.cut()
         if resp is not None:
             _hard_close(resp)
 
@@ -1487,7 +1590,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
     file's end, the session ends, a newer read, *alive* says no, or the
     reader goes. ``HEAD`` asks the provider nothing."""
     from ..core import nerd, offline
-    from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
+    from ..core.dvr_ingest import USER_AGENT, Opening, _hard_close, open_for
     from ..core.num import digits
     from . import vod_serve
     from .server_api import SAFE_HEADERS
@@ -1538,6 +1641,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
         gen = s.file_gen
         s.reading += 1
     resp: Any = None
+    ask: Any = None
     try:
         src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
                    _server=str(pl.get("server") or ""))
@@ -1566,6 +1670,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
                 if newest:
                     s.file_live = gen
                     s.file_starting = True
+                    ask = s.file_ask = Opening()
                 before, s.file_resp = (s.file_resp, None) if newest else (None, s.file_resp)
             if before is not None:
                 _hard_close(before)
@@ -1574,7 +1679,8 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
                                  "a newer read of this session took its place")
             began = time.monotonic()
             try:
-                resp = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
+                with ask:
+                    resp = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
             except Exception as e:  # noqa: BLE001 - the provider's to answer
                 log.info("server: a title not opened (%s, after %.1f s)", type(e).__name__,
                          time.monotonic() - began)
@@ -1594,6 +1700,7 @@ def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) 
             with sessions._lock:
                 release = s.file_starting and bool(s.ended)
                 s.file_starting = False
+                s.file_ask = None
             if release:
                 sessions._restream().let_go_of(held)
             s.file_opening.release()

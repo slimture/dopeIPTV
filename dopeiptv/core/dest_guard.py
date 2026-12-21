@@ -40,6 +40,8 @@ import ipaddress
 import socket
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -209,6 +211,35 @@ def peer_refusal(host: str, peer: str) -> str:
     return ""
 
 
+#: Who is told of each connection this thread makes (``each_connection``).
+_TOLD = threading.local()
+
+
+@contextmanager
+def each_connection(told: Callable[[socket.socket], None]) -> Iterator[None]:
+    """*told* is handed every connection this thread's requests make
+    meanwhile, once it may be used and before a byte is sent on it: an
+    OSError it raises refuses the connection."""
+    before = getattr(_TOLD, "fn", None)
+    _TOLD.fn = told
+    try:
+        yield
+    finally:
+        _TOLD.fn = before
+
+
+def _tell(conn: Any, sock: socket.socket) -> socket.socket:
+    told = getattr(_TOLD, "fn", None)
+    if told is not None:
+        try:
+            told(sock)
+        except OSError as e:
+            sock.close()
+            from urllib3.exceptions import NewConnectionError
+            raise NewConnectionError(conn, f"{e} - not connected") from None
+    return sock
+
+
 def check_peer(conn: Any, sock: socket.socket) -> socket.socket:
     """urllib3's new connection *sock* for *conn*: returned when it may be
     used (``peer_refusal``), else closed and refused with urllib3's
@@ -233,10 +264,10 @@ def check_peer(conn: Any, sock: socket.socket) -> socket.socket:
             from urllib3.exceptions import NewConnectionError
             raise NewConnectionError(conn, f"offline mode: {gone} - not connected")
     if proxied or peer is None:
-        return sock
+        return _tell(conn, sock)
     why = peer_refusal(str(getattr(conn, "host", "") or ""), str(peer))
     if not why:
-        return sock
+        return _tell(conn, sock)
     try:
         sock.close()
     except OSError:

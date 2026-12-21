@@ -238,7 +238,7 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
     and that no web page asks, checked) on *handler*: only a title that
     export wrote (``server.strm_wrote``)."""
     from ..core import nerd, offline
-    from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
+    from ..core.dvr_ingest import USER_AGENT, Opening, _hard_close, open_for
     from .home_server import MARK, SAFE_HEADERS
 
     def own_headers() -> None:
@@ -287,8 +287,10 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
         handler._text(503, "no VPN up (Nerd's VPN guard)")
         return
     resp: list[Any] = [None]
+    opening = Opening()
 
     def close() -> None:
+        opening.cut()       # one the provider has not answered yet too
         r = resp[0]
         if r is not None:
             _hard_close(r)
@@ -308,7 +310,8 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
         if rng:
             headers["Range"] = rng
         try:
-            r = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
+            with opening:
+                r = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
         except Exception as e:
             log.info("server: a title not opened (%s)", type(e).__name__)
             handler._text(502, "the provider did not answer")

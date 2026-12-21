@@ -6271,8 +6271,8 @@ def test_f7_the_reconnect_played_here_heeds_the_counts_and_the_token(seen_f):
     gone = seen_f["f7_gone"]
     assert gone["plays"] == [], "a token the server no longer takes: not played at once"
     sweep = seen_f["f7_sweep"]
-    [late] = sweep["late"]
-    assert ["own"] in sweep["calls"] and ["end", late] in sweep["calls"]
+    late = sweep["late"]            # asked once more: its answer lost too
+    assert late and ["own"] in sweep["calls"] and all(["end", s] in sweep["calls"] for s in late)
     assert sweep["live"] == [] and not sweep["sweep"], "the open that answered too late ended"
 
 
@@ -6755,14 +6755,14 @@ def test_d5_a_dead_external_player_s_hold_ends_before_anything_counts_it(seen_g)
 
 def test_d6_any_answer_looks_for_an_open_that_did_not_answer(seen_g):
     got = seen_g["g_sweep_answer"]
-    [late] = got["late"]
-    assert got["before"] is True
-    assert ["own"] in got["calls"] and ["end", late] in got["calls"]
+    late = got["late"]
+    assert late and got["before"] is True
+    assert ["own"] in got["calls"] and all(["end", s] in got["calls"] for s in late)
     assert not any(c[0] == "counts" for c in got["calls"]), "no counts were needed for it"
     assert got["sweep"] is False
     hold = seen_g["g_sweep_hold"]
-    [late] = hold["late"]
-    assert hold["ok"] is True and ["own"] in hold["calls"] and ["end", late] in hold["calls"]
+    late = hold["late"]
+    assert hold["ok"] is True and ["own"] in hold["calls"] and all(["end", s] in hold["calls"] for s in late)
     assert not any(c[0] == "counts" for c in hold["calls"])
     assert hold["sweep"] is False
 
@@ -7386,8 +7386,8 @@ def test_d4_launches_told_late_or_not_at_all(seen_h):
 
 def test_d6_counts_that_came_look_for_an_open_that_did_not_answer(seen_h):
     got = seen_h["d6_counts_in"]
-    [late] = got["late"]
-    assert ["own"] in got["calls"] and ["end", late] in got["calls"] and got["sweep"] is False
+    late = got["late"]
+    assert ["own"] in got["calls"] and all(["end", s] in got["calls"] for s in late) and got["sweep"] is False
 
 
 def test_d5_the_external_players_are_settled_on_the_window_s_thread_alone(seen_h):

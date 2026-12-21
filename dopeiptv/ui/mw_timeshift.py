@@ -360,10 +360,6 @@ class _TimeshiftMixin:
         # real video do we switch the player to it (one clean swap); if none do,
         # the channel is marked as having no working catch-up and the user just
         # gets a status message, with no stutter.
-        # The check is work the window does: a job of its own (a newer
-        # check replaces it), ended with its answer.
-        hub_of(self).start(tr("ts_checking"), key="ts_check", kind="guide", mine=True,
-                           timeout_ms=60_000)
         probe_token = getattr(self, "_ts_probe_token", 0) + 1
         self._ts_probe_token = probe_token
 
@@ -422,7 +418,10 @@ class _TimeshiftMixin:
                 return
             # Archive reaches this depth after all - drop any stale short cap.
             self._confirm_ts_depth(it, int(round(requested_back_min)))
-            self._ts_candidates = [url]
+            play_from([url])
+
+        def play_from(found: list) -> None:
+            self._ts_candidates = found
             self._ts_candidate_idx = 0
             self._ts_candidate_started = time.monotonic()
             self._ts_segment_start = start
@@ -445,9 +444,21 @@ class _TimeshiftMixin:
                 self._ts_program_start = None
                 self._ts_program_stop = None
                 self._ts_program_title = None
-            self._start_playback(url, title, it.get("stream_icon"), key,
+            self._start_playback(found[0], title, it.get("stream_icon"), key,
                                  "live", record=False, item=it, catchup=True)
 
+        if not self._hsw_may_look_beside():
+            # The channel comes through the home server on an account with no
+            # room known beside it: a look at the archive would be a second
+            # connection. Played without one, each format in turn - and
+            # nothing learnt of the channel's archive from it.
+            hub_of(self).end_key("ts_check")
+            play_from(list(urls))
+            return
+        # The check is work the window does: a job of its own (a newer
+        # check replaces it), ended with its answer.
+        hub_of(self).start(tr("ts_checking"), key="ts_check", kind="guide", mine=True,
+                           timeout_ms=60_000)
         run_async(self.pool,
                   lambda u=list(urls): self._probe_ts_candidates(u),
                   # A crashed probe proves nothing either - never mark on it.

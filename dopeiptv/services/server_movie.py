@@ -37,6 +37,7 @@ class Movie:
         self._opening = threading.Lock()
         self._generation = 0
         self._response: Any = None
+        self._ask: Any = None       # its request on the way now (dvr_ingest.Opening)
         self._closed = False
         self._index: dict[int, bytes] = {}
         self._blocks: deque[tuple[int, bytes]] = deque()
@@ -59,16 +60,19 @@ class Movie:
         with self._ready:
             self._closed = True
             response, self._response = self._response, None
+            ask = self._ask
             self._blocks.clear()
             self._index.clear()
             self._ready.notify_all()
+        if ask is not None:
+            ask.cut()
         self.relay.close(wait=False)
         if response is not None:
             threading.Thread(target=_hard_close, args=(response,), daemon=True).start()
 
     def _open(self, want: str) -> Any:
         from ..core import nerd, offline
-        from ..core.dvr_ingest import USER_AGENT, _hard_close, open_for
+        from ..core.dvr_ingest import USER_AGENT, Opening, _hard_close, open_for
         if offline.stream_refusal(self.url) or nerd.blocks_stream(self.url, self._source.get("_kind")):
             return None
         with self._ready:
@@ -79,12 +83,15 @@ class Movie:
                 if self._closed or gen != self._generation:
                     return None
                 before, self._response = self._response, None
+                ask = self._ask = Opening()
             if before is not None:
                 _hard_close(before)
             headers = {"Accept-Encoding": "identity", "User-Agent": USER_AGENT}
             if want:
                 headers["Range"] = want
-            response = open_for(self._source, self.url, stream=True, timeout=(10, 30), headers=headers)
+            with ask:
+                response = open_for(self._source, self.url, stream=True, timeout=(10, 30),
+                                    headers=headers)
             with self._ready:
                 if not self._closed and gen == self._generation:
                     self._response = response

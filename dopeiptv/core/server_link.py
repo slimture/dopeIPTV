@@ -171,6 +171,10 @@ class LinkError(Exception):
         super().__init__(f"{code} ({status})" if status else code)
         self.code, self.status, self.detail = code, status, detail
         self.error: dict = error if isinstance(error, dict) else {}
+        #: Nothing listens where the server is: its program is not running
+        #: (its address at home refused the connection), so it holds none
+        #: to a provider either.
+        self.gone = False
 
 
 def text(value: Any, most: int = TEXT_MAX) -> str:
@@ -248,6 +252,10 @@ _FIND = re.compile(r"[0-9a-f]{64}")
 #: A LinkError's ``detail`` when no connection was made - nothing was sent:
 #: the next way may be tried.
 UNMADE = "unmade"
+#: A LinkError's ``detail`` when something took the connection and then said
+#: nothing: the server is there and busy (or its computer is) - nothing was
+#: sent either, and the next way may be tried.
+SILENT = "silent"
 
 
 @dataclass(frozen=True)
@@ -351,6 +359,7 @@ def _connect(host: str, port: int, timeout: float,
     except (OSError, UnicodeError):
         raise LinkError(UNREACHABLE) from None
     refused = ""
+    nobody = 0      # of its addresses, those where nothing listens
     for fam, kind, proto, _canon, addr in infos[:8]:
         try:
             sock = socket.socket(fam, kind, proto)
@@ -370,6 +379,8 @@ def _connect(host: str, port: int, timeout: float,
             if not why:
                 return sock
             refused = why
+        except ConnectionRefusedError:
+            nobody += 1
         except OSError:
             pass
         try:
@@ -379,7 +390,9 @@ def _connect(host: str, port: int, timeout: float,
     if refused:
         log.info("home server: a connection to %s refused - it landed %s", host[:64], refused)
         raise LinkError(ADDRESS)
-    raise LinkError(UNREACHABLE)
+    err = LinkError(UNREACHABLE)
+    err.gone = bool(infos) and nobody == len(infos[:8]) and not away
+    raise err
 
 
 def _same(peer: str, host: str) -> bool:
@@ -465,9 +478,10 @@ class _Conn(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         """Connected and the key compared - nothing sent yet: every
-        LinkError from here says so (``UNMADE``). Where a connection at home
+        LinkError from here says so (``UNMADE``, ``SILENT``). Where a connection at home
         to the pinned key landed is noted for this thread (``_went``)."""
         _LANDED.peer = ""
+        sock = None
         try:
             if self._cut:
                 raise LinkError(UNREACHABLE)
@@ -480,7 +494,10 @@ class _Conn(http.client.HTTPSConnection):
             peer = _peer_of(sock)
             self.sock, self.seen = _tls(sock, self.host, self._pin, self._keep, self._sni)
         except LinkError as e:
-            raise LinkError(e.code, e.status, UNMADE, e.error) from None
+            err = LinkError(e.code, e.status,
+                            SILENT if sock is not None and e.code == UNREACHABLE else UNMADE, e.error)
+            err.gone = e.gone
+            raise err from None
         if self._pin is not None and not self._away:
             _LANDED.peer = peer
 
@@ -764,6 +781,8 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
     tried: set[_Route] = set()
     said: LinkError | None = None
     last = LinkError(UNREACHABLE)
+    silent: LinkError | None = None
+    gone = False
     for again in (False, True):
         routes = [r for r in _routes(paired) if r not in tried]
         many = len(routes) + len(tried) > 1
@@ -772,8 +791,11 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
             try:
                 got = attempt(route, _connect_within(route, many, timeout, connect_timeout))
             except LinkError as e:
-                if e.detail != UNMADE:
+                if e.detail not in (UNMADE, SILENT):
                     raise
+                gone = gone or e.gone
+                if e.detail == SILENT:
+                    silent = e
                 if e.code != UNREACHABLE and said is None:
                     said = e
                 last = e
@@ -782,7 +804,9 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
             return got
         if again or not _meet(paired):
             break
-    raise (said or last) from None
+    err = said or silent or last
+    err.gone = gone and said is None and silent is None
+    raise err from None
 
 
 def request(paired: Paired, method: str, path: str, body: Any = None,

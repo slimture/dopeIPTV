@@ -39,6 +39,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from . import agent_fallback
 from .dvr_store import SegmentStore
@@ -75,6 +76,60 @@ def _hard_close(resp: "requests.Response") -> None:
         resp.close()
     except Exception:
         pass
+
+
+class Opening:
+    """A request to a provider while it is made (``with opening:`` round it,
+    on the thread that asks): until its answer is there nothing else can
+    close it, and a provider slow with its headers held the account's one
+    connection for as long - the next channel's opened beside it. ``cut``,
+    from any thread, ends it at once; one cut before it connected sends
+    nothing. A program that opens the stream itself is not reached here."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._socks: list[socket.socket] = []
+        self._cut = False
+        self._told: Any = None
+
+    def _made(self, sock: socket.socket) -> None:
+        # A socket of its own on the same connection: TLS takes the first
+        # one over, and shutting this one down ends the connection.
+        with self._lock:
+            if self._cut:
+                raise OSError("given up")
+            self._socks.append(sock.dup())
+
+    def __enter__(self) -> "Opening":
+        from . import dest_guard
+        self._told = dest_guard.each_connection(self._made)
+        self._told.__enter__()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._told.__exit__(*exc)
+        # The answer has the connection now (``_hard_close``): this hold on
+        # it let go, or closing the answer would not close it.
+        with self._lock:
+            socks, self._socks = self._socks, []
+        for s in socks:
+            s.close()
+
+    def cut(self) -> None:
+        with self._lock:
+            self._cut = True
+            for s in self._socks:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+#: Connections told to stop that are not gone yet, by their provider: the
+#: next one to it waits for them (``Ingest._after_leaving``), so an account
+#: with one connection never has two.
+_LEAVING: dict[str, set["Ingest"]] = {}
+_LEAVING_LOCK = threading.Condition()
 
 
 class NotAStream(Exception):
@@ -282,6 +337,10 @@ class Ingest:
     # wakes the readers - hundreds of times a second, it fell behind.
     BLOCK = 128 * 1024
     BLOCK_SECONDS = 0.1
+    # The most a new connection waits for one to the same provider that was
+    # told to stop (``_LEAVING``): closed at once, it is gone in
+    # milliseconds - only a program that is slow to end takes longer.
+    LEAVE_WAIT = 3.0
     # This many connections that streamed and then dropped within the window
     # is a tug of war: the account's one connection is wanted elsewhere too
     # (another device or app), and the provider takes it from one to give it
@@ -309,6 +368,10 @@ class Ingest:
         self.last_error: BaseException | None = None
         self._stop = threading.Event()
         self._resp: Any = None
+        self._opening = Opening()
+        self._given_up = False      # told that nothing answers (give_up)
+        self._gone = False          # its thread is through with the provider
+        self._provider = urlsplit(url).netloc.lower()
         self._lock = threading.Lock()
         self.state = "connecting"   # streaming / reconnecting / failed / stopped
         # What the provider sent instead of a stream, when that was why it
@@ -460,6 +523,26 @@ class Ingest:
             yield bytes(held)
         yield from chunks
 
+    def _after_leaving(self) -> None:
+        """(this connection's own thread) Those to the same provider that
+        were told to stop waited for, LEAVE_WAIT at the most."""
+        def clear() -> bool:
+            return self._stop.is_set() or not (_LEAVING.get(self._provider, set()) - {self})
+        with _LEAVING_LOCK:
+            if not _LEAVING_LOCK.wait_for(clear, self.LEAVE_WAIT):
+                log.info("DVR ingest: the connection before it is slow to close - "
+                         "not waited for longer")
+
+    def _left(self) -> None:
+        with _LEAVING_LOCK:
+            self._gone = True
+            going = _LEAVING.get(self._provider)
+            if going is not None:
+                going.discard(self)
+                if not going:
+                    del _LEAVING[self._provider]
+            _LEAVING_LOCK.notify_all()
+
     def _run(self) -> None:
         try:
             self._read()
@@ -469,6 +552,7 @@ class Ingest:
             if self.state == "failed":
                 log.warning("DVR ingest: writing failed (%s)", type(self.last_error).__name__)
         finally:
+            self._left()
             if isinstance(self.store, SegmentStore) and not self._stop.is_set():
                 self.store.end_input(failed=self.state == "failed")
 
@@ -487,13 +571,18 @@ class Ingest:
             held_since = began
             block = bytearray()
             again = False       # a 403 to the app's user agent: asked as VLC at once
+            self._after_leaving()
+            if self._stop.is_set():
+                break
+            began = time.monotonic()
             try:
                 self.connections += 1
                 self._own_extras()
-                resp = self._open(url=self.url, stream=True,
-                                  timeout=self.TIMEOUT,
-                                  headers={"User-Agent": agent_fallback.agent(self.url,
-                                                                              USER_AGENT)})
+                with self._opening:
+                    resp = self._open(url=self.url, stream=True,
+                                      timeout=self.TIMEOUT,
+                                      headers={"User-Agent": agent_fallback.agent(self.url,
+                                                                                  USER_AGENT)})
                 with self._lock:
                     if self._stop.is_set():
                         resp.close()
@@ -642,12 +731,24 @@ class Ingest:
             if streamed and time.monotonic() - began >= self.SHORT_RUN:
                 continue            # a long run dropped: straight back
             self._stop.wait(min(8.0, self.BACKOFF * (2 ** failures)))
-        self.state = "stopped"
+        self.state = "failed" if self._given_up else "stopped"
+
+    def give_up(self) -> None:
+        """Failed now rather than after its tries, the thread ended (any
+        thread): whoever knows that nothing answers there any more says so -
+        a home server whose program is not running (ui/mw_home_watch.py)."""
+        self._given_up = True
+        self.stop()
 
     def stop(self, wait: float = 0.0) -> None:
         """Close the provider connection now (another channel may need the
         account's only one), and let the thread end."""
-        self._stop.set()
+        with _LEAVING_LOCK:
+            self._stop.set()
+            if self._thread.is_alive() and not self._gone:
+                _LEAVING.setdefault(self._provider, set()).add(self)
+            _LEAVING_LOCK.notify_all()      # one still waiting its turn goes too
+        self._opening.cut()
         with self._lock:
             resp = self._resp
         if resp is not None:

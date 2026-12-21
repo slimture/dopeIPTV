@@ -711,7 +711,11 @@ def test_opening_a_title_keeps_its_slot_until_the_answer_is_closed(served, monke
         if len(peak) == 1:
             pending.set()
             assert resume.wait(8)
-        return real(src, url, **kw)
+        try:
+            return real(src, url, **kw)
+        except Exception:
+            active.discard(url)     # cut off before the provider answered
+            raise
 
     close = dvr_ingest._hard_close
 
