@@ -70,3 +70,71 @@ def test_other_answers_that_are_no_list(tmp_path):
 def test_rows_keyed_by_id_are_rows(tmp_path):
     c, _ = _client(tmp_path, [{"10": {"stream_id": 10}, "11": {"stream_id": 11}}])
     assert [r["stream_id"] for r in c.live_streams()] == [10, 11]
+
+
+# -- an empty answer where there was a list ---------------------------------------
+
+LIVE = [{"stream_id": 1, "name": "One", "category_id": "1"},
+        {"stream_id": 2, "name": "Two", "category_id": "2"}]
+
+
+def test_an_empty_answer_never_takes_the_good_line_up_away(tmp_path):
+    c, asked = _client(tmp_path, [LIVE, [], [None, "x"]])
+    assert c.live_streams() == LIVE
+    c.clear_list_cache()
+    assert c.live_streams() == LIVE            # a busy panel's []
+    assert c.live_streams() == LIVE and len(asked) == 2, "not asked on every visit"
+    c.clear_list_cache()
+    assert c.live_streams() == LIVE and len(asked) == 3      # rows of nothing
+    # The copy on disk is the good one too: the next start has it, though
+    # the provider still answers nothing.
+    again, _ = _client(tmp_path, [[]])
+    again.clear_list_cache()
+    assert again.live_streams() == LIVE
+
+
+def test_a_list_that_stays_empty_is_believed_in_the_end(tmp_path):
+    import os
+    import time
+    c, _ = _client(tmp_path, [LIVE, []])
+    c.live_streams()
+    c.clear_list_cache()
+    assert c.live_streams() == LIVE
+    # A day later, in another run of the app: still empty.
+    note = c._list_file(("get_live_streams", None)) + ".empty"
+    day_ago = time.time() - c.EMPTY_SURE_SECS - 5
+    os.utime(note, (day_ago, day_ago))
+    later, _ = _client(tmp_path, [[], [], LIVE])
+    later.clear_list_cache()
+    assert later.live_streams() == []
+    assert not os.path.exists(note)
+    later.clear_list_cache()
+    assert later.live_streams() == []          # and stays so
+    later.clear_list_cache()
+    assert later.live_streams() == LIVE
+
+
+def test_a_good_answer_in_between_starts_the_wait_over(tmp_path):
+    import os
+    c, _ = _client(tmp_path, [LIVE, [], LIVE[:1]])
+    for want in (LIVE, LIVE, LIVE[:1]):
+        c.clear_list_cache()
+        assert c.live_streams() == want
+    assert not os.path.exists(c._list_file(("get_live_streams", None)) + ".empty")
+
+
+def test_a_list_empty_from_the_start_is_empty(tmp_path):
+    c, _ = _client(tmp_path, [[], []])
+    assert c.vod_streams() == []
+
+
+def test_a_hidden_category_s_rows_stay_out_of_the_copy_kept(tmp_path):
+    c, _ = _client(tmp_path, [LIVE])
+    c.live_streams()
+    again, _ = _client(tmp_path, [[], []])
+    again.hidden_of = lambda mode: frozenset({"1"})
+    again.clear_list_cache()
+    assert again.live_streams() == LIVE[1:]
+    again.hidden_of = lambda mode: frozenset({"1", "2"})
+    again.clear_list_cache()
+    assert again.live_streams() == []
