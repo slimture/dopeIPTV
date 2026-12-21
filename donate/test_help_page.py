@@ -212,3 +212,13 @@ def test_a_quick_answer_is_never_another_languages(release, lang):
     page = _page(release, lang)
     own = [i for i in _ids() if _words(lang).get(_key(i) + "_s")]
     assert page.count('class="help-short"') == len(own)
+
+
+def test_the_question_clicked_stays_where_it_was():
+    # An answer above closing pulled the question clicked up out of sight
+    # (1400 px in Chrome): its place before the click is put back at once.
+    js = open(os.path.join(ROOT, "public", "help.js"), encoding="utf-8").read()
+    toggle = js.split("One answer open at a time")[1].split("var moved = [];")[0]
+    assert "sum.getBoundingClientRect().top" in toggle and "was = el.open ? null" in toggle
+    assert "window.scrollBy({ top: moved, behavior: 'instant' })" in toggle
+    assert toggle.index("o.open = false") < toggle.index("window.scrollBy")

@@ -66,11 +66,25 @@
 
   body.classList.add('help-js');
 
-  // One answer open at a time, wherever it is shown.
+  // One answer open at a time, wherever it is shown. The question clicked
+  // stays where it was on the screen: an answer above it closing would
+  // otherwise pull it up, out of sight, and its text with it.
   items.forEach(function (el) {
+    var sum = el.querySelector('summary');
+    var was = null;
+    if (sum) {
+      sum.addEventListener('click', function () {
+        was = el.open ? null : sum.getBoundingClientRect().top;
+      });
+    }
     el.addEventListener('toggle', function () {
       if (!el.open) return;
       items.forEach(function (o) { if (o !== el && o.open) o.open = false; });
+      if (was !== null && sum) {
+        var moved = sum.getBoundingClientRect().top - was;
+        if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+      }
+      was = null;
       if (window.history && history.replaceState) history.replaceState(null, '', '#' + el.id);
     });
   });
