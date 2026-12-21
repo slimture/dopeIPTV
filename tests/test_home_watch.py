@@ -103,6 +103,8 @@ paired = sl.Paired("0" * 32, "Home", "192.0.2.50", 3676, b"\0" * 32, "d_" + "0" 
 w._hs_paired = lambda: paired
 w._hs_served = lambda: {"p1"}
 w._hs_sources_soon = lambda force=False: None
+w._hs_learn_soon = lambda p: None
+sl._answering = lambda sid, everywhere: []      # no search of this machine's own network
 w._conn_source = lambda: "p1"
 w._conn_cap = lambda account: None
 

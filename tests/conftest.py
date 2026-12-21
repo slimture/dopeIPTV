@@ -133,6 +133,20 @@ def _no_meeting_point(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_search_for_a_moved_server(monkeypatch):
+    """A paired server no way reaches is searched for on the home network
+    (core/server_link._seek_moved): never on this machine's own; the test of
+    it stands in for the answers. Nothing of it, nor a token a server no
+    longer takes, is kept for the next test."""
+    from dopeiptv.core import server_link
+    monkeypatch.setattr(server_link, "_answering", lambda sid, everywhere: [])
+    yield
+    server_link._DEAD.clear()
+    server_link._MOVED.clear()
+    server_link._MOVED_ASKED.clear()
+
+
+@pytest.fixture(autouse=True)
 def _site_guard_as_a_tool():
     """The app's start makes the dopeiptv.org check fail closed with no
     settings to read (core/site_out.require_settings): a test that started

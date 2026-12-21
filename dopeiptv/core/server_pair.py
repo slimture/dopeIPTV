@@ -223,6 +223,7 @@ def web_key(k_server: bytes, sid: bytes, n_d: bytes, n_s: bytes) -> bytes:
 OK = "ok"
 WRONG = "wrong"
 NONE = "none"
+NO_ROOM = "no_room"
 
 
 class Pairing:
@@ -265,16 +266,21 @@ class Pairing:
             self._offer = o = None
         return o
 
-    def take(self, f: bytes, n_d: bytes, device: dict, proof: bytes) -> tuple[str, Offer | None]:
+    def take(self, f: bytes, n_d: bytes, device: dict, proof: bytes,
+             room: Callable[[], bool] | None = None) -> tuple[str, Offer | None]:
         """A device's proof, checked over the server's own key *f*: (OK, the
         offer - spent, gone from here), (WRONG, None) - the code ends at its
-        WRONG_MAX-th -, or (NONE, None) for no live code."""
+        WRONG_MAX-th -, or (NONE, None) for no live code. *room*, asked only
+        for a right proof: no room for a device more is (NO_ROOM, None), the
+        code left as it was."""
         with self._lock:
             o = self._live()
             if o is None:
                 return NONE, None
             want = device_proof(o.k_device, f, self.sid, n_d, device)
             if hmac.compare_digest(want, proof):
+                if room is not None and not room():
+                    return NO_ROOM, None
                 self._offer = None
                 return OK, o
             o.wrong += 1

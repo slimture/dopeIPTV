@@ -17,6 +17,14 @@ from ..i18n import tr
 from .mw_home_controls import _HomeControlsMixin
 
 
+def _dead(p: Any) -> bool:
+    """Whether the server no longer takes the pairing *p* (server_link.dead)."""
+    if p is None:
+        return False
+    from ..core import server_link
+    return server_link.dead(p)
+
+
 #: How long an idle-looking window that would not take a Play is left
 #: alone for its source while it stays as it was (its version): what it
 #: plays is not this device's to see, or its lists show another source.
@@ -114,6 +122,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
     _hs_accounts: tuple | None = None
     _hs_account_pending: tuple | None = None
     _hs_account_tries = 0       # a reconnect's asks in a row that got no answer
+    _hs_live_link: tuple | None = None      # the play mapped to its account there
     #: When the last ask of the paired server found no way to it at all (the
     #: account check's, the activity poll's), on time.monotonic(); None once
     #: it answered (``_hs_reached``).
@@ -157,11 +166,20 @@ class _HomeActivityMixin(_HomeControlsMixin):
         from ..core import server_link as sl
         if err is None:
             self._hs_unmade_at = None
+            self._hs_keep_moved()
         elif isinstance(err, sl.LinkError):
             if err.code == sl.UNREACHABLE and err.detail == sl.UNMADE:
                 self._hs_unmade_at = time.monotonic()
             elif err.detail != sl.UNMADE:
                 self._hs_unmade_at = None
+
+    @staticmethod
+    def _hs_failed_words(err: Any = None, other: str = "hs_screen_failed") -> str:
+        """What a command the server did not carry out is said as: to pair
+        again where that is what helps (mw_home_server.pair_again_words),
+        else the string *other*."""
+        from .mw_home_server import pair_again_words
+        return pair_again_words(err) or tr(other)
 
     def _hs_unmade_fresh(self) -> bool:
         at = self._hs_unmade_at
@@ -248,6 +266,8 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 if result is None:
                     if unavailable and self._hs_can_play_off_server(p, err):
                         unavailable()
+                    elif resume and reconnect and getattr(err, "code", "") == sl.GONE:
+                        self._hsw_reconnect_over(self._hs_failed_words(err))
                     elif resume and reconnect and getattr(err, "code", "") in (
                             sl.UNREACHABLE, sl.BUSY) and self._hs_account_tries < ACCOUNT_TRIES:
                         # The server is on its way back up, or its computer
@@ -257,8 +277,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
                         self._set_status(tr("hsw_unanswered_status"), error=True)
                         QTimer.singleShot(ACCOUNT_AGAIN_MS, again)
                     elif resume:
-                        self._hsw_say(tr("hsw_unanswered_status" if getattr(err, "code", "")
-                                         in (sl.UNREACHABLE, sl.BUSY) else "hsw_not_played"), False)
+                        self._hsw_say(self._hs_failed_words(
+                            err, "hsw_unanswered_status" if getattr(err, "code", "")
+                            in (sl.UNREACHABLE, sl.BUSY) else "hsw_not_played"), False)
                     return
                 self._hs_accounts = (key, time.monotonic() + 60, *result)
                 if self._hs_activity_context:
@@ -705,7 +726,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         QTimer.singleShot(0, self._hs_activity_refresh)
 
     def _hs_activity_wanted(self, p: Any) -> bool:
-        if self._hs_wait_host:
+        if self._hs_wait_host or _dead(p):
             return False
         # A joined broadcast has the server's pill in its picture. Independent plays
         # must leave the host visible when browsing any provider section.
@@ -766,6 +787,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
             self._hs_window_idle = bool(st and st.window_idle)
             if st is not None:
                 self._hs_sources_soon()
+                self._hs_learn_soon(p)
                 self._hs_check_account(p)
             self._hs_activity_draw()
 
@@ -1111,6 +1133,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
         from ..core import server_link as sl
         if self._hs_switch_pending():
             return
+        if _dead(self._hs_paired()):
+            self._hs_follow_stop()          # nothing to follow until it is paired again
+            self._hs_activity_sync()
+            return
         if self._hs_wait_host:
             self._hs_wait_check()
             return
@@ -1244,10 +1270,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
             else:
                 self._hsw_wait_hide(stamp)
 
-        def failed(_err: Any = None) -> None:
+        def failed(err: Any = None) -> None:
             finish()
             if current():
-                self._show_toast(tr("hs_screen_failed"), 5000)
+                self._show_toast(self._hs_failed_words(err), 5000)
 
         def changed(ch: Any, remaining: int = 20) -> None:
             if not current():
@@ -1618,10 +1644,10 @@ class _HomeActivityMixin(_HomeControlsMixin):
                 finish()
                 self._show_toast(tr("hsw_not_played"), 5000)
 
-        def failed(_err: Any) -> None:
+        def failed(err: Any) -> None:
             if current():
                 # Never turn a failed check into a second direct connection.
-                self._show_toast(tr("hsw_not_played"), 5000)
+                self._show_toast(self._hs_failed_words(err, "hsw_not_played"), 5000)
 
         def retry(err: Any) -> None:
             if current() and getattr(err, "code", "") in (sl.UNREACHABLE, sl.BUSY):
@@ -1711,7 +1737,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     if not ok():
                         return
                     if code != "conflict":
-                        self._show_toast(tr("hs_screen_failed"), 5000)
+                        self._show_toast(self._hs_failed_words(code), 5000)
                         return
 
                     def seen(st: Any) -> None:
@@ -1851,7 +1877,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     # No longer this computer's to do: what it may is asked again now.
                     words = tr("hs_err_scope")
                     self._hs_sources_soon(force=True)
-                self._show_toast(words or tr("hs_screen_failed"), 5000)
+                self._show_toast(words or self._hs_failed_words(e), 5000)
 
             def done(result: Any) -> None:
                 if valid():

@@ -219,14 +219,14 @@ class _HomeControlsMixin:
             return
         self._hs_screen_busy = True
 
-        def finish(ok: bool) -> None:
+        def finish(ok: bool, err: Any = None) -> None:
             if sip.isdeleted(self) or not self._hsw_same(stamp):
                 return
             self._hs_screen_busy = False
             if self._hs_media_context:
                 self._hs_media_sync()
             if not ok and valid():
-                self._show_toast(tr("hs_screen_failed"), 5000)
+                self._show_toast(self._hs_failed_words(err), 5000)
             if ok and self._hs_paired() == p and self._hs_media_current():
                 context = self._hs_media_context
                 playing = context[4] or self._hs_live_target(p)
@@ -241,7 +241,8 @@ class _HomeControlsMixin:
                 self._hs_activity_refresh()
 
         stop = sl.stop_host_media if row.media else sl.stop_host_channel
-        self._hsw_gate_job(lambda: stop(p, row), lambda _: finish(True), lambda _: finish(False))
+        self._hsw_gate_job(lambda: stop(p, row), lambda _: finish(True),
+                           lambda err: finish(False, err))
 
     def _hs_controls_clear(self) -> None:
         self._hs_screen_busy = False
@@ -312,9 +313,9 @@ class _HomeControlsMixin:
             self._hs_screen_busy = False
             self._hs_controls_draw(live)
 
-        def failed(_err: Any) -> None:
+        def failed(err: Any) -> None:
             if valid():
-                self._show_toast(tr("hs_screen_failed"), 5000)
+                self._show_toast(self._hs_failed_words(err), 5000)
             finish(False)
 
         def shown(ch: Any) -> None:

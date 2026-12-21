@@ -91,6 +91,7 @@ from ..core.connections import Use
 from ..core.log import log
 from ..core.workers import on_gui_thread, run_async
 from ..i18n import tr
+from .mw_home_server import pair_again_words
 
 #: How often the server is asked while a served source plays (renewals, its
 #: counts): core/server_watch.RENEW_S.
@@ -406,6 +407,13 @@ class _HomeWatchMixin:
         self._hsw_reach_now().note(False)
         if self._hsw_lost_at is None:
             self._hsw_lost_at = time.monotonic()
+
+    def _hsw_new_pairing(self) -> None:
+        """Another pairing, or none: what was known of how the one before
+        did not answer is nothing of its (mw_home_server's ``_hs_set``)."""
+        self._hs_unmade_at = self._hsw_lost_at = self._hsw_reach = None
+        self._hs_account_tries = 0
+        self._hsw_gone = self._hsw_said_here = False
 
     def _hsw_none_there(self) -> bool:
         """The server holds no connection to the provider for this computer
@@ -1259,7 +1267,7 @@ class _HomeWatchMixin:
             if code == sl.UNREACHABLE:
                 self._hsw_note_err(err)
                 self._hsw_sweep = True
-            self._hsw_back_to_activity()
+            self._hsw_back_to_activity(pair_again_words(code))
             return
         if plan.join and not getattr(self.player, "current_url", None):
             self._hs_activity_later()
@@ -1343,10 +1351,10 @@ class _HomeWatchMixin:
             self._show_stream_error(tr("hs_join_only"), notice=True)
         self._hs_activity_later()
 
-    def _hsw_back_to_activity(self) -> None:
+    def _hsw_back_to_activity(self, words: str = "") -> None:
         self.player.stop_btn.click()
         self._hs_activity_later()
-        self._show_toast(tr("hsw_not_played"), 5000)
+        self._show_toast(words or tr("hsw_not_played"), 5000)
 
     def _hsw_say(self, text: str, reconnect: bool) -> None:
         """A refusal: what plays plays on - said beside it, on the video when
@@ -1375,12 +1383,20 @@ class _HomeWatchMixin:
         kept - is its own connection again: played here again at once,
         still told, while the server is down or its answer did not come -
         never past counts held that say the account has no room for it, nor
-        for a token the server no longer takes."""
+        for a token the server no longer takes. One that no longer knows this
+        computer, or shows another key, is said so - and the reconnect ended
+        with the first (``_hsw_reconnect_over``)."""
+        if code is None and _sl().dead(self._hs_paired()):
+            code = _sl().GONE
+        pair = pair_again_words(code)
         if not plan.join and self._hsw_none_there():
             self._hsw_without(plan, go)
             return True
         if self._hsw_shared_only(plan) and not (reconnect and not plan.join):
-            self._hsw_say(tr("hsw_unanswered_status"), reconnect)
+            if reconnect and code == _sl().GONE:
+                self._hsw_reconnect_over(pair)
+            else:
+                self._hsw_say(pair or tr("hsw_unanswered_status"), reconnect)
             return True
         d = self._hsw_direct
         if reconnect and d is not None and d.key == str(plan.key) \
@@ -1399,14 +1415,18 @@ class _HomeWatchMixin:
             if room is True:
                 self._hsw_say_counts_age()
             return True
+        if reconnect and code == _sl().GONE:
+            self._hsw_reconnect_over(pair)
+            return True
         if reconnect:
             log.info("home server: does not answer - a reconnect not opened past it")
-            self._hsw_hold_reconnect(plan, tr("hsw_unanswered_status"))
+            self._hsw_hold_reconnect(plan, pair or tr("hsw_unanswered_status"))
             return True
         if plan.quiet:
-            self._hsw_quiet_say(tr("hsw_unanswered_status"))
+            self._hsw_quiet_say(pair or tr("hsw_unanswered_status"))
             return True
-        idx = self._choice_dialog(tr("hs_title"), tr("hsw_unanswered_body"),
+        idx = self._choice_dialog(tr("hs_title"), f"{pair} {tr('hsw_play_here_cost')}" if pair
+                                  else tr("hsw_unanswered_body"),
                                   [(tr("common_cancel"), "primary"),
                                    (tr("hsw_play_here"), "normal")])
         if idx == 1:
@@ -1414,6 +1434,14 @@ class _HomeWatchMixin:
             self._hsw_said_here = True
             self._hsw_play_here(plan, go)
         return True
+
+    def _hsw_reconnect_over(self, text: str) -> None:
+        """The reconnect of a play the server will never open again - it no
+        longer knows this computer -: ended, and said (*text*)."""
+        log.info("home server: it no longer knows this computer - the reconnect ended")
+        self._reconnect_off = True
+        self._set_status(text, error=True)
+        self._show_stream_error(text, notice=True)
 
     def _hsw_say_counts_age(self) -> None:
         """Room known only from counts older than COUNTS_OLD_S while the
@@ -1524,6 +1552,11 @@ class _HomeWatchMixin:
 
         def failed(err: Any) -> None:
             self._hsw_note_err(err)
+            if (self._hsw_held is held and self._hsw_same(stamp)
+                    and getattr(err, "code", "") == _sl().GONE):
+                self._hsw_held = None
+                self._hsw_reconnect_over(pair_again_words(err))
+                return
             if self._hsw_held is held and self._hsw_same(stamp) and self._hsw_none_there():
                 # Nothing of its left there: the channel is this computer's.
                 self._hsw_held = None
@@ -1739,7 +1772,8 @@ class _HomeWatchMixin:
             if not self._hsw_same(stamp):
                 return
             self._hsw_note_err(err)
-            self._hsw_unanswered(plan, go, reconnect)
+            code = getattr(err, "code", None)
+            self._hsw_unanswered(plan, go, reconnect, code if pair_again_words(code) else None)
         self._hsw_gate_job(self._hsw_counts_call(paired), done, failed)
         return True
 

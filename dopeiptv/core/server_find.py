@@ -21,8 +21,11 @@ device already - the one its admin gave it on the server's page, else
 "dopeIPTV"; never the computer's own (services/server_api.server_name) -,
 cut where JSON's escapes would make the answer larger than the question.
 
-``search``, the client's side, runs only when the person asks (Settings >
-Home server's Find - AGENTS.md rule 1), off the window's thread: one
+``search``, the client's side, runs when the person asks (Settings > Home
+server's Find - AGENTS.md rule 1) and, for a server already paired with that
+no way reaches any more, by itself at most once a minute
+(core/server_link._seek_moved: *only* its id, and its pinned key decides) -
+always off the window's thread: one
 datagram out, answers read for ``WAIT_S`` (cancelable), each read as from
 outside (``read_answer``: at most ``DATAGRAM_MAX`` bytes, core/safe_json,
 the id 32 hex digits, the name a device name's rules, the port a number in
@@ -282,12 +285,13 @@ def unicast_targets(addresses: Iterable[str]) -> list[str]:
 
 
 def _take(s: socket.socket, found: dict[str, Found], until: float,
-          cancel: threading.Event | None, pacing: bool = False) -> None:
+          cancel: threading.Event | None, pacing: bool = False, only: str = "") -> None:
     """Answers read until *until* (time.monotonic), a cancel or FOUND_MAX.
     An address that said "unreachable" to a unicast question (Windows tells
     it on the next read) is passed over: ERRORS_MOST of them in a row end a
     *pacing* read (the next batch goes out), and make the last wait rest
-    BACKOFF_S - never end it, so a server's answer behind them is heard."""
+    BACKOFF_S - never end it, so a server's answer behind them is heard.
+    *only*: answers with that id alone, kept by address instead of by id."""
     errors = 0
     while len(found) < FOUND_MAX and not (cancel is not None and cancel.is_set()):
         left = until - time.monotonic()
@@ -315,6 +319,10 @@ def _take(s: socket.socket, found: dict[str, Found], until: float,
         got = read_answer(data, str(addr[0]))
         if got is None:
             continue
+        if only:
+            if got.sid == only:
+                found.setdefault(got.address, got)
+            continue
         have = found.get(got.sid)
         if have is None or (home_gate.this_computer(have.host)
                             and not home_gate.this_computer(got.host)):
@@ -324,12 +332,14 @@ def _take(s: socket.socket, found: dict[str, Found], until: float,
 def search(wait: float = WAIT_S, port: int = PORT,
            targets: Iterable[str] = ("255.255.255.255",),
            cancel: threading.Event | None = None,
-           unicast: Iterable[str] = ()) -> list[Found]:
+           unicast: Iterable[str] = (), only: str = "") -> list[Found]:
     """The servers that answer the question within *wait* seconds, each once
     (by its id: an answer by another address than loopback kept first), at
     most FOUND_MAX. Asked of *targets* (the broadcast address by default),
     then of each of *unicast* (the other networks at home: ``unicast_targets``),
-    BATCH at a time; *wait* counts from the last question."""
+    BATCH at a time; *wait* counts from the last question. *only*: every
+    address that answers as the server of that id, instead - nothing in an
+    answer is proof, so one that is not it must not hide the one that is."""
     found: dict[str, Found] = {}
     one_by_one = unicast_targets(unicast)
     try:
@@ -356,11 +366,11 @@ def search(wait: float = WAIT_S, port: int = PORT,
                         s.sendto(QUESTION, (target, port))
                     except OSError:
                         pass            # no route there: the next one
-                _take(s, found, time.monotonic() + PACE_S, cancel, pacing=True)
+                _take(s, found, time.monotonic() + PACE_S, cancel, pacing=True, only=only)
             if one_by_one:
                 log.debug("server search: %d addresses of the other networks asked",
                           len(one_by_one))
-            _take(s, found, time.monotonic() + wait, cancel)
+            _take(s, found, time.monotonic() + wait, cancel, only=only)
         except OSError as e:
             log.debug("server search: %s", e)
     return sorted(found.values(), key=lambda f: (f.name.casefold(), f.host))

@@ -268,3 +268,13 @@ def test_a_batch_s_read_ends_at_the_unreachable_ones_and_never_rests(monkeypatch
     assert len(batch_reads) == 2 * server_find.ERRORS_MOST, "each batch's read ends at them"
     assert cancel.rests and all(r == 1 + n for r in cancel.rests), "no rest between batches"
     assert time.monotonic() - started < 2.0, "the batches never waited out their pace"
+
+
+def test_a_search_for_one_server_keeps_every_address_that_answers_as_it(monkeypatch):
+    """A server paired with, looked for at a new address: a stranger's
+    answer with its id must not hide its own."""
+    other = server_find.answer("d" * 32, "Other", 3676)
+    sock = FakeSock([(_answer(), ("192.168.1.66", 3676)), (other, ("192.168.1.7", 3676)),
+                     (_answer(), ("192.168.1.20", 3676)), (_answer(), ("192.168.1.66", 3676))])
+    got = _search(monkeypatch, sock, only=SID)
+    assert sorted(f.host for f in got) == ["192.168.1.20", "192.168.1.66"]
