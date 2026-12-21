@@ -36,7 +36,7 @@ class _Job:
         self.result: Any = None
         self.error: BaseException | None = None
         #: Under *lock*: begun on the window's thread, or given up by the
-        #: asking thread (a call with *abandon*: it is then never run).
+        #: asking thread (it is then never run).
         self.lock = threading.Lock()
         self.started = False
         self.abandoned = False
@@ -68,20 +68,18 @@ class _Bridge(QObject):
         finally:
             job.done.set()
 
-    def call(self, action: str, params: dict, abandon: bool = False) -> Any:
+    def call(self, action: str, params: dict) -> Any:
         """*action* done on the window's thread: its answer, or what it
         raised. TimeoutError when that thread does not take it within
-        _WAIT_S - and with *abandon* it is then never done (an answer of
-        503 must not be followed by the job after all: the home server's
-        recordings, services/server_rec.py). One already begun is waited for."""
+        _WAIT_S - and it is then never done: whoever asked was told that it
+        failed, and may have asked again or let it be. One already begun is
+        waited for, _BEGUN_S at most: its answer is the one."""
         job = _Job(action, params)
         if QThread.currentThread() is self.thread():
             self._run(job)
         else:
             self._post(job)
             if not job.done.wait(_WAIT_S):
-                if not abandon:
-                    raise TimeoutError(action)
                 with job.lock:
                     if not job.started:
                         job.abandoned = True
