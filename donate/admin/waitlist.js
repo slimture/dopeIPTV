@@ -236,7 +236,7 @@
       .then((j) => {
         res = j;
         // The red count beside Waiting list: who still waits for an invitation.
-        if (K.navCount) { K.navCount(["wl-count", "wl-count-more", "wl-count-home"], j.entries.filter((e) => !e.invited).length); }
+        if (K.navCount) { K.navCount(["wl-count", "wl-count-more"], j.entries.filter((e) => !e.invited).length); if (K.homeCount) { K.homeCount("waitlist", j.entries.filter((e) => !e.invited).length); } }
         const ids = new Set(j.entries.map((e) => e.id));
         picked = new Set([...picked].filter((i) => ids.has(i)));
         draw();

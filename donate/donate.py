@@ -1211,6 +1211,70 @@ def donations_to_tell(rows: list, told: set | None, now: float, before: float = 
     return new, {r["id"] for r in recent}
 
 
+SEEN_KEEP_S = 30 * 86400
+_SEEN_LOCK = threading.Lock()
+
+
+def tips_unseen(rows: list, seen: set, now: float) -> list:
+    """The ids of the payments of the last SEEN_KEEP_S an admin has not had
+    on screen yet, the newest first: the red count beside Tips."""
+    return [r["id"] for r in rows if isinstance(r, dict) and r.get("id")
+            and r.get("t", 0) >= now - SEEN_KEEP_S and r["id"] not in seen]
+
+
+def _tips_seen_path() -> str:
+    return os.path.join(_stats_dir(), "tips-seen.json")
+
+
+def _tips_seen_load() -> set | None:
+    """The ids an admin has seen on Tips; None before the first look (then
+    what is there counts as seen). Read as from outside."""
+    try:
+        with open(_tips_seen_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return set()
+    ids = data.get("ids") if isinstance(data, dict) else None
+    return {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+
+def _tips_seen_save(rows: list, now: float) -> None:
+    keep = {r["id"] for r in rows if isinstance(r, dict) and r.get("id") and r.get("t", 0) >= now - SEEN_KEEP_S}
+    tmp = _tips_seen_path() + ".part"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"ids": sorted(keep)}, fh)
+    os.replace(tmp, _tips_seen_path())
+
+
+def tips_waiting() -> list | None:
+    """The tips not yet seen on Tips, from the list as it was read in the
+    last five minutes; None when Stripe cannot be asked."""
+    import admin
+    got = admin.donations(_secret(), API_VERSION, max_age=300)
+    if got.get("error"):
+        return None
+    rows, now = got.get("list") or [], time.time()
+    with _SEEN_LOCK:
+        seen = _tips_seen_load()
+        if seen is None:
+            _tips_seen_save(rows, now)
+            return []
+    return tips_unseen(rows, seen, now)
+
+
+def tips_seen_now() -> bool:
+    """Tips was opened: every payment there now has been seen."""
+    import admin
+    got = admin.donations(_secret(), API_VERSION, max_age=300)
+    if got.get("error"):
+        return False
+    with _SEEN_LOCK:
+        _tips_seen_save(got.get("list") or [], time.time())
+    return True
+
+
 def _watch_donations() -> None:
     """Every minute and a half: any paid tip or monthly support not yet told
     goes to the devices, once - remembered by its id, so a tip that took a
@@ -1301,7 +1365,7 @@ ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/logtools.js", "/ad
 ADMIN_POST = ("/admin/notify-test", "/admin/push-subscribe", "/admin/push-unsubscribe", "/admin/pick",
               "/admin/feedback-mark", "/admin/feedback-reply", "/admin/feedback-archive",
               "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge",
-              "/admin/review-mark", "/admin/review-delete")
+              "/admin/review-mark", "/admin/review-delete", "/admin/tips-seen")
 # From the app: an error report or feedback, sent when its user pressed Send.
 FEEDBACK_POST = "/feedback/report"
 # The app asking whether its reports have answers (with the hashes of its codes).
@@ -1594,11 +1658,18 @@ class Handler(BaseHTTPRequestHandler):
             import waitlist
             # The page asks again now and then with the revision it has:
             # nothing changed, nothing read. A review coming in or marked
-            # changes it too, and so does the waiting list: the summary says
-            # how many wait for an admin's word, and how many for an
-            # invitation (the red counts beside Reviews and Waiting list).
+            # changes it too, and so do the waiting list and a tip not yet seen:
+            # the summary says how many wait for an admin's word, how many for
+            # an invitation and how many tips are new (the red counts beside
+            # Reviews, Waiting list and Tips).
             wl_rev = _waitlist().revision()
-            rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir) + wl_rev)
+            try:
+                tips_new = tips_waiting()
+            except Exception as e:  # noqa: BLE001 - the count is not worth a broken summary
+                print(f"[donate] tips count unavailable: {e!r}", file=sys.stderr, flush=True)
+                tips_new = None
+            rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir) + wl_rev
+                                + ",".join(tips_new if tips_new is not None else ["-"]))
                                .encode()).hexdigest()[:16]
             if query.get("rev") == rev:
                 return self._send(200, {"rev": rev, "same": True})
@@ -1607,7 +1678,8 @@ class Handler(BaseHTTPRequestHandler):
                 wl_waiting: int | None = _waitlist().waiting()
             except waitlist.Broken:
                 wl_waiting = None
-            body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir), waitlist_waiting=wl_waiting)
+            body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir), waitlist_waiting=wl_waiting,
+                        tips_waiting=None if tips_new is None else len(tips_new))
             return self._send(200, body)
         if path == ADMIN_REVIEWS:
             import reviews
@@ -1923,6 +1995,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 ok = reviews.delete(rv_dir, data.get("id"), _reviews_json())
             return self._send(200 if ok else 400, {"ok": ok})
+        if path == "/admin/tips-seen":
+            ok = tips_seen_now()
+            return self._send(200 if ok else 502, {"ok": ok})
         if path in ("/admin/waitlist-mark", "/admin/waitlist-remove"):
             import waitlist
             try:

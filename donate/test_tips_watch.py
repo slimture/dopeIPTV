@@ -99,3 +99,27 @@ def test_the_payments_are_read_from_stripes_list_every_page(monkeypatch):
     assert [(r["id"], r["amount"], r["currency"], r["how"]) for r in got["list"]] == [
         ("pi_5", 900, "SEK", "Tip"), ("pi_3", 500, "EUR", "Monthly support")]
     admin._CACHE.update(at=0, data=None)
+
+
+def test_new_tips_are_counted_beside_tips_until_it_is_opened(monkeypatch):
+    # The red count beside Tips: what an admin has not had on screen. The
+    # first look takes what is there as seen; opening Tips sees the rest.
+    d = _donate()
+    folder = tempfile.mkdtemp()
+    rows = [_row(1, NOW - 100)]
+    monkeypatch.setattr(d, "_stats_dir", lambda: folder)
+    monkeypatch.setattr(d.time, "time", lambda: NOW)
+    kept = importlib.import_module("admin")                    # the one donate.py imports now
+    monkeypatch.setattr(kept, "donations", lambda *a, **k: {"list": list(rows)})
+    assert d.tips_waiting() == []
+    rows[:0] = [_row(3, NOW - 5), _row(2, NOW - 50)]
+    assert d.tips_waiting() == ["pi_3", "pi_2"]
+    assert d.tips_seen_now() is True
+    assert d.tips_waiting() == []
+    with open(os.path.join(folder, "tips-seen.json"), "w", encoding="utf-8") as fh:
+        fh.write("[1, {")                                      # read as from outside
+    assert d.tips_waiting() == ["pi_3", "pi_2", "pi_1"]
+    old = [_row(9, NOW - d.SEEN_KEEP_S - 1)]
+    assert d.tips_unseen(old, set(), NOW) == []                # a month old is not new
+    monkeypatch.setattr(kept, "donations", lambda *a, **k: {"error": "Stripe: down", "list": []})
+    assert d.tips_waiting() is None and d.tips_seen_now() is False

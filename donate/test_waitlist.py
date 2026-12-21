@@ -687,15 +687,22 @@ def test_what_waits_for_the_admins_is_counted_in_red_on_every_place_it_shows():
     admin = os.path.join(ROOT, "donate", "admin")
     page = open(os.path.join(admin, "index.html"), encoding="utf-8").read()
     css = open(os.path.join(admin, "admin.css"), encoding="utf-8").read()
-    for cid in ("fb-count", "rv-count", "wl-count", "wl-count-more", "wl-count-home"):
+    for cid in ("fb-count", "rv-count", "wl-count", "wl-count-more", "wl-count-home", "tip-count", "tip-count-more"):
         assert re.search(r'<span class="n[^"]*" id="%s" hidden></span>' % cid, page), cid
     assert re.search(r'<a href="#home"[^>]*>.*id="wl-count-home"', page)
     assert re.search(r"--badge:\s*#d93025", css)
     assert re.search(r"\.nav a \.n, \.phone-more a \.n \{[^}]*background: var\(--badge\)", css)
     assert ".nav a .n.phone-only { display: none; }" in css
+    assert re.search(r'<a href="#tips" data-tab="tips" class="side-only">.*id="tip-count"', page)
     for script in ("feedback.js", "waitlist.js"):
         js = open(os.path.join(admin, script), encoding="utf-8").read()
-        assert '["wl-count", "wl-count-more", "wl-count-home"]' in js, script
+        assert '["wl-count", "wl-count-more"]' in js and 'homeCount("waitlist"' in js, script
+    kit = open(os.path.join(admin, "admin.js"), encoding="utf-8").read()
+    # Home's count on a phone is the waiting list and the new tips together;
+    # Tips opened, its count goes and the service is told they were seen.
+    assert 'navCount(["wl-count-home"]' in kit and '"/admin/tips-seen"' in kit
+    assert 'if (name === "tips") { tipsSeen(); }' in kit
+    assert "K.tipsSaid(" in open(os.path.join(admin, "feedback.js"), encoding="utf-8").read()
 
 
 def test_nothing_of_the_list_is_in_git():

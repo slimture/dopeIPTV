@@ -2100,6 +2100,7 @@
     if (name === "account") { notifyCard(); }
     if (name === "home") { home(); }
     if (name === "tips" && !data) { status("Loading…"); }
+    if (name === "tips") { tipsSeen(); }
     if (name === "reviews") {
       if (window.AdminReviews) { window.AdminReviews.show(); } else {
         $("rv-list").replaceChildren(mk("p", "error", "The Reviews' script did not load. The service on the " +
@@ -2342,8 +2343,32 @@
       c.textContent = n > 99 ? "99+" : String(n || "");
     });
   }
+  // Home's count on the phone's bar: what waits behind its More - the
+  // waiting list and the tips not yet seen - together.
+  const homeParts = {};
+  function homeCount(part, n) {
+    homeParts[part] = n || 0;
+    navCount(["wl-count-home"], Object.values(homeParts).reduce((a, b) => a + b, 0));
+  }
+  // New tips: counted beside Tips until it is opened, then seen by the
+  // service (every device's count goes with it).
+  let tipsNew = 0;
+  function tipsSaid(n) {
+    tipsNew = n;
+    if (tab === "tips" && n) { tipsSeen(); return; }
+    navCount(["tip-count", "tip-count-more"], n);
+    homeCount("tips", n);
+  }
+  function tipsSeen() {
+    navCount(["tip-count", "tip-count-more"], 0);
+    homeCount("tips", 0);
+    if (!tipsNew) { return; }
+    tipsNew = 0;
+    fetch("/admin/tips-seen", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.text()).catch(() => {});
+  }
   window.AdminKit = {
-    navCount: navCount,
+    navCount: navCount, homeCount: homeCount, tipsSaid: tipsSaid,
     $: $, mk: mk, svg: svg, num: num, dayFmt: dayFmt, flag: flag, countryName: countryName, duration: duration,
     showTip: showTip, hideTip: hideTip, tipRow: tipRow, PAGE_NAMES: PAGE_NAMES, langNames: langNames,
     helpName: helpName, writeHash: writeHash, step: navStep, listCard: listCard, rankList: rankList,
