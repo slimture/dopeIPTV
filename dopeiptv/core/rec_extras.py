@@ -314,6 +314,13 @@ def run_post(command: str, path: str, title: str, channel: str = "") -> subproce
 def check_folder(folder: str) -> Check:
     """Can recordings be written there, and how much room is left."""
     path = os.path.expanduser(folder or "")
+    from .app_folders import recordings
+    from .recording import env_folder
+    if path and not env_folder() and path == os.path.expanduser(recordings()) and not os.path.lexists(path):
+        # The app's own folder, made with the first recording: nothing is
+        # wrong before that - where it will be made is what is looked at.
+        while not os.path.lexists(path) and os.path.dirname(path) != path:
+            path = os.path.dirname(path)
     if not path or not os.path.isdir(path):
         return Check(FAIL, "nerd_ck_folder_missing", {}, f"Not a folder: {path}")
     lines = [f"Folder: {path}"]

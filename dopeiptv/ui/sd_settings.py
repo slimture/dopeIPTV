@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PyQt6 import sip
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QLabel, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
 
 from ..core.workers import run_async
 from ..i18n import tr
@@ -43,16 +43,26 @@ def build_card(page, win) -> None:
     pw.setAccessibleName(tr("login_password"))
     sign_in = QPushButton(tr("ms_sign_in"))
     sign_out = QPushButton(tr("sd_sign_out"), objectName="Danger")
-    sign_out.setEnabled(acct is not None)
     status = QLabel(signed_in_words(acct[0]) if acct else "")
     status.setTextFormat(Qt.TextFormat.PlainText)       # the service's own words, when it says any
     status.setWordWrap(True)
     status.setStyleSheet(f"color:{P['muted']}; font-size:12px;")
-    c.row(tr("set_card_account"), hbox(user, pw, sign_in, sign_out, stretch=False),
-          tr("sd_hint"), stretch_control=True,
+    # The fields on a line of their own under the words: beside them they
+    # were too narrow to read. Signed in: Sign out alone.
+    fields = QWidget()
+    line = hbox(user, pw, sign_in, stretch=False)
+    line.setContentsMargins(0, 0, 0, 0)
+    fields.setLayout(line)
+    c.row(tr("set_card_account"), sign_out,
+          tr("sd_hint"), below=fields,
           search=f"{BRAND} schedulesdirect guide epg xmltv lineup north america "
                  f"{tr('login_username')} {tr('login_password')}")
     c.shown_if(c.widget(status), lambda: bool(status.text()))
+
+    def show_signed_in(on: bool) -> None:
+        fields.setVisible(not on)
+        sign_out.setVisible(on)
+    show_signed_in(acct is not None)
 
     def say(text: str, colour: str = "muted") -> None:
         if sip.isdeleted(status):           # an answer after the window went
@@ -79,7 +89,7 @@ def build_card(page, win) -> None:
             win.settings.setValue(sd.HASH_KEY, hashed)
             if not sip.isdeleted(sign_in):
                 sign_in.setEnabled(True)
-                sign_out.setEnabled(True)
+                show_signed_in(True)
             say(signed_in_words(name, st), "ok")
 
         def fail(msg) -> None:
@@ -93,7 +103,7 @@ def build_card(page, win) -> None:
         win.settings.remove(sd.HASH_KEY)
         user.clear()
         pw.clear()
-        sign_out.setEnabled(False)
+        show_signed_in(False)
         say(tr("sd_signed_out"))
 
     sign_in.clicked.connect(lambda _c=False: do_sign_in())

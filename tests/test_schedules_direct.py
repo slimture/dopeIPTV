@@ -262,7 +262,8 @@ def test_the_settings_card_keeps_the_hash_alone(tmp_path, monkeypatch):
     user, pw = page.findChildren(QLineEdit)[:2]
     sign_in = next(b for b in page.findChildren(QPushButton) if b.text() == tr("ms_sign_in"))
     sign_out = next(b for b in page.findChildren(QPushButton) if b.text() == tr("sd_sign_out"))
-    assert not sign_out.isEnabled() and not a11y.unnamed(page)
+    # Signed out: the fields and Sign in; signed in: Sign out alone.
+    assert sign_out.isHidden() and not user.parentWidget().isHidden() and not a11y.unnamed(page)
     fake = FakeSd()
     user.setText("me")
     pw.setText(PW)
@@ -276,8 +277,10 @@ def test_the_settings_card_keeps_the_hash_alone(tmp_path, monkeypatch):
     assert s.value(sd.USER_KEY) == "me" and s.value(sd.HASH_KEY) == HASH
     s.sync()
     assert PW not in (tmp_path / "s.ini").read_text(encoding="utf-8")
-    assert sign_out.isEnabled()
+    assert not sign_out.isHidden() and user.parentWidget().isHidden()
+    assert sign_in.parentWidget() is user.parentWidget()
     sign_out.click()
+    assert sign_out.isHidden() and not user.parentWidget().isHidden()
     assert s.value(sd.HASH_KEY) is None and s.value(sd.USER_KEY) is None
 
 

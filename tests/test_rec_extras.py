@@ -328,3 +328,16 @@ def test_recordings_the_closing_ends_get_their_command_too(settings, tmp_path):
         app.processEvents()
         time.sleep(0.05)
     assert not any(os.path.exists(str(f) + ".done") for f in files.values())
+
+
+def test_the_apps_own_folder_not_made_yet_is_no_fault(tmp_path, monkeypatch):
+    """Before the first recording ~/Videos/dopeIPTV is not there: it is made
+    with it, so the check looks where it will be. A chosen one that is gone
+    - a share away - is still said."""
+    from dopeiptv.core import app_folders, recording
+    own = tmp_path / "Videos" / "dopeIPTV"
+    monkeypatch.setattr(app_folders, "recordings", lambda: str(own))
+    monkeypatch.setattr(recording, "env_folder", lambda: "")
+    assert rec_extras.check_folder(str(own)).key in ("nerd_ck_rec_ok", "nerd_ck_rec_low")
+    assert not own.exists() and not own.parent.exists()
+    assert rec_extras.check_folder(str(tmp_path / "nas" / "rec")).key == "nerd_ck_folder_missing"

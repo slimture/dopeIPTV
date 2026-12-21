@@ -1063,6 +1063,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     c.row(tr("nerd_remote_port"), port, tr("nerd_remote_port_hint"), search="port")
     token = QLineEdit(val("nerd_remote_token"))
     token.setReadOnly(True)
+    token.setMinimumWidth(120)      # beside its buttons it was a stump
     token.setEchoMode(QLineEdit.EchoMode.Password)
     token.setAccessibleName(tr("nerd_remote_token"))
     copy_tok = QPushButton(tr("problem_copy"))
@@ -1409,7 +1410,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     if chips:
         c.widget(ChipGroups([(tr("nerd_server_sources"), [ch for _p, ch in chips])]),
                  tr("nerd_server_sources") + " " + " ".join(ch.text() for _p, ch in chips))
-    c.note(tr("nerd_server_sources_hint"))
+        c.note(tr("nerd_server_sources_hint"))
     adult = ToggleSwitch(n.flag(hs.K_ADULT))
     adult.setAccessibleName(tr("srv_adult"))
     c.row(tr("srv_adult"), adult, tr("srv_adult_hint"),
