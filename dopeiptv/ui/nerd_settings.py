@@ -96,7 +96,7 @@ PART_KEYS = {
             "nerd_ip_family", "nerd_net_timeout", "nerd_reconnect_max", "nerd_vpn_guard",
             "nerd_vpn_iface", "nerd_vpn_lan", "nerd_dns", "nerd_dns_url", "nerd_dns_fallback",
             "nerd_tls_strict"),
-    "boxes": ("nerd_picon_dir", "nerd_picon_override", "nerd_udpxy", "nerd_failover", "nerd_numbers_keep"),
+    "boxes": ("nerd_picon_dir", "nerd_picon_override", "nerd_udpxy", "nerd_numbers_keep"),
     "player": ("nerd_spdif", "nerd_video_sync", "nerd_interpolation", "nerd_probe", "nerd_demux_max_mb",
                "nerd_mpv_config_dir", "nerd_shaders", "nerd_mpv_options", "nerd_adelay_per_channel",
                "nerd_hls_quality", "nerd_hls_max_kbps", "nerd_low_latency", "nerd_rewind_player"),
@@ -732,16 +732,17 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     # -- channels: failover ----------------------------------------------------------------
     from ..services import failover
     c = at("lists").card(tr("nerd_card_failover"), section=3)
-    fail_on = ToggleSwitch(n.flag("nerd_failover"))
-    fail_on.setAccessibleName(tr("nerd_failover"))
+    # One switch, on Playback, for everyone: the way to it, and what there
+    # is to switch to.
+    c.link(tr("source_switch"), tr("nerd_failover_hint"), tr("tab_playback"),
+           lambda: ctx.go("playback", section=2),
+           search="failover backup another source fallback")
 
     def failover_job() -> Any:
         pls, active = playlists() if playlists is not None else ([], None)
         return lambda: failover.check_sources(pls, active)
     fo_line = check(failover_job, tr("nerd_ck_title_failover"))
-    c.row(tr("nerd_failover"), fail_on, tr("nerd_failover_hint"),
-          search="failover backup another source fallback", below=fo_line)
-    c.note(tr("nerd_applies_stream"))
+    c.widget(fo_line)
 
     # -- channels: guide -------------------------------------------------------------------
     c = at("lists").card(tr("nerd_card_guide"), section=2)
@@ -827,7 +828,6 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put("nerd_picon_dir", picon_dir.text().strip())
         put("nerd_picon_override", "true" if picon_over.isChecked() else "false")
         put("nerd_udpxy", udpxy.text().strip())
-        put("nerd_failover", "true" if fail_on.isChecked() else "false")
         put("nerd_numbers_keep", "true" if chno_keep.isChecked() else "false")
         return out
     return values

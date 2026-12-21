@@ -28,6 +28,14 @@ def configured(win: Any) -> bool:
     return bool(read and read(KEY, "false") == "true")
 
 
+def shown_on(win: Any) -> bool:
+    """Whether Settings' one switch stands on: this one, or Nerd's failover
+    that a person turned on while it had a switch of its own - which goes on
+    as it did (mw_failover) until the switch here is turned off."""
+    n = nerd.current()
+    return configured(win) or (n.on and n.flag("nerd_failover"))
+
+
 def pending(win: Any) -> bool:
     return getattr(win, "_source_retry", None) is not None
 

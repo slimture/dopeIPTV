@@ -84,6 +84,36 @@ assert a.value(source_retry.KEY) == "false" and b.value(source_retry.KEY) == "tr
 visit(False)
 assert win.switch_profile(second)
 visit(True)
+# Nerd's failover turned on while it had a switch of its own: the one switch
+# stands on and nothing is written - it goes on as it did - until it is
+# turned off here, which ends both.
+from dopeiptv.core import nerd
+assert win.switch_profile(first)
+a.remove(source_retry.KEY)
+settings.setValue("nerd_enabled", "true")
+settings.setValue("nerd_failover", "true")
+nerd.install(settings)
+assert source_retry.shown_on(win) and win._failover_on() and not source_retry.configured(win)
+
+def look(press):
+    def inspect(dialog):
+        shell = dialog.findChild(SettingsShell)
+        shell.show_page("playback")
+        page = next(p for p in shell.pages if p.key == "playback")
+        switch = next(s for s in page.findChildren(ToggleSwitch)
+                      if s.accessibleName() == tr("source_switch"))
+        assert switch.isChecked()
+        if press:
+            switch.click()
+        return 0
+    QDialog.exec = inspect
+    win.open_settings(at_page="playback")
+
+look(False)
+assert a.value(source_retry.KEY) is None and win._failover_on()
+look(True)
+assert a.value(source_retry.KEY) == "false" and not win._failover_on()
+assert not source_retry.shown_on(win)
 app.processEvents()
 assert not starts, starts
 print("SWITCH_SETTINGS_OK", flush=True)

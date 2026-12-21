@@ -17,7 +17,9 @@ reads them back on OK and only places them through these helpers.
 
 from __future__ import annotations
 
+import html
 import math
+import re
 
 import bisect
 from collections.abc import Callable
@@ -43,7 +45,7 @@ from ..core.log import log
 from ..core.palette_match import fold as _fold
 from ..core.palette_match import words as _words
 from ..i18n import english_of, tr
-from . import a11y
+from . import a11y, theme
 from .theme import (
     P, THEMES, _luminance, _mix, corner_radius,
     resolve_accent, rounded,
@@ -101,13 +103,99 @@ class ToggleSwitch(QCheckBox):
         pr.end()
 
 
+#: Explanations never cut: what a choice costs or gives away - another
+#: connection, a login handed on, a stream others can read - is read before
+#: it is made, not behind "More".
+WHOLE = (
+    "set_cast_keep_buffer_hint", "src_rec_more_hint", "src_tls_unchecked_hint", "srv_tuners_hint",
+    "srv_web_hint", "strm_note", "nerd_share_hint", "nerd_src_home_hint", "nerd_tls_strict_hint",
+    "nerd_low_latency_hint", "meta_hint_own", "meta_hint_builtin",
+)
+#: A shorter one is shown whole; what is behind "More" is worth the click.
+HINT_LONG, HINT_FIRST, HINT_REST = 120, 25, 40
+#: A sentence's end: after a word (never "e.g.", "t.ex."), a new one begins.
+_SENTENCE = re.compile(r"(?<=\w\w\w[.!?])[ \n]+(?=[^\W\d_a-z]|[\"“„«])|(?<=[。！？])(?=.)|(?<=[।۔؟])[ \n]+")
+
+
+def first_words(text: str) -> str:
+    """A long explanation's beginning - its first sentence, or as many as
+    say something -, or "" for one shown whole."""
+    if len(text) <= HINT_LONG or any(tr(k) in text for k in WHOLE):
+        return ""
+    for m in _SENTENCE.finditer(text):
+        rest = len(text) - m.end()
+        if m.start() >= HINT_FIRST and rest >= HINT_REST and not text[m.end()].islower():
+            return text[:m.start()]
+    return ""
+
+
+class Hint(QLabel):
+    """A row's explanation, plain words: a long one its first sentence and
+    "More" after it, which folds the rest out (``text()`` is the whole of
+    it, as set - a screen reader hears it whole too)."""
+
+    def __init__(self, text: str = "", size: int = 12) -> None:
+        super().__init__()
+        self._whole = ""
+        self._open = self._found = False
+        self.setWordWrap(True)
+        self.setObjectName("SettingsHint")
+        self.setStyleSheet(f"font-size:{size}px;")
+        self.linkActivated.connect(lambda _to: self.unfold(not self._open))
+        self.setText(text)
+
+    def text(self) -> str:
+        return self._whole
+
+    def setText(self, text: str | None) -> None:
+        self._whole = text or ""
+        self._draw()
+
+    def setTextFormat(self, _format: Qt.TextFormat) -> None:
+        """Always the words as they are (a device's, a box's in them): the
+        markup here is this class's own, around escaped words."""
+
+    def folds(self) -> bool:
+        return bool(first_words(self._whole))
+
+    def unfold(self, on: bool) -> None:
+        if on != self._open:
+            self._open = on
+            self._draw()
+
+    def reveal(self, terms: list[str]) -> None:
+        """Folded out while a search finds words behind "More"."""
+        first = first_words(self._whole) if terms or self._found else ""
+        found = bool(first and any(t in _fold(self._whole) and t not in _fold(first) for t in terms))
+        if found != self._found:
+            self._found = found
+            self._draw()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # The link's colour is the accent of the theme it was drawn in.
+        if event.type() == QEvent.Type.PaletteChange and self.folds():
+            self._draw()
+
+    def _draw(self) -> None:
+        first = first_words(self._whole)
+        if not first:
+            super().setTextFormat(Qt.TextFormat.PlainText)
+            super().setText(self._whole)
+            return
+        out = self._open or self._found
+        words = html.escape(self._whole if out else first).replace("\n", "<br>")
+        link = html.escape(tr("sp_less" if out else "sp_more"))
+        super().setTextFormat(Qt.TextFormat.RichText)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                     | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.setAccessibleName(self._whole)
+        super().setText(f'{words} <a href="more" style="color:{theme.ACCENT};'
+                        f' text-decoration:none">{link}</a>')
+
+
 def _muted(text: str, size: int = 12) -> QLabel:
-    lbl = QLabel(text)
-    lbl.setTextFormat(Qt.TextFormat.PlainText)      # a device's, a box's words in it
-    lbl.setWordWrap(True)
-    lbl.setObjectName("SettingsHint")
-    lbl.setStyleSheet(f"font-size:{size}px;")
-    return lbl
+    return Hint(text, size)
 
 
 #: Space above and below the content of a row.
@@ -355,6 +443,7 @@ class SettingsCard(QFrame):
         v = QVBoxLayout(holder)
         v.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
         v.addWidget(lbl)
+        holder.hint_label = lbl
         self._add(holder, findable(text))
         return lbl
 
@@ -426,6 +515,9 @@ class SettingsCard(QFrame):
         first = True
         for w, text in self.rows:
             hit = whole or not terms or all_found(terms, text, context)
+            hint = getattr(w, "hint_label", None)
+            if isinstance(hint, Hint):
+                hint.reveal([] if whole else terms)
             cond = self._shown_if.get(id(w))
             if cond is not None and not cond():
                 hit = False

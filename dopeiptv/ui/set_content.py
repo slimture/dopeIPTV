@@ -131,7 +131,7 @@ def build_sources(ctx: SettingsContext) -> None:
                tr("nerd_card_vpn"), tr("nerd_card_lan")], "net")
     nerd_link(c, "set_link_lists",
               [tr("nerd_card_boxes"), tr("nerd_card_picons"),
-               tr("nerd_card_udpxy"), tr("nerd_card_failover"),
+               tr("nerd_card_udpxy"),
                tr("nerd_card_chno")], "boxes")
 
     def connected_id():

@@ -217,7 +217,11 @@ def test_server_sections_follow_switch_and_search(app, tmp_path, monkeypatch):
     names = [i18n.tr(k) for k in ("srv_connect_device", "srv_lib_card", "srv_away_card",
                                  "nerd_card_lan")]
     titles = {t.text(): t for t in page.findChildren(QLabel, "SettingsCardTitle")}
-    assert not page.tabs.isVisible() and commit.nets.box.isVisible()
+    assert not page.tabs.isVisible() and commit.nets.fold.isVisible()
+    # Few homes are split: folded until it is opened.
+    assert not commit.nets.box.isVisible()
+    commit.nets.fold.click()
+    assert commit.nets.box.isVisible()
     prompts = []
     monkeypatch.setattr(message_box, "confirm", lambda *a, **k: prompts.append(a) or True)
     commit.switch.setChecked(True)
@@ -647,6 +651,7 @@ def test_the_other_networks_are_home_server_s_and_nerd_leads_there(app, tmp_path
     page, commit, _links, _shell = _card(settings)
     box = commit.nets.box
     assert box.toPlainText() == "192.168.20.0/24"
+    assert commit.nets.fold.isChecked(), "a list that is kept is shown"
     assert box.accessibleName() == i18n.tr("srv_nets_label")
     wrote: list = []
 

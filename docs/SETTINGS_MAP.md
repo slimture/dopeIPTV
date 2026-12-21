@@ -51,8 +51,10 @@ TV** has the rewind limits and storage location.
   profile's, off by default) requires `auto_reconnect_live`. After
   reconnects fail and the old stream has closed, the player can try one
   matching channel from an already loaded Xtream or M3U list. Open
-  **TV → Every source** to load the lists. This setting takes precedence
-  over `nerd_failover`. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
+  **TV → Every source** to load the lists. The one switch for
+  it: it stands on too where Nerd's failover (`nerd_failover`) was turned on
+  while that had a switch of its own, which goes on as it did until this one
+  is turned off. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
 - Stream and buffer: `stream_format`, `cache_secs`; link → Nerd › Player
   (channel start, buffer memory, HLS, low latency)
 - YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
@@ -686,7 +688,8 @@ while Nerd is on, and so are the link rows that lead to them.
 - Boxes and servers: each box source's options (its dialog), add a box
 - Channel logos (picons): `nerd_picon_dir`, `nerd_picon_override`
 - Multicast (udpxy): `nerd_udpxy`
-- Failover: `nerd_failover`
+- Failover: a link to Playback › Streaming, where its switch is; which sources there are to
+  switch to
 - Guide: how to give a source several guides, a channel its guide by hand (`nerd_epg_map_<source
   id>`, only while Nerd is on); Match channels to the guide… (the source in use's channels the
   guide finds no programmes for; what is kept applies for everyone, Nerd on or off:
