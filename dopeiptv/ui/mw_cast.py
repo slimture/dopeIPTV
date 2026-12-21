@@ -45,9 +45,10 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
+from PyQt6.QtCore import QEventLoop, QTimer
 from PyQt6.QtWidgets import QDialog, QMenu, QPushButton
 
-from ..core import privacy, stream_address
+from ..core import connections, privacy, stream_address
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.workers import run_async
@@ -692,10 +693,67 @@ class _CastMixin(_CastMomentMixin):
         stops. Starting a video here is the same handover in reverse, so the
         cast has to end - otherwise the account holds two connections at once
         and on a tight limit the new stream is simply refused, which looks
-        like the app failing to play anything after a cast.
-
+        like the app failing to play anything after a cast. The playback path
+        waited for the TV just before this (_cast_let_go).
         """
         self._end_cast("local playback took over")
+
+    #: The longest a play here waits for the TV to let go of the stream.
+    CAST_LET_GO_S = 4.0
+    _cast_letting_go: threading.Event | None = None    # set once the TV was told and answered
+    _cast_wait_turn = 0         # the newest play that asked
+    _cast_waiting = 0           # plays waiting now
+
+    def _cast_let_go(self, url: str, kind: str, title: str = "", icon="") -> bool:
+        """(the playback path, just before what plays is left) A running
+        cast ended, and the TV's answer that it stopped waited for before
+        *url* is opened here: the account's one connection may still be the
+        TV's. The window goes on meanwhile - the TV is told on a thread of
+        its own, this waits in an event loop, as the resume question just
+        before it does - and after CAST_LET_GO_S it starts anyway. False:
+        something else was asked for meanwhile (another play, Stop, a cast,
+        another source), so this one is not to start. A file, a station, a
+        podcast or a web page takes nothing of the account and never waits."""
+        self._cast_wait_turn = turn = self._cast_wait_turn + 1
+        self._end_cast("local playback took over")
+        done = self._cast_letting_go
+        if (done is None or done.is_set() or not connections.is_network(url)
+                or kind in ("local", "radio", "podcast", "web")):
+            return True
+
+        def stamp() -> tuple:
+            return (self._cast_wait_turn, getattr(self, "_diag_gen", 0),
+                    (getattr(self, "_link_gens", None) or {}).get("play"),
+                    id(getattr(self, "client", None)), getattr(self, "_cast_device", None))
+
+        asked = stamp()
+        player = getattr(self, "player", None)
+        if player is not None:
+            try:
+                player.show_waiting(title, False, self._loading_picture(icon))
+            except Exception as e:  # noqa: BLE001 - only a picture
+                log.debug("cast: no loading indicator while the TV stops: %s", e)
+        loop, tick = QEventLoop(), QTimer()
+        until = time.monotonic() + self.CAST_LET_GO_S
+        tick.timeout.connect(lambda: loop.quit() if (
+            done.is_set() or stamp() != asked or time.monotonic() >= until) else None)
+        tick.start(30)
+        self._cast_waiting += 1
+        try:
+            loop.exec()
+        finally:
+            tick.stop()
+            self._cast_waiting -= 1
+        if stamp() == asked:
+            if not done.is_set():
+                log.info("cast: the TV has not said it stopped after %.0f s - playing here anyway",
+                         self.CAST_LET_GO_S)
+            return True
+        log.info("cast: something else was asked for while the TV stopped - not started")
+        if (turn == self._cast_wait_turn and player is not None
+                and getattr(player, "_ld_waiting", False)):
+            player.hide_loading()
+        return False
 
     # -- zapping while casting -------------------------------------------------
 
@@ -1641,6 +1699,26 @@ class _CastMixin(_CastMomentMixin):
         self.show_cast_strip(None)
         return True
 
+    def _cast_stopped_there(self) -> bool:
+        """A title stopped on the TV with its own remote, before its end: a
+        DLNA TV that stopped short of it (IDLE/STOPPED), a Chromecast told to
+        stop by somebody else (IDLE/CANCELLED). It ends the cast as Stop
+        here does - how far it got kept, no next episode. A channel's card
+        stays: its end and a dropped stream look the same."""
+        ctx = self._cast_ctx or {}
+        state = str(getattr(self.cast, "state", "") or "").upper()
+        if state.startswith("PLAYING"):
+            ctx["_has_played"] = True
+        if (not self._cast_device or ctx.get("sid") is not None
+                or ctx.get("kind") in (None, "live", "radio")
+                or not (state == "IDLE/STOPPED"
+                        or state == "IDLE/CANCELLED" and ctx.get("_has_played"))
+                or getattr(self, "_cast_zap_busy", False)
+                or getattr(self, "_cast_inflight", 0)):
+            return False
+        self._end_cast("stopped on the device itself")
+        return True
+
     def _show_cast_progress(self) -> None:
         """The cast's tick (and the card shown again): where the TV is, then
         how it goes - its state, a stall, the rows that show
@@ -1686,7 +1764,7 @@ class _CastMixin(_CastMomentMixin):
         if not self._cast_tick.isActive():
             self._cast_tick.start()
         self._show_cast_label()
-        if self._cast_title_ended():
+        if self._cast_title_ended() or self._cast_stopped_there():
             return
         self._cast_continue_archive()
         if span is not None:
@@ -2036,7 +2114,17 @@ class _CastMixin(_CastMomentMixin):
         if cc is None or getattr(cc, "active", None) is None:
             return
         log.info("cast: stopping - %s", why)
-        threading.Thread(target=cc.stop, daemon=True).start()
+        # Set once the receiver has answered: what plays here next waits for
+        # it (_cast_let_go).
+        self._cast_letting_go = done = threading.Event()
+
+        def stop() -> None:
+            try:
+                cc.stop()
+            finally:
+                done.set()
+
+        threading.Thread(target=stop, daemon=True).start()
 
     def add_kodi(self, parent, current: str | None = None) -> str | None:
         """The cast panel's "Add Kodi…": a Kodi's address and its web

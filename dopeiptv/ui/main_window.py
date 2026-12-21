@@ -1366,7 +1366,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self.mode != mode or str(getattr(self, "_current_cat", None)) != str(cat):
             return
         if not self.listw.currentIndex().isValid():
-            self._try_select_key(key)
+            # Picked again, not by the person: it never plays by itself.
+            again, self._detail_again = getattr(self, "_detail_again", False), True
+            try:
+                self._try_select_key(key)
+            finally:
+                self._detail_again = again
 
     def _source_refresh_state(self, pid) -> dict:
         """For a source's own page (#46): whether *pid* is the source in use
@@ -2233,6 +2238,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._cast_zap(url, title, it.get("stream_icon"),
                           self._item_key(it), "live", it, False):
             return
+        # The TV lets go of the stream first, as on the playback path.
+        if not self._cast_let_go(url, "live", title, it.get("stream_icon")):
+            return
         MainWindow._invalidate_play_jobs(self, replacing=True)
         self._failover_leave(url, self._item_key(it))
         self._reconnect_off = False
@@ -2657,7 +2665,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         (the profile switch stops on the same)."""
         p = self.player
         return p is not None and bool(getattr(p, "current_url", None)
-                                      or getattr(self, "_playing_group", None))
+                                      or getattr(self, "_playing_group", None)
+                                      # ...or a play waiting for the TV to stop.
+                                      or getattr(self, "_cast_waiting", 0))
 
     def _invalidate_play_jobs(self, *, replacing: bool = False) -> None:
         """Cancel pending callbacks without disturbing casts or recordings."""
@@ -3016,6 +3026,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # what plays goes on as it was.
             resume_at = self._play_start_at(key, kind, item, catchup, start_at)
             if resume_at is None:
+                if (getattr(self, "_hsw_ext_wait", None) is not None
+                        or getattr(self, "_external_source_wait", None) is not None):
+                    self._external_launched(None)
+                return
+            # A cast ends, and the TV lets go of the stream, before it is
+            # opened here - unless something newer was asked for (mw_cast).
+            if not self._cast_let_go(url, kind, title, icon_url):
                 if (getattr(self, "_hsw_ext_wait", None) is not None
                         or getattr(self, "_external_source_wait", None) is not None):
                     self._external_launched(None)

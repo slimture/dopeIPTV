@@ -51,6 +51,19 @@ class _DetailMixin:
         self._current_key = self._item_key(it)
         self._show_detail(it)
 
+    #: The column drawn again for the row picked long ago: no preview.
+    _detail_again = False
+
+    def _detail_show_again(self, current) -> None:
+        """The column for the row picked, drawn again (Settings changed what
+        it shows): nothing is played for it, whatever Settings' "play as you
+        select" says - only a row the person picks plays."""
+        self._detail_again = True
+        try:
+            self._on_current_changed(current)
+        finally:
+            self._detail_again = False
+
     @staticmethod
     def _extending_selection() -> bool:
         """Ctrl/Shift held: the user is gathering rows (Ctrl/Shift-click,
@@ -190,7 +203,7 @@ class _DetailMixin:
             # previewed).
             if (as_mode is None and self.player and self._autoplay_preview()
                     and self.playback_mode() == "embedded"
-                    and not self._rmb_selecting
+                    and not self._rmb_selecting and not self._detail_again
                     and not self._extending_selection()
                     and (it.get("stream_id") is not None or it.get("_url"))):
                 self._preview_timer.start(350)

@@ -228,15 +228,16 @@ class _MultiviewWindow(WindowChanges, QWidget):
                    item: dict | None = None, client=None, guide=None,
                    playlist: str = "", start: float = 0.0, source: str = "",
                    web_file: tuple[str, dict[str, str]] | None = None,
-                   alone: str = "") -> None:
+                   alone: str = "", live: bool = False, relink: bool = False) -> None:
         if cell is not None and 0 <= cell < len(self.cells):
             target = self.cells[cell]
         else:
             target = next((c for c in self.cells if c.url is None),
                           self._focused or self.cells[0])
         target.play(url, title, item, client, guide, playlist, start, web_file=web_file,
-                    alone=alone)
+                    alone=alone, live=live)
         target.source_id = source
+        target.relink = relink
         # Settings: a newly added channel can either take audio focus (the
         # default) or start muted, leaving the current audio alone.
         unmute = (self._owner.settings.value("mv_new_unmuted", "true")
@@ -265,8 +266,14 @@ class _MultiviewWindow(WindowChanges, QWidget):
         src_a, src_b = a.source_id, b.source_id
         web_a, web_b = a._web_file, b._web_file
         alone_a, alone_b = a._alone, b._alone
-        a.play(*sb, web_file=web_b, alone=alone_b) if sb[0] else a.clear()
-        b.play(*sa, web_file=web_a, alone=alone_a) if sa[0] else b.clear()
+        # A live channel stays one, and one that waits to be opened again
+        # goes on waiting in its new place.
+        live_a, live_b = ({"live": c._again.live, "wait": c._again.waiting or c._again.held}
+                          for c in (a, b))
+        link_a, link_b = a.relink, b.relink
+        a.play(*sb, web_file=web_b, alone=alone_b, **live_b) if sb[0] else a.clear()
+        b.play(*sa, web_file=web_a, alone=alone_a, **live_a) if sa[0] else b.clear()
+        a.relink, b.relink = link_b, link_a
         a.source_id = src_b if sb[0] else ""
         b.source_id = src_a if sa[0] else ""
         self._focus_cell(self._focused if self._focused in self.cells else a)

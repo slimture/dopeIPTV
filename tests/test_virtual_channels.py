@@ -325,6 +325,27 @@ def test_pause_holds_an_ended_slot_until_resume_and_natural_eof_moves_on(window,
     assert len(w.plays) == 3 and w.plays[-1][1]["start_at"] == 66
 
 
+@pytest.mark.parametrize("step, plays", [(1, 1), (60, 2)])
+def test_a_long_pause_goes_on_where_it_stood_and_a_suspend_rejoins(window, channel, step, plays):
+    """The clock was not looked at while paused, so 10 s of pause was taken
+    for a suspend and the picture jumped ahead as it went on."""
+    w = window
+    w._virtual_tune(channel.uid)
+    last = w._last_playback
+    w._virtual_timer = SimpleNamespace(start=lambda _ms: None)
+    last["item"]["_checked"] = w.clock
+    w.player._paused = True
+    for _ in range(30):
+        w.clock += 1
+        w._virtual_tick(last)
+    w.clock += step         # 60: the computer slept while it was paused
+    w._virtual_tick(last)
+    w.player._paused = False
+    w.clock += 1
+    w._virtual_tick(last)
+    assert len(w.plays) == plays
+
+
 def test_disabled_hides_commands_and_tv_shelf_but_keeps_saved_channels(window, channel):
     from dopeiptv.core import optional_tools
     w = window

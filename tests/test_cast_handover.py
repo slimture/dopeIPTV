@@ -49,7 +49,7 @@ _METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_c
             "_cast_tracks_menu", "manage_cast", "_cast_ended_there",
             "_cast_plays_as_is", "_cast_is_kodi", "_cast_began",
             "_cast_hooks_end", "_cast_on_airplay", "_show_cast_label", "_cast_tracks_shown", "_cast_moving_to",
-            "_cast_drop_feed", "_cast_takes_feed", "_cast_title_ended",
+            "_cast_drop_feed", "_cast_takes_feed", "_cast_title_ended", "_cast_stopped_there",
             "_cast_feed", "_cast_written", "_cast_from_moment",
             "_cast_send_feed", "_archive_feed", "_buffer_feed",
             "_cast_buffer", "_cast_buffer_span", "_cast_can_go_back",
@@ -1468,6 +1468,35 @@ def test_a_timeshifted_cast_asks_for_the_next_stretch_when_one_runs_out():
     w._cast_continued = 0.0
     w._cast_continue_archive()
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize("state, kind, ends", [
+    ("IDLE/STOPPED", "episode", True), ("IDLE/STOPPED", "movie", True),
+    ("IDLE/CANCELLED", "episode", True), ("IDLE/INTERRUPTED", "episode", False),
+    ("IDLE/STOPPED", "live", False)])
+def test_stop_on_the_tvs_own_remote_ends_the_cast_and_starts_nothing(state, kind, ends):
+    """A DLNA TV stopped with its remote was taken for the episode's end, and
+    the next one started on it."""
+    w = _with_strip()
+    w.cast = cast = _CastAt(1830.0, 6000.0)
+    cast.active, cast.stopped = object(), threading.Event()
+    cast.bridged, cast.stop = (lambda: False), cast.stopped.set
+    w.resume = _Resume0()
+    w._cast_device, w._cast_paused_at = "TV", None
+    w._cast_ctx = {"kind": kind, "group": "vod", "key": "7", "item": {}, "_counted": True}
+    w._cast_marks_changed = lambda: None
+    nxt = []
+    w._autoplay_next_episode = w._has_next_episode = lambda: True
+    w._advance_to_next_episode = lambda *a: nxt.append(1) or True
+    cast.state = "PLAYING/NONE"
+    w._show_cast_position()
+    assert w._cast_device == "TV"
+    cast.state = state
+    w._show_cast_position()
+    assert not nxt
+    assert (w._cast_device is None) is ends
+    assert cast.stopped.wait(3 if ends else 0.1) is ends
+    assert w.resume.saved.get("vod:7") == (1830 if ends else None)
 
 
 def test_the_cast_bars_take_a_click_like_every_other_bar_of_their_kind():

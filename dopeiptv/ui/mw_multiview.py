@@ -40,7 +40,7 @@ from functools import partial
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QMenu
 
-from ..core import mv_layout, privacy
+from ..core import connections, mv_layout, offline, privacy
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
@@ -108,7 +108,7 @@ class _MultiviewMixin:
         self.add_to_multiview(
             url, it.get("name") or it.get("title") or "", cell,
             item=it, client=self.client, guide=getattr(self, "xmltv", None),
-            playlist=self._active_playlist_name(), source=self._mv_source())
+            playlist=self._active_playlist_name(), source=self._mv_source(), live=True)
 
     def _mv_address_came(self, it, cell: int | None, win) -> None:
         """The address a cell waited for is in: added - unless the grid it
@@ -325,7 +325,9 @@ class _MultiviewMixin:
                               guide=getattr(self, "xmltv", None),
                               playlist=self._active_playlist_name(),
                               start=start, source=self._mv_source(docked=True),
-                              web_file=web_file, alone=alone)
+                              web_file=web_file, alone=alone,
+                              live=(getattr(self, "_last_playback", None) or {}).get("kind")
+                              == "live" and not getattr(self, "_playing_catchup", False))
 
     #: How many of the window's titles sent to cells are remembered at most.
     MV_DOCKED_MAX = 16
@@ -360,7 +362,7 @@ class _MultiviewMixin:
                          client=None, guide=None, playlist: str = "",
                          start: float = 0.0, source: str = "",
                          web_file: tuple[str, dict[str, str]] | None = None,
-                         alone: str = "") -> None:
+                         alone: str = "", live: bool = False) -> None:
         if not url or not self._multiview_available():
             return
         # What the playlist said of the channel (mw_stream_extras): a DRM
@@ -370,7 +372,7 @@ class _MultiviewMixin:
         if gate is not None and gate(url, title, partial(
                 self.add_to_multiview, url, title, cell, item=item, client=client,
                 guide=guide, playlist=playlist, start=start, source=source,
-                web_file=web_file, alone=alone), look=False):
+                web_file=web_file, alone=alone, live=live), look=False):
             return
         # Nerd's VPN guard, said as the docked player says it - before the
         # docked player lets its stream go for a cell that would stay black.
@@ -391,10 +393,78 @@ class _MultiviewMixin:
             self._stop_docked_for_multiview()
         self._ensure_multiview_window().add_stream(
             url, title, cell, item=item, client=client, guide=guide,
-            playlist=playlist, start=start, source=source, web_file=web_file, alone=alone)
+            playlist=playlist, start=start, source=source, web_file=web_file, alone=alone,
+            live=live, relink=client is getattr(self, "client", None)
+            and source == self._mv_source())
         # Watching only multiview is watching video too: without this the
         # screensaver came on mid-match (the docked player had let go).
         self.wake.acquire(f"Multiview: {title}")
+
+    # -- a cell's live channel opened again (ui/multiview_reconnect.py) -------
+
+    def _mv_auto_reconnect(self) -> bool:
+        """Settings > Playback's automatic reconnect of live channels: the
+        cells' too."""
+        return self.settings.value("auto_reconnect_live", "true") == "true"
+
+    def _mv_may_reopen(self, cell) -> bool:
+        """May *cell* open its dropped channel again now? Not while offline
+        mode refuses it, nor while its account has no room: nothing asked,
+        it only waits. Another cell that waits itself holds nothing. With no
+        limit known the cells the person put side by side may stay so, but
+        anything else on the account - the player, a recording, a cast - is
+        waited for."""
+        url = getattr(cell, "_live_url", None) or ""
+        if not url or offline.stream_refusal(url):
+            return False
+        if not connections.is_network(url) or not hasattr(self, "_conn_uses"):
+            return True
+        source = str(cell.source_id or self._conn_source())
+        try:
+            uses = [u for u in self._conn_uses() if u.kind != "multiview"]
+            waiting = getattr(self, "_dl_player_waiting", None)   # its own reconnect
+            uses += waiting() if callable(waiting) else []
+            rest = len(uses)
+            for c in getattr(self._multiview_win, "cells", None) or []:
+                if c is not cell and not c._again.waiting and not c._again.held \
+                        and connections.is_network(c.url):
+                    uses.append(connections.Use("multiview", str(c.source_id or ""), str(c.url)))
+            listed, key = self._conn_by_account(uses, source)
+            served = self._conn_served(source)
+            cap = self._conn_cap(key)
+            if cap:
+                full = connections.own_count(listed, key) + served + 1 > cap
+            else:
+                full = connections.own_count(listed[:rest], key) + served > 0
+            if full or self._tuner_verdict(url, uses) is not None:
+                log.debug("multiview: cell %s waits for room on the account", cell.number)
+                return False
+            self._conn_server_room(uses, source)
+            return True
+        except Exception as e:      # not known: it waits, as a full account
+            log.debug("multiview: the account's connections not counted: %s", e)
+            return False
+
+    def _mv_fresh_address(self, cell, came) -> bool:
+        """A new address for *cell*'s channel where the old one may be good
+        once (a portal's link, a media server's): asked off the window's
+        thread, *came* told it, "" for none. False: the old one does."""
+        client, sid = cell._client, (cell._item or {}).get("stream_id")
+        if not getattr(cell, "relink", False) or sid is None \
+                or not getattr(client, "slow_links", False):
+            return False
+        fmt = self.settings.value("stream_format", "ts")
+
+        def work() -> str:
+            forget = getattr(client, "forget_link", None)
+            if callable(forget):
+                forget(sid)
+            play = getattr(client, "play_url", None)
+            return str((play(sid, "multiview") if callable(play)
+                        else client.live_url(sid, fmt)) or "")
+
+        run_async(self.pool, work, came, lambda _e=None: came(""))
+        return True
 
     def _maybe_show_multiview_info(self) -> None:
         """One-time notice that multiview needs enough provider connections,

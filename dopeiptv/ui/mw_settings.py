@@ -1668,11 +1668,12 @@ class _SettingsMixin:
             self.list_model.refresh_all()
             # Re-render the open detail panel so a changed "upcoming
             # count" (and other view tweaks) take effect without
-            # re-selecting. On close only: re-selecting can start a
-            # preview.
+            # re-selecting. On close only, and shown alone: nobody picked
+            # the row now, so with "play as you select" on it does not
+            # play - it replaced what played.
             cur = self.listw.currentIndex()
             if cur.isValid():
-                self._on_current_changed(cur)
+                self._detail_show_again(cur)
 
 
     def _settings_page_built(self, shell: SettingsShell, soon: Callable[..., None],

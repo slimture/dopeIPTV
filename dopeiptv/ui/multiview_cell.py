@@ -23,6 +23,7 @@ from ..i18n import tr
 from ..media.loading_overlay import LoadingOverlay, quiet
 from ..media.seek_slider import _SeekSlider
 from ..media.video_thread import make_video_surface, swap_for_fallback
+from .multiview_reconnect import CellReconnect
 
 
 def _fmt(secs: float) -> str:
@@ -128,6 +129,11 @@ class _MultiviewCell(QWidget):
     #: lists), or "" (the source's own). Neither gets its headers, proxy or
     #: route - the docked player's rule (media/embedded._play_nerd).
     _alone: str = ""
+    #: Its client may be asked for a new address of its channel - the one
+    #: it is from (mw_multiview._mv_fresh_address).
+    relink = False
+    #: Its stream opened again after a drop (ui/multiview_reconnect.py).
+    _again: CellReconnect | None = None
     hovered = pyqtSignal(object)
     maximize_requested = pyqtSignal()
 
@@ -254,6 +260,8 @@ class _MultiviewCell(QWidget):
         self._loading_timer.setSingleShot(True)
         self._loading_timer.setInterval(300)
         self._loading_timer.timeout.connect(self._loading_due)
+        # A live stream that drops opened again by itself.
+        self._again: CellReconnect = CellReconnect(self)
         # Bottom controls, as DIRECT children of the GL widget - the one
         # arrangement macOS reliably composites over the video (a nested
         # container bar did not paint there): pause/play, the docked player's
@@ -301,6 +309,7 @@ class _MultiviewCell(QWidget):
         v.video_mouse_release.connect(self._on_release)
         v.video_dbl_click.connect(self.maximize_requested)
         v.playback_error.connect(self._on_error)
+        v.eof_event.connect(self._on_eof)
         fallback = getattr(v, "fallback", None)
         if fallback is not None:
             fallback.connect(self._video_fallback)
@@ -316,10 +325,10 @@ class _MultiviewCell(QWidget):
             QTimer.singleShot(0, partial(self._replay, self.url))
 
     def _replay(self, url: str) -> None:
-        if self.url == url:
+        if self.url == url and not self._again.waiting and not self._again.held:
             self.play(url, self.title, item=self._item, client=self._client,
                       guide=self._guide, playlist=self.playlist_name,
-                      web_file=self._web_file, alone=self._alone)
+                      web_file=self._web_file, alone=self._alone, live=self._again.live)
 
     def _apply_live_style(self, live: bool) -> None:
         """Red solid '● LIVE' pill at the live edge; a bordered '⏭ LIVE'
@@ -419,7 +428,10 @@ class _MultiviewCell(QWidget):
     def play(self, url: str, title: str, item: dict | None = None,
              client=None, guide=None, playlist: str = "",
              start: float = 0.0, web_file: tuple[str, dict[str, str]] | None = None,
-             alone: str = "") -> bool:
+             alone: str = "", live: bool = False, wait: bool = False) -> bool:
+        """*live*: a live channel, opened again when its stream drops
+        (ui/multiview_reconnect.py); *wait*: one that waits for that already
+        (moved here from another cell) - opened by its next try."""
         # The last look, as the docked player's (core/stream_address.py):
         # what is no stream, whoever asks, is never handed to mpv.
         why = stream_address.refusal(url or "", remote=False)
@@ -462,6 +474,10 @@ class _MultiviewCell(QWidget):
         self._title.setText(title or "")
         self._title.adjustSize()
         self._empty.hide()
+        self._again.new_stream(live)
+        if wait and live:
+            self._again.played = True
+            return self._again.dropped()
         return self._mpv_play(url, start)
 
     def _mpv_play(self, url: str, start: float = 0.0) -> bool:
@@ -470,6 +486,8 @@ class _MultiviewCell(QWidget):
         for archive-segment / go-live swaps). *start* is an offset in seconds
         to begin at - a film or episode handed over from the docked player
         continues where it was, instead of restarting from zero."""
+        if self._again is not None:
+            self._again.loading()
         self._sync_generation = object()
         self._sync_paused = False
         from ..core import nerd
@@ -569,6 +587,59 @@ class _MultiviewCell(QWidget):
         self._loading_begin()
         return True
 
+    # -- a live stream that drops (ui/multiview_reconnect.py) ----------------
+
+    def reopen(self, url: str) -> bool:
+        """The channel again, from *url* - its old stream let go of before."""
+        m = self.video.mpv
+        try:
+            if m is not None:
+                m.pause = False         # keep-open pauses at a stream's end
+        except Exception:
+            pass
+        self.url = self._live_url = url
+        self._title.setText(self.title or "")
+        self._title.adjustSize()
+        self._title.setVisible(self._overlays_on and bool(self.title))
+        # The rolling window starts over with the new stream's clock.
+        self._live_start = None
+        self._live_edge = 0.0
+        self._win_span = 0.0
+        return self._mpv_play(url)
+
+    def let_go(self) -> None:
+        """What is left of a stream that ended: its connection, for good."""
+        m = self.video.mpv
+        if m is not None:
+            try:
+                m.command("stop")
+            except Exception as e:
+                log.debug("multiview: the ended stream not let go of: %s", e)
+
+    def show_waiting(self) -> None:
+        self._pause.hide()
+        self._loading_on = True
+        self._loading_timer.stop()
+        self._loading_due()
+
+    def show_held(self) -> None:
+        self._loading_end()
+        try:
+            if self.video.mpv is not None:
+                self.video.mpv.pause = True
+        except Exception:
+            pass
+
+    def say_dropped(self) -> None:
+        self._loading_end()
+        self._title.setText(tr("status_stream_dropped"))
+        self._title.adjustSize()
+        self._title.setVisible(True)
+        self._title.raise_()
+
+    def _on_eof(self) -> None:
+        self._again.dropped()
+
     # -- the spinner while a stream starts (never in the stream's way) -------
 
     @quiet
@@ -616,6 +687,9 @@ class _MultiviewCell(QWidget):
         return max(1, self._ts_days) * 24 * 60
 
     def _go_live(self) -> None:
+        if self._again.waiting or self._again.held:
+            self._again.now()
+            return
         self._ts_seg_start = None
         self._ts_candidates = []
         self._ts_cand_idx = 0
@@ -627,6 +701,8 @@ class _MultiviewCell(QWidget):
         URL schemes are tried in order (walked on error in _on_error)."""
         if not self._ts_capable or self._client is None:
             return
+        if self._again.waiting or self._again.held:
+            return          # nothing plays: LIVE and play open it again
         sid = (self._item or {}).get("stream_id")
         now = time.time()
         # Keep a small margin inside the oldest edge (providers drop the last
@@ -660,6 +736,8 @@ class _MultiviewCell(QWidget):
                 self._mpv_play(self._ts_candidates[self._ts_cand_idx])
                 return
             self._go_live()
+            return
+        if self._again.dropped():
             return
         self._title.setText(tr("mv_cell_error", title=self.title or ""))
         self.title = self._title.text()
@@ -797,6 +875,9 @@ class _MultiviewCell(QWidget):
         m = self.video.mpv
         if m is None or self.url is None:
             return
+        again = getattr(self, "_again", None)
+        if again is not None and again.pause_pressed():
+            return
         try:
             m.pause = not m.pause
         except Exception:
@@ -905,6 +986,14 @@ class _MultiviewCell(QWidget):
         m = self.video.mpv
         if m is None or self.url is None:
             return
+        self._again.look(m)
+        if self._again.waiting:
+            # Only what says so, and the button that ends it.
+            self._pause_btn.setIcon(self._icon_pause)
+            self._pause_btn.setVisible(self._overlays_on)
+            self._layout_controls()
+            self._raise_controls()
+            return
         try:
             paused = bool(m.pause)
         except Exception:
@@ -993,6 +1082,7 @@ class _MultiviewCell(QWidget):
             self._raise_controls()
 
     def clear(self) -> None:
+        self._again.new_stream(False)
         self._sync_generation = object()
         self._sync_paused = False
         self._loading_end()
@@ -1035,6 +1125,7 @@ class _MultiviewCell(QWidget):
         self._empty.show()
 
     def shutdown(self) -> None:
+        self._again.close()
         self._sync_generation = object()
         self._sync_paused = False
         try:

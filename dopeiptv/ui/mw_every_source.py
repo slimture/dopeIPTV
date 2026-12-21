@@ -447,7 +447,7 @@ class _EverySourceMixin:
         self._xs_listings(it)
         if (self.player and self._autoplay_preview()
                 and self.playback_mode() == "embedded"
-                and not self._rmb_selecting
+                and not self._rmb_selecting and not getattr(self, "_detail_again", False)
                 and not self._extending_selection()):
             self._preview_timer.start(350)
 

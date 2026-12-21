@@ -58,7 +58,7 @@ def phase(raw: object) -> str:
     if head == "WAITING":
         return WAITING
     if head == "IDLE":
-        if why == "FINISHED":
+        if why in ("FINISHED", "STOPPED"):      # STOPPED: on the TV itself (dlna)
             return ENDED
         if why == "ERROR":
             return ERROR
