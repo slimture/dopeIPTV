@@ -35,6 +35,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Casting: something played here waits until the TV has let go of the stream, and stopping with the TV's own remote ends the cast instead of starting the next episode.
 - A live HLS playlist sent under another name opens as HLS, and the log says what the player said when a stream never starts (#78).
 - Test connection checks certificates the way the rest of the app does.
+- The tabs on the Settings pages are no longer cut off at the bottom.
 
 ## [2.0.2]
 

@@ -539,6 +539,20 @@ class SettingsCard(QFrame):
         return shown
 
 
+class _SectionTabs(QTabBar):
+    """A page's sections. Its height is asked for again once it has its look:
+    asked before, it was the plain tabs', too low for these."""
+
+    def showEvent(self, e) -> None:                  # noqa: N802 - Qt's name
+        super().showEvent(e)
+        self.updateGeometry()
+
+    def changeEvent(self, e) -> None:                # noqa: N802 - Qt's name
+        super().changeEvent(e)
+        if e.type() in (QEvent.Type.StyleChange, QEvent.Type.FontChange):
+            self.updateGeometry()
+
+
 class SettingsPage(QScrollArea):
     """One page: a title, a line saying what is on it, and its cards."""
 
@@ -659,7 +673,7 @@ class SettingsPage(QScrollArea):
 
     def sections(self, titles: list[str]) -> QTabBar:
         """Cards use section numbers starting at one. Zero is shared across tabs."""
-        tabs = self.tabs = QTabBar()
+        tabs = self.tabs = _SectionTabs()
         tabs.setObjectName("SettingsSections")
         tabs.setAccessibleName(self.title)
         tabs.setExpanding(False)
@@ -1838,7 +1852,7 @@ QTabBar#SettingsSections QToolButton {{
 }}
 QTabBar#SettingsSections QToolButton:hover {{ background: {ctrl_hi}; }}
 QTabBar#SettingsSections QToolButton:disabled {{ color: {p['muted3']}; }}
-QTabBar#SettingsSections::tab:focus {{ border: 1px solid {p['accent_hi']}; }}
+QTabBar#SettingsSections::tab:focus {{ border-color: {p['accent_hi']}; }}
 #SettingsFooter {{ background: {p['bg']}; border-top: 1px solid {p['border']}; }}
 """) + _chip_style()
 

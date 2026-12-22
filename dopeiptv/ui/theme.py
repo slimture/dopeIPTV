@@ -992,7 +992,11 @@ QTabBar::tab {{
 }}
 QTabBar::tab:selected {{ background: {p['btn']}; color: {p['text']}; }}
 QTabBar::tab:hover:!selected {{ background: {p['hover']}; }}
-QTabBar#SettingsSections::tab {{ padding: 9px 14px; margin: 0px 2px; }}
+/* The keyboard's ring (settings_style) has its room in every tab: a border of
+   its own there made the tab 2 px taller than its bar, which cut it off. */
+QTabBar#SettingsSections::tab {{
+    padding: 8px 13px; margin: 0px 2px; border: 1px solid transparent;
+}}
 QTabBar#SettingsSections::tab:selected {{ background: {p['sel']}; color: {p['text']}; font-weight: 600; }}
 
 QComboBox {{

@@ -30,8 +30,9 @@
 - Casting: something played here waits until the TV has let go of the stream, and stopping with the TV's own remote ends the cast instead of starting the next episode.
 - A live HLS playlist sent under another name opens as HLS, and the log says what the player said when a stream never starts (#78).
 - Test connection checks certificates the way the rest of the app does.
+- The tabs on the Settings pages are no longer cut off at the bottom.
 
 ### Thanks
 
-- @donchi40 for the reports and the patient testing (#78, #79).
+- @donchi40 (#78, #80) and @wamanubackup (#79) for the reports and the patient testing.
 - Everyone who told us about the picture freezing.

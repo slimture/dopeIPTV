@@ -75,3 +75,32 @@ def test_clear_search_preserves_tab_and_role_switch_preserves_query(settings):
     assert not page._subtitle.isVisible() and page.active_section() == 2
     assert shell.follow_link(page.key, section=1)
     assert page.active_section() == 1 and not options.isVisible()
+
+
+def test_the_picked_tab_is_as_tall_as_its_bar():
+    """The keyboard's ring made the tab clicked 2 px taller than the bar,
+    which cut its rounded corners off."""
+    from dopeiptv.ui.settings_ui import settings_style
+    from dopeiptv.ui.theme import build_style
+    app = QApplication.instance() or QApplication([])
+    before = app.styleSheet()
+    app.setStyleSheet(build_style())
+    dialog = QDialog()
+    dialog.setStyleSheet(settings_style())
+    page = SettingsPage("page", "Recording")
+    QVBoxLayout(dialog).addWidget(page)
+    tabs = page.sections(["Storage", "Scheduling", "Downloads"])
+    try:
+        dialog.show()
+        dialog.activateWindow()
+        app.processEvents()
+        for i in range(3):
+            QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, pos=tabs.tabRect(i).center())
+            app.processEvents()
+            assert tabs.currentIndex() == i and tabs.hasFocus()
+            assert tabs.height() == tabs.sizeHint().height() == tabs.tabRect(i).height()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        app.setStyleSheet(before)
+        app.processEvents()
