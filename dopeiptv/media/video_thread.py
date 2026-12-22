@@ -735,6 +735,34 @@ class _Placement(QObject):
 
 _NO_LOCK = contextlib.nullcontext()
 
+#: QOpenGLContext::swapBuffers(QSurface *), called past PyQt (_free_swap):
+#: None not looked for yet, False not to be had.
+_SWAP: Any = None
+
+
+def _free_swap() -> Any:
+    """Qt's own swapBuffers called without holding Python's lock, or None.
+
+    A Wayland compositor gives a window that cannot be seen - covered,
+    minimised, on another workspace, behind the lock screen - no frame
+    callbacks, and Qt then waits 100 ms in every swap. PyQt keeps Python's
+    lock through that call, so the window's thread and every thread of the
+    home server got one turn per frame: a channel change from a phone took
+    tens of seconds or was refused. The very same function through ctypes
+    lets go of the lock while it waits; every frame is drawn as before."""
+    global _SWAP
+    if _SWAP is None:
+        _SWAP = False
+        try:
+            if QGuiApplication.platformName().startswith("wayland"):
+                lib = ctypes.CDLL("libQt6Gui.so.6", mode=os.RTLD_NOLOAD | os.RTLD_NOW)
+                fn = lib["_ZN14QOpenGLContext11swapBuffersEP8QSurface"]
+                fn.argtypes, fn.restype = [ctypes.c_void_p, ctypes.c_void_p], None
+                _SWAP = fn
+        except Exception as e:  # noqa: BLE001 - PyQt's own call then, as before
+            log.warning("video thread: a covered window may slow the app down (%s)", e)
+    return _SWAP or None
+
 
 class _QtGL:
     """Qt's own QOpenGLContext, made and current on the render thread -
@@ -796,7 +824,11 @@ class _QtGL:
         return int(self._ctx.defaultFramebufferObject())
 
     def present(self, window: QWindow) -> None:
-        self._ctx.swapBuffers(window)
+        ctx, swap = self._ctx, _free_swap()
+        if swap is None:
+            ctx.swapBuffers(window)
+        else:                       # a QWindow's QSurface part: sip moves the pointer to it
+            swap(sip.unwrapinstance(ctx), sip.unwrapinstance(sip.cast(window, QSurface)))
 
     def end(self, ok) -> None:
         pass
