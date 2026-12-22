@@ -2137,6 +2137,7 @@ class Page:
     def refresh_server(self):
         told.append(tiles())
 w._tv_page = Page()
+w._tv_guide_in = lambda: None        # a guide in just now: this page is a stand-in, no widget
 
 # Nothing from the server: no pill, no line, no entry, no tile.
 pill, line = player.origin_btn, player.origin_wait

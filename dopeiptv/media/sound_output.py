@@ -44,6 +44,7 @@ class SoundOutputMixin:
         self._vol_learn_until = 0.0
         self._vol_applying = False
         self._vol_store = None
+        self._vol_armed: str | None = None      # a station's, for the next play()
 
     # -- the output ------------------------------------------------------------------
 
@@ -119,12 +120,20 @@ class SoundOutputMixin:
             self._vol_store = channel_volume.ChannelVolume(self._settings)
         return self._vol_store
 
+    def set_station(self, key: str | None) -> None:
+        """Arm which radio station the next play() is, for a volume of its
+        own (core/channel_volume.station_key) - its volume alone: a station
+        is no channel to Nerd's settings, teletext or stream information.
+        One-shot, as set_channel."""
+        self._vol_armed = channel_volume.station_key(key)
+
     def _volume_for_stream(self) -> None:
         """play(): the level the stream about to play gets - a live channel
-        its own (the general level and its offset), anything else the
+        or a radio station its own (the general level and its offset), anything else the
         general level - shown on the sliders; and whether a change soon is
-        the channel's (switched to from another live channel)."""
-        chan = self._chan_key if (self._chan_key and self._vol_kept_here()) else None
+        the channel's (switched to from another channel or station)."""
+        station, self._vol_armed = self._vol_armed, None
+        chan = (self._chan_key or station) if self._vol_kept_here() else None
         if chan is None:
             self._vol_learn_until = 0.0
         elif self._vol_last_chan is not None and chan != self._vol_last_chan:

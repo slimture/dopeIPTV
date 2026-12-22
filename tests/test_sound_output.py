@@ -237,6 +237,43 @@ play("src:1", 1)
 play("src:2", 2)
 assert p.vol.value() == 25
 
+# A radio station has a volume of its own too (#81), and the next one starts
+# where the last was put.
+def tune(uuid):
+    p.set_station("radio:" + uuid)
+    core.sets.clear()
+    assert p.play(f"http://r/{uuid}.mp3", uuid, buffer_key="radio:" + uuid)
+    assert p._chan_key is None          # no channel to Nerd, teletext...
+
+
+play("src:1", 1)
+general = p.vol.value()
+tune("a")
+assert p.vol.value() == general
+p.vol.setValue(general - 15)            # too loud after the channel
+assert int(s.value("volume")) == general
+play("src:1", 1)
+assert p.vol.value() == general         # the channel is not lower for it
+tune("b")
+assert p.vol.value() == general - 15 and ("volume", float(general - 15)) in core.sets
+p.vol.setValue(general)                 # this one is as a channel
+tune("a")
+assert p.vol.value() == general - 15
+tune("b")
+assert p.vol.value() == general
+privacy.set_private(True)
+tune("a")
+p.vol.setValue(general - 3)
+privacy.set_private(False)
+privacy.playback_stopped()
+assert cv.ChannelVolume(s).offset("radio:a") == -15
+s.setValue("volume", general)
+p._vol_general = general
+p.play("http://h/movie/9.mkv", "Film", buffer_key="movie:9")
+assert p.vol.value() == general and p._vol_armed is None
+p._vol_general = 45
+play("src:2", 2)
+
 # Switched off: every channel at the general level, nothing learnt.
 s.setValue(cv.SWITCH, "false")
 play("src:1", 1)

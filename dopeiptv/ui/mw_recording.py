@@ -623,6 +623,10 @@ class _RecordingMixin(_TimeshiftMixin):
             b.setVisible(ts)
         for b in (self.player.rec_btn, self.player.fs_rec_btn):
             b.setVisible(live)
+        # The volume takes the room they leave.
+        fit = getattr(self.player, "_relayout_controls", None)
+        if fit is not None:
+            fit()
 
     def _player_timeshift_menu(self, anchor) -> None:
         it = self._playing_item

@@ -38,6 +38,22 @@ def row(player, parent, full=False):
         grid.addLayout(line, 0, col)
 
 
+#: The volume beside the picture, as wide as its wing has room for.
+VOL_MIN, VOL_MAX = 40, 110
+
+
+def volume_width(p, width):
+    """How wide the volume may be on a bar *width* wide without moving pause
+    from the middle: half of what the middle's buttons leave, less the
+    buttons before it."""
+    def taken(buttons):
+        shown = [b.width() for b in buttons if not b.isHidden()]
+        return sum(shown) + 4 * max(0, len(shown) - 1)
+    middle = taken((p.prev_btn, p.back_btn, p.pause_btn, p.fwd_btn, p.next_btn))
+    wing = (width - 10 - 8 - middle) // 2
+    return max(VOL_MIN, min(VOL_MAX, wing - taken((p.ts_btn, p.rec_btn, p.mute_btn)) - 4))
+
+
 def arrange(p, width):
     full_song, music = getattr(p, "_song_mode", (False, False))
     live = p._seek_mode in ("live", "timeline")
@@ -52,6 +68,7 @@ def arrange(p, width):
     p.pop_btn.hide()
     p.fs_btn.setVisible(not music or p._in_popout())
     p.vol.setVisible(width >= (440 if live else 338) or full_song)
+    p.vol.setFixedWidth(volume_width(p, width))
     p.fs_vol.setVisible(p.width() >= 560)
     for line in p._fs_rows:
         line.setSpacing(4 if p.width() < 420 else 10)

@@ -3762,7 +3762,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "opt_sound_default": {"en": "System default"},
     "sound_device_gone": {"en": "The sound output you chose isn't connected - the system's default plays instead."},
     "setting_channel_volume": {"en": "Remember the volume per channel"},
-    "setting_channel_volume_hint": {"en": "Turn a channel down or up soon after switching to it, and it keeps that difference next time - a channel louder than the others stays lower. Later changes, and anything that isn't a channel, change the volume for every channel. Nothing is kept while watching privately."},
+    "setting_channel_volume_hint": {"en": "Turn a channel down or up soon after switching to it, and it keeps that difference next time - a channel louder than the others stays lower. Later changes, and anything that isn't a channel or a radio station, change the volume for every channel. Nothing is kept while watching privately."},
     # Nerd: an A-B loop and one frame at a time (media/ab_loop.py)
     "ab_from_here": {"en": "Loop from here (A)"},
     "ab_to_here": {"en": "…to here (B)"},

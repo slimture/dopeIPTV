@@ -22,6 +22,13 @@ household's - the sound is the channel's, not the person's; in a backup,
 never synced), at most ``CAP`` channels, the one changed last kept longest;
 an offset of 0 is not kept. Nothing is applied from, nor kept of, a channel
 watched privately - nor while the switch (``SWITCH``, on by default) is off.
+
+A radio station counts as a channel here (``station_key``): radio is mastered
+louder than television, and turning it down lowered every channel with it.
+Its offset is its own, and the last one a station was given is what a station
+without one starts at (``RADIO``) - radio turned down once is down for the
+next station too. A station set level with the channels again keeps that as
+its own (0), so the others' does not come over it.
 """
 
 from __future__ import annotations
@@ -37,6 +44,9 @@ LIMIT = 30
 #: Seconds after switching from one live channel to another in which a
 #: volume change is that channel's own.
 ADJUST_S = 30.0
+#: What a station's key begins with - and, alone, the key of the offset a
+#: station without one of its own starts at.
+RADIO = "radio:"
 
 
 class Readable(Protocol):
@@ -65,6 +75,12 @@ def _whole(value: Any, lo: int, hi: int) -> int:
     if not math.isfinite(v):
         return 0 if lo <= 0 <= hi else lo
     return int(max(lo, min(hi, round(v))))
+
+
+def station_key(key: Any) -> str | None:
+    """The radio station playing as *key* ("radio:<its id>"), as its volume
+    is kept; None for one with no id."""
+    return key if isinstance(key, str) and key.startswith(RADIO) and key != RADIO else None
 
 
 def clamp_level(value: Any) -> int:
@@ -109,7 +125,7 @@ def parse(raw: Any) -> dict[str, int]:
     for key, off in list(data.items())[-CAP:]:
         if isinstance(key, str) and key and len(key) <= 512 and not isinstance(off, bool):
             kept = clamp_offset(off)
-            if kept:
+            if kept or (station_key(key) and off == 0):
                 out[key] = kept
     return out
 
@@ -131,8 +147,14 @@ class ChannelVolume:
         return self._parsed[1]
 
     def offset(self, channel: str | None) -> int:
-        """*channel*'s offset (0 for none)."""
-        return self.entries().get(channel, 0) if channel else 0
+        """*channel*'s offset (0 for none; a station without one of its own:
+        the one a station was given last)."""
+        if not channel:
+            return 0
+        entries = self.entries()
+        if station_key(channel) and channel not in entries:
+            return entries.get(RADIO, 0)
+        return entries.get(channel, 0)
 
     def put(self, channel: str, offset: Any) -> int:
         """*channel*'s offset from now on (0: none kept); what is kept."""
@@ -141,8 +163,12 @@ class ChannelVolume:
             return off
         entries = dict(self.entries())
         entries.pop(channel, None)
-        if off:
+        if off or station_key(channel):
             entries[channel] = off          # the one changed last kept longest
+        if station_key(channel):
+            entries.pop(RADIO, None)
+            if off:
+                entries[RADIO] = off        # where the next station starts
         if len(entries) > self.cap:
             entries = dict(list(entries.items())[len(entries) - max(0, self.cap):])
         if entries:

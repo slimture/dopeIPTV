@@ -68,6 +68,12 @@ class _ChannelPrefsMixin:
             player.set_channel(ckey)
         except Exception:
             log.debug("channel settings: arm", exc_info=True)
+        if kind == "radio":
+            # A station's volume is its own too (media/sound_output.py).
+            try:
+                player.set_station(key)
+            except Exception:
+                log.debug("station volume: arm", exc_info=True)
 
     # -- the channel's menu and its dialog ----------------------------------------
 

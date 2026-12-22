@@ -71,7 +71,7 @@ TV** has the rewind limits and storage location.
 The tabs are **Subtitles** (languages, appearance and transcription),
 **Sound** (audio and music) and **Picture** (decoding and video).
 - Audio & subtitles: `audio_lang`, `night_mode` (night mode for the sound;
-  it was on Playback), `channel_volume_on` (the volume per channel: each
+  it was on Playback), `channel_volume_on` (the volume per channel and radio station: each
   channel's offsets are `channel_volume`, no row, core/channel_volume.py).
   This profile's `sub_mode` controls subtitles. Off hides the language
   choices (`sub_lang`, `sub_lang2`) and live TV switch (`sub_live`) but keeps

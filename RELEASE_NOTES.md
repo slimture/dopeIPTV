@@ -18,6 +18,8 @@
 - **Settings** are easier to read: long explanations show their first sentence with **More**, long pages are arranged by task, and one switch on Playback chooses another source when a live channel is cut off. What you had turned on stays on.
 - Without a reachable home server a channel starts straight from your provider, with no wait.
 - A song's page follows a new theme at once, and a see-through channel logo shows in macOS' Now Playing.
+- **The volume is easier to set** (#81): the slider beside the picture is wider, the mouse wheel over it moves one step at a time, and the level is said while you change it.
+- **A radio station remembers its volume**, as a channel does: turn the radio down just after switching to it and your channels stay where they were (#81).
 
 ### Fixed
 
@@ -34,5 +36,5 @@
 
 ### Thanks
 
-- @donchi40 (#78, #80) and @wamanubackup (#79) for the reports and the patient testing.
+- @donchi40 (#78, #80), @wamanubackup (#79) and @ruddur (#81) for the reports and the patient testing.
 - Everyone who told us about the picture freezing.

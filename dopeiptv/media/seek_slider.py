@@ -1,12 +1,12 @@
 """The player's seek bar: a click lands where it points, a drag scrubs,
 the seek goes on release, and hovering names the time - and on a timeline
 the programme - under the pointer. Used by the player's bars, the cast
-strip and multiview."""
+strip and multiview. The player's volume is one too (`VolumeSlider`)."""
 from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QSlider, QStyle, QStyleOptionSlider, QWidget
 
@@ -44,6 +44,8 @@ class _SeekSlider(QSlider):
     """
 
     seek_requested = pyqtSignal(int)
+    #: The tip over the bar rather than under it.
+    TIP_ABOVE = False
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(Qt.Orientation.Horizontal, parent)
@@ -288,11 +290,12 @@ class _SeekSlider(QSlider):
         self._hover_x = event.position().x()
         self._show_tip_at(self._hover_x)
 
-    def _show_tip_at(self, x_at: float) -> None:
+    def _show_tip_at(self, x_at: float, value: int | None = None) -> None:
         # The same scale the click uses, or the tip names one time and the
         # click lands on another.
         span = self.maximum() - self.minimum()
-        frac = ((self._value_at(x_at) - self.minimum()) / span
+        at_x = self._value_at(x_at) if value is None else value
+        frac = ((at_x - self.minimum()) / span
                 if span else 0.0)
         parts: list[str] = []
         if self._time_for_frac is not None:
@@ -325,7 +328,7 @@ class _SeekSlider(QSlider):
         x = max(4, min(base.x() - lbl.width() // 2,
                        win.width() - lbl.width() - 4))
         y = min(base.y() + 6, win.height() - lbl.height() - 4)
-        if picture is not None and not picture.isNull():
+        if self.TIP_ABOVE or (picture is not None and not picture.isNull()):
             above = base.y() - self.height() - lbl.height() - 6
             if above >= 4:
                 y = above
@@ -365,3 +368,57 @@ class _SeekSlider(QSlider):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+
+class VolumeSlider(_SeekSlider):
+    """The player's volume (#81): a click lands where it points, a drag is
+    heard as it goes, the mouse wheel moves one step a notch, and the level
+    is said beside it meanwhile ("Volume 47%") - on a bar forty pixels wide
+    every pixel was two or three steps, and nothing said where it stood."""
+
+    #: One notch of a mouse wheel, as Qt counts it.
+    NOTCH = 120
+    #: How long the level stays said after the wheel's last notch.
+    SAID_MS = 1200
+
+    def __init__(self, words, parent: QWidget | None = None, above: bool = False) -> None:
+        super().__init__(parent)
+        self.TIP_ABOVE = above
+        self.setRange(0, 100)
+        self.setSingleStep(1)
+        self.set_time_provider(lambda f: words(round(f * 100)))
+        self._turned = 0
+        self._said = QTimer(self)
+        self._said.setSingleShot(True)
+        self._said.setInterval(self.SAID_MS)
+        self._said.timeout.connect(self._hide_hover_tip)
+
+    def _handle_x(self) -> float:
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        return self.style().subControlRect(
+            QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle,
+            self).center().x()
+
+    def event(self, ev) -> bool:
+        if ev.type() == QEvent.Type.ToolTip:
+            return True                 # the level's own words are up already
+        return super().event(ev)
+
+    def mouseMoveEvent(self, event) -> None:
+        self._said.stop()
+        super().mouseMoveEvent(event)
+
+    def wheelEvent(self, event) -> None:
+        turn = event.angleDelta()
+        self._turned += turn.y() or turn.x()
+        steps = int(self._turned / self.NOTCH)      # toward zero
+        self._turned -= steps * self.NOTCH
+        if steps:
+            self.setValue(self.value() + steps)
+            self._say_level()
+        event.accept()
+
+    def _say_level(self) -> None:
+        self._show_tip_at(self._handle_x(), self.value())
+        self._said.start()

@@ -44,7 +44,7 @@ from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
-from .seek_slider import _SeekSlider, _format_time
+from .seek_slider import VolumeSlider, _SeekSlider, _format_time
 from .origin_pill import OriginPillMixin
 from .players import begin_load
 from .skip_intro import SkipIntroMixin
@@ -262,6 +262,8 @@ class _MacInputFilter(QObject):
                     obj is controls or controls.isAncestorOf(obj)
                     or controls.mask().contains(controls.mapFromGlobal(at))):
                 return False
+            if obj is p.vol or obj is p.fs_vol:
+                return False        # the volume over the picture: its own turn
             if not p.wheel_can_seek():
                 return False
         except RuntimeError:
@@ -916,9 +918,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.mute_btn = QPushButton("🔊", objectName="MiniBtn")
         self.mute_btn.setToolTip(tr("tooltip_mute_unmute"))
         self.mute_btn.clicked.connect(self.toggle_mute)
-        self.vol = QSlider(Qt.Orientation.Horizontal)
-        self.vol.setRange(0, 100)
-        self.vol.setFixedWidth(40)
+        self.vol = VolumeSlider(lambda n: tr("tv_volume", n=n))
+        self.vol.setFixedWidth(transport.VOL_MIN)
         self.vol.setToolTip(tr("tooltip_volume"))
         self.vol.valueChanged.connect(self._set_volume)
         # '◀◀' (geometric triangles) rather than the '⏪' emoji, which ignores
@@ -1082,9 +1083,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_mute_btn = QPushButton("\U0001f50a", objectName="MiniBtn")
         self.fs_mute_btn.setToolTip(tr("tooltip_mute_unmute"))
         self.fs_mute_btn.clicked.connect(self.toggle_mute)
-        self.fs_vol = QSlider(Qt.Orientation.Horizontal)
-        self.fs_vol.setRange(0, 100)
-        self.fs_vol.setFixedWidth(80)
+        self.fs_vol = VolumeSlider(lambda n: tr("tv_volume", n=n), above=True)
+        self.fs_vol.setFixedWidth(transport.VOL_MAX)
         self.fs_vol.setToolTip(tr("tooltip_volume"))
         self.fs_vol.valueChanged.connect(self._set_volume)
         self.fs_ts_btn = QPushButton("◀◀", objectName="MiniBtn")
@@ -1328,7 +1328,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.ts_timeline.installEventFilter(self)
         # The bars that float on the picture name the time under the pointer
         # beside it, where the picture draws them (seek_slider.set_tip_host).
-        for bar in (self.seek, self.fs_seek, self.local_buffer_seek, self.ts_slider):
+        for bar in (self.seek, self.fs_seek, self.local_buffer_seek, self.ts_slider, self.fs_vol):
             bar.set_tip_host(self._seek_tip_host)
         # A film's, an episode's or a programme's bar says how far in the
         # spot under the pointer is ("52:10") - it said nothing at all.
