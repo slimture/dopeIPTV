@@ -2627,7 +2627,13 @@ jobs:
             fi
             docker load -i "$f"
             docker tag dopeiptv:test "$IMAGE:$V-$p"
-            docker push "$IMAGE:$V-$p"
+            # GitHub's registry refuses a push now and then with "unknown
+            # blob"; the same push goes through a moment later.
+            for try in 1 2 3 4; do
+              docker push "$IMAGE:$V-$p" && break
+              [ "$try" -lt 4 ] || { echo "::error::$IMAGE:$V-$p was not pushed"; exit 1; }
+              sleep $((try * 15))
+            done
             refs+=("$IMAGE:$V-$p")
           done
           [ "${#refs[@]}" -gt 0 ] || { echo "::error::no image to publish"; exit 1; }
