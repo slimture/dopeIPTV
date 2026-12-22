@@ -1829,7 +1829,6 @@ jobs:
           # pip first, then everything through it: exact versions, and each
           # file's SHA-256, from packaging/requirements-release.txt.
           python -m pip install --require-hashes -r packaging/requirements-pip.txt
-          python -m pip install -c packaging/requirements-release.txt pillow
           # Build PyInstaller's BOOTLOADER FROM SOURCE rather than taking the
           # prebuilt wheel. Every PyInstaller app on earth ships the same
           # prebuilt bootloader bytes, and that is what several engines -
@@ -1905,7 +1904,7 @@ jobs:
         # padding on top - so a padded source would look small here. The
         # drift test in tests/test_packaging_icons.py covers this one too.
         run: |
-          python -c "from PIL import Image; Image.open('packaging/icons/windows-256.png').save('packaging/dopeIPTV.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          python tools/make_ico.py packaging/icons/windows-256.png packaging/dopeIPTV.ico
       - name: Version
         id: v
         shell: bash

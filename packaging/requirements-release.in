@@ -38,7 +38,5 @@ pyobjc-framework-AVKit==12.2.2 ; sys_platform == "darwin" and platform_machine =
 pyobjc-framework-CoreMedia==12.2.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
 pyobjc-framework-CoreAudio==12.2.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
 pyobjc-framework-Quartz==12.2.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
-# The Windows build draws the .ico with it.
-pillow ; sys_platform == "win32"
 # The sdist and the wheel (python -m build).
 build
