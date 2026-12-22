@@ -84,7 +84,7 @@
   <releases>
     <release version="2.0.3" date="2026-12-22">
       <description>
-        <p>The picture no longer freezes in full screen on Linux with Wayland. Films, episodes, channels and recordings carry on by themselves when a connection drops, and the app says when your account seems to be playing on another device.</p>
+        <p>One reason the picture could freeze in full screen on Linux with Wayland is gone. Films, episodes, channels and recordings carry on by themselves when a connection drops, and the app says when your account seems to be playing on another device.</p>
         <p>Also new: optional tools for each profile, such as Sport, smart folders and TV channels of your own, finding a programme by name in the guide, help with recordings that clash, and Settings that are easier to read.</p>
       </description>
     </release>

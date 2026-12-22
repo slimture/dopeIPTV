@@ -565,6 +565,28 @@ def test_sources_say_no_address_or_login(served):
     assert Client(api, token).call("GET", "/api/v1/categories?source=zz")[0] == 404
 
 
+def test_sources_that_share_an_account_say_which(served, monkeypatch):
+    """The window's use is counted once, on the first source of the account:
+    without a word of who shares it, the second one's 0 of 1 read as room."""
+    home, api, host, _s = served
+    account = {"server": "http://p.example.com", "username": "u-secret"}
+    shared = [{"id": "p1", "name": "One", **account},
+              {"id": "box", "name": "Box", "server": "http://box.local"},
+              {"id": "p2", "name": "Two", **account}]
+    monkeypatch.setattr(home, "served", lambda: shared)
+    monkeypatch.setattr(home, "limit", lambda _pid: 1)
+    monkeypatch.setattr(host, "app_use", lambda pid: (0 if pid == "box" else 1, []))
+    token, _d = _pair(api, "watch")
+    got = Client(api, token).call("GET", "/api/v1/status")[2]
+    assert got["tuners"]["sources"] == [
+        {"source": "p1", "limit": 1, "in_use": 1, "idle": 0, "account": "p1"},
+        {"source": "box", "limit": 1, "in_use": 0, "idle": 0},
+        {"source": "p2", "limit": 1, "in_use": 0, "idle": 0, "account": "p1"}]
+    listed = Client(api, token).call("GET", "/api/v1/sources")[2]
+    assert [i.get("account") for i in listed["items"]] == ["p1", None, "p1"]
+    assert "u-secret" not in json.dumps([got, listed]) and "example.com" not in json.dumps([got, listed])
+
+
 def test_paired_adults_see_live_channels_but_never_private_viewing(served, monkeypatch):
     home, api, host, _s = served
     # The server's own channel, and one the hosting window's player reads

@@ -835,7 +835,7 @@ next `info` (the desktop: `core/server_link.learn`).
 
 | Request | Scope | Answer |
 |---|---|---|
-| `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use`, whether their `films` and `series` are listed (9.5) - never an address, a login or an option |
+| `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use`, `account` when others share it (11.1), whether their `films` and `series` are listed (9.5) - never an address, a login or an option |
 | `POST /api/v1/sources/match` | `watch` | Given an `account` tag, return `known` (served source IDs with identifiable accounts) and `matches` (the subset on this account). See 9.2. |
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
@@ -1829,6 +1829,12 @@ As a device with `admin` hears it:
   optional `follow` field identifies the current broadcast with 24 random
   hex digits. It grants no access. Kids receive no `channels` array.
   Recording and disk details require `record`.
+- Sources on the same provider account share its connections. Each then has
+  `account`, the id of the source that stands for them; a source alone on
+  its account has no such field. The server's own connections are counted
+  once, on that source, a device's channel on its own source - so whether
+  the account is full is the sum of `in_use` less `idle` over every source
+  with that `account`, against `limit`, never one source's figure.
 - `admin` can also see idle channels, files and direct holds.
 - A private playback is `{"private": true}` with no stream, name or channel
   - for every scope, `admin` too.

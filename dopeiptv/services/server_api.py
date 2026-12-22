@@ -1467,15 +1467,28 @@ class ApiServer:
                 per[pid] = per.get(pid, 0) + 1
         return per
 
+    @staticmethod
+    def _accounts(served: list[dict]) -> dict[str, dict[str, str]]:
+        """Source id -> ``{"account": id}`` for one that shares its provider
+        account with another served source - the first of them stands for it,
+        and only what they use together says whether the account is full -,
+        {} for one alone on its own."""
+        accounts = connections.accounts(served)
+        held = list(accounts.values())
+        return {pid: {"account": a} if held.count(a) > 1 else {} for pid, a in accounts.items()}
+
     def sources(self) -> list[dict[str, Any]]:
         from . import server_vod
         _st, per = self._in_use()
         out = []
-        for p in self.home.served():
+        served = self.home.served()
+        account = self._accounts(served)
+        for p in served:
             pid = str(p["id"])
             kind = str(p.get("kind") or "xtream")
             out.append({"id": pid, "name": sd.clean_name(p.get("name"), kind), "kind": kind,
                         "limit": self.home.limit(pid), "in_use": per.get(pid, 0),
+                        **account.get(pid, {}),
                         "films": server_vod.offers(p, server_vod.FILM),
                         "series": server_vod.offers(p, server_vod.SERIES)})
         return out
@@ -1528,9 +1541,12 @@ class ApiServer:
     def status(self, dev: sd.Device) -> dict[str, Any]:
         st, per = self._in_use()
         idle = self._idle(st)
+        served = self.home.served()
+        account = self._accounts(served)
         sources = [{"source": str(p["id"]), "limit": self.home.limit(str(p["id"])),
-                    "in_use": per.get(str(p["id"]), 0), "idle": idle.get(str(p["id"]), 0)}
-                   for p in self.home.served()]
+                    "in_use": per.get(str(p["id"]), 0), "idle": idle.get(str(p["id"]), 0),
+                    **account.get(str(p["id"]), {})}
+                   for p in served]
         out: dict[str, Any] = {
             "server": {"id": self.sid, "name": self.name,
                        "uptime": int(time.monotonic() - self.started) if self.started else 0},

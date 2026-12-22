@@ -26,7 +26,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
-- **Full screen on Linux with Wayland froze again and again** in 2.0.1 and 2.0.2. The picture is drawn as in 2.0.0 again, and a test on a real compositor now plays in full screen before every release.
+- **One reason the picture could freeze in full screen on Linux with Wayland is gone.** It came with 2.0.1; the picture is drawn as in 2.0.0 again, and a test on a real compositor now plays in full screen before every release. If it still freezes, update your system and restart the computer - the graphics driver and the desktop can cause it too.
 - A film, an episode or the archive whose connection drops goes on from where it was. A live channel that played is tried again for as long as you leave it on, and a multiview window whose stream drops opens its channel again by itself.
 - A recording its provider refuses or drops is tried again until its end, and turning automatic reconnect off no longer ends a recording.
 - The home server keeps to one connection in every case found, a paired computer finds a server that moved to another address at home, and a pairing that no longer holds says so.
