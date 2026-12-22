@@ -337,12 +337,19 @@ def apart(*parts):
 PARTS = (card.pill, card.live, card.channel, card.programme, card.join, card.devices,
          card.screen, card.prev, card.dots, card.next, card.note)
 
+# A picture tall enough for the words in this computer's font: the card grows
+# past a lower one, and how much its words need is the font's to say.
+card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen, the server", 0, 3, True, icon(),
+                  can_move=True, can_stop=True, tall=1)
+pump()
+TALL = max(230, card.height() + 20)
+
 # Where the picture would be: as tall as it, the server's pill in the
 # corner, what plays in the middle, one button.
 card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen, the server", 0, 3, True, icon(),
-                  can_move=True, can_stop=True, tall=230)
+                  can_move=True, can_stop=True, tall=TALL)
 pump()
-assert card.isVisible() and not card.is_row() and card.height() == 230
+assert card.isVisible() and not card.is_row() and card.height() == TALL
 assert card.pill.name() == "Home" and card.pill.has_menu()
 assert (card.pill.x(), card.pill.y()) == (sa.MARGIN, sa.MARGIN)
 assert card.channel.text() == "SVT2 SE" and card.programme.text() == "Aktuellt"
@@ -384,7 +391,7 @@ assert here == [1] and stopped == [1]
 assert a11y.unnamed(card) == [], a11y.unnamed(card)
 
 # A film the server plays: named as one; a viewer without control gets no menu.
-card.show_channel("Home", "Dune", "", "The server", 0, 1, True, icon(), media="film", tall=230)
+card.show_channel("Home", "Dune", "", "The server", 0, 1, True, icon(), media="film", tall=TALL)
 pump()
 assert tr("nav_movies") in card.live.text() and card.programme.isHidden()
 assert not card.pill.has_menu() and card.choices() == [] and card.next.isHidden()
@@ -395,7 +402,7 @@ assert apart(*PARTS) and all(inside(p) for p in PARTS if not p.isHidden())
 
 # Not to be joined: no button, and why.
 card.show_channel("Home", "Sports", "Final", "The server", 0, 1, False, icon(), unshared=True,
-                  tall=230)
+                  tall=TALL)
 pump()
 assert card.join.isHidden() and card.note.isVisible() and card.note.text() == tr("hs_unshared")
 assert apart(*PARTS) and all(inside(p) for p in PARTS if not p.isHidden())
@@ -412,19 +419,19 @@ host.resize(260, 700)
 pump()
 card.show_channel("Home " * 8, "A channel with a very long name indeed " * 3, "Programme " * 12,
                   "Kitchen, Bedroom, Hall, Office, the server", 1, 12, True, icon(),
-                  can_move=True, can_stop=True, tall=230)
+                  can_move=True, can_stop=True, tall=TALL)
 pump()
 assert card.width() <= 260 and all(inside(p) for p in PARTS if not p.isHidden())
 assert apart(*PARTS) and card.prev.isVisible()
 # Twelve of them: the dots round the shown one, never a row of twelve.
 assert card.dots.place() == (1, 12) and card.dots.span() == (0, sa.DOTS_MOST)
 assert card.dots.width() < card.width() - 2 * sa.MARGIN
-card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 9, 12, True, icon(), tall=230)
+card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 9, 12, True, icon(), tall=TALL)
 assert card.dots.span() == (5, sa.DOTS_MOST)
 # Too narrow for words between two arrows: the arrows beside the dots, at the foot.
 host.resize(170, 700)
 pump()
-card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 1, 3, True, icon(), tall=230)
+card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 1, 3, True, icon(), tall=TALL)
 pump()
 assert card.prev.isVisible() and card.prev.y() == card.next.y() > card.join.geometry().bottom()
 assert card.prev.geometry().right() < card.dots.x() and card.dots.geometry().right() < card.next.x()
@@ -435,9 +442,9 @@ host.resize(500, 700)
 pump()
 
 # Nothing plays on the server either: the pill and one calm line.
-card.show_idle("Home", 230)
+card.show_idle("Home", TALL)
 pump()
-assert card.isVisible() and card.height() == 230 and card.pill.name() == "Home"
+assert card.isVisible() and card.height() == TALL and card.pill.name() == "Home"
 assert not card.pill.has_menu() and card.programme.text() == tr("toast_nothing_playing")
 for part in (card.join, card.channel, card.live, card.devices, card.next, card.note):
     assert part.isHidden(), part
@@ -473,7 +480,7 @@ assert card.height() > sa.ROW_H and card.note.y() >= sa.ROW_H - 4 and card.join.
 from PyQt6.QtCore import Qt
 card.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 card.show_channel("Home", "SVT2 SE", "Aktuellt", "Kitchen", 0, 3, True, icon(),
-                  can_move=True, can_stop=True, tall=230)
+                  can_move=True, can_stop=True, tall=TALL)
 pump()
 assert card.pill.geometry().right() == card.width() - sa.MARGIN - 1
 assert card.prev.geometry().right() > card.next.geometry().right() and card.next.x() == sa.MARGIN

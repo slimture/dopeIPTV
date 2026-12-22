@@ -761,9 +761,13 @@ def apply_ip_family(mode: str) -> None:
 
 def apply_options(mpv: Any, pairs: list[tuple[str, str]]) -> list[str]:
     """Set each option on *mpv*, skipping (and logging) one this libmpv
-    rejects. Returns the keys that took."""
+    rejects. Returns the keys that took. Never libmpv's curl reader back on:
+    it goes past the bridge (media/players.without_curl)."""
     took: list[str] = []
     for key, value in pairs:
+        if key.replace("_", "-") == "curl-enabled":
+            log.info("nerd: mpv option %s left out: streams are read through the bridge", key)
+            continue
         try:
             mpv[key] = value
             took.append(key)

@@ -128,14 +128,16 @@ core.terminate()
 """
 
 
-def test_an_hls_segment_it_names_goes_through_the_players_proxy():
+@pytest.mark.parametrize("name", ["no_proxy", "NO_PROXY"])
+def test_an_hls_segment_it_names_goes_through_the_players_proxy(name):
     """The review's own case: a list's segment on 127.0.0.1, no_proxy
     naming it - asked of the player's proxy (the bridge, which refuses it),
-    never connected to directly."""
+    never connected to directly. Under either name: libmpv 0.42's curl
+    reader takes the upper-case one, which FFmpeg never did."""
     pytest.importorskip("PyQt6.QtWidgets")
     env = {k: v for k, v in os.environ.items()
            if k.lower() not in ("no_proxy", "http_proxy", "https_proxy", "all_proxy")}
-    env.update(no_proxy="localhost,127.0.0.1", QT_QPA_PLATFORM="offscreen")
+    env.update({name: "localhost,127.0.0.1"}, QT_QPA_PLATFORM="offscreen")
     out = subprocess.run([sys.executable, "-c", _PLAYER], cwd=str(ROOT), env=env,
                          capture_output=True, text=True, timeout=120)
     if "SKIP" in out.stdout:

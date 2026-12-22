@@ -2266,3 +2266,21 @@ Regression coverage includes backup and download integrity, profile and
 sync state, server sessions and recording, player lifetime, rewind and
 the project-wide security rules. No new network destination, dependency,
 update key or listening interface was introduced.
+
+## 22 December 2026 - mpv 0.42's own network reader, and channel changes
+
+- **Streams past the app's bridge (medium).** libmpv 0.42 can read http(s)
+  with curl by itself. curl reads NO_PROXY, so where that is set the player
+  went straight to the hosts it names, past the bridge that judges every
+  connection. It is turned off on every core the app makes, and Nerd's own
+  mpv options cannot turn it on (`tests/test_no_curl.py`,
+  `tests/test_no_proxy_player.py`). Recording with a separate mpv program
+  is not looked at in this round.
+- **An old radio server's first line (info).** "ICY" at the start of an
+  answer becomes "HTTP/1.0" in the bridge. Nothing else of it is changed,
+  and where a connection may land is judged as before.
+- **A device's own sessions (info).** On an account of one connection its
+  newest channel ends its own unread ones. Another device's session never
+  gives way, and an account that cannot be counted still opens nothing.
+
+No new host, listening interface, stored value or dependency.

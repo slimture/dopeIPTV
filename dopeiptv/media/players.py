@@ -127,6 +127,25 @@ def numeric_c() -> bool:
         return False
 
 
+def without_curl(core: Any) -> bool:
+    """*core* reads http(s) through FFmpeg, as every libmpv did before 0.42,
+    never through the curl reader that one may be built with and turns on by
+    itself. curl reads NO_PROXY where FFmpeg does not (the name
+    net_bridge.keep_no_proxy_from_player moves no_proxy to): each host it
+    names was connected to past the bridge and its guard. It also signs in
+    with Basic alone: a Digest login in the address, Tvheadend's, was
+    refused. Whether it is off - a libmpv without the option has no such
+    reader."""
+    try:
+        core["curl-enabled"] = "no"
+        return True
+    except AttributeError:      # python-mpv's word for an option not there
+        return True
+    except Exception as e:
+        log.warning("mpv: its curl reader not turned off (%s)", e)
+        return False
+
+
 def throwaway_mpv(sound: bool = False, **options: Any):
     """A core that shows nothing: one that plays nothing either, to try
     options on (Nerd's checks), or with *sound* one that plays sound alone
@@ -137,7 +156,9 @@ def throwaway_mpv(sound: bool = False, **options: Any):
     made: dict[str, Any] = {"vo": "null", "terminal": False, "idle": True}
     if not sound:
         made["ao"] = "null"
-    return _libmpv.MPV(**{**made, **options})
+    core = _libmpv.MPV(**{**made, **options})
+    without_curl(core)
+    return core
 
 
 # Set by probe_opengl() when the display offers no OpenGL at all.

@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 from ..core import hwdec
 from ..core.log import log
 from . import open_guard
-from .players import _libmpv, _register_error_callback, numeric_c
+from .players import _libmpv, _register_error_callback, numeric_c, without_curl
 
 
 def hwdec_choice(owner) -> str:
@@ -135,6 +135,7 @@ def _create_core():
                     k[5:].replace("_", "-") for k in extra))
             if not own:
                 keep_ytdl_to_own(core)
+            without_curl(core)
             open_guard.install(core)
             return core
     raise last or RuntimeError("mpv could not be created")

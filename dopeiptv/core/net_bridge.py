@@ -954,6 +954,21 @@ def origin_head(method: str, target: str, version: str, fields: bytes,
     return u.hostname.lower(), u.port or 80, b"\r\n".join(out) + b"\r\n\r\n"
 
 
+#: How an old radio server (SHOUTcast 1) begins its answer, and what it
+#: means. FFmpeg took it for a status line until 9.1, which reads nothing
+#: but "HTTP/x.y" and plays no such station.
+_ICY, _ICY_MEANS = b"ICY ", b"HTTP/1.0 "
+
+
+def icy_start(begun: bytes) -> bytes | None:
+    """An answer's first bytes *begun* as FFmpeg reads them: a radio
+    server's "ICY 200 OK" as HTTP/1.0, any other as it came. None while
+    they are too few to tell."""
+    if begun.startswith(_ICY):
+        return _ICY_MEANS + begun[len(_ICY):]
+    return None if _ICY.startswith(begun) else begun
+
+
 def _drained(sock: socket.socket) -> bytes:
     data = sock.recv(65536)
     # A TLS socket may hold more than it said it had: what is decrypted
@@ -1004,7 +1019,7 @@ def pipe(a: socket.socket, b: socket.socket) -> None:
 
 
 def relay(client: socket.socket, up: socket.socket, body_left: int = 0,
-          hold: bool = False) -> bytes | None:
+          hold: bool = False, fresh: bool = False) -> bytes | None:
     """One request's answer: the rest of its body (*body_left* bytes) on to
     the server *up*, the server's answer to *client*. Nothing else of the
     client's goes on: what it sends past the body is the next request,
@@ -1013,15 +1028,18 @@ def relay(client: socket.socket, up: socket.socket, body_left: int = 0,
     HLS stream, would otherwise send the bridge's key and an alias's token
     to the server as they are). The server's connection is done with then;
     one that answered whole sent all of it before the client asked again
-    (FFmpeg asks one request at a time). *hold*: the client sent more than
-    the request with it (asked before it was answered) - the answer goes to
-    it whole and the connection ends there. None when the connection is
+    (FFmpeg asks one request at a time). The answer goes on byte for byte,
+    but for an old radio server's first word while none of it was read yet
+    (*fresh*; ``icy_start``). *hold*: the client sent more than the request
+    with it (asked before it was answered) - the answer goes to it whole and
+    the connection ends there. None when the connection is
     over: the client gone, or the server's answer ended - passed on as TCP
     does, and the client read until it closes, nothing more of its sent."""
     sel = selectors.DefaultSelector()
     sel.register(client, selectors.EVENT_READ, "client")
     sel.register(up, selectors.EVENT_READ, "server")
     answered = False
+    begun: bytes | None = b"" if fresh else None    # until its first word is known
     try:
         while True:
             for key, _ev in sel.select():
@@ -1030,6 +1048,18 @@ def relay(client: socket.socket, up: socket.socket, body_left: int = 0,
                         data = _drained(up)
                     except OSError:
                         return None
+                    if begun is not None:
+                        begun += data
+                        first = icy_start(begun) if data else begun
+                        if first is None:
+                            continue
+                        begun = None
+                        if first and not data:      # ended within that word
+                            try:
+                                client.sendall(first)
+                            except OSError:
+                                return None
+                        data = first if data else b""
                     if data:
                         try:
                             client.sendall(data)
@@ -1640,7 +1670,7 @@ class Bridge:
         got = _read_head(up, ANSWER_TIMEOUT)
         if got is None:
             raise Refused("the server sent no answer")
-        return got
+        return icy_start(got[0]) or got[0], got[1]
 
     def _hand_on(self, client: socket.socket, up: socket.socket, alias: Alias, method: str,
                  head: bytes, more: bytes, pick: Any) -> socket.socket | None:
@@ -1785,7 +1815,7 @@ class Bridge:
             self.served += 1
             client.settimeout(None)
             up.settimeout(None)
-            return relay(client, up, length - len(body), hold=bool(early))
+            return relay(client, up, length - len(body), hold=bool(early), fresh=not aliased)
         except Guarded as e:
             self._refused(e)
             _reply(client, 502, str(e))

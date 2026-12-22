@@ -256,6 +256,8 @@ def _libmpv():
                     log_handler=lambda level, prefix, text: said.append(f"{level} {prefix}: {text.strip()}"))
     except Exception as e:     # no libmpv here: CI installs it, a dev box may not
         pytest.skip(f"libmpv not available: {e}")
+    from dopeiptv.media.players import without_curl
+    without_curl(m)     # as every core of the app's
     m._said = said
     return m
 
