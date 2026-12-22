@@ -181,7 +181,10 @@ LOCAL_ID = "local"
 #: Headers that say a request was forwarded (decision 13): the gate's.
 FORWARDED = home_gate.FORWARDED
 #: What the server can do, for ``info`` with a token (grows with the steps).
-CAPABILITIES = ("watch", "sessions", "logos", "guide", "guide_now", "gzip")
+#: ``channel_supersede``: a device's newest change of channel wins, so it need
+#: not wait for the one before it (server_sessions' ``_supersede``).
+CAPABILITIES = ("watch", "sessions", "logos", "guide", "guide_now", "gzip",
+                "channel_supersede")
 SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}

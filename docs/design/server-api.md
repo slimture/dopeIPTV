@@ -948,6 +948,18 @@ looked at. (`logo` is `null` when there is none.)
   not be had back does the refusal carry `"ended": "<session>"` in its
   `error`: that session is gone and its stream ends - the client stops it
   as its own Stop does, rather than waiting for the stream to dry up.
+- **Several changes of channel in a row.** Where `capabilities` names
+  `channel_supersede`, a client need not wait for one change to be answered
+  before it asks for the next: it sends each `POST` with the same `replaces`
+  - the session it holds -, the newest wins, and one still opening is
+  answered `409 superseded` (nothing to show, nothing to retry). Without the
+  name, one change at a time: the next is sent once the last was answered.
+  A live `POST` is answered once the channel's first bytes are here, 25 s at
+  the most; a client waits longer than that before it gives up. `replaces`
+  names a session of the same kind alone.
+- A `DELETE` whose answer never came is sent again: ending a session that is
+  gone already is a `404`, which is done. A session whose `DELETE` was not
+  confirmed never keeps a client from starting something else.
 - `409 connection_limit` whose `message` says the server's own tuners are
   full (not the account's connections) lists every source's holders: a
   holder's `source` need not be the source asked for.
@@ -1084,7 +1096,16 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   channel; refused, the old one plays on as after any refused change.
   Never a cast (a TV paused), a direct hold, a film's or an episode's
   session (a player reads a file in parts), nor one the hosting window
-  reads with it (9.4). A read whose client went is seen as ended once a
+  reads with it (9.4). The same holds where the *account* has one
+  connection though the server has more tuners (other sources): there one
+  device plays one channel. A new channel `POST` of a device wins over its
+  own still opening - whatever either names in `replaces`, or nothing -
+  which is answered `409 superseded`, and the device's other unread
+  sessions on that account end, so an answer that was lost (a phone going
+  from 5G to Wi-Fi) never keeps it out of its own connection. On an account
+  with more, only one unread for 3 s (`UNREAD_LEAST_S`) gives way: a
+  picture just opened is about to be read. Another device's session never
+  does. A read whose client went is seen as ended once a
   write to it fails - on a live channel within a second or so.
 
 ### 9.2 When the account is full
@@ -1282,6 +1303,19 @@ The host is the window's `playing` or `media` field. Other entries in
    as a separate session, and say nothing of the refusal. Do not ask it
    again for each selection while its `version` stays the same (the
    desktop: two minutes at the most).
+
+**A client that keeps the picture to itself** (the Apple apps): an ordinary
+Play is played on the device, through a session of its own, and leaves the
+server's window alone - `POST /api/v1/host/play` only for an explicit Play on
+the server computer. It opens the session at once, with no question first.
+Where the window has the account's only connection the server says so
+(`409 host_playing`), and the client asks its person once: watch along (join,
+`follow: "host"`) or stop it on the computer (`POST
+/api/v1/host/stop?if_version=N`, `control` alone), then the channel picked.
+The stop is never remembered: somebody who starts the window again is asked
+about again. A later change goes by the source and the content the window
+plays, never by its `version` alone, which grows with `shared` and `paused`
+too: a change of `version` is no reason to give up a change of channel.
 
 A follower says a change it did not ask for: the server's name and what
 it plays now, briefly over the picture (the desktop: where a typed

@@ -153,6 +153,12 @@ ALIVE_S = 5.0
 WRITE_S = 30.0
 #: Seconds a newer read of a session sends before the one before it ends.
 OVERLAP_S = 5.0
+#: How long a device's unread session is left alone where its account has
+#: more connections than one: the player that opened it is about to read it.
+UNREAD_LEAST_S = 3.0
+#: How many of a device's sessions and asks on an account of one connection
+#: count as the one channel it plays there.
+SAME_MOST = 8
 #: The most a change of channel waits for the change before it, given up.
 SUPERSEDE_S = 5.0
 #: Where a session's stream came from in the buffer, kept for this many
@@ -710,23 +716,72 @@ class Sessions:
         ch = viewer.channel
         return bool(ch.joined_app or ch.pool.active is ch.session)
 
-    def _unread_own(self, dev: sd.Device) -> Session | None:
+    def _unread_own(self, dev: sd.Device, sources: Any = None,
+                    but: Session | None = None) -> Session | None:
         """*dev*'s own channel session nobody reads now - the one read least
         lately - that a new session of it may take the place of when it
         holds as many as it may: an app swiped away or crashed cannot say
         goodbye, and would wait SESSION_IDLE_S out. Never a cast (a TV
         paused), a direct hold, a film's or an episode's (a player reads a
         file in parts, so no read now says nothing), nor one that shares
-        the hosting window's read of its channel (9.4's handover)."""
+        the hosting window's read of its channel (9.4's handover). With
+        *sources*, one of theirs alone; never *but*."""
         r = self._restream()
         with self._lock:
             mine = [s for s in self._by_id.values()
                     if s.device_id == dev.id and not s.ended and not s.direct
                     and s.file is None and s.viewer is not None and not s.cast_key
-                    and s.reading <= 0]
+                    and s.reading <= 0 and s is not but
+                    and (sources is None or s.source in sources)]
         mine = [s for s in mine if getattr(s.viewer, "follow", "") != "host"
                 and not self._with_player(s.viewer) and not r.viewer_gone(s.viewer)]
         return min(mine, key=lambda s: s.seen, default=None)
+
+    def _single(self, asked: Asked) -> set[str]:
+        """The sources on the account of *asked*'s channel when that account
+        has one connection and the server more tuners than that (other
+        sources): there one device plays one channel. Else none - on one
+        tuner in all ``too_many_sessions`` keeps the same rule."""
+        home = self.api.home
+        if asked.cast or max(1, int(home.total())) == 1 or int(home.limit(asked.source)) != 1:
+            return set()
+        return set(home.account_sources(asked.source))
+
+    def _clear_way(self, dev: sd.Device, asked: Asked, taken: Session | None) -> Session | None:
+        """The session *asked* takes the place of besides the one it names:
+        *taken*, else - on an account of one connection - the device's own
+        that nobody reads. Any more of those (a channel tapped twice, an
+        answer lost) are ended: each kept the one connection."""
+        account = self._single(asked)
+        if not account:
+            return taken
+        with self._lock:
+            named = self._by_id.get(asked.replaces or "")
+        if named is not None and (named.ended or named.device_id != dev.id):
+            named = None
+        keep = named or taken or self._unread_own(dev, account)
+        while keep is not None:
+            more = self._unread_own(dev, account, keep)
+            if more is None:
+                break
+            self.end(more, "its device changed channel", at_once=True)
+        return keep if named is None and (taken is not None or not asked.replaces) else None
+
+    def _in_its_own_way(self, dev: sd.Device, asked: Asked, b: Busy) -> Session | None:
+        """*dev*'s own session that keeps the account full for the channel
+        it asks for now, though nobody reads it: the answer that named it
+        was lost (a phone going from 5G to Wi-Fi), or its app is gone.
+        Where the account has more connections than one, a session only just
+        opened is left alone - another picture of that device's, about to
+        be read."""
+        if not b.account:
+            return None
+        home = self.api.home
+        gone = self._unread_own(dev, None if b.whole else home.account_sources(asked.source))
+        if (gone is not None and int(home.limit(asked.source)) != 1
+                and self._clock() - gone.seen < UNREAD_LEAST_S):
+            return None
+        return gone
 
     def _admit(self, dev: sd.Device, asked: Asked, ch: Any, title: Any, who: str, host: str,
                alive: Any, follow: str, attempt: tuple = (),
@@ -738,9 +793,10 @@ class Sessions:
         playing_file = bool(asked.film or asked.series)
         zap = None
         if not playing_file and not follow and not attempt and unread is None:
-            zap, taken = self._supersede(dev, asked)
-            unread = taken
+            zap, unread = self._supersede(dev, asked)
         try:
+            if zap is not None:
+                unread = self._clear_way(dev, asked, unread)
             return self._admitted(dev, asked, ch, title, who, host, alive, follow, attempt,
                                   unread, zap)
         finally:
@@ -759,15 +815,19 @@ class Sessions:
         asked for is the one that opens, on the one connection. (this ask;
         the session the one before opened after all, to take the place of.)"""
         most = max(1, int(self.api.home.total()))
+        # One connection for the source's account: a device can play one
+        # channel of it, so its newest change wins whatever it replaces.
+        account = self._single(asked)
         zap = _Zap(asked)
 
         def earlier() -> list[_Zap]:
             # The same channel asked for twice is one change, not two; with
             # none to replace, only where there is no room beside it.
-            return [z for z in self._zaps.get(dev.id, ()) if z.asked.replaces == asked.replaces
-                    and (z.asked.source, z.asked.stream) != (asked.source, asked.stream)
+            return [z for z in self._zaps.get(dev.id, ())
+                    if (z.asked.source, z.asked.stream) != (asked.source, asked.stream)
                     and bool(z.asked.cast) == bool(asked.cast)
-                    and (asked.replaces or most == 1)]
+                    and ((z.asked.replaces == asked.replaces and (asked.replaces or most == 1))
+                         or z.asked.source in account)]
         with self._lock:
             some = bool(earlier())
         if some:
@@ -820,10 +880,19 @@ class Sessions:
         recover = (most == 1 and old is None and not playing_file and not follow
                    and not asked.private and not dev.kids)
         key = (dev.id, asked)
+        account = self._single(asked) if zap is not None else set()
         with self._lock:
             mine = [s for s in self._by_id.values()
                     if s.device_id == dev.id and not s.direct and s is not old]
             asking = self._asking.get(dev.id, 0)
+            # One channel tapped several times on an account of one
+            # connection is no tuner more: this change is its only one.
+            twice = [s for s in mine if s.source in account and not s.cast_key]
+            tapped = sum(z is not zap and z.asked.source in account
+                         for z in self._zaps.get(dev.id, ()))
+            if len(twice) + tapped < SAME_MOST:
+                mine = [s for s in mine if s not in twice]
+                asking = max(0, asking - tapped)
             # A cast of the channel one of its sessions watches is on that
             # session's connection: no tuner more (the device hands it over).
             sharing = bool(asked.cast) and not playing_file and any(
@@ -833,7 +902,7 @@ class Sessions:
                     or len(self._by_id) + sum(self._asking.values()) >= SESSIONS_MAX)
             opening = self._opening_live.get(key) if recover else None
             if not full:
-                self._asking[dev.id] = asking + 1
+                self._asking[dev.id] = self._asking.get(dev.id, 0) + 1
                 if recover:
                     self._opening_live[key] = threading.Event()
         if full:
@@ -923,6 +992,11 @@ class Sessions:
             self._old_ended(r, old, err)
             raise err from e
         except Busy as b:
+            gone = self._in_its_own_way(dev, asked, b) if old is None and not (
+                follow or attempt) else None
+            if gone is not None:
+                log.info("server: a session of %s nobody read gives way to its new one", dev.name)
+                return self._open_channel(dev, ch, asked, gone, who, host, zap=zap)
             err = self._refusal(dev, ch.source, b)
             self._old_ended(r, old, err)
             raise err from b

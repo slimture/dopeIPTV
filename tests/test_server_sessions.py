@@ -518,6 +518,140 @@ def test_a_device_s_unread_session_gives_way_to_its_new_one(watching, monkeypatc
     assert home.restream.in_use() == 1
 
 
+def _one_connection(home, monkeypatch, limit=1):
+    """Several sources, each account with *limit* connections: the server
+    has more tuners in all than the account asked for has."""
+    monkeypatch.setattr(home, "total", lambda: 3)
+    monkeypatch.setattr(home, "limit", lambda pid: limit)
+    monkeypatch.setattr(home.restream, "_total", lambda: 3)
+    monkeypatch.setattr(home.restream, "_limit", lambda pid: limit)
+
+
+def test_a_lost_answer_never_keeps_a_device_out_of_its_own_account(watching, monkeypatch):
+    """The answer to a channel's POST was lost (a phone going from 5G to
+    Wi-Fi): the app knows no session to replace or end, and its own unread
+    one held the account's only connection for 30 s - other sources with
+    room beside it. It gives way; another device's never does."""
+    home, api, _host, _prov = watching
+    _one_connection(home, monkeypatch)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    tv, _ = _pair(api, "watch", name="TV")
+    lost = _open(api, phone, {"source": "p1", "stream": "1"})[2]
+    status, _h, err = _open(api, tv, {"source": "p1", "stream": "2"})
+    assert status == 409 and err["error"]["code"] == "connection_limit", err
+    status, _h, new = _open(api, phone, {"source": "p1", "stream": "2"})
+    assert status == 201 and new["replaced"] == lost["session"], new
+    assert [s.id for s in api.sessions.all()] == [new["session"]]
+    assert home.restream.in_use() == 1
+
+
+def test_a_picture_only_just_opened_is_left_alone_where_there_are_more(watching, monkeypatch):
+    """Two connections, a grid of pictures on one device: the third is
+    refused, never put in the place of one about to be read."""
+    home, api, _host, _prov = watching
+    _one_connection(home, monkeypatch, limit=2)
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    a, b = (_open(api, mac, {"source": "p1", "stream": n})[2]["session"] for n in "12")
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "3"})
+    assert status == 409 and err["error"]["code"] == "connection_limit", err
+    monkeypatch.setattr(ss, "UNREAD_LEAST_S", 0.0)
+    status, _h, c = _open(api, mac, {"source": "p1", "stream": "3"})
+    assert status == 201 and c["replaced"] == a, c
+    assert {s.id for s in api.sessions.all()} == {b, c["session"]}
+
+
+def test_one_channel_tapped_many_times_leaves_room_for_the_next(watching, monkeypatch):
+    """The same channel asked for again and again while it opens is one
+    channel: it never takes up the device's tuners for the one after it."""
+    import threading
+    home, api, _host, _prov = watching
+    _one_connection(home, monkeypatch)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    waits, go = home.restream.first_data, threading.Event()
+
+    def slow(v, timeout=None):
+        if v.channel.stream == "1":
+            while not go.is_set() and not home.restream.viewer_gone(v):
+                time.sleep(0.01)
+            return False
+        return waits(v, timeout)
+    monkeypatch.setattr(home.restream, "first_data", slow)
+    got: list = []
+    taps = [threading.Thread(target=lambda: got.append(
+        _open(api, phone, {"source": "p1", "stream": "1"})[0]), daemon=True) for _ in range(5)]
+    for t in taps:
+        t.start()
+    _until(lambda: len(ss.sessions_of(api)._zaps.get(next(iter(ss.sessions_of(api)._zaps), ""), ())) == 5)
+    status, _h, new = _open(api, phone, {"source": "p1", "stream": "2"})
+    go.set()
+    for t in taps:
+        t.join(10)
+    assert status == 201, new
+    assert got == [409] * 5 and home.restream.in_use() == 1
+
+
+@pytest.mark.parametrize("slow", [0.0, 0.05])
+@pytest.mark.parametrize("seed", range(4))
+def test_whatever_is_tapped_the_last_channel_picked_plays(watching, monkeypatch, seed, slow):
+    """A beginner tapping here and there: channels asked for on top of each
+    other, with and without the session to replace, answers lost, sessions
+    ended twice, a window slow to answer (*slow*). Never two connections,
+    and the channel picked last plays."""
+    import random
+    import threading
+    home, api, host, _prov = watching
+    _one_connection(home, monkeypatch)
+    use = host.app_use
+    monkeypatch.setattr(host, "app_use", lambda pid: (time.sleep(slow), use(pid))[1])
+    rng = random.Random(seed)
+    phone, _ = _pair(api, "watch", name="Phone", kind="phone")
+    known: list[str] = []
+    newest: list = [None]
+    most, stop = [0], threading.Event()
+
+    def watch():
+        while not stop.wait(0.002):
+            most[0] = max(most[0], home.restream.in_use())
+    threading.Thread(target=watch, daemon=True).start()
+
+    def tap(stream, lost, name):
+        body = {"source": "p1", "stream": stream}
+        if name and known:
+            body["replaces"] = known[-1]
+        mine = newest[0] = object()
+        status, _h, got = _open(api, phone, body)
+        if status == 404 and newest[0] is mine:     # an older tap is let be
+            status, _h, got = _open(api, phone, {"source": "p1", "stream": stream})
+        if status in (200, 201) and not lost:
+            known.append(got["session"])
+        return status, got
+    taps = []
+    for _ in range(14):
+        args = rng.choice("123"), rng.random() < 0.3, rng.random() < 0.6
+        if rng.random() < 0.2 and known:
+            for _n in range(2):
+                Client(api, phone).call("DELETE", f"/api/v1/sessions/{known[-1]}?at_once=1")
+        t = threading.Thread(target=tap, args=args, daemon=True)
+        t.start()
+        taps.append(t)
+        time.sleep(rng.choice((0.0, 0.01, 0.1, 0.3)))
+    time.sleep(0.03)                # the last tap is sent last
+    want = rng.choice("123")
+    began = time.monotonic()
+    status, got = tap(want, False, bool(seed % 2))
+    took = time.monotonic() - began
+    for t in taps:
+        t.join(20)
+    assert status in (200, 201), got
+    assert took < 5, took
+    status, _h, data = _read(api, f"/api/v1/sessions/{got['session']}/stream.ts", phone)
+    stop.set()
+    assert status == 200 and data[:1] == b"\x47"
+    # The last channel tapped twice may leave another session on it.
+    assert {s.stream for s in api.sessions.all()} == {want}
+    assert most[0] <= 1 and home.restream.in_use() == 1
+
+
 def test_a_session_being_read_or_cast_never_gives_way(watching, monkeypatch):
     """A session read now - a player playing - and a cast (a TV paused)
     keep their place: the device's new one is refused as before."""
@@ -1663,6 +1797,8 @@ def test_a_device_s_session_slots_are_taken_before_its_channel_is_asked_for(watc
     dev = api.store.by_token(token)
     sessions = ss.sessions_of(api)
     monkeypatch.setattr(home, "total", lambda: 2)
+    # An account of two: on one of a single connection the newest wins.
+    monkeypatch.setattr(home, "limit", lambda pid: 2)
     asking, go_on = threading.Semaphore(0), threading.Event()
 
     def slow(dev, ch, asked, *a, **k):
@@ -1702,6 +1838,8 @@ def test_the_newest_change_of_channel_wins_and_the_one_before_is_given_up(
     import threading
     home, api, _host, _prov = watching
     mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    # ... and the server says so: a client need not wait for the one before
+    assert "channel_supersede" in api.capabilities()
     body = {"source": "p1"}
     if first:
         s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
