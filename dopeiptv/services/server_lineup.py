@@ -71,6 +71,10 @@ MISS_S = 3600.0
 FRESH_S = 7 * 86400.0
 #: Logos fetched at once at most (the API's threads).
 FETCHING_MAX = 4
+#: ... and how many requests may wait for one: the rest are asked to come
+#: back at once, so a logo server that does not answer never takes the
+#: connections a device needs to change channel.
+WAITING_MAX = 24
 #: The cache's entries looked at, at most, when a lineup prunes it.
 PRUNE_MAX = 20_000
 #: A write cut short is let go once it is this old (a write takes seconds).
@@ -346,10 +350,16 @@ class Logos:
         self._folder = folder
         self._lock = threading.Lock()
         self._built_for: Any = None
+        #: Each channel's id as last worked out, or None for a logo that
+        #: holds a login, by its source, stream and logo: a new lineup of
+        #: the same channels costs next to nothing.
+        self._ids: dict[tuple[str, str, str], str | None] = {}
+        self._ids_for: Any = None
         self._by_id: dict[str, Any] = {}
         self._by_channel: dict[tuple[str, str], str] = {}
         self._missed: dict[str, float] = {}
         self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
+        self._waiting = threading.BoundedSemaphore(WAITING_MAX)
         self._one: dict[str, threading.Lock] = {}
         self._prune_keep: tuple[set[str], float] | None = None
         self._pruning = False
@@ -364,29 +374,59 @@ class Logos:
         each lineup it builds. The cache is pruned to it: of a day when
         every source served is in it, else of a week (one left out of that
         build - its list not read - keeps its logos that long)."""
-        lineup = self.api.home.lineup()
+        home = self.api.home
+        held = getattr(home, "lineup_held", None)
+        for _try in range(3):
+            lineup = home.lineup()
+            with self._lock:
+                if self._built_for is lineup:
+                    return self._by_id, self._by_channel
+            whole = self._whole_lineup(lineup)
+            with self._lock:
+                if self._built_for is lineup:
+                    return self._by_id, self._by_channel
+                # Many wait here while one map is made. A lineup that is no
+                # longer the server's is never made one for: two askers
+                # with a list each took turns throwing the other's away.
+                if callable(held) and (now := held()) is not None and now is not lineup:
+                    if self._built_for is now:
+                        return self._by_id, self._by_channel
+                    continue
+                return self._build(lineup, whole)
         with self._lock:
-            new = self._built_for is not lineup
-        whole = self._whole_lineup(lineup) if new else False
-        with self._lock:
-            if self._built_for is not lineup:
-                by_id: dict[str, Any] = {}
-                by_ch: dict[tuple[str, str], str] = {}
-                for ch in lineup:
-                    # One that holds a login is never fetched: no logo.
-                    if ch.logo and not holds_login(str(ch.logo)):
-                        lid = self.id_of(ch)
-                        by_id[lid] = ch
-                        by_ch[(ch.source, ch.stream)] = lid
-                self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
-                # The cache kept to this lineup, on one thread of its own:
-                # a build while it runs hands it the newer lineup's ids.
-                self._prune_keep = (set(by_id), PRUNE_AGE_S if whole else PRUNE_PARTIAL_S)
-                if not self._pruning:
-                    self._pruning = True
-                    threading.Thread(target=self._prune_loop, name="server-logos-prune",
-                                     daemon=True).start()
             return self._by_id, self._by_channel
+
+    def _build(self, lineup: Any, whole: bool) -> tuple[dict[str, Any], dict[tuple[str, str], str]]:
+        """(under the lock) The map of *lineup*."""
+        from ..core import log as masks
+        stamp = masks.secrets_stamp()       # what counts as a login may have grown
+        known = self._ids if self._ids_for == stamp else {}
+        ids: dict[tuple[str, str, str], str | None] = {}
+        by_id: dict[str, Any] = {}
+        by_ch: dict[tuple[str, str], str] = {}
+        for ch in lineup:
+            if not ch.logo:
+                continue
+            key = (str(ch.source), str(ch.stream), str(ch.logo))
+            if key in known:
+                lid = known[key]
+            else:
+                # One that holds a login is never fetched: no logo.
+                lid = None if holds_login(key[2]) else self.id_of(ch)
+            ids[key] = lid
+            if lid is not None:
+                by_id[lid] = ch
+                by_ch[(ch.source, ch.stream)] = lid
+        self._ids, self._ids_for = ids, stamp
+        self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
+        # The cache kept to this lineup, on one thread of its own:
+        # a build while it runs hands it the newer lineup's ids.
+        self._prune_keep = (set(by_id), PRUNE_AGE_S if whole else PRUNE_PARTIAL_S)
+        if not self._pruning:
+            self._pruning = True
+            threading.Thread(target=self._prune_loop, name="server-logos-prune",
+                             daemon=True).start()
+        return by_id, by_ch
 
     def _whole_lineup(self, lineup: Any) -> bool:
         """Whether every source served has a channel in *lineup* - not known
@@ -483,35 +523,48 @@ class Logos:
             with self._lock:
                 if self._missed_now(lid):
                     return None
-                one = self._one.setdefault(lid, threading.Lock())
-            # One request fetches a logo; those asking for it meanwhile wait
-            # for it and read what it left (the cache, or its miss).
-            deadline = time.monotonic() + LOGO_DEADLINE_S
-            if not one.acquire(timeout=LOGO_DEADLINE_S):
+            if not self._waiting.acquire(blocking=False):
                 raise LogoBusy()
             try:
-                data = self._cached(path)
-                if data is not None:
-                    return data
-                with self._lock:
-                    if self._missed_now(lid):
-                        return None
-                if not self._fetching.acquire(timeout=max(0.0, deadline - time.monotonic())):
-                    raise LogoBusy()
-                try:
-                    return self._made(ch, lid, folder, path)
-                finally:
-                    self._fetching.release()
+                return self._fetched(ch, lid, folder, path)
             finally:
-                one.release()
-                with self._lock:
-                    if self._one.get(lid) is one:
-                        del self._one[lid]
+                self._waiting.release()
         except LogoBusy:
             raise
         except Exception as e:  # noqa: BLE001 - a logo, never a 500
             log.debug("server: a logo not served (%s)", type(e).__name__)
             return None
+
+    def _fetched(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
+        """Logo *lid* fetched into the cache, or read there once another
+        request has; LogoBusy when its turn does not come."""
+        with self._lock:
+            if self._missed_now(lid):
+                return None
+            one = self._one.setdefault(lid, threading.Lock())
+        # One request fetches a logo; those asking for it meanwhile wait
+        # for it and read what it left (the cache, or its miss).
+        deadline = time.monotonic() + LOGO_DEADLINE_S
+        if not one.acquire(timeout=LOGO_DEADLINE_S):
+            raise LogoBusy()
+        try:
+            data = self._cached(path)
+            if data is not None:
+                return data
+            with self._lock:
+                if self._missed_now(lid):
+                    return None
+            if not self._fetching.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                raise LogoBusy()
+            try:
+                return self._made(ch, lid, folder, path)
+            finally:
+                self._fetching.release()
+        finally:
+            one.release()
+            with self._lock:
+                if self._one.get(lid) is one:
+                    del self._one[lid]
 
     def _cached(self, path: str) -> bytes | None:
         """The cached copy at *path* while it is fresh, else None."""

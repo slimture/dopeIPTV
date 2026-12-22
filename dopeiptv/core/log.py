@@ -212,6 +212,12 @@ def register_secrets(*values: str | None) -> None:
         _secrets.update(basic_forms(a, b))
 
 
+def secrets_stamp() -> tuple[int, int]:
+    """Changes whenever a value is registered (they are never taken away
+    while the app runs): a verdict kept from ``redact`` holds as long."""
+    return len(_secrets), len(_short)
+
+
 def redact(text: str) -> str:
     """Mask every registered credential value in *text*.
 

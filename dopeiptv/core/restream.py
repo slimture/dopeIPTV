@@ -1321,9 +1321,16 @@ class Restreamer:
             seg: Segment | None = resume.seg
             offset, start = resume.offset, resume.seg
         else:
-            if not store.wait_for_data(self.FIRST_DATA):
-                v.why = "no picture from the provider"
-                return
+            # Looked up from now and then: a channel let go while its reader
+            # waits (its device changed channel again) ends the read at once
+            # - its buffer, kept for the app, says nothing of it.
+            until = time.monotonic() + self.FIRST_DATA
+            while not store.wait_for_data(min(0.25, max(0.0, until - time.monotonic()))):
+                if ended():
+                    return
+                if store.closed or store.ended or time.monotonic() >= until:
+                    v.why = v.why or "no picture from the provider"
+                    return
             seg = store.live_segment(self.JOIN_LEAD)
         while seg is not None and not ended():
             at = [seg]

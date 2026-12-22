@@ -59,7 +59,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from ..core import connections, hdhr, home_gate, home_net, multicast, source_load
 from ..core.dvr_pool import DvrPool
 from ..core.dvr_session import DvrSession
-from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
+from ..core.exclusive_bind import ACCEPT_QUEUE, ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log, redact_url
 from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
@@ -159,6 +159,9 @@ TUNER_RATE = 10.0
 TUNER_BURST = 60.0
 #: The lineup is built again after this long (a source's list is kept longer).
 LINEUP_TTL = 60.0
+#: How long an asker waits for the first lineup another is making, before
+#: it makes one itself.
+LINEUP_WAIT = 30.0
 #: A stream whose credential may be revoked (an Xtream login's) looks whether
 #: it still opens it this often.
 ALIVE_S = 5.0
@@ -837,6 +840,10 @@ class HomeServer:
         self.local = home_net.LocalNetworks()
         self._lineup: tuple[float, list[LineupChannel]] | None = None
         self._lineup_lock = threading.Lock()
+        #: One lineup is made at a time (``lineup``), and how often it was
+        #: thrown away: one begun before a change is not kept after it.
+        self._lineup_making = threading.Lock()
+        self._lineup_epoch = 0
         self._authed: set[str] = set()
         self._refused_names: set[str] = set()
         self._refused_addresses: set[str] = set()
@@ -1113,11 +1120,38 @@ class HomeServer:
     def lineup(self) -> list[LineupChannel]:
         """Every channel served, numbered: the app's own numbers where it
         has them, else the source's; a number taken or missing gets the
-        next one free after the highest."""
+        next one free after the highest. Made by one asker at a time: while
+        one that ran out is made again the others have the one before, and
+        with none they wait for it - every phone asking at once made one of
+        its own, each another list to whatever is kept by it (the logos)."""
+        def held(age: float = LINEUP_TTL) -> list[LineupChannel] | None:
+            with self._lineup_lock:
+                had = self._lineup
+            return had[1] if had is not None and time.monotonic() - had[0] < age else None
+        now = held()
+        if now is not None:
+            return now
+        made = self._lineup_making.acquire(blocking=False)
+        if not made:
+            before = held(LINEUP_TTL + LINEUP_WAIT)
+            if before is not None:
+                return before
+            made = self._lineup_making.acquire(timeout=LINEUP_WAIT)
+        try:
+            now = held()
+            return now if now is not None else self._make_lineup()
+        finally:
+            if made:
+                self._lineup_making.release()
+
+    def lineup_held(self) -> list[LineupChannel] | None:
+        """The lineup last made, whatever its age: nothing is asked."""
         with self._lineup_lock:
-            held = self._lineup
-            if held is not None and time.monotonic() - held[0] < LINEUP_TTL:
-                return held[1]
+            return self._lineup[1] if self._lineup is not None else None
+
+    def _make_lineup(self) -> list[LineupChannel]:
+        with self._lineup_lock:
+            epoch = self._lineup_epoch
         picked = [row for pl in self.served() for row in self._selected(pl)]
         taken: set[str] = set()
         top = max([int(n) for n, *_ in picked if n is not None] or [0])
@@ -1130,7 +1164,8 @@ class HomeServer:
             taken.add(num)
             out.append(self._channel_row(num, r, pid, group, given_name, listed))
         with self._lineup_lock:
-            self._lineup = (time.monotonic(), out)
+            if self._lineup_epoch == epoch:
+                self._lineup = (time.monotonic(), out)
         return out
 
     def cached_recording_names(self, names: set[str]) -> set[str]:
@@ -1221,6 +1256,7 @@ class HomeServer:
             self.config = config
         with self._lineup_lock:
             self._lineup = None
+            self._lineup_epoch += 1
         self.dlna.apply()
 
     # -- tuners ------------------------------------------------------------------------------
@@ -1803,6 +1839,7 @@ _own = home_gate.own_address
 
 
 class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
+    request_queue_size = ACCEPT_QUEUE
     daemon_threads = True
     allow_reuse_address = True
 

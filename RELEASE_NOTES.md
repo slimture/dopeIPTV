@@ -26,6 +26,7 @@
 - **One reason the picture could freeze in full screen on Linux with Wayland is gone.** It came with 2.0.1; the picture is drawn as in 2.0.0 again, and a test on a real compositor now plays in full screen before every release. If it still freezes, update your system and restart the computer - the graphics driver and the desktop can cause it too.
 - A film, an episode or the archive whose connection drops goes on from where it was. A live channel that played is tried again for as long as you leave it on, and a multiview window whose stream drops opens its channel again by itself.
 - A recording its provider refuses or drops is tried again until its end, and turning automatic reconnect off no longer ends a recording.
+- **Many devices, or one long channel list, no longer bring the home server to a standstill:** the list of logos was made again over and over while a phone showed the channels, and changing channel through the server took seconds or never came. Changing channel twice in quick succession no longer leaves a read waiting without a picture.
 - The home server keeps to one connection in every case found, a paired computer finds a server that moved to another address at home, and a pairing that no longer holds says so.
 - Closing Settings, refreshing a source or choosing a guide channel never starts the selected channel in place of what plays.
 - An empty answer from a provider no longer wipes a good channel list, and an M3U playlist is downloaded once at start, not twice.

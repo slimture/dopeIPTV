@@ -58,6 +58,10 @@ class ExclusiveBindMixin:
 #: app can lose to a server without the player noticing.
 MAX_CONNECTIONS = 256
 MAX_PER_CLIENT = 64
+#: Connections waiting to be taken by a server devices ask many things of at
+#: once: http.server's own five let the sixth of a phone's burst wait a
+#: second and more for its next try.
+ACCEPT_QUEUE = 128
 
 
 class ConnectionLimitMixin:

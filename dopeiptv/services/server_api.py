@@ -92,7 +92,7 @@ from ..core import connections, hdhr, home_gate, num, remote_find, safe_json, se
 from ..core import tls_hello
 from ..core import server_devices as sd
 from ..core import server_pair as sp
-from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
+from ..core.exclusive_bind import ACCEPT_QUEUE, ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log, register_secrets
 from . import server_events, server_sessions
 
@@ -1726,6 +1726,7 @@ def _recordings_view(got: dict[str, Any]) -> dict[str, Any]:
 
 class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = ACCEPT_QUEUE
     allow_reuse_address = True
 
     def __init__(self, address: Any, handler: Any, api: ApiServer) -> None:
