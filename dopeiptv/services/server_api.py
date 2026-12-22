@@ -127,8 +127,21 @@ OWN_RETRY_S = 5.0
 IDLE_S = 30.0
 ANSWER_S = 60.0
 #: A device's own budget (8.2, step 7).
-DEVICE_RATE = 20.0
-DEVICE_BURST = 120.0
+DEVICE_RATE = 40.0
+DEVICE_BURST = 400.0
+#: One address at home, and every one together: an app opening reads the
+#: whole lineup, the guide's now and next, the films and the series page by
+#: page - hundreds of requests as fast as they are answered.
+HOME_RATE = 40.0
+HOME_BURST = 400.0
+HOME_TOTAL_RATE = 160.0
+HOME_TOTAL_BURST = 1600.0
+#: What is watched - the sessions, their streams, a play of the library -
+#: draws on a budget of its own: no list or guide being read ever costs a
+#: device its change of channel.
+WATCH = ("sessions", "library/play")
+WATCH_RATE = 20.0
+WATCH_BURST = 120.0
 #: A device away (docs/design/remote-access.md, section 3): every address on
 #: the internet together has a budget below the home's, each a lower one,
 #: and fewer wrong tokens before a longer lock-out.
@@ -177,6 +190,12 @@ SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"
 def _library() -> Any:
     from . import server_library
     return server_library
+
+
+def watches(route: str) -> bool:
+    """Whether *route* (after PREFIX) is of what is being watched: a session,
+    its stream, a play of the library."""
+    return any(route == w or route.startswith(w + "/") for w in WATCH)
 
 
 class ApiError(Exception):
@@ -380,10 +399,17 @@ class ApiServer:
         self.clock = clock
         self._load = load
         self.pairing = sp.Pairing(bytes.fromhex(sid), clock=clock, rounds=rounds)
-        self.limiter = home_gate.RateLimiter(total_rate=home_gate.SERVER_RATE,
-                                             total_burst=home_gate.SERVER_BURST,
+        self.limiter = home_gate.RateLimiter(rate=HOME_RATE, burst=HOME_BURST,
+                                             total_rate=HOME_TOTAL_RATE,
+                                             total_burst=HOME_TOTAL_BURST,
                                              spare=home_gate.this_computer)
         self.devices_rate = home_gate.RateLimiter(rate=DEVICE_RATE, burst=DEVICE_BURST)
+        self.watch_limiter = home_gate.RateLimiter(
+            rate=WATCH_RATE, burst=WATCH_BURST, total_rate=home_gate.SERVER_RATE,
+            total_burst=home_gate.SERVER_BURST, spare=home_gate.this_computer)
+        self.outside_watch_limiter = home_gate.RateLimiter(
+            rate=OUTSIDE_RATE, burst=OUTSIDE_BURST, total_rate=OUTSIDE_TOTAL_RATE,
+            total_burst=OUTSIDE_TOTAL_BURST)
         self.logo_limiter = home_gate.RateLimiter(rate=LOGO_RATE, burst=LOGO_BURST,
                                                   total_rate=LOGO_TOTAL_RATE,
                                                   total_burst=LOGO_TOTAL_BURST,
@@ -2087,10 +2113,14 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         outside = bool(getattr(self.connection, "dpt_outside", False))
         self._outside = outside
         try:
-            logo = urlsplit(self.path).path.startswith((PREFIX + "logos/", PREFIX + "posters/"))
+            asked = urlsplit(self.path).path
         except ValueError:
-            logo = False
-        bucket = (api.outside_logo_limiter if outside else api.logo_limiter) if logo else None
+            asked = ""
+        bucket = None
+        if asked.startswith((PREFIX + "logos/", PREFIX + "posters/")):
+            bucket = api.outside_logo_limiter if outside else api.logo_limiter
+        elif watches(asked[len(PREFIX):] if asked.startswith(PREFIX) else ""):
+            bucket = api.outside_watch_limiter if outside else api.watch_limiter
         said = home_gate.front(who, home_gate.own_address(self), host, self._limiter(),
                                bucket=bucket,
                                admits=(lambda _w, _o: True) if outside else home_gate.at_home,
@@ -2145,7 +2175,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if dev is None:
             raise ApiError(401, "unauthorized", "a paired device's token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
-        if not route.startswith(("logos/", "posters/")) and not api.devices_rate.allow(dev.id):
+        if (not route.startswith(("logos/", "posters/")) and not watches(route)
+                and not api.devices_rate.allow(dev.id)):
             raise ApiError(429, "too_many", "this device asks too often", {"Retry-After": "2"})
         if not dev.local:
             api.store.saw(dev.id)

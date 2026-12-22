@@ -29,8 +29,9 @@ in it Qt's font database aborts a process without a QGuiApplication, which
 ``dopeiptv --server`` is. Made at most ``LOGO_SIDE`` pixels a side and
 written to the server's cache (``server-logos``) as PNG; a logo that could
 not be had is not asked again for ``MISS_S``. At most ``FETCHING_MAX`` are
-fetched at once: a request that waited ``LOGO_DEADLINE_S`` for its turn is
-answered ``503`` with ``Retry-After`` (``LogoBusy``), never a 404. The cache
+fetched at once, on threads of their own: a request waits ``LOGO_WAIT_S``
+for one and is then answered ``503`` with ``Retry-After`` (``LogoBusy``),
+never a 404, while the fetch goes on for the next. The cache
 keeps the logos of the lineup the server holds: each lineup built prunes
 the others (``prune``, at most ``PRUNE_MAX`` entries looked at).
 
@@ -70,11 +71,22 @@ PIXELS_MAX = 4096 * 4096
 MISS_S = 3600.0
 FRESH_S = 7 * 86400.0
 #: Logos fetched at once at most (the API's threads).
-FETCHING_MAX = 4
-#: ... and how many requests may wait for one: the rest are asked to come
-#: back at once, so a logo server that does not answer never takes the
-#: connections a device needs to change channel.
+FETCHING_MAX = 6
+#: How long a request waits for a logo that is not in the cache, and how
+#: many may wait at once. The fetch goes on by itself and the next request
+#: has it: a phone has some six connections to the server, and logos that
+#: held them all until their own servers answered (ten seconds each) kept
+#: its change of channel waiting in the phone.
+LOGO_WAIT_S = 1.0
 WAITING_MAX = 24
+#: The logos in line to be fetched, the newest asked for first; the oldest
+#: is let go of past this.
+LINE_MAX = 256
+#: A host whose logos took HOST_SLOW_S and gave nothing HOST_FAILS times in
+#: a row is not asked for HOST_REST_S.
+HOST_SLOW_S = 2.5
+HOST_FAILS = 2
+HOST_REST_S = 120.0
 #: The cache's entries looked at, at most, when a lineup prunes it.
 PRUNE_MAX = 20_000
 #: A write cut short is let go once it is this old (a write takes seconds).
@@ -103,7 +115,18 @@ def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
 
 
 class LogoBusy(Exception):
-    """Every logo fetch was taken for LOGO_DEADLINE_S: asked again later."""
+    """The logo is not here yet: asked again later."""
+
+
+class _Fetch:
+    """One logo being fetched, and what those who asked for it get."""
+
+    __slots__ = ("done", "data", "busy")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.data: bytes | None = None
+        self.busy = False
 
 
 def holds_login(url: str) -> bool:
@@ -358,9 +381,12 @@ class Logos:
         self._by_id: dict[str, Any] = {}
         self._by_channel: dict[tuple[str, str], str] = {}
         self._missed: dict[str, float] = {}
-        self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
         self._waiting = threading.BoundedSemaphore(WAITING_MAX)
-        self._one: dict[str, threading.Lock] = {}
+        self._jobs: dict[str, _Fetch] = {}
+        self._line: list[tuple[str, Any, str, str]] = []
+        self._workers = 0
+        #: A host's slow failures in a row, and until when it is not asked.
+        self._hosts: dict[str, tuple[int, float]] = {}
         self._prune_keep: tuple[set[str], float] | None = None
         self._pruning = False
 
@@ -512,59 +538,92 @@ class Logos:
 
     def png(self, ch: Any, lid: str) -> bytes | None:
         """*ch*'s logo as PNG from the server's cache - fetched first when it
-        is not there or is old -, or None. LogoBusy when every fetch stayed
-        taken for LOGO_DEADLINE_S; nothing else raises."""
+        is not there or is old -, or None. LogoBusy when it is not here
+        within LOGO_WAIT_S; nothing else raises."""
         try:
             folder = self._dir()
             path = os.path.join(folder, lid + self.SUFFIX)
             data = self._cached(path)
             if data is not None:
                 return data
-            with self._lock:
-                if self._missed_now(lid):
-                    return None
+            job = self._job(ch, lid, folder, path)
+            if job is None:
+                return None
             if not self._waiting.acquire(blocking=False):
                 raise LogoBusy()
             try:
-                return self._fetched(ch, lid, folder, path)
+                if not job.done.wait(LOGO_WAIT_S) or job.busy:
+                    raise LogoBusy()
             finally:
                 self._waiting.release()
+            return job.data
         except LogoBusy:
             raise
         except Exception as e:  # noqa: BLE001 - a logo, never a 500
             log.debug("server: a logo not served (%s)", type(e).__name__)
             return None
 
-    def _fetched(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
-        """Logo *lid* fetched into the cache, or read there once another
-        request has; LogoBusy when its turn does not come."""
+    def _job(self, ch: Any, lid: str, folder: str, path: str) -> _Fetch | None:
+        """Logo *lid*'s fetch, begun unless it is under way; None for one
+        that could not be had a moment ago, LogoBusy for one of a host that
+        does not answer."""
+        host = (_origin(str(ch.logo or "")) or ("", "", 0))[1]
+        start = False
         with self._lock:
             if self._missed_now(lid):
                 return None
-            one = self._one.setdefault(lid, threading.Lock())
-        # One request fetches a logo; those asking for it meanwhile wait
-        # for it and read what it left (the cache, or its miss).
-        deadline = time.monotonic() + LOGO_DEADLINE_S
-        if not one.acquire(timeout=LOGO_DEADLINE_S):
-            raise LogoBusy()
-        try:
-            data = self._cached(path)
-            if data is not None:
-                return data
-            with self._lock:
-                if self._missed_now(lid):
-                    return None
-            if not self._fetching.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            job = self._jobs.get(lid)
+            if job is not None:
+                return job
+            fails, until = self._hosts.get(host, (0, 0.0))
+            if fails >= HOST_FAILS and time.monotonic() < until:
                 raise LogoBusy()
+            job = self._jobs[lid] = _Fetch()
+            self._line.append((lid, ch, folder, path))
+            if len(self._line) > LINE_MAX:
+                old = self._jobs.pop(self._line.pop(0)[0], None)
+                if old is not None:
+                    old.busy = True
+                    old.done.set()
+            if self._workers < FETCHING_MAX:
+                self._workers += 1
+                start = True
+        if start:
             try:
-                return self._made(ch, lid, folder, path)
-            finally:
-                self._fetching.release()
-        finally:
-            one.release()
+                threading.Thread(target=self._work, name="server-logo", daemon=True).start()
+            except RuntimeError:
+                with self._lock:
+                    self._workers -= 1
+                raise
+        return job
+
+    def _work(self) -> None:
+        """Fetches the logos in line, the newest first, until none is left."""
+        while True:
             with self._lock:
-                if self._one.get(lid) is one:
-                    del self._one[lid]
+                if not self._line:
+                    self._workers -= 1
+                    return
+                lid, ch, folder, path = self._line.pop()
+            data, began = None, time.monotonic()
+            try:
+                data = self._cached(path) or self._made(ch, lid, folder, path)
+            except Exception as e:  # noqa: BLE001 - the next one all the same
+                log.debug("server: a logo not kept (%s)", type(e).__name__)
+            now = time.monotonic()
+            host = (_origin(str(ch.logo or "")) or ("", "", 0))[1]
+            with self._lock:
+                job = self._jobs.pop(lid, None)
+                if data is not None:
+                    self._hosts.pop(host, None)
+                elif now - began >= HOST_SLOW_S:
+                    if len(self._hosts) > 1024:
+                        self._hosts.clear()
+                    self._hosts[host] = (self._hosts.get(host, (0, 0.0))[0] + 1,
+                                         now + HOST_REST_S)
+            if job is not None:
+                job.data = data
+                job.done.set()
 
     def _cached(self, path: str) -> bytes | None:
         """The cached copy at *path* while it is fresh, else None."""

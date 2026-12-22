@@ -1499,21 +1499,20 @@ def test_a_lineup_built_prunes_the_logos_of_no_channel_in_it(tmp_path):
 def test_a_logo_that_waited_for_its_turn_is_asked_again_later_never_a_404(watching,
                                                                             monkeypatch):
     home, api, _host, _provider = watching
-    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
-    monkeypatch.setattr(sl, "LOGO_DEADLINE_S", 0.2)
+    import threading
+    let = threading.Event()
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG if let.wait(10) else None)
+    monkeypatch.setattr(sl, "LOGO_WAIT_S", 0.2)
     token, _ = _pair(api, "watch")
     items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
     logo = next(c["logo"] for c in items if c["stream"] == "2")
-    logos = sl.logos_of(api)
-    for _ in range(sl.FETCHING_MAX):
-        assert logos._fetching.acquire(timeout=1)
     try:
         status, h, _d = _read(api, logo, token)
         assert status == 503 and h.get("Retry-After") == "10"
     finally:
-        for _ in range(sl.FETCHING_MAX):
-            logos._fetching.release()
-    assert _read(api, logo, token, n=10 ** 6)[0] == 200
+        let.set()
+    monkeypatch.setattr(sl, "LOGO_WAIT_S", 5.0)
+    assert _read(api, logo, token, n=10 ** 6)[0] == 200, "fetched meanwhile"
 
 
 def test_a_logo_that_trickles_is_cut_off_at_its_deadline(monkeypatch):

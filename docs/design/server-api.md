@@ -749,12 +749,16 @@ comes after the code.
    budget of its own - 50 a second and 400 at once per address - so an
    app that opens a list of a few hundred channels gets every logo; it is
    kept a day with a strong ETag, so the next start asks with
-   `If-None-Match`. From the internet (remote-access.md) every budget is
+   `If-None-Match`. A logo the server does not have yet is answered
+   `503 busy` with `Retry-After` within a second or so and fetched
+   meanwhile: ask again. From the internet (remote-access.md) every budget is
    the internet's own, lower.
 6. The token: none or unknown, `401` with `WWW-Authenticate: Bearer`, the
    wrong try counted (never this computer's); a scope the device lacks,
    `403 scope`.
-7. A device's own budget: 20 requests a second, 120 at once - logos not counted.
+7. A device's own budget: 40 requests a second, 400 at once - logos not counted, nor
+   what is watched (`sessions`, `library/play`), which has a budget of its own per
+   address: 20 a second, 120 at once.
 
 ### 8.3 Errors
 

@@ -10,6 +10,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from dopeiptv.core import log as app_log
 from dopeiptv.services import home_server as hs
 from dopeiptv.services import server_lineup as sl
@@ -196,3 +198,52 @@ def test_a_burst_of_connections_is_taken():
     assert ACCEPT_QUEUE >= 64
     for server in (server_api._Listener, server_api._Listener6, hs._Server):
         assert server.request_queue_size == ACCEPT_QUEUE
+
+
+def test_a_logo_not_here_yet_is_answered_soon_and_there_the_next_time(tmp_path, monkeypatch):
+    """A phone asks for six logos over some six connections: none is held
+    until the logo's own server answers."""
+    home = _Home(1)
+    logos = _logos(home, tmp_path)
+    let = threading.Event()
+    monkeypatch.setattr(sl.Logos, "fetch", staticmethod(lambda _pl, _url: let.wait(20) and b"raw"))
+    monkeypatch.setattr(sl.Logos, "convert", staticmethod(lambda raw: sl.MAGIC["PNG"] + raw))
+    monkeypatch.setattr(home, "source", lambda _pid: {"id": "p1"}, raising=False)
+    ch = home.now[0]
+    began = time.monotonic()
+    with pytest.raises(sl.LogoBusy):
+        logos.png(ch, logos.id_of(ch))
+    assert time.monotonic() - began < 2.5
+    let.set()
+    assert logos.png(ch, logos.id_of(ch)) == sl.MAGIC["PNG"] + b"raw"
+
+
+def test_a_host_that_does_not_answer_is_left_alone(tmp_path, monkeypatch):
+    home = _Home(12)
+    logos = _logos(home, tmp_path)
+    asked = []
+
+    def slow(_pl, url):
+        asked.append(url)
+        time.sleep(0.05)
+    monkeypatch.setattr(sl, "HOST_SLOW_S", 0.04)
+    monkeypatch.setattr(sl, "FETCHING_MAX", 1)
+    monkeypatch.setattr(sl.Logos, "fetch", staticmethod(slow))
+    monkeypatch.setattr(home, "source", lambda _pid: {"id": "p1"}, raising=False)
+    for ch in home.now:
+        try:
+            assert logos.png(ch, logos.id_of(ch)) is None
+        except sl.LogoBusy:
+            pass
+    assert len(asked) == sl.HOST_FAILS
+
+
+def test_lists_and_guides_never_use_up_a_channel_change():
+    from dopeiptv.services import server_api as sa
+    for route in ("sessions", "sessions/ab/stream.ts", "library/play/ab/key/file.mkv"):
+        assert sa.watches(route)
+    for route in ("channels", "guide/now", "library", "sessionsx", "logos/ab", ""):
+        assert not sa.watches(route)
+    # An app opening: some three hundred pages as fast as they are answered.
+    assert sa.HOME_BURST >= 300 and sa.DEVICE_BURST >= 300
+    assert sa.HOME_TOTAL_BURST >= 4 * sa.HOME_BURST
