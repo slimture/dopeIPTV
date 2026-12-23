@@ -308,7 +308,7 @@ def test_its_support_page(release, tmp_path):
     shown = re.sub(r"<!--.*?-->", "", page.split("<main")[1].split("</main>")[0], flags=re.S)
     assert "<b>Get started</b>" in page and "<b>Playlist link</b>" in page and "*" not in shown
     assert page.count('<details class="help-item"') == 4
-    assert '<a href="mailto:info@solecraft.se">info@solecraft.se</a>' in page
+    assert '<a href="mailto:support@dopeiptv.org">support@dopeiptv.org</a>' in page
     assert 'href="/apple/privacy/"' in page and 'href="/apple/">' in page
     sv = _render(release, "apple-support", lang="sv", tmp=str(tmp_path))
     assert "<b>Kom igång</b>" in sv and 'dir="ltr"' in sv

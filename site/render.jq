@@ -63,6 +63,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 | "Örebro" as $TOWN
 | "Mogatan 21, 702 13 Örebro" as $ADDRESS
 | "info@solecraft.se" as $EMAIL
+# Help with the apps; the company's own matters - tips, refunds, rights, data
+# protection - go to $EMAIL.
+| "support@dopeiptv.org" as $SUPPORT
 # The tip dialog's foot: who is paid (the logo links to the company), and
 # whom to write to for more than its largest amount.
 | "/solecraft-logo.svg" as $PAYEE_LOGO
@@ -1314,7 +1317,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def aps_words($k): t($k) | h | gsub("\\*(?<w>[^*]+)\\*"; "<b>\(.w)</b>");
   def page_apple_support:
     "/apple/support/" as $path
-    | "<a href=\"mailto:\($EMAIL | h)\">\($EMAIL | h)</a>" as $mail
+    | "<a href=\"mailto:\($SUPPORT | h)\">\($SUPPORT | h)</a>" as $mail
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("apple-support"), banner: apple_banner,
