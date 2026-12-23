@@ -173,6 +173,21 @@ func portInUse(err error) bool {
 	return errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, errnoInUse)
 }
 
+// listenPort is the UDP port the device really listens on, 0 for none.
+func listenPort(dev *device.Device) int {
+	text, err := dev.IpcGet()
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "listen_port="); ok {
+			port, _ := strconv.Atoi(v)
+			return port
+		}
+	}
+	return 0
+}
+
 func up(r request) (*tunnel, error) {
 	private, err := key32(r.Private)
 	if err != nil {
@@ -230,6 +245,13 @@ func up(r request) (*tunnel, error) {
 			return nil, errPortInUse
 		}
 		return nil, fmt.Errorf("the port: %w", err)
+	}
+	// wireguard-go brings the device up from a goroutine of its own too. One
+	// that failed on a held port has forgotten the port, and Up then takes any
+	// free one without a word.
+	if got := listenPort(dev); got != r.Port {
+		dev.Close()
+		return nil, errPortInUse
 	}
 	t := &tunnel{dev: dev, net: tnet, addr: server, prefix: prefix,
 		slots: make(chan struct{}, maxConnections), secret: r.Secret, port: r.Port}

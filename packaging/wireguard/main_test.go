@@ -195,7 +195,8 @@ func TestAPortAnotherProgramHoldsIsSaidSo(t *testing.T) {
 	if port < 1024 {
 		t.Skip("a low port")
 	}
-	for i := 0; i < 3; i++ {
+	// Many times: wireguard-go's own goroutine races up for the port.
+	for i := 0; i < 300; i++ {
 		_, err = up(request{Op: "up", Private: priv, Port: port, Address: "10.77.5.1/24",
 			Secret: strings.Repeat("ab", 16), Forwards: []forward{{Port: 8443, To: "127.0.0.1:1"}}})
 		if !errors.Is(err, errPortInUse) {
