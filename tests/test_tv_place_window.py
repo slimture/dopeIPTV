@@ -207,6 +207,9 @@ top.filter.setText("Show 1")
 assert w.search.text() == "Show 1"
 w.search.setText("")
 assert top.filter.text() == ""
+# The filter's own pause over: its rows put in later took the row picked
+# below on a slow computer.
+settle(lambda: not w._search_timer.isActive() and w.list_model.rowCount() == 12, what="unfiltered")
 
 # 7. The header's sort: the category's own order, named on its button.
 top.header._sort_picked("alpha_desc")
