@@ -40,6 +40,7 @@ import pytest
 
 from dopeiptv.core import nerd, net_bridge
 from dopeiptv.core.net_route import Route
+from tests import proc_util
 from tests.test_net_advanced import S
 from tests.test_stream_guard import Server, _ask, _get
 
@@ -497,22 +498,6 @@ def hls_av(tmp_path):
         inside.close()
 
 
-def _argv_and_env(proc) -> tuple[bytes, bytes]:
-    try:
-        with open(f"/proc/{proc.pid}/cmdline", "rb") as fh:
-            argv = fh.read()
-        with open(f"/proc/{proc.pid}/environ", "rb") as fh:
-            env = fh.read()
-    except FileNotFoundError:
-        argv, env = b"", b""
-    if not argv:
-        # No /proc, or the program already done - a finished process's
-        # cmdline reads empty (a slow sample on a busy machine): the words
-        # it was given are the ones Popen handed it.
-        argv = b"\0".join(str(a).encode() for a in proc.args)
-    return argv, env
-
-
 def _nothing_of_it(argv: bytes, provider, inside, bridge) -> None:
     for word in (b"alice", b"s3cr3tpass", b"t0k3n", b"provider", str(provider.port).encode(),
                  str(inside.port).encode(), bridge.secret.encode(), b"127.0.0.1"):
@@ -550,7 +535,7 @@ def test_a_casts_converter_with_the_real_ffmpeg_reads_an_alias(hls_av, _clean, m
         assert bridge.policy.internet and bridge.aliases == 1
         proc = b.spawn()
         assert proc is not None
-        argv, environ = _argv_and_env(proc)
+        argv, environ = proc_util.started(proc)
         _nothing_of_it(argv, provider, inside, bridge)
         assert not environ or bridge.secret.encode() in environ     # its environment alone
         out = proc.stdout.read()
@@ -585,7 +570,7 @@ def test_server_modes_hls_copy_with_the_real_ffmpeg_reads_an_alias(hls_av, _clea
     piped = restream.ffmpeg_opener(shutil.which("ffmpeg"), dict(INTERNET_SRC))(url)
     bridge = _only_bridge(_clean)
     try:
-        argv, environ = _argv_and_env(piped.proc)
+        argv, environ = proc_util.started(piped.proc)
         _nothing_of_it(argv, provider, inside, bridge)
         data = b"".join(piped.iter_content(65536))
         assert len(data) > 10_000 and data[0] == 0x47 and data[188] == 0x47      # MPEG-TS
@@ -605,7 +590,7 @@ def test_a_casts_archive_piece_and_the_buffers_token_never_in_a_readers_argument
 
     def spy(args, **kw):
         proc = real(args, **kw)
-        seen_argv.append(_argv_and_env(proc)[0])
+        seen_argv.append(proc_util.started(proc)[0])
         return proc
     url = f"http://127.0.0.1:{provider.port}/live/alice/s3cr3tpass/seg0.ts"
     feed = cast_feed.Feed(lambda m: (url, 0.0, m), 1000.0, kind="rewind buffer")

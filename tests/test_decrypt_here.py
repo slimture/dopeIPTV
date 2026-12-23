@@ -22,6 +22,7 @@ import pytest
 
 from dopeiptv.core import dest_guard, decrypt_here, stream_extras
 from dopeiptv.core.playlist_extras import Extras
+from tests import proc_util
 
 KID = "0123456789abcdef0123456789abcdef"
 KEY = "00112233445566778899aabbccddeeff"
@@ -285,13 +286,8 @@ def _decrypted_from(tmp_path, monkeypatch, name: str) -> tuple[bytes, list[str],
         # what a thread an earlier test left behind starts meanwhile: its
         # arguments as handed over and as every account reads them.
         if "concat" in words and any(decrypt_here.LIST_PREFIX in w for w in words):
-            line = " ".join(words).encode()
-            try:
-                with open(f"/proc/{proc.pid}/cmdline", "rb") as fh:
-                    line += b" " + fh.read().replace(b"\0", b" ")
-            except OSError:
-                pass
-            seen_cmd.append(line)
+            read = proc_util.started(proc)[0].replace(b"\0", b" ")
+            seen_cmd.append(" ".join(words).encode() + b" " + read)
         return proc
     monkeypatch.setattr(subprocess, "Popen", watch)
     try:

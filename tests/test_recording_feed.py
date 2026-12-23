@@ -7,12 +7,14 @@ import http.server
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
 import pytest
 
 from dopeiptv.core import recording
+from tests import proc_util
 
 
 def _ts_packets(n: int) -> bytes:
@@ -96,6 +98,19 @@ def test_the_feed_hands_the_stream_over_on_the_recorders_input():
         srv.shutdown()
 
 
+def test_the_feed_loads_nothing_beside_its_connection():
+    """requests loaded by the feed's look for a certificate while the
+    connection's own thread loaded it: "deadlock detected", and nothing was
+    recorded. With no error there is nothing to load it for."""
+    code = ("import sys\n"
+            "from dopeiptv.core import recording\n"
+            "feed = recording.Feed(None, 'http://127.0.0.1:9/1.ts', None, opener=lambda *a, **k: None)\n"
+            "assert not feed._tls_refused()\n"
+            "print('requests.exceptions' in sys.modules)\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "False", out.stdout + out.stderr[-1500:]
+
+
 def test_an_hls_playlist_goes_back_to_the_old_way():
     srv = _serve(b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n" + b"#EXTINF:6,\nseg1.ts\n" * 40,
                  "application/vnd.apple.mpegurl")
@@ -150,11 +165,7 @@ def test_ffmpeg_records_what_the_app_reads_for_it(tmp_path):
              "status": "scheduled", "start": time.time()}
         rm._spawn(j)
         assert j["status"] == "recording", j.get("error")
-        try:
-            with open(f"/proc/{j['proc'].pid}/cmdline", "rb") as fh:
-                assert b"secretpass" not in fh.read()
-        except FileNotFoundError:
-            pass                                        # not Linux
+        assert b"secretpass" not in proc_util.started(j["proc"])[0]
         assert j["proc"].wait(30) == 0
         assert os.path.getsize(j["path"]) > 0
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries",

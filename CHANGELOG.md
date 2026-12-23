@@ -33,7 +33,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - **One reason the picture could freeze in full screen on Linux with Wayland is gone.** It came with 2.0.1; the picture is drawn as in 2.0.0 again, and a test on a real compositor now plays in full screen before every release. If it still freezes, update your system and restart the computer - the graphics driver and the desktop can cause it too.
 - A film, an episode or the archive whose connection drops goes on from where it was. A live channel that played is tried again for as long as you leave it on, and a multiview window whose stream drops opens its channel again by itself.
-- A recording its provider refuses or drops is tried again until its end, and turning automatic reconnect off no longer ends a recording.
+- A recording its provider refuses or drops is tried again until its end, one that is the first thing the app does no longer loses its first try, and turning automatic reconnect off no longer ends a recording.
 - **Many devices, or one long channel list, no longer bring the home server to a standstill:** the list of logos was made again over and over while a phone showed the channels, and changing channel through the server took seconds or never came. Changing channel twice in quick succession no longer leaves a read waiting without a picture.
 - **The home server works wherever its window is** on Linux with Wayland: with the window behind another one the whole app slowed down, and a channel changed from a phone came late or not at all.
 - **The channel you pick last on a phone is the one that plays**, however fast you change and even when the phone goes from 5G to Wi-Fi in the middle: an earlier pick no longer holds the account's connection.

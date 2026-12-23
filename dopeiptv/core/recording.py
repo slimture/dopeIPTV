@@ -136,7 +136,11 @@ class Feed:
             raise
 
     def _tls_refused(self) -> bool:
-        if self._strict or self.written:
+        # Nothing went wrong yet: nothing to look at. Imported all the same,
+        # requests was loaded here and on the connection's own thread at
+        # once when a recording was the first to use it, and Python gave the
+        # connection's up as a deadlock.
+        if self._strict or self.written or self.ingest.last_error is None:
             return False
         try:
             from requests.exceptions import SSLError

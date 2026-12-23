@@ -34,6 +34,7 @@ import pytest
 from dopeiptv.core import cert_pin, dest_guard, net_bridge, net_route
 from dopeiptv.core.net_bridge import HOME_POLICY, Policy, make_alias, real_target
 from dopeiptv.core.net_route import Route
+from tests import proc_util
 
 TS = (Path(__file__).parent / "data" / "tiny.ts").read_bytes()
 THIS, LINK, HOME = dest_guard.THIS_COMPUTER, dest_guard.LINK_LOCAL, dest_guard.HOME
@@ -834,20 +835,8 @@ def _record_for_real(tmp_path, monkeypatch, provider, kind, name):
     assert job["status"] == "recording", job.get("error")
     proc = job["proc"]
     bridge = job["_alias"][0]
-    try:
-        with open(f"/proc/{proc.pid}/cmdline", "rb") as fh:
-            argv = fh.read()
-        with open(f"/proc/{proc.pid}/environ", "rb") as fh:
-            environ = fh.read()
-    except FileNotFoundError:
-        argv, environ = b"", b""
-    if b"-m\0pytest" in argv or not argv:
-        # No /proc, the recorder not started yet (this process's own words
-        # until its exec), or already done - a finished process's
-        # cmdline reads empty (a short sample on a busy machine): the words
-        # it was given are the ones Popen handed it.
-        argv = b"\0".join(str(a).encode() for a in proc.args)
-        environ = environ or bridge.secret.encode()
+    argv, environ = proc_util.started(proc)
+    environ = environ or bridge.secret.encode()     # no /proc, or done already
     for word in (b"alice", b"s3cr3tpass", b"t0k3n", str(provider.port).encode(),
                  bridge.secret.encode()):
         assert word not in argv, word

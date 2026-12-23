@@ -2325,3 +2325,6 @@ and two volumes.
   programme's is found again (`tests/test_search_page.py`).
 - **whisper.cpp's build (info).** The same pinned commit, checked before
   anything of it is built.
+- **A recording's first connection (info).** The feed looks for a certificate
+  the app cannot check only once its connection failed; when it does, what it
+  decides is as before (`tests/test_recording_feed.py`).
