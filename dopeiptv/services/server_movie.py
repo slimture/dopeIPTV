@@ -56,7 +56,7 @@ class Movie:
         self._since = 0.0           # when its first bytes came
         #: Where the window's read goes on: the one place more bytes come to.
         self._edge = -1
-        self._late = False
+        self._late = self._told = False
         self.relay = server_relay.Relay(None, owner=self)
         self.relay.hold(True)
 
@@ -81,6 +81,11 @@ class Movie:
                 return False
             late = not playing and time.monotonic() - self._since >= SETTLE_S
             say, self._late = late and not self._late, self._late or late
+            told = (playing or late) and not self._told
+            self._told = self._told or told
+        if told:
+            log.info("server: the window's title is shared (%s, index %s)", self.fmt,
+                     "read" if self.read(self.size - 1) else "not read")
         if say:
             log.info("server: devices are told of what the window opened before its picture is up")
         return playing or late

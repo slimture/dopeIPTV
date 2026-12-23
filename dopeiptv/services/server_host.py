@@ -419,7 +419,16 @@ def _seek(api: Any, dev: sd.Device, watch: HostWatch, body: Any) -> None:
     """The window's film or episode moved to the place *dev* asks for -
     only the buffer that device is shown now, so a seek meant for one title
     never lands in the next. Nothing is logged of which title or where."""
-    ident, seconds = read_seek(body)
+    try:
+        _seek_to(api, dev, watch, *read_seek(body))
+    except Exception as e:
+        # Its status and code alone: a follower's move that never came.
+        log.info("server: a device's move of the window's film was refused (%s %s)",
+                 getattr(e, "status", ""), getattr(e, "code", "") or type(e).__name__)
+        raise
+
+
+def _seek_to(api: Any, dev: sd.Device, watch: HostWatch, ident: str, seconds: float) -> None:
     state, version = watch.now()
     if not state["window"]:
         raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
