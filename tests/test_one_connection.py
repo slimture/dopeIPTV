@@ -24,6 +24,7 @@ class Provider:
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.now = self.peak = 0
         self.asked: list[str] = []
+        self.open: set[socket.socket] = set()
         self.lock = threading.Lock()
         threading.Thread(target=self._serve, daemon=True).start()
 
@@ -46,7 +47,8 @@ class Provider:
         with self.lock:
             self.asked.append(path)
             self.now += 1
-            self.peak = max(self.peak, self.now)
+            self.open = {o for o in self.open if not self._gone(o)} | {c}
+            self.peak = max(self.peak, len(self.open))
         c.settimeout(0.005)
         if "ts" in path:
             c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n")
@@ -63,7 +65,20 @@ class Provider:
             pass
         with self.lock:
             self.now -= 1
+            self.open.discard(c)
         c.close()
+
+    @staticmethod
+    def _gone(c) -> bool:
+        """Whether the other end of *c* is closed as another one comes, asked
+        of the system: this server's own thread for *c* may be late to notice
+        on a busy computer, and that is not a second connection."""
+        try:
+            return not c.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except (BlockingIOError, TimeoutError):     # nothing to read: still open
+            return False
+        except OSError:
+            return True
 
 
 @pytest.fixture
@@ -75,6 +90,17 @@ def provider():
 
 def ingest(url, **kw):
     return di.Ingest(url, Store(), **kw)
+
+
+def test_the_provider_here_sees_two_at_once(provider):
+    a, b = ingest(provider.url("/ts")), ingest(provider.url("/ts2"))
+    a.start()
+    assert di.wait_until(lambda: provider.now == 1, 5)
+    b.start()                               # nobody told *a* to stop
+    assert di.wait_until(lambda: provider.now == 2, 5)
+    a.stop(wait=5)
+    b.stop(wait=5)
+    assert provider.peak == 2
 
 
 def test_a_request_not_answered_yet_ends_at_once(provider):
