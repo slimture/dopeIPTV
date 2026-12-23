@@ -34,6 +34,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - **Many devices, or one long channel list, no longer bring the home server to a standstill:** the list of logos was made again over and over while a phone showed the channels, and changing channel through the server took seconds or never came. Changing channel twice in quick succession no longer leaves a read waiting without a picture.
 - **The home server works wherever its window is** on Linux with Wayland: with the window behind another one the whole app slowed down, and a channel changed from a phone came late or not at all.
 - **The channel you pick last on a phone is the one that plays**, however fast you change and even when the phone goes from 5G to Wi-Fi in the middle: an earlier pick no longer holds the account's connection.
+- **A film or an episode started on the home server comes up quickly on the phone that follows it:** the phone was told of it before the place it starts at had been read, and could wait half a minute for a part that never came.
 - **Radio stations with an older kind of server, and sources with some logins or a proxy, play again** with the newest mpv and FFmpeg.
 - The home server keeps to one connection in every case found, a paired computer finds a server that moved to another address at home, and a pairing that no longer holds says so.
 - Closing Settings, refreshing a source or choosing a guide channel never starts the selected channel in place of what plays.

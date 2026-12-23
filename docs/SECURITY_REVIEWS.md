@@ -2284,3 +2284,15 @@ update key or listening interface was introduced.
   gives way, and an account that cannot be counted still opens nothing.
 
 No new host, listening interface, stored value or dependency.
+
+## 23 December 2026 - the window's film or episode told once it can be read
+
+- **A device waiting for bytes that never come (info).** A paired device's
+  read of the window's buffer is held only where the window reads now, not
+  at the end of a stretch it has left, so it holds a connection for a
+  shorter time there. Where the window reads, it is held while the window
+  is paused, looked at each second: let go once the device leaves, is
+  revoked or the title changes. Who may read, and that a device never starts a
+  read at the provider, is as before (`tests/test_server_movie.py`).
+
+No new host, listening interface, stored value or dependency.

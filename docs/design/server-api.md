@@ -1380,7 +1380,13 @@ routes in section 19. For an `m_` id (24 lower-case hex digits), use
 the pinned server connection. This endpoint reads the window's existing
 buffer. Never create a provider session for this action. The MP4 or MKV
 file is read whole or in single byte ranges. A missing starting byte
-returns 416. At the growing end the reader waits for the window. A gap,
+returns 416. The `id` is told once the window's own player shows its first
+picture (8 seconds after its first bytes at the latest), with
+`host.changed`: until then the player reads the head, the index and only
+then the place it starts at. At the growing end - where the window reads
+now, or up to 8 MiB ahead of it - the reader waits for the window, however
+long it is paused. A gap, the end of a stretch the
+window has left,
 eviction, expired pairing or a new playback can end the response. A
 stale id returns 404. Restrict seeking to contiguous cached data. For MKV,
 `indexed: true` means the tail is available for a cue lookup. Otherwise

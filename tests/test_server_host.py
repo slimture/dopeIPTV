@@ -718,6 +718,22 @@ def _window_mixin():
     return W()
 
 
+def test_an_episode_s_buffer_is_told_once_its_picture_is_up():
+    """Its head read, the player still on its way to where it starts: a
+    device told of the buffer then asked for what was not there."""
+    w = _window_mixin()
+    _ended_film(w, ended=False)
+    asked = []
+    w._server_movie = type("Movie", (), {
+        "url": w.player.current_url, "ident": "m_" + "0" * 24,
+        "settled": lambda self, playing: asked.append(playing) or playing})()
+    w.player._frame_told = False
+    assert "buffer" not in w._server_do("host_now", {})["playing"]
+    w.player._frame_told = True
+    assert w._server_do("host_now", {})["playing"]["buffer"] == "m_" + "0" * 24
+    assert asked == [False, True]
+
+
 def _ended_film(w, ended=True):
     """The window's player holding a film on its last frame (mpv's
     keep-open): its address still loaded, its end seen."""

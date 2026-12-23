@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import http.client
+import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -124,6 +126,91 @@ def test_two_viewers_seek_without_any_provider_read(served, monkeypatch):
         relay.close(wait=False)
         other.close(wait=False)
     assert not movie.read(0) and not movie.size
+
+
+def test_the_head_s_end_is_no_growing_edge_once_the_window_reads_elsewhere():
+    """An episode opened at its resume point: the player read the head, the
+    index at the file's end, then its place. A phone reading on from the head
+    was held 25 s for bytes that never came there - the picture took "very
+    long"."""
+    movie = server_movie.Movie({}, "https://invalid.invalid/secret", "mkv")
+    try:
+        with movie._ready:
+            movie._keep(0, b"\x1aE\xdf\xa3", 1000000)
+        with ThreadPoolExecutor(1) as pool:
+            began = time.monotonic()
+            held = pool.submit(movie.read, 4, 25)       # where the window reads: waited for
+            time.sleep(0.2)
+            assert not held.done()
+            with movie._ready:
+                movie._keep(600000, b"x" * 1000, 1000000)
+            assert held.result(3) == b""
+        assert time.monotonic() - began < 3
+        began = time.monotonic()
+        assert movie.read(4, 25) == b"" and time.monotonic() - began < 1
+        with ThreadPoolExecutor(1) as pool:
+            more = pool.submit(movie.read, 601000, 5)
+            time.sleep(0.1)
+            with movie._ready:
+                movie._keep(601000, b"y" * 10, 1000000)
+            assert more.result(3) == b"y" * 10
+    finally:
+        movie.close()
+
+
+def test_a_paused_window_holds_a_device_and_never_ends_its_film(monkeypatch):
+    """The window's read-ahead full, or paused: a phone level with it was
+    let go after 25 s and took the cut for the end of the film."""
+    monkeypatch.setattr(server_movie, "GONE_S", 1.5)
+    movie = server_movie.Movie({}, "https://invalid.invalid/secret", "mkv")
+    ours, theirs = socket.socketpair()
+    h = SimpleNamespace(connection=ours)
+    ok = [True]
+
+    def wait():
+        return server_movie._next(h, movie, 4, lambda: ok[0])
+    try:
+        with movie._ready:
+            movie._response = SimpleNamespace(close=lambda: None)
+            movie._keep(0, b"\x1aE\xdf\xa3", 1000000)
+        with ThreadPoolExecutor(1) as pool:
+            held = pool.submit(wait)
+            time.sleep(2.5)                         # past GONE_S: its read is still open
+            assert not held.done()
+            with movie._ready:
+                movie._keep(4, b"more", 1000000)
+            assert held.result(3) == b"more"
+            with movie._ready:
+                movie._index.pop(4)
+                movie._edge = 4
+            ok[0] = False                           # revoked while it is held
+            assert pool.submit(wait).result(3) == b""
+            ok[0] = True
+            movie._response = None                  # dropped, and never opened again
+            assert pool.submit(wait).result(5) == b""
+            movie._response = SimpleNamespace(close=lambda: None)
+            theirs.close()                          # the phone went
+            assert pool.submit(wait).result(3) == b""
+    finally:
+        movie._response = None
+        movie.close()
+        ours.close()
+        theirs.close()
+
+
+def test_a_title_is_told_once_a_device_can_read_where_it_plays(monkeypatch):
+    movie = server_movie.Movie({}, "https://invalid.invalid/secret", "mkv")
+    try:
+        assert not movie.settled(True)                  # nothing read yet
+        with movie._ready:
+            movie._keep(0, b"\x1aE\xdf\xa3", 1000000)
+        assert not movie.settled(False) and movie.settled(True)
+        # Paused as it opened, no picture ever counted: told all the same.
+        monkeypatch.setattr(server_movie, "SETTLE_S", 0.0)
+        assert movie.settled(False)
+    finally:
+        movie.close()
+    assert not movie.settled(True)
 
 
 def test_no_gap_or_eviction_can_initiate_an_upstream_seek(monkeypatch):

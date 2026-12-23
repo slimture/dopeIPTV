@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
+import select
 import threading
 import time
 from collections import deque
@@ -24,6 +25,15 @@ CHUNK = server_relay.CHUNK
 BLOCKS = 2048                         # 128 MiB at most, including the index
 INDEX = 4 * 1024 * 1024               # protect header and tail on long titles
 _FILE = re.compile(r"bytes (\d{1,18})-(\d{1,18})/(\d{1,18})")
+#: How long a buffer waits for the window's player to show its first picture
+#: before devices are told of it all the same (one paused as it opened).
+SETTLE_S = 8.0
+#: How far ahead of the window's read a device may stand and still be held:
+#: the window reaches it by itself.
+AHEAD = 8 * 1024 * 1024
+#: How long a device is held there while the window has no answer from the
+#: provider: a dropped connection opened again.
+GONE_S = 25.0
 FILE_ID = re.compile(r"m_[0-9a-f]{24}")
 
 
@@ -43,6 +53,10 @@ class Movie:
         self._blocks: deque[tuple[int, bytes]] = deque()
         self._size = 0
         self._video = False
+        self._since = 0.0           # when its first bytes came
+        #: Where the window's read goes on: the one place more bytes come to.
+        self._edge = -1
+        self._late = False
         self.relay = server_relay.Relay(None, owner=self)
         self.relay.hold(True)
 
@@ -54,6 +68,22 @@ class Movie:
     def size(self) -> int:
         with self._ready:
             return self._size if self._video and not self._closed else 0
+
+    def settled(self, playing: bool) -> bool:
+        """Whether a device can read it from where the window plays. A player
+        opening a file reads its head, its index and only then the place it
+        starts at: a device told of it in between asked for a place not
+        there yet, was refused and started over, or waited at the head's end
+        for bytes that never come there. *playing*: the player's first
+        picture is up."""
+        with self._ready:
+            if not self._size or not self._video or self._closed:
+                return False
+            late = not playing and time.monotonic() - self._since >= SETTLE_S
+            say, self._late = late and not self._late, self._late or late
+        if say:
+            log.info("server: devices are told of what the window opened before its picture is up")
+        return playing or late
 
     def close(self) -> None:
         from ..core.dvr_ingest import _hard_close
@@ -139,6 +169,10 @@ class Movie:
                     handler._plain(502)
                     return
                 length = end - offset + 1
+            with self._ready:
+                if self._response is resp:
+                    self._edge = offset
+                    self._ready.notify_all()    # who waited where it read before
             handler.send_response(status)
             if status == 206:
                 handler.send_header("Content-Range", content_range)
@@ -178,6 +212,7 @@ class Movie:
         self._size = size
         if offset == 0:
             self._video = data[4:8] == b"ftyp" or data.startswith(b"\x1aE\xdf\xa3")
+            self._since = self._since or time.monotonic()
         if ((offset < INDEX or offset >= size - INDEX)
                 and (offset in self._index or len(self._index) < min(BLOCKS, 2 * INDEX // CHUNK))):
             self._index[offset] = data
@@ -185,20 +220,30 @@ class Movie:
             self._blocks.append((offset, data))
         while len(self._blocks) + len(self._index) > BLOCKS:
             self._blocks.popleft()
+        self._edge = offset + len(data)
         self._ready.notify_all()
 
+    def coming(self, offset: int) -> str:
+        """Whether byte *offset* comes by itself: "open" while the window
+        reads toward it - paused, or with all it wants read ahead, it goes
+        on later -, "gone" while it has no answer from the provider, "" for
+        one it does not read toward."""
+        with self._ready:
+            if self._closed or not self._video or not 0 <= offset - self._edge <= AHEAD:
+                return ""
+            return "open" if self._response is not None else "gone"
+
     def read(self, offset: int, wait: float = 0) -> bytes:
-        """Only wait at the growing edge. A seek into a gap fails promptly."""
+        """Only wait at the growing edge - where the window's own read goes
+        on. A seek into a gap fails promptly, and so does the end of what
+        was read before the window jumped elsewhere: nothing comes there."""
         end = time.monotonic() + wait
         with self._ready:
             while not self._closed and self._video:
-                edge = False
                 for pos, part in chain(reversed(self._blocks), self._index.items()):
                     if pos <= offset < pos + len(part):
                         return part[offset - pos:]
-                    if offset == pos + len(part):
-                        edge = True
-                if not edge or not self._ready.wait(max(0, end - time.monotonic())):
+                if not 0 <= offset - self._edge <= AHEAD or not self._ready.wait(max(0, end - time.monotonic())):
                     break
         return b""
 
@@ -243,6 +288,34 @@ def visible(api: Any, dev: Any, p: dict) -> dict:
         raise
 
 
+def _left(h: Any) -> bool:
+    """Whether the device closed its connection: it sends nothing more after
+    its request, so anything to read is its goodbye."""
+    try:
+        return bool(select.select([h.connection], [], [], 0)[0])
+    except (OSError, ValueError):
+        return True
+
+
+def _next(h: Any, movie: Movie, offset: int, allowed: Any) -> bytes:
+    """The bytes from *offset*, waited for as long as they are on their way:
+    a window paused for an hour holds its followers, never ends them - a
+    body cut short there read as the title's end. b"" once they do not
+    come, the device left or *allowed* says no."""
+    gone = 0.0
+    while True:
+        part = movie.read(offset, wait=1)
+        if part:
+            return part
+        state, now = movie.coming(offset), time.monotonic()
+        if state == "gone":
+            gone = gone or now
+        else:
+            gone = 0.0
+        if not state or (gone and now - gone >= GONE_S) or _left(h) or not allowed():
+            return b""
+
+
 def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
     """A read-only range. The window and the pairing must stay current."""
     from .server_api import ANSWER_S, SAFE_HEADERS
@@ -252,6 +325,8 @@ def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
     first, last = want if isinstance(want, tuple) else (0, size - 1)
     part = movie.read(first)
     missing = not size or want is False or not part
+    log.debug("server: %s reads the window's film or episode from byte %d of %d%s", dev.name,
+              first, size, ": not read by the window" if missing else "")
     headers = {**SAFE_HEADERS, "Accept-Ranges": "bytes", "Cache-Control": "no-store",
                "Content-Type": server_relay.TYPES[movie.fmt],
                "X-dopeIPTV-Server": h.api.home.mark, "Connection": "close",
@@ -267,12 +342,15 @@ def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
     h.end_headers()
     if missing or method == "HEAD":
         return
+
+    def allowed() -> bool:
+        paired = h.api.store.get(dev.id)
+        return bool(paired and hmac.compare_digest(paired.token_sha256, dev.token_sha256)
+                    and current(paired))
     checked = time.monotonic()
     while first <= last and part:
         if time.monotonic() - checked >= 1:
-            paired = h.api.store.get(dev.id)
-            if (not paired or not hmac.compare_digest(paired.token_sha256, dev.token_sha256)
-                    or not current(paired)):
+            if not allowed():
                 break
             checked = time.monotonic()
         part = part[:last - first + 1]
@@ -280,4 +358,4 @@ def serve(h: Any, dev: Any, movie: Movie, method: str, current: Any) -> None:
         write_media(h, part)
         first += len(part)
         if first <= last:
-            part = movie.read(first, wait=25)
+            part = _next(h, movie, first, allowed)

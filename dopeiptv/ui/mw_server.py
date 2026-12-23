@@ -739,7 +739,8 @@ class _ServerMixin:
                    "stream": str(row.get("id" if episode else "stream_id") or ""),
                    "series": str((last.get("series_ctx") or {}).get("series_id") or "")}
             movie = self._server_movie
-            if movie and movie.url == last["url"] and movie.size:
+            if movie and movie.url == last["url"] \
+                    and movie.settled(getattr(self.player, "_frame_told", True) is not False):
                 out["buffer"] = movie.ident
                 out["seek"] = getattr(self.player, "movie_seek", 0)
         # Where it is - or, still opening at a resume point, where it is
