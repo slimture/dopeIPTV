@@ -639,7 +639,7 @@ class _SettingsMixin:
             f"color:{P['accent']}; font-size:11px; font-weight:600;"
             "border:none; background:transparent; padding:0 4px;")
         self._apply_play_icon()   # redraw the play triangle in the new accent
-        if self.d_logo.text():
+        if self.d_logo.pixmap().isNull():    # no picture: its ground, letter or none
             self.d_logo.setStyleSheet(self.PLACEHOLDER_LOGO_STYLE)
         if self.player:
             # The drawn control icons are baked with the old text colour;
@@ -652,6 +652,7 @@ class _SettingsMixin:
         self._guide_restyle()        # the Guide page's board, in the new colours
         if hasattr(self, "_app_icon_refresh"):
             self._app_icon_refresh()     # an icon in the accent, in the new one
+        self._column_restyle()       # the column under the video, and the small ones
         self._sp_restyle()           # a series' page
         self._pf_restyle()           # the Movies place and a film's page
         self._place_series_restyle()   # the Series place
@@ -671,6 +672,22 @@ class _SettingsMixin:
         getattr(self, "_offline_restyle", lambda: None)()    # offline mode's strip
         if getattr(self, "_tv_page", None) is not None:
             self._tv_page.restyle()  # TV mode's page (its tiles paint from P)
+
+    def _column_restyle(self) -> None:
+        """What keeps a style sheet of its own beside the places, in the new
+        theme's colours: the column under the video (a channel's card and its
+        programmes, a film's form, an error's words), a cast member's page,
+        the Downloaded place, the strip shown without a source, the private
+        viewing marker and the word over a list being read. A theme picked
+        while they were up left them in the old one's colours."""
+        for name in ("channel_card", "prog_list", "media_detail", "_person_page",
+                     "_dl_page", "_source_strip"):
+            part = getattr(self, name, None)
+            if part is not None:
+                part.restyle()
+        self.stream_error.setStyleSheet(f"color:{P['error']}; font-size:12px;")
+        self._private_restyle()
+        self._busy_restyle()
 
     def _reset_all_settings(self, parent_dialog) -> None:
         """Wipe every stored preference (theme, layout, playlists, favorites,

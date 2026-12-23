@@ -107,6 +107,18 @@ class _PrivacyMixin:
             menu.addAction(self._clear_action)
         return [self._private_action, self._clear_action]
 
+    def _private_restyle(self) -> None:
+        """The marker in the theme's colours now."""
+        pill = getattr(self, "_private_pill", None)
+        if pill is None:
+            return
+        # Ringed in the sidebar's colour, so it reads as lying on the mark.
+        pill.setStyleSheet(
+            f"QPushButton#PrivatePill {{ background:{P['sel']}; color:{P['text']};"
+            f" border:2px solid {P['side']}; border-radius:10px; padding:1px 9px;"
+            f" font-size:10px; font-weight:700; }}"
+            f"QPushButton#PrivatePill:hover {{ background:{P['btn_hover']}; }}")
+
     def _build_private_pill(self) -> None:
         """The marker while private viewing is on: a small label laid over
         the logo's lower edge, centred on it - in no layout, so the logo,
@@ -117,15 +129,10 @@ class _PrivacyMixin:
         pill.setCursor(Qt.CursorShape.PointingHandCursor)
         pill.setToolTip(tr("private_pill_tip"))
         pill.setAccessibleName(tr("private_pill_tip"))
-        # Ringed in the sidebar's colour, so it reads as lying on the mark.
-        pill.setStyleSheet(
-            f"QPushButton#PrivatePill {{ background:{P['sel']}; color:{P['text']};"
-            f" border:2px solid {P['side']}; border-radius:10px; padding:1px 9px;"
-            f" font-size:10px; font-weight:700; }}"
-            f"QPushButton#PrivatePill:hover {{ background:{P['btn_hover']}; }}")
         pill.clicked.connect(lambda: self.set_private_viewing(False))
         pill.hide()
         self._private_pill = pill
+        self._private_restyle()
         follow = _Follow(pill, self._place_private_pill)
         logo.installEventFilter(follow)
         logo.parentWidget().installEventFilter(follow)

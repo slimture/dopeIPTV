@@ -2312,3 +2312,10 @@ No new host, listening interface, stored value or dependency.
 
 No new host, listening interface or dependency. New settings hold a choice
 and two volumes.
+
+## 23 December 2026 - a new theme everywhere in the window
+
+- **Colours alone (info).** Style sheets the window made for one theme are
+  made again as the theme changes. No outside data, host, listening
+  interface, stored value or dependency; playback is not touched
+  (`tests/test_theme_change.py`).

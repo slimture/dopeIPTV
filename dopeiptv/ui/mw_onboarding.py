@@ -830,18 +830,8 @@ class _SourceStrip(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 10)
         frame = QFrame(objectName="SourceStrip")
-        frame.setStyleSheet(
-            f"#SourceStrip {{ background: {P['input']}; border: 1px solid {P['border']};"
-            " border-radius: 10px; }"
-            f"#SourceStripText {{ color: {P['text2']}; font-size: 12px; }}"
-            f"QPushButton#SourceStripLeave {{ background: transparent; border: none;"
-            f" color: {P['muted']}; font-size: 12px; padding: 4px 6px; }}"
-            f"QPushButton#SourceStripLeave:hover, QPushButton#SourceStripLeave:focus"
-            f" {{ color: {P['text']}; text-decoration: underline; }}"
-            f"QToolButton#SourceStripAway {{ background: transparent; border: none;"
-            f" color: {P['muted']}; padding: 2px; }}"
-            f"QToolButton#SourceStripAway:hover, QToolButton#SourceStripAway:focus"
-            f" {{ color: {P['text']}; }}")
+        self._frame = frame
+        self.restyle()
         row = QHBoxLayout(frame)
         row.setContentsMargins(*self._MARGINS)
         row.setSpacing(self._BUTTON_GAP)
@@ -876,6 +866,21 @@ class _SourceStrip(QWidget):
         self._row = row
         outer.addWidget(frame)
         self.say(tr("onb_strip_none"), tr("onb_add_own_source"))
+
+    def restyle(self) -> None:
+        """In the theme's colours now (mw_settings._apply_theme_now)."""
+        self._frame.setStyleSheet(
+            f"#SourceStrip {{ background: {P['input']}; border: 1px solid {P['border']};"
+            " border-radius: 10px; }"
+            f"#SourceStripText {{ color: {P['text2']}; font-size: 12px; }}"
+            f"QPushButton#SourceStripLeave {{ background: transparent; border: none;"
+            f" color: {P['muted']}; font-size: 12px; padding: 4px 6px; }}"
+            f"QPushButton#SourceStripLeave:hover, QPushButton#SourceStripLeave:focus"
+            f" {{ color: {P['text']}; text-decoration: underline; }}"
+            f"QToolButton#SourceStripAway {{ background: transparent; border: none;"
+            f" color: {P['muted']}; padding: 2px; }}"
+            f"QToolButton#SourceStripAway:hover, QToolButton#SourceStripAway:focus"
+            f" {{ color: {P['text']}; }}")
 
     def say(self, words: str, primary: str, second: str = "") -> None:
         """Its *words* (plain text: a source's name may be in them), the

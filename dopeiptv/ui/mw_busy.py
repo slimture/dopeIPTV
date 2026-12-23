@@ -355,6 +355,16 @@ class _BusyMixin:
             ov.hide()
             self._busy_spin_timer.stop()
 
+    def _busy_restyle(self) -> None:
+        """The word over the list in the theme's colours now."""
+        ov = getattr(self, "_busy_overlay", None)
+        if ov is not None:
+            ov.setStyleSheet(
+                "#BusyOverlay {"
+                f" background: {P['hover']}; color: {P['text']};"
+                " border: none; border-radius: 10px;"
+                " padding: 12px 20px; font-size: 13px; font-weight: 600; }")
+
     def _ensure_busy_overlay(self):
         ov = getattr(self, "_busy_overlay", None)
         if ov is None:
@@ -362,13 +372,9 @@ class _BusyMixin:
             ov.setTextFormat(Qt.TextFormat.PlainText)      # it names a category
             ov.setObjectName("BusyOverlay")
             ov.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ov.setStyleSheet(
-                "#BusyOverlay {"
-                f" background: {P['hover']}; color: {P['text']};"
-                " border: none; border-radius: 10px;"
-                " padding: 12px 20px; font-size: 13px; font-weight: 600; }")
             ov.hide()
             self._busy_overlay = ov
+            self._busy_restyle()
             self._busy_spin_i = 0
             self._busy_text = ""
             t = QTimer(self)

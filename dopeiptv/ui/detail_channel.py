@@ -421,6 +421,8 @@ class ProgrammeList(QWidget):
         self._lay.setSpacing(2)
         self.rows: list[ProgrammeRow] = []
         self._parts: list[QWidget] = []
+        self._note: QLabel | None = None
+        self._heads: list[tuple[QLabel, int]] = []
 
     def clear(self) -> None:
         for w in self._parts:
@@ -429,15 +431,18 @@ class ProgrammeList(QWidget):
             w.deleteLater()
         self._parts = []
         self.rows = []
+        self._note = None
+        self._heads = []
 
     def set_note(self, text: str) -> None:
         self.clear()
         lbl = QLabel(text)
         lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setWordWrap(True)
-        lbl.setStyleSheet(f"color:{P['muted2']}; font-size:12px; background:transparent;")
         self._lay.addWidget(lbl)
         self._parts.append(lbl)
+        self._note = lbl
+        self._style_words()
 
     def set_groups(self, groups: Sequence[tuple[str, Sequence[dict]]], note: str = "") -> None:
         """*groups*: (heading, rows) each - a row's "when", "title", "kind"
@@ -456,11 +461,9 @@ class ProgrammeList(QWidget):
                 h = QLabel(heading.upper())
                 h.setTextFormat(Qt.TextFormat.PlainText)
                 h.setAccessibleName(heading)
-                h.setStyleSheet(f"color:{P['muted']}; font-size:12px; font-weight:600;"
-                                f" letter-spacing:1px; background:transparent;"
-                                f" padding:{0 if first else 12}px 0 4px 0;")
                 self._lay.addWidget(h)
                 self._parts.append(h)
+                self._heads.append((h, 0 if first else 12))
             first = False
             for r in rows:
                 row = ProgrammeRow(r.get("when", ""), r.get("title", ""), r.get("kind", "later"),
@@ -472,8 +475,20 @@ class ProgrammeList(QWidget):
                 self._lay.addWidget(row)
                 self._parts.append(row)
                 self.rows.append(row)
+        self._style_words()
+
+    def _style_words(self) -> None:
+        """The note and the days' headings in the theme's colours now."""
+        if self._note is not None:
+            self._note.setStyleSheet(
+                f"color:{P['muted2']}; font-size:12px; background:transparent;")
+        for h, over in self._heads:
+            h.setStyleSheet(f"color:{P['muted']}; font-size:12px; font-weight:600;"
+                            f" letter-spacing:1px; background:transparent;"
+                            f" padding:{over}px 0 4px 0;")
 
     def restyle(self) -> None:
+        self._style_words()
         for row in self.rows:
             row.restyle()
             row._sync()
