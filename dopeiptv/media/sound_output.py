@@ -45,6 +45,9 @@ class SoundOutputMixin:
         self._vol_applying = False
         self._vol_store = None
         self._vol_armed: str | None = None      # a station's, for the next play()
+        # Television, music or the radio (core/channel_volume.LEVEL_KEYS):
+        # what the level is of, and the next play()'s.
+        self._vol_kind = self._vol_kind_armed = channel_volume.TV
 
     # -- the output ------------------------------------------------------------------
 
@@ -120,6 +123,12 @@ class SoundOutputMixin:
             self._vol_store = channel_volume.ChannelVolume(self._settings)
         return self._vol_store
 
+    def set_sound_kind(self, kind: str) -> None:
+        """Arm what the next play() is to the volume: television, one's own
+        music or the radio (core/channel_volume.LEVEL_KEYS), each at a level
+        of its own. One-shot, as set_channel; none armed is television."""
+        self._vol_kind_armed = kind if kind in channel_volume.LEVEL_KEYS else channel_volume.TV
+
     def set_station(self, key: str | None) -> None:
         """Arm which radio station the next play() is, for a volume of its
         own (core/channel_volume.station_key) - its volume alone: a station
@@ -133,10 +142,18 @@ class SoundOutputMixin:
         general level - shown on the sliders; and whether a change soon is
         the channel's (switched to from another channel or station)."""
         station, self._vol_armed = self._vol_armed, None
+        kind = self._vol_kind_armed
+        self._vol_kind_armed = channel_volume.TV
+        same = kind == self._vol_kind
+        self._vol_kind = kind
+        if self._settings is not None and (not same or kind != channel_volume.TV):
+            # Its own level - as stored: music beside a video moves it too
+            # (ui/mw_side_music.py).
+            self._vol_general = channel_volume.general(self._settings, kind)
         chan = (self._chan_key or station) if self._vol_kept_here() else None
         if chan is None:
             self._vol_learn_until = 0.0
-        elif self._vol_last_chan is not None and chan != self._vol_last_chan:
+        elif same and self._vol_last_chan is not None and chan != self._vol_last_chan:
             self._vol_learn_until = time.monotonic() + channel_volume.ADJUST_S
         self._vol_last_chan = chan
         self._vol_chan = chan
@@ -182,4 +199,6 @@ class SoundOutputMixin:
                 log.debug("volume per channel not kept: %s", e)
                 self._vol_general = channel_volume.clamp_level(value)
         if self._settings is not None:
-            self._settings.setValue("volume", int(self._vol_general))
+            self._settings.setValue(
+                channel_volume.LEVEL_KEYS[self._vol_kind],
+                int(self._vol_general))

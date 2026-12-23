@@ -33,7 +33,7 @@ from ..media.embedded import SUB_COLORS, SUB_SCALES
 from ..media.players import embedded_playback_reason
 from . import file_pick
 from . import mw_now_playing as np_keys
-from . import mw_side_music as side_keys
+from ..core import beside
 from .settings_ui import (
     DurationSpin, GridSpin, SizeSpin, Stepper, ValueSlider, after_shown,
     fit_to_rows, hbox, page_icon, size_text,
@@ -323,8 +323,9 @@ def build_audio(ctx: SettingsContext) -> None:
                          tr("set_music_level_hint"))
     # A song and a video at once: the song beside the video, the video
     # muted until its sound is turned on (ui/mw_side_music.py).
-    beside_box = c.toggle(tr("setting_music_with_video"), is_on(side_keys.KEY, "true"),
-                          tr("setting_music_with_video_hint"))
+    beside_box = win._combo([(beside.ASK, tr("beside_opt_ask")), (beside.BOTH, tr("beside_both")),
+                             (beside.ONE, tr("beside_opt_one"))], beside.choice(win.settings))
+    c.row(tr("setting_beside"), beside_box, tr("setting_beside_hint"))
 
     def music_style():
         if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true"):
@@ -395,8 +396,9 @@ def build_audio(ctx: SettingsContext) -> None:
         # On and never set: no setting, as the switches above.
         if level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
             put(np_keys.LEVEL_KEY, flag(level_box))
-        if beside_box.isChecked() != is_on(side_keys.KEY, "true"):
-            put(side_keys.KEY, flag(beside_box))
+        if beside_box.currentData() != beside.choice(win.settings):
+            put(beside.KEY, beside_box.currentData())
+            put(beside.OLD_KEY, beside.old_value(beside_box.currentData()))
         style = style_box.currentData()
         if style and style != music_style():
             put(np_keys.COVER_KEY, "true" if style == "cover" else "false")

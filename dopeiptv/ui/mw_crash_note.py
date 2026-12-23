@@ -116,7 +116,7 @@ class _CrashNoteMixin:
         out = []
         try:
             if self._sm_on():
-                out.append("music (sound only)")
+                out.append("radio (sound only)" if self._sm_station() else "music (sound only)")
         except Exception:
             pass
         win = getattr(self, "_multiview_win", None)

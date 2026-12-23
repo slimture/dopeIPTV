@@ -38,6 +38,10 @@ import math
 from typing import Any, Protocol
 
 KEY = "channel_volume"
+#: The general level of each kind of sound: turning music or the radio down
+#: never moves television's. One never set follows television's.
+TV, MUSIC, STATIONS = "tv", "music", "radio"
+LEVEL_KEYS = {TV: "volume", MUSIC: "volume_music", STATIONS: "volume_radio"}
 SWITCH = "channel_volume_on"
 CAP = 500
 LIMIT = 30
@@ -96,6 +100,19 @@ def clamp_offset(value: Any) -> int:
 def level(general: Any, offset: Any) -> int:
     """What a channel plays at: the general level and its offset."""
     return clamp_level(clamp_level(general) + clamp_offset(offset))
+
+
+def general(settings: Readable | None, kind: str = TV) -> int:
+    """The general level of *kind* (LEVEL_KEYS) as it is stored."""
+    if settings is None:
+        return 100
+    own = settings.value(LEVEL_KEYS.get(kind, LEVEL_KEYS[TV]), None)
+    if own is None or own == "":
+        own = settings.value(LEVEL_KEYS[TV], 100)
+    try:
+        return clamp_level(float(own))
+    except (TypeError, ValueError):
+        return 100
 
 
 def split(general: Any, offset: Any, new: Any, learn: bool) -> tuple[int, int]:

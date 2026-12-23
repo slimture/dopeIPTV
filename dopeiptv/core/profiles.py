@@ -170,6 +170,7 @@ SHARED_EXAMPLES = ("playlists", "active_playlist", "recording_jobs", "recordings
                    "series_rules_abc", "category_overrides_abc", "channel_overrides_abc",
                    "cast_devices", "kodi_devices", "nerd_enabled", "nerd_proxy",
                    "stream_format", "cache_secs", "hwdec_mode", "volume",
+                   "volume_music", "volume_radio", "sound_beside_video",
                    "window_geometry", "splitter_state", "language",
                    "parental_pin_hash", "parental_salt", "epg_delay_min",
                    "trakt_client_id", "trakt_client_secret", "start_place",

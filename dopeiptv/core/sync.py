@@ -415,7 +415,7 @@ SETTINGS_ALLOW = frozenset({
     # One's own music (ui/mw_now_playing.py): its even loudness, the cover and words.
     "music_replaygain", "music_cover",
     # Music beside a video or one at a time (ui/mw_side_music.py).
-    "music_with_video",
+    "sound_beside_video", "music_with_video",
     # Under this system's name, between computers of one system (entry_of).
     shortcut_keys.SETTING,
 })
@@ -432,6 +432,7 @@ SETTINGS_DENY = frozenset({
     "mv_geometry", "popout_geometry", "recordings_dir", "local_dirs",
     "local_open_dir", "music_lists", "music_stars", "playlists", "active_playlist", "server", "username",
     "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "volume",
+    "volume_music", "volume_radio",
     "live_rewind_space_gb", "cast_pause_gb", "recording_jobs", "cast_devices",
     "cast_last_device",
     # Cast to this computer (ui/mw_cast_rx.py): this computer's to turn on,

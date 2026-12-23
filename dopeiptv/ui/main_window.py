@@ -3000,6 +3000,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 record=record, item=item, catchup=catchup, start_at=start_at,
                 to_cast=to_cast, own_buffer=own_buffer)):
             return
+        # A start from the phone, a paired device or a program: nobody here
+        # to answer whether both are to play (mw_side_music).
+        self._sm_remote(url, key)
         reconnect = key is not None and getattr(self, "_reconnect_key", None) == key
         self._reconnect_key = None
         # The same title again (a reconnect, a backup address, the archive):
@@ -3016,7 +3019,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  kind=kind, record=record, item=item, catchup=catchup,
                                  start_at=start_at, to_cast=to_cast, own_buffer=own_buffer)):
             return
-        # One's own song while a video plays: beside it, the video going on
+        # A sound and a picture at once: both, or only the new one - asked
+        # where Settings says so, before anything is left. Cancel: nothing.
+        if not self._sm_ask(url, kind, key, item):
+            return
+        # One's own song, or a station, while a video plays: beside it, the video going on
         # without its sound - the player not touched (mw_side_music).
         if self._sm_takes(url, title, icon_url, key, kind, item):
             return

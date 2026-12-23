@@ -1,4 +1,5 @@
-"""Music beside the picture: one's own songs on a core of their own.
+"""Sound beside the picture: one's own songs, or a radio station, on a core
+of their own.
 
 A song started while a video plays - or a video started while a song plays -
 goes on here, beside the docked player, instead of taking its place
@@ -9,9 +10,14 @@ itself installed as on every other core (media/open_guard.py). It is made
 for the first song and ended (``close``) with the last, so nothing of it is
 held while no music plays beside a video.
 
-What it is handed is the person's own file or the home server's relay on
-this computer (mw_music_server): never a source's stream, so no bridge, no
-rewind buffer and no account connection - one connection stays one.
+What it is handed is the person's own file, the home server's relay on
+this computer (mw_music_server) or a radio station's address: never a
+source's stream, so no rewind buffer and no account connection - one
+connection stays one. A station (*station*) is opened as the docked player
+opens one: judged as an address from outside, through the app's bridge, its
+certificate checked (core/nerd.apply_stream) - or not at all. A core plays
+one kind only: from a song to a station, or back, a new one is made, so
+nothing of the one's way out is the other's.
 
 ``ended`` and ``failed`` come from mpv's event thread; Qt queues them onto
 the thread the object lives on. ``ended`` is said once a song played to its
@@ -48,8 +54,22 @@ class SideMusic(QObject):
         self._core: Any = None
         self._device = sound_output.AUTO
         self.url = ""
+        self.station = False
+        self._applied = False
 
     # -- the core ------------------------------------------------------------------------
+    def _station_options(self, core: Any) -> None:
+        """What the docked player's core has for a stream on the network."""
+        for name, value in (("user-agent", "dopeIPTV/1.0"), ("network-timeout", 30),
+                            ("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,"
+                                               "reconnect_on_network_error=1,"
+                                               "reconnect_delay_max=5"),
+                            ("cache", "yes")):
+            try:
+                core[name] = value
+            except Exception as e:
+                log.debug("side music: %s not set (%s)", name, e)
+
     def _make(self) -> Any:
         from . import open_guard
         from .players import _libmpv, throwaway_mpv
@@ -105,16 +125,28 @@ class SideMusic(QObject):
 
     # -- playing -------------------------------------------------------------------------
     def play(self, url: str, start: float = 0.0, volume: float | None = None,
-             device: str = sound_output.AUTO, replaygain: str = "no", af: str = "") -> bool:
+             device: str = sound_output.AUTO, replaygain: str = "no", af: str = "",
+             station: bool = False) -> bool:
         """*url* from *start* seconds, at *volume*, on *device*, with mpv's
         *replaygain* and the audio filter *af* ("" none: the equaliser's, as
         the docked player builds it); False where no core could be made or
-        mpv would not take it."""
+        mpv would not take it. *station*: a radio station's address."""
+        if station:
+            from ..core import stream_address
+            why = stream_address.refusal(url, remote=False)
+            if why:
+                log.warning("side music: an address that is no stream (%s) is not opened", why)
+                return False
+        if self._core is not None and station != self.station:
+            self.close()
+        self.station = station
         if self._core is None:
             self._core = self._make()
             self._device = sound_output.AUTO
             if self._core is None:
                 return False
+            if station:
+                self._station_options(self._core)
         core = self._core
         from . import open_guard
         try:
@@ -133,6 +165,12 @@ class SideMusic(QObject):
                 except Exception as e:
                     log.debug("side music: %s not set (%s)", name, e)
             core["pause"] = False
+            if station:
+                # Its way out and its certificate, as the docked player's:
+                # one that cannot be checked is not opened (it raises).
+                from ..core import nerd
+                self._applied = nerd.apply_stream(core, None, self._applied,
+                                                  url=url, opened=url)
             open_guard.expect(core, url)
             core.command("loadfile", url, "replace")
         except Exception as e:
@@ -177,6 +215,16 @@ class SideMusic(QObject):
             return float(self._core.duration or 0.0) if self._core is not None else 0.0
         except Exception:
             return 0.0
+
+    def icy_title(self) -> str:
+        """What the station says is on now, or ""."""
+        try:
+            meta = (self._core.metadata if self._core is not None else None) or {}
+        except Exception:
+            return ""
+        if not self.station or not isinstance(meta, dict):
+            return ""
+        return " ".join(str(meta.get("icy-title") or "").split())[:200]
 
     def seek(self, seconds: float) -> None:
         if self._core is not None:

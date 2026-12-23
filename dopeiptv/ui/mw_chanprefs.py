@@ -68,6 +68,15 @@ class _ChannelPrefsMixin:
             player.set_channel(ckey)
         except Exception:
             log.debug("channel settings: arm", exc_info=True)
+        try:
+            # Music and the radio keep a level of their own, never television's.
+            song = getattr(self, "_np_is_song", None)
+            lp = getattr(self, "_last_playback", None) or {}
+            player.set_sound_kind("radio" if kind in ("radio", "podcast") else
+                                  "music" if kind == "local" and callable(song)
+                                  and song(lp.get("url")) else "tv")
+        except Exception:
+            log.debug("volume: arm", exc_info=True)
         if kind == "radio":
             # A station's volume is its own too (media/sound_output.py).
             try:

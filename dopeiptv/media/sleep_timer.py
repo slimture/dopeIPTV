@@ -142,7 +142,12 @@ class SleepTimerMixin:
         # The Stop button, not stop() alone: the window also ends the
         # recording, the scrobbles and the wake lock on it - so the screen
         # can sleep once the timer has stopped what played.
-        self.stop_btn.click()
+        # sleep_stops: what plays beside a video ends with it (mw_side_music).
+        self.sleep_stops = True
+        try:
+            self.stop_btn.click()
+        finally:
+            self.sleep_stops = False
 
     def sleep_left(self) -> float:
         """Seconds until the sleep timer stops what plays; 0 when it is off."""

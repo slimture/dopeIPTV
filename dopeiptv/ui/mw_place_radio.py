@@ -188,7 +188,16 @@ class _PlaceRadioMixin:
     # -- what a card says ---------------------------------------------------------------------
 
     def _rap_playing_key(self) -> str:
-        return self._now_key("radio")       # here or on a TV
+        # Beside a video, here or on a TV.
+        row = getattr(self, "_sm_row", dict)()
+        if row.get("_kind") == "radio":
+            return str(row.get("_key") or "")
+        return self._now_key("radio")
+
+    def _rap_icy(self) -> str:
+        """What the station playing says is on."""
+        row = getattr(self, "_sm_row", dict)()
+        return self._sm_icy if row.get("_kind") == "radio" else self._radio_icy_now
 
     def _rap_dress(self, card: PlaceCard) -> None:
         it = card.data if isinstance(card.data, dict) else {}
@@ -206,7 +215,7 @@ class _PlaceRadioMixin:
             card.marks = ()
             return
         card.image = str(it.get("stream_icon") or "")
-        now_on = self._radio_icy_now if card.key and card.key == self._rap_playing_key() else ""
+        now_on = self._rap_icy() if card.key and card.key == self._rap_playing_key() else ""
         card.line = line_of([station_line(str(it.get("_sub") or station_sub(it)), now_on)])
         fav = self._rap_cat() != FAVS and self._radio_is_fav(it)
         card.marks = (MARK_FAV,) if fav else ()
@@ -303,7 +312,7 @@ class _PlaceRadioMixin:
         out = []
         for it in self._radio_fav_rows(exclude_groups=self._fav_shut()):
             key = str(it.get("_key") or "")
-            now_on = self._radio_icy_now if key and key == playing else ""
+            now_on = self._rap_icy() if key and key == playing else ""
             out.append(PlaceCard(key=key, title=str(it.get("name") or ""),
                                  line=line_of([station_line(str(it.get("_sub") or ""), now_on)]),
                                  image=str(it.get("stream_icon") or ""), data=it, fit=True))

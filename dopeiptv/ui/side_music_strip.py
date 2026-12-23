@@ -1,9 +1,11 @@
-"""The strip under the video while music plays beside it, pure presentation
+"""The strip under the video while music or a radio station plays beside
+it, pure presentation
 (ui/mw_side_music.py fills it and hears its buttons): the song's cover - or
 a note on a tile -, its title, its artist and how far it got, previous,
 play / pause and next, its own volume, and Stop. The cover and the words
 one button (`opened`): the Music place on the song, as Now playing opens
-what the player plays. No surface of its own: a hairline above and below
+what the player plays. A station (`set_station`) has its logo whole, what it
+says is on, and neither previous nor next; its words open Radio. No surface of its own: a hairline above and below
 in the theme's line colour, its words, buttons and volume in the theme's
 inks - so it is calm on every theme (the selection colour it had stood out
 where a theme's is strong, Kanagawa's teal); every control named for a
@@ -14,11 +16,12 @@ from __future__ import annotations
 from PyQt6 import sip
 from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
-from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QSlider, QToolButton,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout,
+                             QWidget)
 
 from ..i18n import tr
 from ..media.control_icons import _control_icon
+from ..media.seek_slider import VolumeSlider
 from .theme import P
 from .widgets import _ClickableWidget
 
@@ -47,6 +50,7 @@ class _Cover(QLabel):
         super().__init__(parent)
         self.setFixedSize(COVER, COVER)
         self._art: QPixmap | None = None
+        self.whole = False              # a station's logo: never cut
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def set_art(self, art: QPixmap | None) -> None:
@@ -64,6 +68,7 @@ class _Cover(QLabel):
         if self._art is not None:
             dpr = self.devicePixelRatioF()
             scaled = self._art.scaled(QSize(int(r.width() * dpr), int(r.height() * dpr)),
+                                      Qt.AspectRatioMode.KeepAspectRatio if self.whole else
                                       Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                       Qt.TransformationMode.SmoothTransformation)
             scaled.setDevicePixelRatio(dpr)
@@ -143,11 +148,11 @@ class SideMusicStrip(QWidget):
         self.next_btn = self._button("next", tr("tooltip_next_song"), self.next)
         for b in (self.prev_btn, self.play_btn, self.next_btn):
             controls.addWidget(b)
-        self.vol = QSlider(Qt.Orientation.Horizontal)
-        self.vol.setRange(0, 100)
-        self.vol.setFixedWidth(72)
+        # The player's own volume control: the wheel a step at a time, the
+        # level said while it changes.
+        self.vol = VolumeSlider(lambda n: tr("tv_volume", n=n))
+        self.vol.setFixedWidth(84)
         self.vol.setAccessibleName(tr("side_music_volume"))
-        self.vol.setToolTip(tr("side_music_volume"))
         self.vol.valueChanged.connect(self.volume.emit)
         controls.addWidget(self.vol)
         self.stop_btn = self._button("stop", tr("side_music_stop"), self.stopped)
@@ -170,6 +175,27 @@ class SideMusicStrip(QWidget):
         return b
 
     # -- what it shows ---------------------------------------------------------------------
+    def set_station(self, station: bool) -> None:
+        """A radio station, or a song: its words, its picture, its buttons."""
+        self.cover.whole = station
+        self.prev_btn.setVisible(not station)
+        self.next_btn.setVisible(not station)
+        self.setAccessibleName(tr("side_radio_label" if station else "side_music_label"))
+        self.setToolTip(tr("side_radio_tip" if station else "side_music_tip"))
+        words = tr("side_radio_open" if station else "side_music_open")
+        self.opener.setToolTip(words)
+        self.opener.setAccessibleName(words)
+        level = tr("side_radio_volume" if station else "side_music_volume")
+        self.vol.setAccessibleName(level)
+        stop = tr("side_radio_stop" if station else "side_music_stop")
+        self.stop_btn.setToolTip(stop)
+        self.stop_btn.setAccessibleName(stop)
+
+    def show_line(self, words: str) -> None:
+        """A station's second line: what it says is on, or how it is."""
+        self._words = (self._words[0], "", words)
+        self._fit_words()
+
     def show_song(self, title: str, artist: str, art: QPixmap | None = None) -> None:
         self._words = (title, artist, self._words[2])
         self._fit_words()

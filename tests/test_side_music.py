@@ -47,11 +47,13 @@ class FakeSide(side_music.SideMusic):
     def made(self):
         return self._made
 
-    def play(self, url, start=0.0, volume=None, device="auto", replaygain="no", af=""):
+    def play(self, url, start=0.0, volume=None, device="auto", replaygain="no", af="",
+             station=False):
         self._made = True
+        self.station = station
         self.url = url
         self.plays.append({"url": url, "start": start, "volume": volume,
-                           "replaygain": replaygain, "af": af})
+                           "replaygain": replaygain, "af": af, "station": station})
         self._pos = start
         return True
 
@@ -75,6 +77,9 @@ class FakeSide(side_music.SideMusic):
     def seek(self, s):
         self._pos = s
 
+    def icy_title(self):
+        return "Song now" if self.station else ""
+
     def close(self):
         self._made = False
         self.url = ""
@@ -83,6 +88,7 @@ class FakeSide(side_music.SideMusic):
 side_music.SideMusic = FakeSide
 
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
+s.setValue("sound_beside_video", "both")        # the question has its own steps below
 w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))
 if w.player is None:
     print("SKIP: no embedded player here")
@@ -103,6 +109,7 @@ def play(url, title, *a, **k):
     starts.append(k.get("start", a[0] if a else 0.0))
     player.current_url = url
     player._paused = False          # as play() leaves it (its _play_sound)
+    player._volume_for_stream()     # the level of what plays: _play_sound's too
     return True
 
 
@@ -212,20 +219,22 @@ state("video_over_song")
 w._sm_strip.stopped.emit()
 state("stopped")
 
-# 7. A station while music plays beside a channel: one at a time.
+# 7. A station while music plays beside a channel, one at a time.
+w.settings.setValue("sound_beside_video", "one")
 w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
 music(0)
 w._start_playback("http://192.0.2.9/stream.mp3", "Station", None, "st-1", "radio",
                   item={"name": "Station", "stationuuid": "st-1"})
 state("station")
+w.settings.setValue("sound_beside_video", "both")
 
 # 8. The setting off: a song replaces the video, as before.
-w.settings.setValue("music_with_video", "false")
+w.settings.setValue("sound_beside_video", "one")
 w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
 opened.clear()
 music(2)
 state("setting_off")
-w.settings.setValue("music_with_video", "true")
+w.settings.setValue("sound_beside_video", "both")
 
 # 9. The media keys: the music while the video is not heard.
 w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
@@ -388,6 +397,146 @@ w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item
 QTest.qWait(400)
 state("next_came_after_end")
 
+# 16. A radio station over a channel: beside it, its logo's strip without
+# previous and next, what it says is on, its level its own.
+def station(key="st-9"):
+    w._radio_play({"name": "Station", "stationuuid": key, "url": "http://192.0.2.9/s.mp3",
+                   "stream_icon": "", "_kind": "radio", "_key": "radio:" + key})
+
+
+def level_state(label):
+    out[label] = {"tv": w.settings.value("volume"), "music": w.settings.value("volume_music"),
+                  "radio": w.settings.value("volume_radio"), "player": player.vol.value(),
+                  "before_mute": getattr(player, "_vol_before_mute", None)}
+
+
+def fresh():
+    if w._sm_on():
+        w._sm_strip.stopped.emit()
+    player.stop_btn.click()
+    QTest.qWait(30)
+    if player.current_url:
+        player.stop_btn.click()
+    QTest.qWait(30)
+    if player._muted:
+        player.toggle_mute()
+    opened.clear()
+
+
+fresh()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+opened.clear()
+station()
+w._sm_tick()
+state("radio_over_channel")
+strip = w._sm_strip
+out["radio_strip"] = {"prev": strip.prev_btn.isHidden(), "next": strip.next_btn.isHidden(),
+                      "words": list(strip._words), "name": strip.accessibleName(),
+                      "station": side().station, "history": w.history.entries[0].get("name"),
+                      "card": w._rap_playing_key() if hasattr(w, "_rap_playing_key") else ""}
+keys = w.mpris_snapshot()
+out["radio_keys"] = [keys["title"], keys["artist"], keys["live"], keys["can_next"], keys["can_prev"]]
+w._sm_set_level(20)
+level_state("radio_level")
+
+# 16b. It drops: tried again, then given up.
+from dopeiptv.ui import mw_side_music as msm
+msm.STATION_WAITS = (0.01, 0.01)
+n = len(side().plays)
+
+
+def dropping(url, *a, **k):
+    FakeSide.play(side_now, url, *a, **k)
+    side_now.url_was, side_now._gone = url, True
+    return True
+
+
+side_now = side()
+FakeSide.idle = property(lambda self: getattr(self, "_gone", False) or not self.url)
+side_now._gone = True
+side_now.play = dropping
+w._sm_ended()
+QTest.qWait(40)
+out["radio_again"] = {"tried": len(side_now.plays) - n, "on": w._sm_on()}
+w._sm_ended()
+QTest.qWait(40)
+w._sm_ended()
+QTest.qWait(40)
+state("radio_given_up")
+FakeSide.idle = property(lambda self: not self.url)
+
+# 17. A channel over a station in the player: the station goes on beside it,
+# and takes the player back once the channel is stopped.
+fresh()
+station()
+state("radio_alone")
+level_state("radio_alone_level")
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+state("channel_over_radio")
+level_state("channel_over_radio_level")
+opened.clear()
+player.stop_btn.click()
+QTest.qWait(50)
+state("radio_back")
+out["radio_back"]["kind"] = (w._last_playback or {}).get("kind")
+
+# 18. The sleep timer: everything goes quiet.
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+opened.clear()
+player._on_sleep_elapsed()
+QTest.qWait(50)
+state("slept")
+
+# 19. Asked: Cancel starts nothing, one starts the new one alone, both both;
+# remembered only with an answer; no question of a start from elsewhere.
+asked = []
+answer = {"idx": None, "tick": False}
+
+
+def choice(title, message, options, *a, **k):
+    asked.append([title, [o[0] for o in options]])
+    if answer["tick"]:
+        k["session_check"][1]()
+    return answer["idx"]
+
+
+w._choice_dialog = choice
+w.settings.setValue("sound_beside_video", "ask")
+fresh()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+opened.clear()
+answer.update(idx=2, tick=True)
+station()
+state("ask_cancel")
+out["ask_cancel"].update(asked=len(asked), kept=w.settings.value("sound_beside_video"))
+answer.update(idx=1, tick=False)
+station()
+state("ask_one")
+answer.update(idx=None)
+opened.clear()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+state("ask_closed")
+answer.update(idx=0, tick=True)
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+state("ask_both")
+out["ask_both"].update(asked=len(asked), kept=w.settings.value("sound_beside_video"),
+                       old=w.settings.value("music_with_video"))
+w.settings.setValue("sound_beside_video", "ask")
+w._start_playback("http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live", item=dict(one, stream_id=2))
+out["zap_not_asked"] = len(asked)
+fresh()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+n = len(asked)
+w._remote_asks = True
+station()
+state("remote_radio")
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+music(0)
+w._remote_asks = False
+state("remote_music")
+out["remote_asked"] = len(asked) - n
+w.settings.setValue("sound_beside_video", "both")
+
 # 10. TV mode: one at a time - the music ends, the sound back.
 w.enter_tv_mode()
 state("tv_mode")
@@ -484,7 +633,7 @@ def test_opening_the_side_song_never_moves_the_player_s_queue_index():
     jumps = []
     fake = SimpleNamespace(
         _track_index=7, _track_queue=[{"_path": "/m/a.mp3"}, {"_path": "/m/b.mp3"}],
-        _sm_song_path=lambda: "/m/b.mp3", _kids_never_places=lambda: set(),
+        _sm_station=lambda: False, _sm_song_path=lambda: "/m/b.mp3", _kids_never_places=lambda: set(),
         _mu_jump=lambda path, queue_at=None: jumps.append((path, queue_at)))
     fake._sm_queue_holding = lambda path: _SideMusicMixin._sm_queue_holding(fake, path)
     _SideMusicMixin._sm_open(fake)
@@ -618,6 +767,96 @@ def test_a_film_played_to_its_end_gives_the_player_back(seen):
     assert s["opened"] and s["opened"][-1].endswith(".mp3") and not s["on"]
     nxt = seen["next_came_after_end"]
     assert nxt["on"] and nxt["opened"][-1].endswith("1.ts")
+
+
+def test_a_station_over_a_channel_plays_beside_it(seen):
+    s = seen["radio_over_channel"]
+    assert s["opened"] == [] and s["side"][-1] == ["s.mp3", 0.0]
+    assert s["on"] and s["muted"] and s["app_muted"] and s["strip"]
+    strip = seen["radio_strip"]
+    assert strip["prev"] and strip["next"] and strip["station"]
+    assert strip["words"][0] == "Station" and strip["name"] == "Radio beside the video"
+    assert strip["history"] == "Station" and strip["card"] == "radio:st-9"
+    assert seen["radio_keys"][2:] == [True, False, False]
+
+
+def test_a_station_that_drops_is_tried_again_then_given_up(seen):
+    assert seen["radio_again"] == {"tried": 1, "on": True}
+    s = seen["radio_given_up"]
+    assert not s["on"] and not s["muted"] and not s["strip"]
+
+
+def test_a_channel_over_a_station_and_back(seen):
+    assert seen["radio_alone"]["opened"] == ["http://192.0.2.9/s.mp3"]
+    s = seen["channel_over_radio"]
+    assert s["on"] and s["muted"] and s["opened"][-1].endswith("1.ts")
+    back = seen["radio_back"]
+    assert back["opened"] == ["http://192.0.2.9/s.mp3"] and back["kind"] == "radio"
+    assert not back["on"] and not back["muted"] and not back["strip"]
+
+
+def test_the_radio_never_moves_televisions_volume(seen):
+    lev = seen["radio_level"]
+    assert int(lev["radio"]) == 20 and lev["tv"] in (None, "100", 100)
+    assert seen["radio_alone_level"]["player"] == 20      # the same level in the player
+    assert seen["channel_over_radio_level"]["before_mute"] == 100
+
+
+def test_the_sleep_timer_stops_what_plays_beside_too(seen):
+    s = seen["slept"]
+    assert s["opened"] == [] and not s["on"]
+
+
+def test_the_question_and_its_answers(seen):
+    s = seen["ask_cancel"]
+    assert s["asked"] == 1 and s["opened"] == [] and not s["on"] and s["kept"] == "ask"
+    one = seen["ask_one"]
+    assert one["opened"] == ["http://192.0.2.9/s.mp3"] and not one["on"]
+    closed = seen["ask_closed"]
+    assert closed["opened"] == [] and not closed["on"]     # the station plays on
+    both = seen["ask_both"]
+    assert both["on"] and both["muted"] and both["opened"][-1].endswith("1.ts")
+    assert both["asked"] == 4 and both["kept"] == "both" and both["old"] == "true"
+    assert seen["zap_not_asked"] == 4                      # they play together already
+
+
+def test_a_start_from_elsewhere_is_never_left_waiting(seen):
+    assert seen["remote_asked"] == 0
+    assert not seen["remote_radio"]["on"]                  # a station alone, as before
+    assert seen["remote_music"]["on"]                      # music beside, as before
+
+
+def test_the_choice_and_an_older_apps_switch():
+    from dopeiptv.core import beside
+
+    class S(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+
+        def setValue(self, k, v):  # noqa: N802
+            self[k] = v
+    s = S()
+    assert beside.choice(s) == beside.ASK
+    s["music_with_video"] = "false"
+    assert beside.choice(s) == beside.ONE
+    beside.store(s, beside.BOTH)
+    assert beside.choice(s) == beside.BOTH and s["music_with_video"] == "true"
+    s["sound_beside_video"] = "nonsense"
+    assert beside.choice(s) == beside.ASK
+
+
+def test_each_kind_of_sound_has_a_level_of_its_own():
+    from dopeiptv.core import channel_volume as cv
+
+    class S(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+    s = S(volume="60")
+    assert [cv.general(s, k) for k in (cv.TV, cv.MUSIC, cv.STATIONS)] == [60, 60, 60]
+    s["volume_radio"] = "25"
+    assert cv.general(s, cv.STATIONS) == 25 and cv.general(s, cv.TV) == 60
+    s["volume_music"] = "nan"
+    assert cv.general(s, cv.MUSIC) in range(0, 101)
 
 
 def test_tv_mode_is_one_at_a_time(seen):

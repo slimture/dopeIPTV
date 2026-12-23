@@ -200,6 +200,9 @@ class _OfflineMixin:
             waiting = getattr(self, "_dl_player_waiting", None)
             if not urls[0] and callable(waiting):
                 urls += [u.url for u in waiting()]
+            beside = getattr(self, "_sm_row", None)
+            if callable(beside):
+                urls.append(beside().get("url"))        # a station beside a video
             mv = getattr(self, "_multiview_win", None)
             if mv is not None and not sip.isdeleted(mv):
                 urls += [getattr(c, "url", None) for c in getattr(mv, "cells", ())]
@@ -383,6 +386,7 @@ class _OfflineMixin:
                 mv()
             except Exception:
                 log.debug("offline mode: multiview not closed", exc_info=True)
+        getattr(self, "_sm_offline", lambda: None)()    # a station beside a video
         p = getattr(self, "player", None)
         url = str(getattr(p, "current_url", None) or "")
         if p is not None and url and offline.stream_refusal(url):

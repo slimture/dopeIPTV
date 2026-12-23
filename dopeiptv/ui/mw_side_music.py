@@ -1,7 +1,14 @@
-"""Music beside a video (#93), in the window (`_SideMusicMixin`).
+"""Music or a radio station beside a video (#93), in the window
+(`_SideMusicMixin`).
 
-One's own songs and the home server's play on beside a video instead of
-taking its place, on a sound-only core of their own (media/side_music.py):
+One's own songs, the home server's and a radio station play on beside a
+video instead of taking its place, on a sound-only core of their own
+(media/side_music.py). Whether they do is the person's choice, Settings >
+Picture and sound > Music (core/beside.py): asked as one is started over the
+other (`_sm_ask`, "Remember my choice"; Cancel starts nothing and what plays
+goes on), both, or one at a time. Never asked in TV mode (one at a time) nor
+of a start nobody at this screen made (`_sm_remote`): then music plays
+beside, a station alone, as before there was a question.
 
 - a song started while a video plays here goes beside it - the video goes
   on without its sound;
@@ -11,8 +18,13 @@ taking its place, on a sound-only core of their own (media/side_music.py):
 The video's sound is the player's own mute, so its sound button turns it on
 again and the music plays on: both are heard, each with its own volume.
 Muted by the app, it is unmuted again when the music ends - not when the
-person turned the sound on or off themselves meanwhile. Settings > Picture
-and sound > Music turns it off (`KEY`): one at a time, as before.
+person turned the sound on or off themselves meanwhile.
+
+A station (`_sm_station`) has no song before or after it: its strip's words
+open Radio, its line is what the station says is on, and one that drops is
+opened again a few times (`STATION_WAITS`). Music and the radio keep a level
+of their own (core/channel_volume.LEVEL_KEYS), the player's when they play
+there: neither moves television's.
 
 The queue: while the side core plays, the window's queue (`_track_queue`,
 mw_queue) is the music's whenever it holds the song playing here - the
@@ -32,11 +44,12 @@ while the window waits to follow the home server's next title, nor for a
 Stop made so the server can open a channel here (`_sm_held`, mw_home_watch)
 - unless nothing came in its place (`HELD_MS`).
 
-What stops it: its strip's Stop, the last song played, a station, a podcast
-or a song played in the player (one at a time), TV mode, another profile,
-the window closing. Nothing of it is kept - no History, no resume point -
-and it opens no account connection: a file, or the home server's relay on
-this computer. The system's media keys drive the music while the video is
+What stops it: its strip's Stop, the last song played, a podcast, or a song
+or a station played in the player alone, the sleep timer, TV mode, another
+profile, the window closing - and a station, offline mode turned on by hand.
+Nothing of a song is kept - no History, no resume point -, a station is in
+History as ever; and it opens no account connection: a file, the home
+server's relay on this computer, or the station's own server. The system's media keys drive the music while the video is
 muted (what is heard is what they drive)."""
 
 from __future__ import annotations
@@ -47,14 +60,16 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
-from ..core import sound_output
+from ..core import beside, channel_volume, sound_output
 from ..core.log import log
 from ..i18n import tr
 from .mw_music_server import server_song
 
-#: The household's switch: music plays on beside a video ("true", the
-#: default) or one at a time ("false").
-KEY = "music_with_video"
+#: A station that dropped or did not open is tried again after so many
+#: seconds each time, then given up; from the start again once it has played
+#: for STATION_WELL_S.
+STATION_WAITS = (1, 3, 8, 20, 40)
+STATION_WELL_S = 20.0
 #: How often the strip's time and the mute's owner are looked at.
 TICK_MS = 1000
 #: Previous within this many seconds of a song's start goes to the song
@@ -79,18 +94,33 @@ class _SideMusicMixin:
     _sm_muted_main: bool = False
     _sm_strip: Any = None
     _sm_timer: Any = None
-    _sm_level: int | None = None
+    #: What is started now, answered: (its address, beside.BOTH or ONE).
+    _sm_answer: tuple = ("", "")
+    #: A start nobody at this screen made: (its address, its key).
+    _sm_asker: tuple | None = None
+    _sm_icy: str = ""
     _sm_tries: int = 0
     #: The next Stop is made for something else to start (mw_home_watch's
     #: _hsw_stop_first): the music waits beside it.
     _sm_held: bool = False
 
     # -- what is so now --------------------------------------------------------------------
-    def _sm_wanted(self) -> bool:
-        try:
-            return str(self.settings.value(KEY, "true")) != "false"
-        except Exception:
-            return True
+    def _sm_wanted(self, url: Any = None) -> bool:
+        """Whether both are to play: what was answered as *url* started,
+        else the choice in Settings."""
+        if url is not None and self._sm_answer[0] == url and self._sm_answer[1]:
+            return self._sm_answer[1] == beside.BOTH
+        return beside.choice(self.settings) != beside.ONE
+
+    def _sm_row(self) -> dict:
+        """What plays beside the video, {} while nothing does."""
+        if self._sm_on() and 0 <= self._sm_index < len(self._sm_queue):
+            return self._sm_queue[self._sm_index]
+        return {}
+
+    def _sm_station(self) -> bool:
+        """A radio station plays beside the video."""
+        return self._sm_row().get("_kind") == "radio"
 
     def _sm_on(self) -> bool:
         """Music plays (or waits paused) beside the player."""
@@ -109,39 +139,111 @@ class _SideMusicMixin:
         return not self._np_kind_sound(lp.get("url"), str(lp.get("kind") or ""))
 
     def _sm_song_plays(self) -> bool:
-        """One's own song plays in the player now, not paused."""
+        """A song or a station plays in the player now, not paused."""
         p = getattr(self, "player", None)
         if p is None or not getattr(p, "current_url", None) or self._playing_key is None:
             return False
         if getattr(p, "_paused", False):
             return False
         lp = getattr(self, "_last_playback", None) or {}
-        return lp.get("kind") == "local" and self._np_is_song(lp.get("url"))
+        return self._sm_kind(lp.get("url"), str(lp.get("kind") or ""))
+
+    def _sm_kind(self, url: Any, kind: str) -> bool:
+        """What can play beside a video: a song of one's own or the home
+        server's, or a radio station."""
+        return kind == "radio" or (kind == "local" and self._np_is_song(url))
 
     def _sm_beside_video(self) -> bool:
         """(mw_queue) Music on the side while a video holds the player: the
         player's own queue steps leave the music alone."""
         return self._sm_on() and self._sm_video_plays()
 
+    # -- both, or one? ------------------------------------------------------------------------
+    def _sm_remote(self, url: str, key: Any) -> None:
+        """(_start_playback, first of all) Remembered of a start nobody at
+        this screen made - the phone remote's, a paired device's, a program's
+        -, for the question a step later: the home server may be asked in
+        between, and the path taken again without its asker."""
+        if self.__dict__.get("_phone_ask_hook") is not None or getattr(
+                self, "_remote_asks", False):
+            self._sm_asker = (url, key)
+        elif self._sm_asker is not None and self._sm_asker != (url, key):
+            self._sm_asker = None
+
+    def _sm_ask(self, url: str, kind: str, key: Any, item: Any) -> bool:
+        """(_start_playback, before the guards) Whether the start goes on:
+        a sound over a picture, or a picture over a sound, is asked about
+        once - both, or only the new one - where Settings says so. False:
+        Cancel, nothing starts and what plays goes on."""
+        asker, self._sm_asker = self._sm_asker, None
+        self._sm_answer = (url, "")
+        sound = self._sm_kind(url, kind)
+        if sound:
+            meet = self._sm_video_plays()
+        else:
+            meet = (not self._np_kind_sound(url, kind)
+                    and (self._sm_on() or self._sm_song_plays()))
+        if not meet:
+            return True
+        if getattr(self, "_tv_on", False):
+            self._sm_answer = (url, beside.ONE)
+            return True
+        radio = kind == "radio" if sound else (
+            self._sm_station() if self._sm_on()
+            else (getattr(self, "_last_playback", None) or {}).get("kind") == "radio")
+        got = beside.decide(beside.choice(self.settings), already=self._sm_on(),
+                            asked=asker is None and self.player is not None, radio=radio)
+        if got == beside.ASK:
+            # Nothing is asked about a start that is refused anyway: its own
+            # step says why.
+            if not self._kids_may_play(kind, item, key) or not self._offline_may_play(url, kind):
+                return False
+            got = self._sm_question(sound)
+            if not got:
+                return False
+        self._sm_answer = (url, got)
+        return True
+
+    def _sm_question(self, sound: bool) -> str:
+        """beside.BOTH, beside.ONE, or "" for Cancel. *sound*: music or a
+        station over a picture, else a picture over them."""
+        remember: list[bool] = []
+        got = self._choice_dialog(
+            tr("beside_ask_title"),
+            tr("beside_ask_sound" if sound else "beside_ask_video"),
+            [(tr("beside_both"), "primary"),
+             (tr("beside_only_sound" if sound else "beside_only_video"), "normal"),
+             (tr("common_cancel"), "normal")],
+            session_check=(tr("beside_remember"), lambda: remember.append(True)))
+        answer = {0: beside.BOTH, 1: beside.ONE}.get(got if got is not None else -1, "")
+        if answer and remember:
+            beside.store(self.settings, answer)
+        return answer
+
     # -- the playback path's two steps -----------------------------------------------------
     def _sm_takes(self, url: str, title: str, icon_url, key, kind: str, item) -> bool:
-        """(_start_playback, before the guards) A song started while a
-        video plays: beside it, the video on without its sound. True when it
-        is taken here - the player is not touched."""
-        if kind != "local" or not self._np_is_song(url):
+        """(_start_playback, before the guards) A song or a station started
+        while a video plays: beside it, the video on without its sound. True
+        when it is taken here - the player is not touched."""
+        if not self._sm_kind(url, kind):
             return False
-        if not self._sm_wanted() or not self._sm_video_plays():
+        if not self._sm_wanted(url) or not self._sm_video_plays():
             if self._sm_on():
                 self._sm_end()        # the player is the music's again
             return False
         if not self._kids_may_play(kind, item, key) or not self._offline_may_play(url, kind):
             return True
-        rows, at = self._sm_rows_for(url, title, item)
+        if kind == "radio":
+            rows, at = [self._sm_station_row(url, title, icon_url, key, item)], 0
+        else:
+            rows, at = self._sm_rows_for(url, title, item)
+        self._sm_tries = 0
         if not self._sm_play_row(rows, at, url):
-            hub = self._sm_hub()
-            if hub is not None:
-                hub.post(tr("side_music_failed"), ms=4000)
+            self._sm_say_failed(kind == "radio")
             return True
+        if kind == "radio":
+            self.history.add(url, title, icon_url, key, kind,
+                             extra=self._history_extra(kind, item, title))
         self._sm_mute_main()
         return True
 
@@ -152,10 +254,10 @@ class _SideMusicMixin:
         from where it is."""
         sound = self._np_kind_sound(url, kind)
         if self._sm_on():
-            if sound or not self._sm_wanted():
+            if sound or not self._sm_wanted(url):
                 self._sm_end()          # one at a time (or the setting is off now)
             return
-        if sound or not self._sm_wanted() or getattr(self, "_tv_on", False):
+        if sound or not self._sm_wanted(url) or getattr(self, "_tv_on", False):
             return
         if not self._sm_song_plays():
             return
@@ -166,9 +268,15 @@ class _SideMusicMixin:
             at = float(self.player.playback_position() or 0.0)
         except Exception:
             at = 0.0
-        rows, i = self._sm_queue_holding(path)
-        if i < 0:
-            rows, i = [dict(item or {}, _path=path, name=lp.get("title") or "")], 0
+        radio = lp.get("kind") == "radio"
+        if radio:
+            rows, i, at = [self._sm_station_row(lp.get("url"), lp.get("title"), lp.get("icon_url"),
+                                                lp.get("key"), item)], 0, 0.0
+        else:
+            rows, i = self._sm_queue_holding(path)
+            if i < 0:
+                rows, i = [dict(item or {}, _path=path, name=lp.get("title") or "")], 0
+        self._sm_tries = 0
         # The player's sound off first: never the song twice.
         self._sm_mute_main()
         if not self._sm_play_row(rows, i, None, start=at, carry=True):
@@ -176,7 +284,7 @@ class _SideMusicMixin:
             return
         hub = self._sm_hub()
         if hub is not None:
-            hub.note(tr("side_music_note"))
+            hub.note(tr("side_radio_note" if radio else "side_music_note"))
 
     # -- the video gone: the player the music's again ------------------------------------------
     def _sm_video_stopped(self) -> None:
@@ -185,6 +293,9 @@ class _SideMusicMixin:
         else can start there (`_sm_held`)."""
         held, self._sm_held = self._sm_held, False
         if not self._sm_on():
+            return
+        if getattr(getattr(self, "player", None), "sleep_stops", False):
+            self._sm_end()              # the sleep timer: everything goes quiet
             return
         QTimer.singleShot(HELD_MS if held else 0, self._sm_back_if_idle)
 
@@ -244,10 +355,12 @@ class _SideMusicMixin:
         side = self._sm
         if not self._sm_on() or not (0 <= self._sm_index < len(self._sm_queue)):
             return False
+        if self._sm_station():
+            return self._sm_station_back()
         self._sm_adopt()
         rows, index = list(self._sm_queue), self._sm_index
         path = rows[index].get("_path")
-        at, paused, level = max(0.0, side.position()), side.paused, self._sm_volume()
+        at, paused = max(0.0, side.position()), side.paused
         away = getattr(self, "_lb_side_away", None)
         if callable(away):
             away()
@@ -259,10 +372,8 @@ class _SideMusicMixin:
         try:
             if getattr(p, "_muted", False):
                 p.toggle_mute()
-            if int(p.vol.value()) != int(level):
-                p.vol.setValue(int(level))
         except Exception as e:
-            log.debug("side music: the player's level not set (%s)", type(e).__name__)
+            log.debug("side music: the player not unmuted (%s)", type(e).__name__)
         # Where it got to, without the resume question (_play_start_at).
         self._sp_start_once = (path, at)
         try:
@@ -278,6 +389,32 @@ class _SideMusicMixin:
         self._sm_mark()                 # the Music place marks it in the player now
         log.info("side music: back in the player")
         return True
+
+    def _sm_station_back(self) -> bool:
+        """The station beside the video in the player again: opened anew -
+        a station has no place to go on from -, paused if it was."""
+        row, paused = dict(self._sm_row()), self._sm.paused
+        self._sm_end(lift=True)
+        p = self.player
+        if getattr(p, "_muted", False):
+            p.toggle_mute()
+        kept, self._from_pane = getattr(self, "_from_pane", False), True
+        try:
+            self._start_playback(row["url"], row.get("name") or "", row.get("stream_icon"),
+                                 row.get("_key"), "radio", record=False, item=row)
+        finally:
+            self._from_pane = kept
+        self._radio_icy_now = ""
+        self._radio_icy_start()
+        if paused and getattr(p, "current_url", None) and not getattr(p, "_paused", False):
+            p.toggle_pause()
+        log.info("side music: the station back in the player")
+        return True
+
+    @staticmethod
+    def _sm_station_row(url: Any, title: Any, icon: Any, key: Any, item: Any) -> dict:
+        return {**(item if isinstance(item, dict) else {}), "url": url, "name": title or "",
+                "stream_icon": icon or "", "_kind": "radio", "_key": key}
 
     # -- the queue ---------------------------------------------------------------------------
     def _sm_queue_holding(self, path: Any) -> tuple[list, int]:
@@ -304,7 +441,7 @@ class _SideMusicMixin:
         """The window's queue taken again while it holds the song playing
         here: what the Music place did to it meanwhile (moved, removed,
         Play next) is what plays."""
-        if not (0 <= self._sm_index < len(self._sm_queue)):
+        if not (0 <= self._sm_index < len(self._sm_queue)) or self._sm_station():
             return
         now = self._sm_queue[self._sm_index].get("_path")
         rows, at = self._sm_queue_holding(now)
@@ -312,6 +449,8 @@ class _SideMusicMixin:
             self._sm_queue, self._sm_index = rows, at
 
     def _sm_url(self, row: dict) -> str:
+        if row.get("_kind") == "radio":
+            return str(row.get("url") or "")
         path = row.get("_path")
         if server_song(path):
             url = self._mu_srv_url(path)
@@ -346,12 +485,23 @@ class _SideMusicMixin:
         if not url:
             return False
         side = self._sm_core()
-        if not side.play(url, start=start, volume=self._sm_volume(),
+        radio = row.get("_kind") == "radio"
+        if not side.play(url, start=start, volume=self._sm_volume(row),
                          device=sound_output.chosen(self.settings),
-                         replaygain="album" if self._np_level_on() else "no",
-                         af=self._sm_af()):
+                         replaygain="album" if self._np_level_on() and not radio else "no",
+                         af=self._sm_af(), station=radio):
+            if self._sm_queue and not side.made:
+                self._sm_end()          # what played beside before is gone too
             return False
         self._sm_queue, self._sm_index = list(rows), at
+        if radio:
+            self._sm_icy = ""
+            lb_end = getattr(self, "_lb_end", None)
+            if lb_end is not None:
+                lb_end(side=True)       # a station is no listen of a song
+            self._sm_show(row)
+            self._sm_mark()
+            return True
         if server_song(row.get("_path")):
             self._hs_hold_relay()
         wq, wi = self._sm_queue_holding(row.get("_path"))
@@ -377,6 +527,9 @@ class _SideMusicMixin:
         the video - its album, Songs or the queue -, as Now playing opens a
         song the player plays (mw_music's _mu_jump). Now playing itself
         stays the video's."""
+        if self._sm_station():
+            self._radio_jump(self._sm_row().get("_key"))
+            return
         path = self._sm_song_path()
         if not path or "music" in self._kids_never_places():
             return
@@ -385,23 +538,32 @@ class _SideMusicMixin:
 
     def _sm_mark(self) -> None:
         """The Music place marks the song beside the video, as it marks the
-        player's (mw_music's _mu_mark_playing)."""
+        player's (mw_music's _mu_mark_playing); the Radio place its
+        station."""
+        getattr(self, "_place_radio_playing", lambda: None)()
         try:
             if getattr(self, "_mu_showing", lambda: False)():
                 self._mu_mark_playing()
         except Exception as e:
             log.debug("side music: the Music place not marked (%s)", type(e).__name__)
 
-    def _sm_volume(self) -> int:
-        if self._sm_level is None:
-            p = getattr(self, "player", None)
-            try:
-                level = (getattr(p, "_vol_before_mute", None) if getattr(p, "_muted", False)
-                         else p.vol.value())
-                self._sm_level = int(level if level is not None else 80)
-            except Exception:
-                self._sm_level = 80
-        return int(self._sm_level)
+    def _sm_volume(self, row: dict | None = None) -> int:
+        """The level *row* plays at (what plays now, without one): music's,
+        or the radio's with the station's own offset - the same the player
+        plays it at (media/sound_output.py)."""
+        kind, offset = self._sm_level_of(self._sm_row() if row is None else row)
+        return channel_volume.level(channel_volume.general(self.settings, kind), offset)
+
+    def _sm_level_of(self, row: dict) -> tuple[str, int]:
+        if row.get("_kind") != "radio":
+            return channel_volume.MUSIC, 0
+        station = channel_volume.station_key(row.get("_key"))
+        try:
+            offset = channel_volume.ChannelVolume(self.settings).offset(station) \
+                if channel_volume.enabled(self.settings) else 0
+        except Exception:
+            offset = 0
+        return channel_volume.STATIONS, offset
 
     def _sm_af(self) -> str:
         """The equaliser's filter as the player builds it ("" for none)."""
@@ -420,7 +582,7 @@ class _SideMusicMixin:
         """The next or previous song that plays; previous after the first
         seconds starts this one again."""
         side = self._sm
-        if side is None or not side.made:
+        if side is None or not side.made or self._sm_station():
             return False
         if direction < 0 and side.position() > RESTART_S:
             side.seek(0.0)
@@ -439,6 +601,9 @@ class _SideMusicMixin:
         side = self._sm
         if side is None or not side.made or not side.idle:
             return                  # another song took its place meanwhile
+        if self._sm_station():
+            self._sm_station_again()
+            return
         self._sm_tries = 0
         if not self._sm_step(1):
             self._sm_end()
@@ -448,21 +613,60 @@ class _SideMusicMixin:
         side = self._sm
         if side is None or not side.made or not side.idle:
             return
+        if self._sm_station():
+            self._sm_station_again()
+            return
         self._sm_tries += 1
         if self._sm_tries <= 3 and self._sm_step(1):
             return
         self._sm_end()
+        self._sm_say_failed(False)
+
+    def _sm_station_again(self) -> None:
+        """The station dropped, or did not open: tried again a little later,
+        each time further apart, then given up and said."""
+        row, n = self._sm_row(), self._sm_tries
+        self._sm_tries += 1
+        if n >= len(STATION_WAITS):
+            self._sm_end()
+            self._sm_say_failed(True)
+            return
+        strip = self._sm_strip
+        if strip is not None and not sip.isdeleted(strip):
+            strip.show_line(tr("status_reconnecting"))
+        side = self._sm
+
+        def again() -> None:
+            if self._sm is not side or not side.made or not side.idle \
+                    or self._sm_row() is not row:
+                return                  # stopped, or something else plays
+            if side.paused:
+                self._sm_tries = n      # not while paused: Play opens it
+                return
+            tries = self._sm_tries
+            if not self._sm_play_row(self._sm_queue, self._sm_index, None):
+                self._sm_station_again()
+                return
+            self._sm_tries = tries
+        QTimer.singleShot(int(STATION_WAITS[n] * 1000), again)
+
+    def _sm_say_failed(self, radio: bool) -> None:
         hub = self._sm_hub()
         if hub is not None:
-            hub.post(tr("side_music_failed"), ms=4000)
+            hub.post(tr("side_radio_failed" if radio else "side_music_failed"), ms=4000)
 
     def _sm_toggle(self) -> None:
         if self._sm is not None and self._sm.made:
             self._sm.toggle_pause()
+            if self._sm_station() and self._sm.idle and not self._sm.paused:
+                self._sm_station_again()
             self._sm_tick()
 
     def _sm_set_level(self, level: int) -> None:
-        self._sm_level = int(level)
+        kind, offset = self._sm_level_of(self._sm_row())
+        general, _off = channel_volume.split(
+            channel_volume.general(self.settings, kind), offset, level, False)
+        self.settings.setValue(channel_volume.LEVEL_KEYS[kind], general)
         if self._sm is not None:
             self._sm.set_volume(level)
 
@@ -545,8 +749,10 @@ class _SideMusicMixin:
             return
         name = str(row.get("_title") or row.get("name") or
                    os.path.splitext(os.path.basename(str(row.get("_path") or "")))[0])
-        artist = str(row.get("_artist") or row.get("artist") or "")
+        radio = row.get("_kind") == "radio"
+        artist = "" if radio else str(row.get("_artist") or row.get("artist") or "")
         icon = str(row.get("stream_icon") or "")
+        strip.set_station(radio)
         strip.show_song(name, artist, None)
         strip.set_art(self._np_cached(icon))
         if icon and self._np_cached(icon) is None:
@@ -575,12 +781,15 @@ class _SideMusicMixin:
                 self._sm_timer.stop()
             return
         pos = side.position()
-        if pos > 0 and not side.idle:
+        if not side.idle and pos > (STATION_WELL_S if self._sm_station() else 0):
             self._sm_tries = 0
         strip = self._sm_strip
         if strip is not None and not sip.isdeleted(strip):
             strip.set_paused(side.paused)
-            strip.show_time(pos, side.duration())
+            if self._sm_station():
+                self._sm_station_tick(strip, pos)
+            else:
+                strip.show_time(pos, side.duration())
             strip.next_btn.setEnabled(self._sm_index + 1 < len(self._sm_queue))
         lb_paused = getattr(self, "_lb_side_paused", None)
         if lb_paused is not None:
@@ -590,6 +799,23 @@ class _SideMusicMixin:
         p = getattr(self, "player", None)
         if self._sm_muted_main and p is not None and not getattr(p, "_muted", False):
             self._sm_muted_main = False
+
+    def _sm_station_tick(self, strip: Any, pos: float) -> None:
+        """What the station says is on, on its strip and its card in Radio."""
+        side = self._sm
+        now = side.icy_title() if not side.idle else ""
+        if pos > 0 and not side.idle:
+            strip.show_line(now or tr("nav_radio"))
+        if now != self._sm_icy:
+            self._sm_icy = now
+            getattr(self, "_place_radio_icy", lambda: None)()
+            self._mpris_soon()
+
+    def _sm_offline(self) -> None:
+        """Offline mode turned on by hand (mw_offline): a station stops."""
+        from ..core import offline
+        if self._sm_station() and offline.stream_refusal(str(self._sm_row().get("url") or "")):
+            self._sm_end()
 
     def _sm_restyle(self) -> None:
         strip = self._sm_strip
@@ -611,21 +837,23 @@ class _SideMusicMixin:
         side = self._sm
         row = self._sm_queue[self._sm_index] if 0 <= self._sm_index < len(
             self._sm_queue) else {}
-        length = side.duration()
+        radio = self._sm_station()
+        length = 0.0 if radio else side.duration()
         return {
             "status": "Paused" if side.paused else "Playing",
-            "track": f"side:{row.get('_path') or ''}",
-            "title": str(row.get("_title") or row.get("name") or ""),
-            "artist": str(row.get("_artist") or row.get("artist") or ""),
+            "track": f"side:{row.get('_key') if radio else row.get('_path') or ''}",
+            "title": (self._sm_icy or str(row.get("name") or "")) if radio else str(row.get("_title") or row.get("name") or ""),
+            "artist": (str(row.get("name") or "") if self._sm_icy else "") if radio else str(
+                row.get("_artist") or row.get("artist") or ""),
             "album": str(row.get("_album") or row.get("album") or ""),
             "art": self._media_art(row.get("stream_icon")),
             "length": length,
             "position": side.position() if length > 0 else 0.0,
             "can_seek": length > 0,
             "can_next": self._sm_index + 1 < len(self._sm_queue),
-            "can_prev": True,
+            "can_prev": not radio,
             "volume": self._sm_volume() / 100.0,
-            "live": False,
+            "live": radio,
             "audio": True,
         }
 

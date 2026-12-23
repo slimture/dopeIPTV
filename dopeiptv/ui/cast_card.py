@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
 
 from ..i18n import tr
 from ..media.loading_overlay import paint_spinner
-from ..media.seek_slider import _SeekSlider
+from ..media.seek_slider import VolumeSlider, _SeekSlider
 from .media_cards import Pictures, initials_of, paint_picture
 from .theme import P, corner_radius, ink_on, tinted
 from .widgets import paint_strip_glyph, plain_text
@@ -588,8 +588,8 @@ class CastCard(QWidget):
         self.bottom, bl = _row(8)
         self.mute = RoundButton("volume", tr("tooltip_mute_unmute"), SQUARE, square=True, quiet=True)
         bl.addWidget(self.mute, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.vol = _SeekSlider()
-        self.vol.setRange(0, 100)
+        # The player's own volume control (media/seek_slider.VolumeSlider).
+        self.vol = VolumeSlider(lambda n: tr("tv_volume", n=n), above=True)
         self.vol.setValue(50)
         self.vol.setToolTip(tr("tooltip_volume"))
         self.vol.setAccessibleName(tr("tooltip_volume"))
