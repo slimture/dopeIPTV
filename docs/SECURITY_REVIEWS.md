@@ -2296,3 +2296,19 @@ No new host, listening interface, stored value or dependency.
   read at the provider, is as before (`tests/test_server_movie.py`).
 
 No new host, listening interface, stored value or dependency.
+
+## 23 December 2026 - a radio station beside a video
+
+- **A second sound core that opens a network address (info).** A station
+  beside a video is opened as the docked player opens one: only a network
+  stream (`stream_address.refusal`), through the app's bridge, its
+  certificate checked, none of a source's headers or proxy. A core that
+  played a station is never used for a song (`tests/test_side_music.py`).
+- **Private viewing and offline mode (info).** A station's entry in History
+  goes through the same check as in the player, and offline mode turned on by
+  hand stops it. Its name is in no new log line.
+- **Refused moves in the log (info).** A paired device's refused move of the
+  window's film is logged with its status and code alone.
+
+No new host, listening interface or dependency. New settings hold a choice
+and two volumes.
