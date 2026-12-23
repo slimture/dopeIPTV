@@ -4,8 +4,9 @@ Everything someone needs to take the project over - a person or an AI
 assistant of any kind. Nothing here depends on a particular tool: the
 whole process is git, GitHub Actions, a POSIX shell, Python and `jq`.
 
-Read this first, then [`AGENTS.md`](../AGENTS.md) (conventions and the
-module map in one page) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Read this first, then [`AGENTS.md`](../AGENTS.md) (the rules and the
+conventions) and [`ARCHITECTURE.md`](ARCHITECTURE.md); what each module owns
+is looked up in [`MODULES.md`](MODULES.md).
 
 ## What the project is
 
@@ -47,7 +48,7 @@ what it would attach, with each file's SHA-256, and attaches nothing.
 | `packaging/` | AppStream metainfo, desktop file, icons, Flatpak manifest, macOS helpers |
 | `*.spec` | PyInstaller specs (Linux, macOS, Windows) |
 | `.github/workflows/` | `ci.yml`, `nightly.yml`, `release.yml` |
-| `docs/` | Architecture, developer notes, features, translating, the threat model (`SECURITY.md`) and the security reviews, the performance budgets (`PERFORMANCE.md`), this file |
+| `docs/` | Architecture, what each module owns (`MODULES.md`), developer notes, features, translating, the threat model (`SECURITY.md`) and the security reviews, the performance budgets (`PERFORMANCE.md`), this file |
 
 ## Every day
 

@@ -12,7 +12,7 @@ sees).
 ## Module map
 
 Every module under `dopeiptv/`, with its role in short; the module table
-in `AGENTS.md` says more about most of them - what each owns, its rules
+in [`MODULES.md`](MODULES.md) says more about most of them - what each owns, its rules
 and its names.
 
 ```
