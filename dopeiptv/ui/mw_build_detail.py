@@ -74,7 +74,6 @@ class _BuildDetailMixin:
         card.mute.clicked.connect(self._toggle_cast_mute)
         # While the handle is being dragged the TV would get a message per
         # pixel; it only needs the one that says where the drag ended.
-        card.vol.set_time_provider(lambda f: f"{round(f * 100)} %")
         card.vol.seek_requested.connect(lambda v: self._cast_volume(v / 100))
         card.vol.valueChanged.connect(
             lambda v: (self.cast_bar_vol.dragging or self._cast_volume(v / 100)))

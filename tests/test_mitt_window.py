@@ -38,6 +38,7 @@ from dopeiptv.ui.main_window import MainWindow
 
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+settings.setValue("sound_beside_video", "one")     # one plays after another here
 store = PlaylistStore(settings)
 store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.invalid",
            "username": "u", "password": "p", "epg_url": "", "refresh": "never"})

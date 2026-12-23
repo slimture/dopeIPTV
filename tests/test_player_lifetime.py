@@ -92,6 +92,7 @@ def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(windo
                  "_apply_seek_mode"):
         setattr(w, name, Mock(return_value=None))
     w._extras_gate = w._sm_takes = lambda *a: False
+    w._sm_remote, w._sm_ask = lambda *a: None, lambda *a: True
     w._play_may_start = w._cast_let_go = lambda *a: True
     w._play_start_at = lambda *a: 0.0
     w._play_leave = lambda url, key, catchup: w._failover_leave(url, key)
@@ -391,7 +392,7 @@ def test_usb_disconnected_and_restored_on_the_same_core():
     m.audio_device_list = [{"name": "pulse/usb"}]
     EmbeddedPlayer._sync_device(p, m)
     assert m["audio-device"] == "pulse/usb"
-    side = NS(_core=Core())
+    side = NS(_core=Core(), station=False)
     assert SideMusic.play(side, "one", device="pulse/usb")
     assert SideMusic.play(side, "two", device="auto")
     assert side._core["audio-device"] == "auto"
@@ -400,7 +401,8 @@ def test_usb_disconnected_and_restored_on_the_same_core():
 def test_side_music_limits_consecutive_async_failures():
     side = NS(made=True, idle=True, play=Mock(return_value=True))
     h = NS(_sm=side, _sm_index=0, _sm_queue=[{"_path": str(k)} for k in range(10)],
-           _sm_tries=0, _sm_url=lambda row: row["_path"], _sm_volume=lambda: 75,
+           _sm_tries=0, _sm_url=lambda row: row["_path"], _sm_volume=lambda _row=None: 75,
+           _sm_station=lambda: False, _sm_say_failed=Mock(),
            settings=Settings(), _np_level_on=lambda: False, _sm_af=lambda: "",
            _sm_show=Mock(), _sm_mark=Mock(), _sm_end=Mock(), _sm_hub=lambda: None)
     _bind(h, MainWindow, "_sm_failed", "_sm_step", "_sm_play_row", "_sm_core",

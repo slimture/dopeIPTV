@@ -841,8 +841,9 @@ def _record_for_real(tmp_path, monkeypatch, provider, kind, name):
             environ = fh.read()
     except FileNotFoundError:
         argv, environ = b"", b""
-    if not argv:
-        # No /proc, or the recorder already done - a finished process's
+    if b"-m\0pytest" in argv or not argv:
+        # No /proc, the recorder not started yet (this process's own words
+        # until its exec), or already done - a finished process's
         # cmdline reads empty (a short sample on a busy machine): the words
         # it was given are the ones Popen handed it.
         argv = b"\0".join(str(a).encode() for a in proc.args)
