@@ -103,10 +103,10 @@
       ]
     },
     "go-toolchain-linux-amd64": {
-      "what": "Go 1.27.4 (published 2026-11-02) for the wireguard job's runner: it builds dopeiptv-wg for every platform, and nothing of it is shipped. Go's own toolchain module from Google's module proxy - the zip whose h1:8Tl0rBb7KdISSdPkZBjlpZxsUBb+004GI/SM2XbmSqI= Go's checksum database (sum.golang.org) holds for golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64.",
-      "sha256": "7ecd542f86ccbbb5017de33ac529872bc48c71f4edb658d63a18d2206f482b9b",
+      "what": "Go 1.27.5 (published 2026-12-04) for the wireguard job's runner: it builds dopeiptv-wg for every platform, and nothing of it is shipped. Go's own toolchain module from Google's module proxy - the zip whose h1:sPYjVmg/vHAi/rEghTfQ5CSKqd8QbAv6L5gH4KGPkms= Go's checksum database (sum.golang.org) holds for golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64.",
+      "sha256": "4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476",
       "sources": [
-        {"url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.4.linux-amd64.zip"}
+        {"url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.linux-amd64.zip"}
       ]
     }
   },

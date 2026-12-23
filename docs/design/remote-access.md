@@ -203,7 +203,7 @@ ChaCha20, so the tunnel is a small program of the app's own.
 - **What it is:** a Go program in `packaging/wireguard/` on
   **wireguard-go** and its user-space network stack (`tun/netstack`, gVisor's)
   - no tunnel device, no root, no system setting changed. Its modules pinned
-  by `go.sum` (Go's checksum database), the Go toolchain 1.27.4 from
+  by `go.sum` (Go's checksum database), the Go toolchain 1.27.5 from
   Google's module proxy, pinned by SHA-256 in `packaging/build-inputs.json`;
   built from source in release.yml for each platform, bundled
   beside ffmpeg, covered as ffmpeg is by the release's signed checksums and
@@ -515,7 +515,7 @@ later; 3675 inside a tunnel.
   closes.
 - Built in release.yml (`wireguard` job) and bundled: tested (`go vet`,
   `go test`, `go mod verify`) and cross-compiled for the six platforms on
-  one runner, pure Go, with Go 1.27.4 from Google's module proxy - only
+  one runner, pure Go, with Go 1.27.5 from Google's module proxy - only
   the bytes `packaging/build-inputs.json` names by SHA-256 -, and `GOTOOLCHAIN=local` so
   go.mod's line never fetches another toolchain -, the modules go.sum names
   (`-mod=readonly`); each package job puts its platform's beside ffmpeg

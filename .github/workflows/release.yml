@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           python3 tools/build_inputs.py fetch go-toolchain-linux-amd64 "$RUNNER_TEMP/go.zip"
           unzip -q "$RUNNER_TEMP/go.zip" -d "$RUNNER_TEMP/go"
-          GOROOT_DIR="$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64"
+          GOROOT_DIR="$RUNNER_TEMP/go/golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64"
           echo "$GOROOT_DIR/bin" >> "$GITHUB_PATH"
           "$GOROOT_DIR/bin/go" version
       - name: Its modules as go.sum names them, its own tests

@@ -2231,7 +2231,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    answers `401`, so a revoked device learns it; dopeiptvctl on the
    server's computer uses a credential of each run over loopback (0600
    beside the key) rather than a local socket; its words are English.
-   `cryptography` is pinned to 50.0.2 and left out on an Intel Mac (no
+   `cryptography` is pinned to 51.0.1 and left out on an Intel Mac (no
    macOS x86_64 wheel since 49.0.0), where the API stays off; the
    server's name in `info` is discover.json's - "dopeIPTV", or the name its
    admin gives it on the server's page - never the computer's (the

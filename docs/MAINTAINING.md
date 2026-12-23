@@ -417,7 +417,7 @@ Nothing a build runs or ships is "whatever is newest that day":
   source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
   for the Intel Mac build).
 - **dopeiptv-wg** (WireGuard in the server, `packaging/wireguard/`) is
-  built by release.yml's `wireguard` job from source every time: Go 1.27.4,
+  built by release.yml's `wireguard` job from source every time: Go 1.27.5,
   Go's own toolchain module from Google's module proxy, only the bytes
   `packaging/build-inputs.json` names by SHA-256 (`go-toolchain-linux-amd64`,
   its h1 hash the one Go's checksum database holds - to move it, `go mod

@@ -2337,3 +2337,17 @@ and two volumes.
   the very text the full search gives (`tests/test_report.py`).
 
 No new host, listening interface, stored value or dependency.
+
+## 23 December 2026 - WireGuard's port, Go 1.27.5 and cryptography 51.0.1
+
+- **A held port was not always said (low).** wireguard-go brings its device up
+  from a goroutine of its own too; when that one met the held port first, the
+  server went on at a random free port that nobody was told. The port it
+  really listens on is now checked, and anything else is "port in use"
+  (`packaging/wireguard/main.go`, `listenPort`; tried 300 times in its test).
+- **Go 1.27.5 (info).** Go's own security fix GO-2026-7038; the toolchain's
+  zip checked against Go's checksum database before its SHA-256 was written.
+- **cryptography 51.0.1 (info).** Older than two weeks, with OpenSSL 4.1.1 in
+  its wheels. Still the server's key and certificate alone.
+
+No new host, listening interface, stored value or dependency.

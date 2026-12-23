@@ -280,7 +280,7 @@ def test_every_package_ships_the_program_the_release_builds():
     flow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
     job = flow[flow.index("\n  wireguard:\n"):flow.index("\n  python-dist:\n")]
     for want in ("tools/build_inputs.py fetch go-toolchain-linux-amd64",
-                 "toolchain@v0.0.1-go1.27.4.linux-amd64", "GOTOOLCHAIN: local", "-mod=readonly",
+                 "toolchain@v0.0.1-go1.27.5.linux-amd64", "GOTOOLCHAIN: local", "-mod=readonly",
                  "go mod verify", "go test ./...", "CGO_ENABLED: \"0\"",
                  "govulncheck@v1.", "tools/vuln_gate.py", "name: dopeiptv-wg"):
         assert want in job, want
@@ -289,7 +289,7 @@ def test_every_package_ships_the_program_the_release_builds():
     pins = json.loads((root / "packaging/build-inputs.json").read_text(encoding="utf-8"))
     go = pins["inputs"]["go-toolchain-linux-amd64"]
     assert go["sources"][0]["url"].startswith("https://proxy.golang.org/golang.org/toolchain/@v/")
-    assert "go1.27.4.linux-amd64.zip" in go["sources"][0]["url"]
+    assert "go1.27.5.linux-amd64.zip" in go["sources"][0]["url"]
     assert len(go["sha256"]) == 64
     assert flow.count("this package offers no WireGuard") == 3
     for t in ("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64",
