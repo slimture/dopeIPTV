@@ -579,6 +579,24 @@ def test_the_build_is_for_every_processor_and_reaches_nothing():
         assert subprocess.run(["bash", "-n", str(BUILD)]).returncode == 0
 
 
+def test_the_build_knows_windows_line_ends_and_older_compilers(tmp_path):
+    """Windows' packages had no whisper-cli: Python's line end stayed in the
+    tag. Linux on ARM's neither: its compiler knows no SME."""
+    text = BUILD.read_text(encoding="utf-8")
+    assert "TAG=${TAG%$'\\r'}" in text
+    assert text.index("TAG=${TAG%") < text.index("git -c advice")
+    assert "-T ClangCL" in text.split("  windows)", 1)[1].split(";;", 1)[0]
+    drop = re.search(r"sed -i ('[^']+') ", text).group(1).strip("'")
+    lines = tmp_path / "CMakeLists.txt"
+    keep = "            ggml_add_cpu_backend_variant(armv8.6_2    DOTPROD SVE MATMUL_INT8 SVE2)\n"
+    lines.write_text(keep + "            ggml_add_cpu_backend_variant(armv9.2_1    DOTPROD SVE SME)\n"
+                     + "            ggml_add_cpu_backend_variant(armv9.2_2    DOTPROD SVE SVE2 SME)\n",
+                     encoding="utf-8")
+    if sys.platform.startswith("linux"):
+        subprocess.run(["sed", "-i", drop, str(lines)], check=True)
+        assert lines.read_text(encoding="utf-8") == keep
+
+
 def test_every_package_builds_and_bundles_it():
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     for job, after in (("linux-bundle", "macos-dmg"), ("macos-dmg", "windows-zip"),

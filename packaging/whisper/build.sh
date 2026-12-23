@@ -56,10 +56,22 @@ entry = json.load(open(sys.argv[1], encoding="utf-8"))["git"]["whisper-cpp"]
 print(entry["url"], entry["tag"])
 PY
 )
+# Python ends its line with a carriage return on Windows, which read keeps:
+# the tag was then one no repository has.
+TAG=${TAG%$'\r'}
 SRC="$WORK/whisper.cpp"
 rm -rf "$SRC" "$WORK/build" "$WORK/install"
 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TAG" "$URL" "$SRC"
 "$PY" -I "$PINS" verify-git whisper-cpp "$SRC" --tag "$TAG"
+
+# The two processor variants with SME want a newer compiler (GCC 14) than the
+# system the packages are built on for old computers' sake: left out there, and
+# such a processor takes the next best one.
+if [ "$SYSTEM" = linux ] && [ "$MACHINE" = aarch64 ] \
+   && ! printf 'int x;\n' | "${CC:-cc}" -march=armv9.2-a+sve2+sme -x c -c -o /dev/null - 2>/dev/null; then
+  echo "this compiler knows no SME: ggml's armv9.2 variants left out"
+  sed -i '/^ *ggml_add_cpu_backend_variant(armv9\.2_[0-9]* .* SME)$/d' "$SRC/ggml/src/CMakeLists.txt"
+fi
 
 # Every build the same: no network, no GPU vendor's runtime, no OpenMP (its
 # runtime would be one more library to carry; ggml's own threads instead),
@@ -85,13 +97,16 @@ case "$SYSTEM" in
            "-DCMAKE_INSTALL_RPATH=\$ORIGIN" -DCMAKE_INSTALL_LIBDIR=lib) ;;
   windows)
     # ggml has processor variants for x64 alone on Windows; ARM64 takes
-    # the plain build (Armv8, which every Windows on ARM computer has).
+    # the plain build (Armv8, which every Windows on ARM computer has), by
+    # Visual Studio's clang: ggml refuses its own compiler there.
     OPTS+=(-DBUILD_SHARED_LIBS=ON -DGGML_METAL=OFF -DGGML_BLAS=OFF)
     if [ -n "${WHISPER_CMAKE_ARCH:-}" ]; then
       OPTS+=(-A "$WHISPER_CMAKE_ARCH")
     fi
     if [ "${WHISPER_CMAKE_ARCH:-x64}" = x64 ]; then
       OPTS+=(-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON)
+    else
+      OPTS+=(-T ClangCL)
     fi ;;
 esac
 
