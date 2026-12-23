@@ -2319,3 +2319,9 @@ and two volumes.
   made again as the theme changes. No outside data, host, listening
   interface, stored value or dependency; playback is not touched
   (`tests/test_theme_change.py`).
+- **A search's results after the guide changed (info).** A channel, a film or
+  a series is acted on when only the guide is new since; a profile switched,
+  the lock shut or a category hidden since still turns every pick down, and a
+  programme's is found again (`tests/test_search_page.py`).
+- **whisper.cpp's build (info).** The same pinned commit, checked before
+  anything of it is built.

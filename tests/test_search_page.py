@@ -220,6 +220,11 @@ def test_results_found_before_a_sources_rules_changed_are_not_acted_on(monkeypat
     w.overrides.update("live", "sp", hidden=True)    # Sport hidden since
     assert not w._sa_still_allowed()
     assert w._search_page.shown is None and w.queries == ["vegas"]
+    # A guide in since is a programme's alone: a channel picked plays.
+    w._sa_made_for = (w._sa_made_key(), ("another guide",))
+    assert w._sa_still_allowed(_hit("b"))
+    w._sa_made_for = (("another profile",), w._sa_result_key()[1])
+    assert not w._sa_still_allowed(_hit("b"))
     w._sa_made_for = w._sa_result_key()
     w.settings.setValue("channel_overrides_b", '{"live": {"8": {"hidden": true}}}')
     assert not w._sa_still_allowed()                 # a channel of Nordic's hidden by hand
@@ -545,6 +550,10 @@ assert page.view.hasFocus() and page.current_hit().title == "Vegas Sport"
 QTest.keyClick(page.view, Qt.Key.Key_Return)
 pump()
 assert played[-1] == "http://pirat/live/1.ts", played
+# The same words answered once more, as typing's own pause does after a
+# source that came in: the row picked stays, so Enter has one to act on.
+page.show_results(page.results, keep_place=False)
+assert page.current_hit() is not None and page.current_hit().title == "Vegas Sport"
 assert w._search_page_showing() and page.isVisible()
 assert w._last_playback["kind"] == "live"
 
@@ -592,6 +601,15 @@ QMenu.exec = _exec
 
 # -- a programme later: a reminder in its own source's reminders ---------------------------
 later = next(h for h in progs if h.source.name == "Nordic")
+
+
+def settled():
+    # A guide that came in since: its programmes are found again first.
+    w._search_rules_check()
+    return w._sa_made_for == w._sa_result_key() and page.results is not None
+
+
+settle(settled)
 page.activated.emit(later)
 pump()
 assert ReminderStore(w._own(w.settings), "b").has(8, NOW + 3600)
@@ -602,7 +620,8 @@ assert [r["_source"]["id"] for r in due] == ["b"]
 
 # -- a series: its page, and Back here as it was ---------------------------------------------
 page.set_query("star")
-settle(lambda: page.results is not None and page.results.totals["series"] == 12)
+settle(lambda: page.results is not None and page.results.query == "star"
+       and page.results.totals["series"] == 12)
 page.set_filter("series")
 pump()
 assert sum(1 for r in page.model.rows if r.kind == "hit") == 12
@@ -622,7 +641,8 @@ assert (page.view.currentIndex().row(), page.view.verticalScrollBar().value(),
 
 # -- a film of the other source: switched to, then played; the page stays ---------------------
 page.set_query("vacation")
-settle(lambda: page.results is not None and page.results.totals["movies"] == 1)
+settle(lambda: page.results is not None and page.results.query == "vacation"
+       and page.results.totals["movies"] == 1)          # not the last words' own film
 page.activated.emit(page.results.hits["movies"][0])
 settle(lambda: played[-1] == "http://nordic/movie/60.mp4")
 assert store.active_id == "b" and w._last_playback["kind"] == "movie"

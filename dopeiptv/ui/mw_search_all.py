@@ -565,11 +565,17 @@ class _SearchAllMixin:
             self._show_toast(tr("sa_source_gone", source=source.name), 4000)
         return pl
 
-    def _sa_still_allowed(self) -> bool:
+    def _sa_still_allowed(self, hit: sa.Hit | None = None) -> bool:
         """The results were found for whoever uses the window now and the
         sources' rules as they are (a profile switched, the lock shut, a
-        category hidden since: found again, nothing acted on)."""
-        if self._sa_made_for is not None and self._sa_made_for != self._sa_result_key():
+        category hidden since: found again, nothing acted on). A guide that
+        came in or changed since is a programme's alone: a channel, a film
+        or a series picked (*hit*) is acted on as it is."""
+        now = self._sa_result_key() if self._sa_made_for is not None else None
+        if self._sa_made_for is not None and self._sa_made_for != now:
+            if (hit is not None and hit.group != "programmes" and now is not None
+                    and self._sa_made_for[0] == now[0]):
+                return True
             page = self._search_page
             if page is not None:
                 page.show_results(None, keep_place=False)
@@ -585,7 +591,7 @@ class _SearchAllMixin:
             self._sa_still_allowed()
 
     def _sa_activate(self, hit: sa.Hit) -> None:
-        if not self._sa_still_allowed():
+        if not self._sa_still_allowed(hit):
             return
         now = time.time()
         if hit.group == "programmes" and hit.later(now):
@@ -782,7 +788,7 @@ class _SearchAllMixin:
     # -- its menu -----------------------------------------------------------------------
 
     def _sa_menu(self, hit: sa.Hit, pos: QPoint) -> None:
-        if not self._sa_still_allowed():
+        if not self._sa_still_allowed(hit):
             return
         menu = QMenu(self)
         now = time.time()

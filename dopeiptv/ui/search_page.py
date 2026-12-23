@@ -765,7 +765,13 @@ class SearchPage(QWidget):
 
     def show_results(self, results: sa.Results | None, keep_place: bool = True) -> None:
         """*results* on the page; with *keep_place* the row picked and the
-        scroll stay where they were (more sources came in)."""
+        scroll stay where they were (more sources came in) - and whenever
+        they are for the words the page shows already: a source that came in
+        while typing paused had the same words looked up twice, and the
+        second answer took the row picked away, so Enter did nothing."""
+        keep_place = keep_place or (
+            results is not None and self.results is not None
+            and words(results.query) == words(self.results.query))
         picked = self._picked() if keep_place else None
         scroll = self.view.verticalScrollBar().value() if keep_place else 0
         self.results = results

@@ -36,6 +36,7 @@
 - **Radio stations with an older kind of server, and sources with some logins or a proxy, play again** with the newest mpv and FFmpeg.
 - The home server keeps to one connection in every case found, a paired computer finds a server that moved to another address at home, and a pairing that no longer holds says so.
 - **Subtitles made from a file's own sound** are offered in the Windows packages and in Linux' for ARM too: the program that makes them was missing there.
+- Search: a channel, a film or a series picked while the guide was still being read opens at the first press, and the row you picked stays picked.
 - Closing Settings, refreshing a source or choosing a guide channel never starts the selected channel in place of what plays.
 - An empty answer from a provider no longer wipes a good channel list, and an M3U playlist is downloaded once at start, not twice.
 - Casting: something played here waits until the TV has let go of the stream, and stopping with the TV's own remote ends the cast instead of starting the next episode.
