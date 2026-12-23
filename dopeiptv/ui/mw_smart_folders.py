@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 def origin(w) -> tuple | None:
     """Identify a loaded list, including a reload of the same category."""
     source = getattr(w, "_own_source_id", lambda: None)()
+    if not getattr(w, "_items_gen", 0):
+        return None                     # the start on Series: no list asked for yet
     if not source or w.mode not in ("vod", "series") or getattr(w, "series_ctx", None):
         return None
     cat = getattr(w, "_current_cat", None)
