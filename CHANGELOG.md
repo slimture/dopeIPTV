@@ -10,6 +10,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 ### Added
 
 - **Playing on another device?** When the stream keeps being cut off or refused because your account seems to be in use somewhere else, the app says so over the picture - for channels, films and series, in TV mode too - with **Continue here** and **Stop here**. A calm strip while the picture runs, a card when there is none. It never opens a stream of its own to find out.
+- **Radio beside television, films and series:** start a station while a video plays, or a video while the radio plays, and both go on - as music already could. Under the video you see the station and what it says is on, with pause, volume and stop of its own.
+- **Both, or only one?** The app asks when you start music or radio over a video, or the other way round, and can remember your answer. Change it under Settings → Picture & sound → Music.
 - **Optional tools for each profile** (Settings → Appearance → Tools), so the app stays as simple as you want it: **Sport** (follow a team or a league in the guide, be reminded or record, hide the results), **Review channels** (duplicates gathered on one row, channels without a guide), **smart folders** for films and series, **Picks for me** worked out on this computer alone, and **My TV channels** - a channel of your own made of your videos and recordings, shared through the home server if you like.
 - **Find a programme in the guide** by typing its name, and **Only channels with a guide** to hide the rest.
 - **A guide file on this computer** (.xml or .gz) in place of a web address (#80).
@@ -24,6 +26,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Without a reachable home server a channel starts straight from your provider, with no wait.
 - A song's page follows a new theme at once, and a see-through channel logo shows in macOS' Now Playing.
 - **The volume is easier to set** (#81): the slider beside the picture is wider, the mouse wheel over it moves one step at a time, and the level is said while you change it.
+- **Music and the radio keep a volume of their own** and never change television's, and the volume is set the same way everywhere: in the player, under the video, in full screen's menu and while casting.
 - **A radio station remembers its volume**, as a channel does: turn the radio down just after switching to it and your channels stay where they were (#81).
 
 ### Fixed

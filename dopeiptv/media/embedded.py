@@ -15,7 +15,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu, QSizePolicy,
-    QSlider, QVBoxLayout, QWidget, QWidgetAction, QPushButton,
+    QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
 from ..core import (
@@ -3108,8 +3108,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         lay = QHBoxLayout(row)
         lay.setContentsMargins(12, 4, 12, 4)
         label = QLabel(tr("tooltip_volume"))
-        slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setRange(0, 100)
+        slider = VolumeSlider(lambda n: tr("tv_volume", n=n), above=True)
         slider.setValue(self.vol.value())
         slider.setMinimumWidth(140)
         slider.setAccessibleName(tr("tooltip_volume"))

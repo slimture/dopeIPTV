@@ -88,11 +88,15 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   where this copy has whisper-cli
 - Music: `music_replaygain` (Even loudness for music - one's own songs at
   their ReplayGain level from their tags, on by default; never a station or
-  a film), `music_with_video` (Music plays on beside a video - a song and a
-  video at once, the video muted until its sound is turned on; on by default,
-  off: one at a time; ui/mw_side_music.py), `music_cover` (the cover, the song and its lyrics where the
+  a film), `sound_beside_video` (Music or radio with a video - Ask each time,
+  the default, Play both, or One at a time: with both the video is muted until
+  its sound is turned on; core/beside.py, ui/mw_side_music.py; an older app's
+  `music_with_video` written along with it), `music_cover` (the cover, the song and its lyrics where the
   picture would be, for music and radio; off, the player's options menu
   offers a visualiser - choosing one there turns this off; ui/mw_now_playing.py)
+- (no row) `volume_music`, `volume_radio`: music's and the radio's own volume,
+  television's `volume` until they are set (core/channel_volume.LEVEL_KEYS;
+  this computer's, never synced)
 - (no row) `audio_device`: the sound output picked in the player's menu
   (core/sound_output.py; this computer's, never synced or backed up)
 - Decoding (before Video): `hwdec_mode` - Off (the processor), On - safe,
