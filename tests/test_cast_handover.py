@@ -1522,7 +1522,7 @@ def test_the_cast_bars_take_a_click_like_every_other_bar_of_their_kind():
     # The window's build of the card is in ui/mw_build_detail.py.
     build = inspect.getsource(mwmod) + inspect.getsource(build_mod)
     assert "card.seek.set_time_provider" in build
-    assert "card.vol.set_time_provider" in build
+    assert 'VolumeSlider(lambda n: tr("tv_volume", n=n)' in card   # its own words
 
 
 def test_the_time_under_the_cursor_is_named():
