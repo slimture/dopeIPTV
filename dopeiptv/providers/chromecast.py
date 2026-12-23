@@ -452,6 +452,10 @@ class ChromecastManager:
         # have to discover first (see cast()). Two of those at once would tear
         # down each other's devices mid-flight.
         self._lock = threading.RLock()
+        # How many casts are being opened right now. A search disconnects
+        # every device it knew, and one a cast is just connecting to must
+        # not lose its socket (scan).
+        self._opening = 0
 
     @staticmethod
     def available() -> bool:
@@ -520,6 +524,11 @@ class ChromecastManager:
 
     def scan(self) -> list[str]:
         with self._lock:
+            if self._opening:
+                # The search window opened again while a cast starts: what the
+                # last search found, rather than that cast cut off.
+                log.info("cast: a cast is starting - the devices known are kept")
+                return sorted(self.labels())
             was_active = getattr(self.active, "name", None)
             was_at = _host_of(self.active) if self.active is not None else ""
             self._tear_down()
@@ -633,6 +642,21 @@ class ChromecastManager:
                 cc = self._device(device_name)
             if cc is None:
                 raise LocalizedError("cast_err_not_found", name=device_name)
+            self._opening += 1
+        try:
+            return self._cast_to(cc, device_name, url, title, known_codecs,
+                                 audio, subs, start, duration, settle, source,
+                                 quality, height, fps, dvr, feed)
+        finally:
+            with self._lock:
+                self._opening -= 1
+
+    def _cast_to(self, cc, device_name: str, url: str, title: str,
+                 known_codecs: list[str] | None, audio: dict | None,
+                 subs: dict | None, start: float, duration: float,
+                 settle: bool, source: str | None, quality: str, height: int,
+                 fps: float, dvr: bool, feed) -> str:
+        """The cast itself, to a device no search takes away meanwhile."""
         if settle:
             # The player was holding a connection a moment ago and this
             # account has one. The panel goes on counting a closed session for

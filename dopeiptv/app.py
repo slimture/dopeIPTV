@@ -256,6 +256,9 @@ def _install_crash_hooks() -> None:
         "socket.timeout",
         "OSError",
         "ConnectionResetError",
+        # A Chromecast let go of while its own thread was still connecting:
+        # the app's doing, and the thread ends as it should.
+        "pychromecast.error.PyChromecastStopped",
     }
 
     def _is_quiet(exc_type) -> bool:

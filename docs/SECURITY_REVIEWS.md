@@ -2351,3 +2351,11 @@ No new host, listening interface, stored value or dependency.
   its wheels. Still the server's key and certificate alone.
 
 No new host, listening interface, stored value or dependency.
+
+## 23 December 2026 - a search while a cast starts
+
+- **A Chromecast taken from a starting cast (info).** A search for devices
+  disconnected the very one a cast was connecting to. It is kept until the
+  cast has begun or failed (`tests/test_cast_scan_while_starting.py`).
+
+No new host, listening interface, stored value or dependency.
