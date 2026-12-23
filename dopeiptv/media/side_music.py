@@ -133,7 +133,7 @@ class SideMusic(QObject):
         mpv would not take it. *station*: a radio station's address."""
         if station:
             from ..core import stream_address
-            why = stream_address.refusal(url, remote=False)
+            why = stream_address.refusal(url)       # a network stream alone
             if why:
                 log.warning("side music: an address that is no stream (%s) is not opened", why)
                 return False

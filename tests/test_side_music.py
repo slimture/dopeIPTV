@@ -930,3 +930,96 @@ s.close()
 got["closed"] = s.made
 print("RESULT" + json.dumps(got), flush=True)
 """
+
+
+_STATION = r"""
+import json, os, shutil, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from PyQt6.QtCore import QCoreApplication
+app = QCoreApplication([])
+ffmpeg = shutil.which("ffmpeg")
+if not ffmpeg:
+    print("SKIP: no ffmpeg here"); sys.exit(0)
+sound = subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=6",
+                        "-ar", "48000", "-f", "adts", "-"], capture_output=True).stdout
+asked = []
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        asked.append(self.headers.get("User-Agent"))
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/aac")
+        self.send_header("icy-metaint", "4000")
+        self.end_headers()
+        words = b"StreamTitle='Artist - Song';"
+        words += bytes(-len(words) % 16)
+        try:
+            for i in range(0, len(sound), 4000):
+                self.wfile.write(sound[i:i + 4000].ljust(4000, bytes(1)))
+                self.wfile.write(bytes([len(words) // 16]) + words)
+        except OSError:
+            pass
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv.daemon_threads = True
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+from dopeiptv.media import side_music
+
+
+class Quiet(side_music.SideMusic):
+    def _make(self):
+        core = super()._make()
+        if core is not None:
+            core["ao"] = "null"
+        return core
+
+
+s = Quiet()
+ends = []
+s.ended.connect(lambda: ends.append("ended"))
+s.failed.connect(ends.append)
+got = {"started": s.play(f"http://127.0.0.1:{srv.server_port}/live.aac", volume=40, station=True)}
+if not got["started"]:
+    print("SKIP: no core here"); sys.exit(0)
+got.update(title="", pos=0.0)
+until = time.time() + 15
+while time.time() < until and not ends:
+    app.processEvents()
+    time.sleep(0.05)
+    got["title"] = got["title"] or s.icy_title()
+    got["pos"] = max(got["pos"], s.position())
+got.update(ends=ends[:1], agent=asked[0] if asked else "", first=s._core is not None)
+core = s._core
+got["refused"] = [s.play(u, station=True) for u in
+                  ("file:///etc/hostname", "lavfi://sine", "av://lavfi:sine", "/etc/hostname")]
+song = os.path.join(os.environ["TMPDIR"] if os.environ.get("TMPDIR") else "/tmp", "none.mp3")
+s.play(song)                            # a song after a station: a core of its own
+got["new_core"] = s._core is not core
+s.close()
+print("RESULT" + json.dumps(got), flush=True)
+os._exit(0)
+"""
+
+
+def test_the_core_plays_a_station_for_real():
+    """A radio server on this computer: heard, what it says is on read, its
+    end said; only a network stream is opened as a station, and a song after
+    it gets a core of its own - nothing of the station's way out left on it."""
+    from dopeiptv.media import players
+    if players._libmpv is None:
+        pytest.skip("no libmpv here")
+    out = subprocess.run([sys.executable, "-c", _STATION], cwd=ROOT, capture_output=True,
+                         text=True, timeout=60, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    if "SKIP" in out.stdout:
+        pytest.skip(out.stdout.strip())
+    line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
+    assert line, out.stdout[-2000:] + out.stderr[-3000:]
+    got = json.loads(line[6:])
+    assert got["started"] and got["pos"] > 1 and got["ends"] == ["ended"]
+    assert got["title"] == "Artist - Song" and got["agent"] == "dopeIPTV/1.0"
+    assert got["refused"] == [False] * 4 and got["new_core"]
