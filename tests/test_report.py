@@ -917,3 +917,41 @@ def test_the_qt_that_runs_is_said():
     assert report.qt_line(None, "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
     from PyQt6.QtCore import qVersion
     assert f"Qt {qVersion()}" in "\n".join(report.system_lines())
+
+
+def test_hiding_only_what_is_there_hides_all_of_it(monkeypatch):
+    """A value whose letters are nowhere in the text is passed over (20 000
+    channel names took a second and more as Feedback opened): what comes out
+    is the very text every value looked for by itself gives."""
+    import random
+    import string
+
+    rnd = random.Random(7)
+    odd = "\u0131\u0130\u017f\u212aßåÅéÉΣσς\u00b5"      # what IGNORECASE takes for other letters
+    letters = string.ascii_letters + string.digits + " .-_/|+" + odd
+    pools = ["kiss", "SIKS", "private", "TV4", "Kanal 5", "arte", "s3cr3t", "bob", "İstanbul"]
+    for _ in range(300):
+        values = [rnd.choice(pools) if rnd.random() < .5 else
+                  "".join(rnd.choice(letters) for _ in range(rnd.randint(1, 8))) for _ in range(8)]
+        personal = [report.Secret(v) if rnd.random() < .3 else v for v in values]
+        words = [rnd.choice(values) for _ in range(6)] + ["".join(rnd.choice(letters) for _ in range(9))]
+        text = " ".join("".join(rnd.choice((c.upper(), c.lower(), c, odd[0] if c in "iI" else c,
+                                            odd[2] if c in "sS" else c, odd[3] if c in "kK" else c))
+                                for c in w) for w in words)
+        fast = report.scrub(text, personal)
+        with monkeypatch.context() as m:
+            m.setattr(report, "_ascii_folded", lambda _t: _All())     # every value looked for
+            assert report.scrub(text, personal) == fast, (text, values)
+
+
+class _All:
+    def __contains__(self, _x):
+        return True
+
+
+def test_a_report_with_many_channels_is_quick():
+    import time
+    names = [f"Channel {i} HD" for i in range(20_000)]
+    began = time.perf_counter()
+    out = report.scrub("nothing here but Channel 7 HD and a line\n" * 50, names)
+    assert "Channel 7 HD" not in out and time.perf_counter() - began < 1.0

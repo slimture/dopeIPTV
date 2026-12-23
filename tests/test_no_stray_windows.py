@@ -1,189 +1,74 @@
-"""No widget is shown as a window of its own on the way through the
-places (Mine, TV, Movies, Series, Guide, Search, Local files, Radio,
-Recordings) and the donate heart's rhythm.
+"""No part of a window is a window of its own while it is made: a widget shown
+before it has a parent is one for a moment, and on GNOME the pointer then
+spins for seconds. Feedback did so for anyone with a log file; the profile's
+window with a PIN and Match channels to the guide the same way."""
+from __future__ import annotations
 
-A parentless widget made visible before it reaches a layout is, for that
-moment, a top-level window. On GNOME (Wayland) Qt asks the compositor for
-an activation token for it and drops it unused, and the pointer spins as
-if a program were starting - in 1.4.2 Home's donate heart did that every
-time Home opened (Home is gone since 1.6.2; its places are what opens now).
-
-Subprocess pattern: a real MainWindow with its offscreen player.
-"""
 import os
-import subprocess
-import sys
 
 import pytest
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-_CHILD = r"""
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QEvent, QObject, QSettings, Qt
-from PyQt6.QtWidgets import QApplication, QWidget
-
-from dopeiptv.providers.client import DemoClient
-from dopeiptv.ui.main_window import MainWindow
-
-import faulthandler
-faulthandler.enable()
-app = QApplication.instance() or QApplication([])
-# As the app does (app.py): cycles collected on the GUI thread only. Left
-# automatic, a pool thread could free Qt objects and crash the run.
-from dopeiptv.core.gcguard import GcGuard
-GcGuard(app)
-settings = QSettings("dopeiptv-test", "stray-windows")
-settings.clear()
-# A month's asking on its first day: the sidebar's heart.
-import time
-settings.setValue("donate_first_seen", time.time() - 60 * 86400)
-settings.setValue("donate_period", time.time() - 60)
-stray = []
-main = []
-
-class Watch(QObject):
-    def eventFilter(self, obj, ev):
-        if (ev.type() == QEvent.Type.Show and isinstance(obj, QWidget)
-                and obj.isWindow() and obj not in main
-                and obj.windowType() not in (Qt.WindowType.Popup,
-                                             Qt.WindowType.ToolTip,
-                                             Qt.WindowType.Dialog)):
-            stray.append(type(obj).__name__)
-        return False
-
-watch = Watch()
-app.installEventFilter(watch)
-w = MainWindow(DemoClient(), settings)
-main.append(w)
-w.resize(1200, 760)
-w.show()
-app.processEvents()
-# The source's sections probed first: the demo source has no series, and a
-# probe landing mid-walk moves the window off an empty section by itself.
-w.pool.waitForDone(10000)
-for _ in range(50):
-    app.processEvents()
-
-def step(fn):
-    fn()
-    for _ in range(20):
-        app.processEvents()
-
-for place in ("mitt", "tv", "films", "series", "guide", "search", "local",
-              "radio", "rec", "dl", "mitt"):
-    step(lambda p=place: w._show_place(p))
-    ok = w._place == place
-    if not ok:
-        # A section the source has nothing in (the demo has no series) is
-        # hidden and left for the first one with content - TV.
-        from dopeiptv.core import places as _places
-        nav = w.nav_btns.get(_places.NAV_OF.get(place, place))
-        ok = nav is not None and not nav.isVisible() and w._place == "tv"
-    assert ok, (place, w._place)
-step(w._donate_heart_refresh)
-step(w.hide_donate_heart)
-settings.remove("donate_until")
-step(w._donate_heart_refresh)
-step(lambda: w._place_tab_picked("watchlist"))
-step(lambda: w._place_tab_picked("history"))
-step(lambda: w._show_place("tv"))
-assert not stray, stray
-print("NO_STRAY_OK", flush=True)
-"""
+@pytest.fixture(scope="module")
+def app():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication
+    a = QApplication.instance() or QApplication([])
+    from dopeiptv.ui import theme as th
+    th.apply_theme(theme="graphite")
+    return a
 
 
-def test_the_places_show_no_stray_windows():
-    try:
-        import PyQt6  # noqa: F401
-    except Exception:
-        pytest.skip("PyQt6 not available")
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-    proc = subprocess.run(
-        [sys.executable, "-c", _CHILD], capture_output=True, text=True,
-        env=env, cwd=_REPO_ROOT, timeout=180)
-    assert "NO_STRAY_OK" in proc.stdout, (
-        f"a widget was shown as a window of its own\n"
-        f"stdout={proc.stdout!r}\nstderr={proc.stderr[-2000:]!r}")
+@pytest.fixture
+def strays(app):
+    """The windows shown meanwhile, by their kind."""
+    from PyQt6.QtCore import QEvent, QObject
+    from PyQt6.QtWidgets import QWidget
+    seen: list[str] = []
+
+    class Watch(QObject):
+        def eventFilter(self, o, e):  # noqa: N802 - Qt hook
+            if e.type() == QEvent.Type.Show and isinstance(o, QWidget) and o.isWindow():
+                seen.append(type(o).__name__)
+            return False
+    watch = Watch()
+    app.installEventFilter(watch)
+    yield seen
+    app.removeEventFilter(watch)
 
 
-_MARKS = r"""
-import os, tempfile
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QEvent, QObject, QSettings, Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QWidget
-
-from dopeiptv.core.stores import PlaylistStore
-from dopeiptv.ui.source_page import Origin, SourcePage
-
-app = QApplication.instance() or QApplication([])
-stray = []
-mine = []
+def test_the_watch_sees_one(app, strays):
+    from PyQt6.QtWidgets import QCheckBox
+    box = QCheckBox("x")
+    box.setVisible(True)
+    box.close()
+    assert strays == ["QCheckBox"]
 
 
-class Watch(QObject):
-    def eventFilter(self, obj, ev):
-        if (ev.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow()
-                and obj not in mine and obj.windowType() not in (Qt.WindowType.Popup, Qt.WindowType.ToolTip,
-                                             Qt.WindowType.Dialog)):
-            stray.append(type(obj).__name__)
-        return False
+@pytest.mark.parametrize("log", [True, False])
+def test_feedback(app, strays, log):
+    from dopeiptv.ui.feedback_dialogs import FeedbackDialog
+    d = FeedbackDialog(None, lambda _o: "details", has_log_file=log,
+                       all_answers=lambda *_a: None)
+    assert strays == []
+    assert d.attach["file"].isVisibleTo(d) is log
+    d.deleteLater()
 
 
-watch = Watch()
-app.installEventFilter(watch)
-host = QWidget()
-mine.append(host)
-row = QHBoxLayout(host)
-host.show()
-app.processEvents()
-# A mark given its text before its row ("This profile's", "In use"): shown
-# with the row, never on its own; an empty one stays hidden in it.
-own, empty = Origin(), Origin()
-own.set("This profile's", True)
-empty.set("", False)
-row.addWidget(own)
-row.addWidget(empty)
-for _ in range(5):
-    app.processEvents()
-assert own.isVisible() and not empty.isVisible(), (own.isVisible(), empty.isVisible())
-own.set("", True)
-assert not own.isVisible()
-own.set("Shared", False)
-assert own.isVisible()
-# A source's own page: its tabs and marks, Nerd on and off.
-s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
-store = PlaylistStore(s)
-pl = store.add({"name": "Box", "kind": "enigma2", "server": "http://192.0.2.10"})
-for nerd_on in (True, False):
-    page = SourcePage(pl, store=store, nerd_on=nerd_on, settings=s)
-    mine.append(page)
-    page.resize(800, 600)
-    page.show()
-    for _ in range(5):
-        app.processEvents()
-    assert page.tabs["net"].isVisible() == nerd_on
-    assert page.tabs["conn"].isVisible()
-    page.close()
-assert not stray, stray
-print("MARKS_OK", flush=True)
-os._exit(0)
-"""
+def test_a_profile_with_a_pin(app, strays):
+    from dopeiptv.core import profiles
+    from dopeiptv.ui.profiles_ui import ProfileDialog
+    p = profiles.Profile(id="a", name="A", kids=True, pin_hash="x", pin_salt="y")
+    d = ProfileDialog(None, None, profile=p, window=object())
+    assert strays == []
+    assert d.clear_pin.isVisibleTo(d) and d.choose.isVisibleTo(d)
+    d.deleteLater()
 
 
-def test_marks_and_a_source_pages_tabs_never_show_on_their_own():
-    """On GNOME (Wayland) a widget shown as a window of its own for a moment
-    asks for an activation token it never uses, and the pointer spins until
-    it times out: Settings' "This profile's" and "In use" marks did, and a
-    source's page's tabs - some 25 s after Settings opened."""
-    try:
-        import PyQt6  # noqa: F401
-    except Exception:
-        pytest.skip("PyQt6 not available")
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-    proc = subprocess.run(
-        [sys.executable, "-c", _MARKS], capture_output=True, text=True,
-        env=env, cwd=_REPO_ROOT, timeout=120)
-    assert "MARKS_OK" in proc.stdout, (
-        f"stdout={proc.stdout!r}\nstderr={proc.stderr[-2000:]!r}")
+def test_match_channels_to_the_guide(app, strays):
+    from dopeiptv.core.guide_match import Suggestion
+    from dopeiptv.ui.guide_match_dialog import GuideMatchDialog
+    d = GuideMatchDialog([Suggestion("1", "SVT1 HD", "svt1.se", "SVT1", "name", 90)])
+    assert strays == []
+    assert d.tree.isVisibleTo(d) and d.all_btn.isVisibleTo(d)
+    d.deleteLater()

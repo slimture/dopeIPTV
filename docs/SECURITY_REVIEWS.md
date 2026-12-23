@@ -2328,3 +2328,12 @@ and two volumes.
 - **A recording's first connection (info).** The feed looks for a certificate
   the app cannot check only once its connection failed; when it does, what it
   decides is as before (`tests/test_recording_feed.py`).
+
+## 23 December 2026 - Feedback's window, after 2.0.3
+
+- **What a report hides (info).** A value whose letters are nowhere in the
+  text is passed over before a pattern is made of it; every letter
+  `re.IGNORECASE` takes for an ASCII one counts as it. The outcome is held to
+  the very text the full search gives (`tests/test_report.py`).
+
+No new host, listening interface, stored value or dependency.

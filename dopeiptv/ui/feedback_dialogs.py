@@ -648,10 +648,12 @@ class FeedbackDialog(_ShownIsSent, QDialog):
         self.attach = {"versions": QCheckBox(tr("fb_att_versions")), "log": QCheckBox(tr("fb_att_log")),
                        "file": QCheckBox(tr("fb_att_file")), "source": QCheckBox(tr("fb_att_source"))}
         self.attach["versions"].setChecked(True)
-        self.attach["file"].setVisible(has_log_file)
         for n, key in enumerate(("versions", "log", "source", "file")):
             grid.addWidget(self.attach[key], n // 2, n % 2)
         col.addLayout(grid)
+        # Only once it is in the window: shown with no parent it was a window
+        # of its own for a moment, and GNOME's pointer spun for seconds.
+        self.attach["file"].setVisible(has_log_file)
         self.show_btn = QPushButton(tr("fb_show") + "  \u25be")
         self.show_btn.setFlat(True)
         self.show_btn.setCursor(Qt.CursorShape.PointingHandCursor)

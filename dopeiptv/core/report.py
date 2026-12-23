@@ -141,6 +141,16 @@ def _holds_login(logins: list[str]) -> Callable[[str], bool]:
     return lambda text: any(p.search(text) for p in pats)
 
 
+#: The letters beyond ASCII that re.IGNORECASE takes for an ASCII one: the
+#: dotless and the dotted i, the long s, the Kelvin sign.
+_LIKE_ASCII = {0x131: "i", 0x130: "i", 0x17F: "s", 0x212A: "k"}
+
+
+def _ascii_folded(text: str) -> str:
+    """*text* as an ASCII value in lower case is looked for in it."""
+    return text.translate(_LIKE_ASCII).lower()
+
+
 def scrub(text: str, personal: Iterable[str] = (), *, account: bool = True) -> str:
     """*text* without anything that identifies a stream or a person.
     *account*: this computer's account name hidden too where it stands as a
@@ -163,7 +173,15 @@ def scrub(text: str, personal: Iterable[str] = (), *, account: bool = True) -> s
         # forms hidden as words of their own, as it is.
         for form in encoded_forms(value):
             kinds.setdefault(form, len(value) > SHORT_SECRET)
+    # A value whose letters are nowhere in the text has nothing to hide, and
+    # tens of thousands of channel names each made a pattern of its own: a
+    # second and more with the window standing still. Only for ASCII values,
+    # by every letter re.IGNORECASE takes for one of theirs; "<private>" is in
+    # the text once anything was hidden.
+    there = _ascii_folded(out + "<private>")
     for value in sorted(kinds, key=len, reverse=True):
+        if value.isascii() and value.lower() not in there:
+            continue
         out = re.sub(_own_value(value, kinds[value]), "<private>", out, flags=re.IGNORECASE)
     if logins:
         out = base64_masked(out, _holds_login(logins), "<private>")

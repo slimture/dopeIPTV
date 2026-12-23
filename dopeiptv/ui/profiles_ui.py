@@ -442,7 +442,6 @@ class ProfileDialog(QDialog):
         ocol.addWidget(ohint)
         self.choose = QPushButton(tr("profile_allowed_choose"))
         self.choose.clicked.connect(self._choose_allowed)
-        self.choose.setVisible(window is not None)
         ocol.addWidget(self.choose, 0, Qt.AlignmentFlag.AlignLeft)
         # How many are chosen (#63): at a glance, and said plainly when the
         # mode is on with nothing chosen - the profile then sees nothing.
@@ -456,6 +455,8 @@ class ProfileDialog(QDialog):
         self.only.toggled.connect(lambda _on: self._chosen_sync())
         orow.addWidget(self.only, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.only_box)
+        # Shown or not once they are in the window (a window of their own else).
+        self.choose.setVisible(window is not None)
         self.only_box.setVisible(self.kids.isChecked())
         self.kids.toggled.connect(self._kids_toggled)
         self._win = window
@@ -477,9 +478,9 @@ class ProfileDialog(QDialog):
         prow.addWidget(self.pin, 0, Qt.AlignmentFlag.AlignVCenter)
         self.clear_pin = QPushButton(tr("profile_pin_remove"))
         self.clear_pin.setCheckable(True)
-        self.clear_pin.setVisible(bool(profile and profile.has_pin))
         prow.addWidget(self.clear_pin, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(prow)
+        self.clear_pin.setVisible(bool(profile and profile.has_pin))    # in the window first
         self.error = QLabel("")
         self.error.setStyleSheet(f"color:{P['error']};")
         self.error.hide()

@@ -62,13 +62,12 @@ class GuideMatchDialog(QDialog):
             self.tree.addTopLevelItem(item)
         for col, w in ((0, 260), (1, 300)):
             self.tree.setColumnWidth(col, w)
-        self.tree.setVisible(bool(self.suggestions))
         lay.addWidget(self.tree, 1)
+        self.tree.setVisible(bool(self.suggestions))      # in the window first
         row = QHBoxLayout()
         self.all_btn = QPushButton(tr("gm_keep_all"))
         self.all_btn.setAccessibleName(tr("gm_keep_all"))
         self.all_btn.clicked.connect(self._keep_all)
-        self.all_btn.setVisible(bool(self.suggestions))
         row.addWidget(self.all_btn)
         row.addStretch(1)
         buttons = QDialogButtonBox()
@@ -81,6 +80,7 @@ class GuideMatchDialog(QDialog):
         buttons.rejected.connect(self.reject)
         row.addWidget(buttons)
         lay.addLayout(row)
+        self.all_btn.setVisible(bool(self.suggestions))
 
     def chosen(self) -> list[guide_match.Suggestion]:
         """The suggestions ticked."""
