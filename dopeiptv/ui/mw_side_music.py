@@ -198,21 +198,23 @@ class _SideMusicMixin:
             # step says why.
             if not self._kids_may_play(kind, item, key) or not self._offline_may_play(url, kind):
                 return False
-            got = self._sm_question(sound)
+            got = self._sm_question(sound, radio)
             if not got:
                 return False
         self._sm_answer = (url, got)
         return True
 
-    def _sm_question(self, sound: bool) -> str:
+    def _sm_question(self, sound: bool, radio: bool) -> str:
         """beside.BOTH, beside.ONE, or "" for Cancel. *sound*: music or a
         station over a picture, else a picture over them."""
+        only = ("beside_only_video" if not sound
+                else "beside_only_radio" if radio else "beside_only_music")
         remember: list[bool] = []
         got = self._choice_dialog(
             tr("beside_ask_title"),
             tr("beside_ask_sound" if sound else "beside_ask_video"),
             [(tr("beside_both"), "primary"),
-             (tr("beside_only_sound" if sound else "beside_only_video"), "normal"),
+             (tr(only), "normal"),
              (tr("common_cancel"), "normal")],
             session_check=(tr("beside_remember"), lambda: remember.append(True)))
         answer = {0: beside.BOTH, 1: beside.ONE}.get(got if got is not None else -1, "")
