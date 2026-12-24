@@ -94,15 +94,17 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
     with lock:
         settings.sync()
         snap = sync.collect(context(settings, state), CATS)
+        state.adopt(snap)
     result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, CATS,
                              fresh=state.fresh, joining=state.joining,
                              seen=frozenset(state.seen), bind=not state.bound,
-                             stale_ok=stale_ok or not state.fresh)
+                             stale_ok=stale_ok or not state.fresh, had=state.had)
     with lock:
         settings.sync()
         ctx = context(settings, state)
         applied, keep = sync.apply(ctx, result, snap, sync.collect(ctx, CATS), CATS)
         state.doc, state.version = keep, result.version
+        state.took(snap, sync.collect(ctx, CATS), applied)
         state.fresh = state.joining = False
         if result.uploaded:
             state.bound = True          # written with the credential: bound there

@@ -447,8 +447,9 @@ What a computer keeps between rounds (beside its settings, never in the
 shared settings, readable by its user alone): the slot, the last copy it
 merged (`mine`, with the times), the version it saw, and the flags *fresh*
 (joined, not yet synced), *joining* (the slot must exist already), *seen*
-(the categories it has synced) and *bound* (it has written the slot with
-its credential).
+(the categories it has synced), *bound* (it has written the slot with
+its credential), *had* and *known* (8.2: what this computer itself had when
+it last looked, and which sources, profiles and settings it had then).
 
 1. **Fetch:** `GET` the slot. `404`: when *joining*, stop - nothing is under
    this code (most likely a typo); the code is not kept. Otherwise start
@@ -473,24 +474,47 @@ its credential).
 9. **Send:** `PUT` with `version_seen` = the version fetched (0 for none).
    `200`: done, the new version. `409`: the answer's copy (none when it
    has no blob, version 0 then) is the fetched copy now - repeat steps 3
-   (when *fresh*), 6, 7, 8 and 9 with it. At most four sends in all, then
+   (when *fresh*) and 5 to 9 with it. At most four sends in all, then
    stop: busy.
 10. **Apply** the merged copy here (section 10) and keep it as `mine` - but
     for a category the person changed while the round ran, keep the stamped
-    one (the next round sends it). Clear *fresh* and *joining*; set *bound*
+    one (the next round sends it). Note in *had* and *known* what is here
+   now (8.2). Clear *fresh* and *joining*; set *bound*
     when the round sent; add the round's categories to *seen*.
 
 ### 8.2 Stamping
 
-For each category this computer syncs, compare what it has now with `mine`:
+`mine` also holds what this computer never had: the favourites of a source
+it lacks, a setting only a newer version syncs. **"In `mine`, not here" is
+therefore not "removed here".** Beside `mine` a computer keeps *had*: every
+entry it had itself when it last looked - after a round, as it closed -,
+each with a hash of its value; and *known*: which sources (tag and the
+playlist's id here), profiles and settings it had then. What the person did
+here is the difference between *had* and now. (The desktop's own; nothing of
+it is in the document. Versions up to 2.0.3 compared with `mine` alone and
+sent removals nobody made.)
 
-- **The same value** (equal canonical JSON) - unchanged.
+First, whatever is **new to this computer since it last looked** - a source
+added by hand, one taken out and added again (another id), one whose address
+changed (another tag), a profile, a setting an update is the first to sync -
+is put in *known*, and its values here in *had*, as they are: it takes what
+the others have and removes nothing. The desktop does this as it starts too,
+before the person can change anything.
+
+Then, for each category this computer syncs, compare what it has now with
+`mine` and *had*:
+
+- **The same value** as in `mine` (equal canonical JSON) - unchanged.
+- **Another value than in `mine`, but the one in *had*** - not changed here:
+  the copy's stands, a tombstone too. Only where the fetched copy has no
+  such entry at all is it new to everyone, with the time `now`.
 - **History:** the entry's time is its own - when it was watched, or the
   resume point's `ts` - and an entry is not written when `mine` has it with
   a later time (it was removed or changed later elsewhere).
-- **A new or changed value** gets the time `max(now, old time + 1)` (`now`
+- **A new or changed value** - other than in *had* - gets the time `max(now, old time + 1)` (`now`
   for a new one): an entry's time only ever grows.
-- **A value that is gone** - in `mine`, not here now - becomes a tombstone
+- **A value that is gone** - in `mine` and in *had*, not here now - becomes
+  a tombstone
   `{"t": max(now, old time + 1), "d": 1}`, but only when it is this
   computer's to remove (8.3), and not a history title that merely fell off
   the end of a full list (one at or before the oldest title this computer
@@ -504,13 +528,27 @@ this system's keyboard shortcuts the first time it syncs them, its own
 values in it get the time 0 and no tombstones are made there. What the
 others had wins where both differ; the rest is added.
 
+**A state without *had* and *known*** (kept by a version up to 2.0.3) counts
+as everything being new to this computer: all that is here as it starts is
+noted as had, nothing is removed or sent for it, and what the person removes
+from then on is removed. Those versions put a removal in `mine` as they
+closed, so what `mine` has and this computer lacks at that start is what it
+never took. One removal can be lost: one made in a version up to 2.0.3 that
+was killed before its next round - the thing comes back, once.
+
+**What applying changed.** Where a computer takes a value in another form
+than the copy has it - a folder's `o` order completed with the titles two
+computers filed, a `g` entry for a folder that has items - its own form
+counts as changed here and goes back with the next round.
+
 A computer should also stamp at the moment it closes (no network), so the
 times of its last changes are when they were made, not when the next round
 found them.
 
 ### 8.3 What a computer may remove
 
-A tombstone is made only for an entry that is this computer's:
+A tombstone is made only for an entry this computer had itself (*had*, 8.2)
+and that is its own:
 
 - `settings`: a setting it syncs itself; another profile's only when it has
   that profile; never a `profile/` entry.
@@ -518,7 +556,8 @@ A tombstone is made only for an entry that is this computer's:
   profiles).
 - `history`: the tags of its own sources.
 - `sources`: any playlist - but not another computer's entry for a playlist
-  this computer has under an id of its own (the same fingerprint).
+  this computer has under an id of its own (the same fingerprint). Taken
+  out here, a playlist goes under every id the copy has it by.
 
 Everything else not found here is another computer's and stays.
 
@@ -599,7 +638,9 @@ their data. On opting back in, this computer joins that category afresh.
   allowed categories and save the profile here. PINs, allowed categories
   and this pending state stay local.
 - **Playlists:** one the copy removed is removed here - but never the one in
-  use, which is kept; one changed in the copy is changed here (the newer of
+  use, which is kept: it was not changed here, so its tombstone stays in the
+  copy, and it goes once it is no longer in use. One the person edits or
+  adds again comes back for everyone; one changed in the copy is changed here (the newer of
   the copy's entry and a twin's - the same fingerprint under another id);
   one new is added, under the copy's id unless a playlist here has it; the
   order is the copy's, by fingerprint. The connection settings of section 11
@@ -607,6 +648,9 @@ their data. On opting back in, this computer joins that category afresh.
   When two computers each had a different provider's playlist under the
   legacy id `default`, the joining one's keeps its own under a new id in the
   copy and the other's is added beside it (the next round runs soon after).
+  A playlist whose address this round changed has a new tag: when favourites
+  or history were here under the old one, they are left as they are this
+  round, and the next one puts them together with the copy's under the new.
 - **Favourites:** each tag and kind rebuilt from the copy's entries for it:
   the folders from their `g` and `i` entries, the items in the order of the
   folder's `o` entry, else by their entry's time and id; the folders' looks

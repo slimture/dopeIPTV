@@ -63,6 +63,17 @@ since then gets the time it was found. A computer that joins starts with
 the time 0 on all of its own, so what the others had wins where both differ
 and the rest is added.
 
+What was changed here. The copy also keeps what this computer never had: the
+favorites of a source it lacks, a setting only a newer version syncs. So
+that copy alone does not say what the person did here. Beside it the state
+keeps what this computer had when it last looked (State.had), and since when
+it has each source, profile and setting (State.known): gone since then is
+removed, different since then is changed; anything else in the copy that is
+not here - or is otherwise here - is another computer's, and is taken. A
+source added by hand, one taken out and added again, an address changed, an
+update that syncs more settings and a window opened where only a server
+synced so far each take what the others have, and remove nothing.
+
 What sync never puts in place by itself. A playlist's options that send its
 connections elsewhere - its proxy, extra headers, address rewrite, udpxy,
 catch-up address, backup addresses, own DNS server and trusted certificate
@@ -763,6 +774,29 @@ class Snapshot:
     capped: set[str] = field(default_factory=set)
     #: Context.household's: a profile's settings are never this computer's.
     household: bool = False
+    #: Every playlist's id here (*fps* names the first of two that are the
+    #: same).
+    pids: set[str] = field(default_factory=set)
+
+    def scopes(self, cat: str) -> dict[str, str]:
+        """The parts of *cat* that are this computer's to change, each with
+        what it is kept under here: a source's favorites or history (its
+        tag -> the playlist's id - added again it is another one), and every
+        setting it syncs, set or not."""
+        if cat in ("favorites", "history"):
+            return dict(self.fps)
+        if cat != "settings":
+            return {}
+        names = {n for n in SETTINGS_ALLOW if syncable(n)} | set(SETTINGS_ALLOW_PREFIX)
+        out = {n: "" for n in names if not _profiles.is_own(n)}
+        if not self.household:
+            own = [n for n in names if _profiles.is_own(n)]
+            out.update((n, "") for n in own)
+            for pid in self.profiles:
+                out[PROFILE_ENTRY + pid] = ""
+                if pid != _profiles.MAIN_ID:
+                    out.update((f"{pid}/{n}", "") for n in own)
+        return out
 
 
 def profile_part(ident: str) -> bool:
@@ -772,6 +806,26 @@ def profile_part(ident: str) -> bool:
     ident = str(ident)
     return (ident.startswith(PROFILE_ENTRY) or _profiles.split_key(ident) is not None
             or _profiles.is_own(ident))
+
+
+def _scope_of(cat: str, ident: str) -> str:
+    """The part of *cat* (Snapshot.scopes) entry *ident* is in; "" for the
+    sources, which are all one."""
+    if cat in ("favorites", "history"):
+        return (_parts(ident) or [""])[0]
+    if cat != "settings" or ident.startswith(PROFILE_ENTRY):
+        return ident if cat == "settings" else ""
+    base, at, _system = ident.rpartition("@")
+    key = base if at and is_shortcuts(base) else ident
+    own = _profiles.split_key(key)
+    name = own[1] if own is not None else key
+    name = next((f for f in SETTINGS_ALLOW_PREFIX if name.startswith(f)), name)
+    return f"{own[0]}/{name}" if own is not None else name
+
+
+def _mark(value: Any) -> str:
+    """A value as State.had keeps it: enough to see that it changed."""
+    return hashlib.sha256(_canon(value).encode("utf-8", "replace")).hexdigest()[:12]
 
 
 def _collect_settings(ctx: Context) -> dict[str, Any]:
@@ -1232,7 +1286,7 @@ def collect(ctx: Context, cats: tuple[str, ...] | list[str]) -> Snapshot:
     fps = ctx.fps()
     snap = Snapshot(fps={k: v[0] for k, v in ctx.places().items()},
                     profiles=ctx.profile_ids(), platform=ctx.platform,
-                    household=ctx.household)
+                    household=ctx.household, pids={str(p["id"]) for p in ctx.sources()})
     if "settings" in cats:
         snap.values["settings"] = _collect_settings(ctx)
     if "favorites" in cats:
@@ -1388,7 +1442,8 @@ def _same_order(theirs: Any, mine: Any, entries: dict[str, dict],
 
 def stamp(doc: dict[str, Any], snap: Snapshot, cats: tuple[str, ...] | list[str],
           now: int, fresh: bool | set[str] | frozenset[str] = False,
-          new: Collection[str] = ()) -> bool:
+          new: Collection[str] = (), had: dict[str, dict[str, str]] | None = None,
+          there: dict[str, Any] | None = None) -> bool:
     """Bring this computer's copy *doc* up to *snap*: a value that is new or
     changed gets the time *now*; one that went gets a tombstone. History
     keeps the time it was watched. *fresh* (True, or the categories): this
@@ -1396,7 +1451,15 @@ def stamp(doc: dict[str, Any], snap: Snapshot, cats: tuple[str, ...] | list[str]
     others sync already - so its own get the time 0 and lose where the
     others differ, and nothing it lacks counts as removed. *new*: entries
     it is new to in the same way (newcomer()). True when anything
-    changed."""
+    changed.
+
+    *had*: what this computer had when it last looked (State.had, after
+    State.adopt). Only what is gone since then was removed here, and only
+    what is otherwise since then was changed here; a value here that is as
+    it was gives way to the copy's, and one the copy lacks is new to all -
+    unless *there*, the copy on the site, has it (None: not asked, as the
+    window closes; the next round decides). Without *had* the copy *doc* is
+    taken for what was here, as versions up to 2.0.3 did."""
     new_here = set(cats) if fresh is True else set(fresh or ())
     changed = False
     for cat in cats:
@@ -1406,6 +1469,7 @@ def stamp(doc: dict[str, Any], snap: Snapshot, cats: tuple[str, ...] | list[str]
         entries = doc["c"].setdefault(cat, {})
         timed = cat == "history"
         fresh_cat = cat in new_here
+        was = had.get(cat, {}) if had is not None else None
         for ident, value in local.items():
             e = entries.get(ident)
             if e is not None and "v" in e and _canon(e["v"]) == _canon(value):
@@ -1419,6 +1483,11 @@ def stamp(doc: dict[str, Any], snap: Snapshot, cats: tuple[str, ...] | list[str]
                     continue        # removed or newer elsewhere: apply catches up
             elif fresh_cat or ident in new:
                 t = 0
+            elif was is not None and was.get(ident) == _mark(value):
+                # Not changed here: the copy's, whatever it says of it.
+                if e is not None or there is None or ident in (there["c"].get(cat) or {}):
+                    continue
+                t = now
             else:
                 t = max(now, int(e["t"]) + 1) if e is not None else now
             entries[ident] = {"t": t, "v": value}
@@ -1428,7 +1497,7 @@ def stamp(doc: dict[str, Any], snap: Snapshot, cats: tuple[str, ...] | list[str]
         floors = _history_floors(local, snap) if timed else {}
         for ident, e in list(entries.items()):
             if "v" in e and ident not in local and ident not in new \
-                    and _in_domain(cat, ident, e, snap) \
+                    and (was is None or ident in was) and _in_domain(cat, ident, e, snap) \
                     and not _fell_off(ident, e, floors):
                 entries[ident] = {"t": max(now, int(e["t"]) + 1), "d": 1}
                 changed = True
@@ -1626,7 +1695,8 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
                cats: tuple[str, ...] | list[str], now: int | None = None,
                fresh: bool = False, joining: bool = False,
                seen: set[str] | frozenset[str] | None = None,
-               bind: bool = False, stale_ok: bool = True) -> RoundResult:
+               bind: bool = False, stale_ok: bool = True,
+               had: dict[str, dict[str, str]] | None = None) -> RoundResult:
     """One sync, on a worker thread: the site's copy fetched, this
     computer's copy brought up to *snap* and merged in, and the result put
     back if it is any different - on a conflict (another computer was
@@ -1640,7 +1710,8 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
     and the result is put back and said (*older*). *bind*: this computer
     has not yet written the slot with its credential (auth_of) - put it
     back even unchanged, so the site binds the slot on this first round
-    and from then on refuses anyone without the credential.
+    and from then on refuses anyone without the credential. *had*: what this
+    computer had when it last looked (stamp()).
 
     Freshness. A computer new to the slot (*fresh*: joining, or again after
     a restore) has seen no counter, so it cannot tell an earlier copy the
@@ -1664,10 +1735,6 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
     if older:
         log.warning("sync: the copy there is older than one seen here (%d < %d) - "
                     "this computer's is put back", counter(theirs), highest)
-    new_here: bool | set[str] = True if fresh else {
-        c for c in cats if seen is not None and c not in seen and theirs["c"].get(c)}
-    stamped = _copy(doc)
-    stamp(stamped, snap, cats, now, new_here, newcomer(seen, theirs, snap.platform))
     for attempt in range(4):
         if attempt:
             # Another computer was quicker: its copy is the latest now -
@@ -1677,6 +1744,13 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
             if fresh and not stale_ok and got is not None and is_stale(saved_at(theirs), now):
                 raise SyncError("stale", saved=saved_at(theirs))
         version = got[0] if got else 0
+        # Against the copy that is there now: what is new to this computer
+        # gives way to it, whoever was quicker.
+        new_here: bool | set[str] = True if fresh else {
+            c for c in cats if seen is not None and c not in seen and theirs["c"].get(c)}
+        stamped = _copy(doc)
+        stamp(stamped, snap, cats, now, new_here, newcomer(seen, theirs, snap.platform),
+              had, theirs)
         merged = merge(theirs, stamped)
         prune(merged, now)
         refresh = _saved_stamp(theirs) < now - REFRESH_DAYS * 86400
@@ -1711,6 +1785,13 @@ class Applied:
     #: otherwise and this round did not take: new, or other than the ones
     #: that waited (State.held has them; the window asks).
     held: set[str] = field(default_factory=set)
+    #: Sources (their tags) whose address this round changed here: their
+    #: favorites and history are the next round's, which puts what this
+    #: computer has together with the others' under the new address.
+    moved: set[str] = field(default_factory=set)
+    #: Entries this computer took in another form than the copy has them: its
+    #: own goes back with the next round.
+    mended: set[str] = field(default_factory=set)
 
     def any(self) -> bool:
         return bool(self.settings or self.favorites or self.history or self.sources)
@@ -1784,7 +1865,7 @@ def _apply_favorites(ctx: Context, entries: dict[str, dict], new: dict[str, Any]
     for bucket in set(new_b) | set(old_b):
         fp, kind = bucket
         where = places.get(fp)
-        if where is None:
+        if where is None or fp in out.moved:
             continue            # another computer's source, or profile
         found, settings, _rs = where
         if found == GLOBAL_FP:
@@ -1835,7 +1916,7 @@ def _apply_history(ctx: Context, new: dict[str, Any], old: dict[str, Any],
         fp, sub = bucket
         place = places.get(fp)
         mine = new_b.get(bucket, {})
-        if place is None or place[0] == GLOBAL_FP \
+        if place is None or place[0] == GLOBAL_FP or fp in out.moved \
                 or _canon(mine) == _canon(old_b.get(bucket, {})):
             continue
         pid, settings, resume = place
@@ -1953,10 +2034,13 @@ def _apply_sources(ctx: Context, new: dict[str, Any], old: dict[str, Any],
         # Its connection settings stay this computer's own (hold_back).
         taken, waits = hold_back(v, p)
         _hold(ctx, pid, waits, out)
+        if not isinstance(v.get("options", {}), dict):
+            out.mended.add(_eid("s", e))
         if _canon(dict(taken, id=pid)) != _canon(p):
             _put(store, p, dict(taken, id=pid))
             out.sources = True
-    for e, v in wanted.items():
+    # The newest first: of two entries of one playlist, its later login.
+    for e, v in sorted(wanted.items(), key=lambda kv: -when(kv[0])):
         if e in here or source_fp(v) in fps_here:
             continue                # here already, under an id of this computer's
         pid = e
@@ -1967,6 +2051,8 @@ def _apply_sources(ctx: Context, new: dict[str, Any], old: dict[str, Any],
         taken, waits = hold_back(v)
         store.add(dict(taken, id=pid))
         _hold(ctx, pid, waits, out)
+        if not isinstance(v.get("options", {}), dict):
+            out.mended.add(_eid("s", e))
         if pid != e:
             ids.set(pid, e)
         fps_here.add(source_fp(v))
@@ -2019,6 +2105,13 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
         elif cat == "sources":
             _apply_sources(ctx, new, old, out, result.merged["c"].get(cat) or {},
                            result.stamped["c"].get(cat) or {})
+            held_here = {_scope_of(c, i) for c in ("favorites", "history")
+                         for i in before.values.get(c, {})}
+            had_it = {(t.partition("@")[2], pid) for t, pid in before.fps.items()
+                      if t in held_here}
+            out.moved = {t for t, place in ctx.places().items()
+                         if t not in before.fps and (t.partition("@")[2], place[0]) in had_it}
+            out.again = out.again or bool(out.moved)
         elif cat == "favorites":
             _apply_favorites(ctx, result.merged["c"].get(cat) or {}, new, old,
                              ctx.places(), out)
@@ -2076,6 +2169,21 @@ def _household_keep(keep: dict[str, Any], stamped: dict[str, Any],
 _REJOIN = "rejoin"
 
 
+def _maps(raw: Any) -> dict[str, dict[str, str]]:
+    """State.had or .known as its file has it; anything else none."""
+    return {str(c): {str(k): str(v) for k, v in m.items()}
+            for c, m in (raw.items() if isinstance(raw, dict) else ()) if isinstance(m, dict)}
+
+
+def _twins(doc: dict[str, Any], snap: Snapshot) -> dict[str, str]:
+    """The copy's entries, under ids of other computers, for playlists this
+    one has: taken out here, a playlist goes under every id."""
+    here = snap.values.get("sources", {})
+    return {i: _mark(v) for i, v in live(doc, "sources").items()
+            if i not in here and _parts(i)[:1] == ["s"] and isinstance(v, dict)
+            and source_fp(v) in snap.fps}
+
+
 class State:
     """This computer's copy of the last snapshot, beside the settings (a
     JSON file of its own: it can be large, and is never in the shared
@@ -2100,6 +2208,108 @@ class State:
         #: has them, None for one it has not (hold_back). They wait for the
         #: person; nothing uses them meanwhile.
         self.held: dict[str, dict[str, Any]] = {}
+        #: Per category, what this computer had when it last looked - after
+        #: a round, as the window closed -: entry id -> _mark. Gone or
+        #: otherwise since then is the person's doing here (stamp()).
+        self.had: dict[str, dict[str, str]] = {}
+        #: Per category, the parts of it this computer has had meanwhile
+        #: (Snapshot.scopes). A category not in it: a state kept by a
+        #: version up to 2.0.3 (adopt()).
+        self.known: dict[str, dict[str, str]] = {}
+
+    def adopt(self, snap: Snapshot) -> bool:
+        """What is new to this computer since it last looked - a source, a
+        profile, a setting this version is the first to sync - taken as it
+        is here now for what it had: from here on a change is the person's,
+        and what was here before gives way to what the others have. Asked as
+        the app starts, and before each stamp(). True when anything was.
+
+        A state kept by a version up to 2.0.3 says nothing of what was here,
+        and all of it is new in this way. That version put what the person
+        changed in the copy as it closed, so what the copy has and this
+        computer lacks now is what it never took, not what was removed; a
+        removal from now on is one. (Lost only where that version was killed
+        between a removal and its next round: the thing is back. The other
+        way round everything the copy alone has would go everywhere.)"""
+        changed = False
+        for cat, local in snap.values.items():
+            scopes, known = snap.scopes(cat), dict(self.known.get(cat, {}))
+            first = cat not in self.known
+            if cat in ("favorites", "history"):
+                # A source that is gone here: added again, it is a new one.
+                gone = {s for s, pid in known.items() if pid != GLOBAL_FP and pid not in snap.pids}
+            elif cat == "settings" and not snap.household:
+                gone = {s for s in known if self._no_profile(s, snap.profiles)}
+            else:
+                gone = set()
+            new = {s for s, pid in scopes.items() if known.get(s) != pid}
+            if not (first or gone or new):
+                continue
+            had = {i: m for i, m in self.had.get(cat, {}).items()
+                   if _scope_of(cat, i) not in gone | new}
+            had.update((i, _mark(v)) for i, v in local.items()
+                       if first or _scope_of(cat, i) in new)
+            if first and cat == "sources":
+                had.update(_twins(self.doc, snap))
+            self.had = dict(self.had, **{cat: had})
+            self.known = dict(self.known, **{cat: {
+                **{s: pid for s, pid in known.items() if s not in gone}, **scopes}})
+            changed = True
+        return changed
+
+    @staticmethod
+    def _no_profile(scope: str, profiles: Collection[str]) -> bool:
+        """Whether a settings *scope* is that of a profile not here."""
+        if scope.startswith(PROFILE_ENTRY):
+            return scope[len(PROFILE_ENTRY):] not in profiles
+        pid, sep, _name = scope.partition("/")
+        return bool(sep) and pid not in profiles
+
+    def note(self, snap: Snapshot, skip: Collection[str] = ()) -> bool:
+        """*snap* is what this computer has now, and the state's copy says
+        so: what is otherwise later was changed here. *skip*: categories
+        left as they were noted before, and tags (Applied.moved) not looked
+        at yet. True when it was not so already."""
+        changed = False
+        for cat, local in snap.values.items():
+            if cat in skip:
+                continue
+            was = self.had.get(cat, {})
+            scopes = {s: p for s, p in snap.scopes(cat).items() if s not in skip}
+            # A source at another address for now, and a profile's own where
+            # only the household's was looked at: as last seen.
+            had = {i: m for i, m in was.items() if scopes and _scope_of(cat, i) not in scopes}
+            had.update((i, _mark(v)) for i, v in local.items()
+                       if not scopes or _scope_of(cat, i) in scopes)
+            if cat == "sources":
+                had.update(_twins(self.doc, snap))
+            known = {**self.known.get(cat, {}), **scopes}
+            if had != was or known != self.known.get(cat):
+                self.had = dict(self.had, **{cat: had})
+                self.known = dict(self.known, **{cat: known})
+                changed = True
+        return changed
+
+    def took(self, before: Snapshot, after: Snapshot, applied: Applied) -> None:
+        """A round is in place (apply(); the state's copy set): *before* is
+        what it was given, *after* what is here now. A category the person
+        changed meanwhile was not applied: the copy has *before* of it."""
+        left = {c for c in after.values if c not in applied.skipped}
+        self.note(before, left)
+        self.note(after, applied.skipped | applied.moved)
+        if applied.mended:
+            # As if changed here: this computer's own goes back.
+            self.had["sources"].update(dict.fromkeys(applied.mended, ""))
+        if "favorites" in left:
+            # A folder and its order follow from the titles two computers
+            # filed: put together here, they go back as they became.
+            here, there = after.values["favorites"], live(self.doc, "favorites")
+            for ident in here.keys() | there.keys():
+                parts = _parts(ident)
+                if parts[2:3] in (["g"], ["o"]) and parts[0] in after.fps \
+                        and parts[0] not in applied.moved \
+                        and _canon(here.get(ident)) != _canon(there.get(ident)):
+                    self.had["favorites"][ident] = ""
 
     def limit_to(self, cats: Collection[str]) -> bool:
         """Forget disabled categories in a desktop's working copy only.
@@ -2109,6 +2319,10 @@ class State:
         discard = off | ({SEEN_SHORTCUTS} if "settings" in off else set())
         changed = bool(self.seen & discard)
         self.seen.difference_update(discard)
+        if discard & (self.had.keys() | self.known.keys()):
+            self.had = {c: m for c, m in self.had.items() if c not in off}
+            self.known = {c: m for c, m in self.known.items() if c not in off}
+            changed = True
         if "sources" in off and self.held:
             self.held.clear()
             changed = True
@@ -2144,6 +2358,7 @@ class State:
                     if isinstance(waits, dict) else {})
             if kept:
                 st.held[str(pid)] = kept
+        st.had, st.known = _maps(data.get("had")), _maps(data.get("known"))
         seen = data.get("seen")
         st.seen = {str(c) for c in seen} if isinstance(seen, list) else set()
         return st
@@ -2152,7 +2367,8 @@ class State:
         return json.dumps({"slot": self.slot, "version": self.version,
                            "fresh": self.fresh, "joining": self.joining,
                            "bound": self.bound, "held": self.held,
-                           "seen": sorted(self.seen), "doc": self.doc},
+                           "seen": sorted(self.seen), "had": self.had,
+                           "known": self.known, "doc": self.doc},
                           ensure_ascii=False, separators=(",", ":"))
 
 

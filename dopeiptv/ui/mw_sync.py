@@ -79,12 +79,14 @@ class _SyncSignals(QObject):
 
 def _work(remote: sync.Remote, key: bytes, doc: dict, snap: sync.Snapshot,
           cats: tuple[str, ...], fresh: bool, joining: bool,
-          seen: frozenset[str], bind: bool = False, stale_ok: bool = True) -> object:
+          seen: frozenset[str], bind: bool = False, stale_ok: bool = True,
+          had: dict[str, dict[str, str]] | None = None) -> object:
     """The round on the sync thread: its result, or the SyncError (which
     the pool's fail signal would turn into a bare string)."""
     try:
         return sync.round_trip(remote, key, doc, snap, cats, fresh=fresh,
-                               joining=joining, seen=seen, bind=bind, stale_ok=stale_ok)
+                               joining=joining, seen=seen, bind=bind, stale_ok=stale_ok,
+                               had=had)
     except sync.SyncError as e:
         return e
     except Exception:
@@ -187,6 +189,7 @@ class _SyncMixin:
         self._sync_soon_timer.timeout.connect(self._sync_auto)
         if self._sync_on():
             self._sync_timer.start()
+            QTimer.singleShot(0, self._sync_adopt)
 
     # -- state ---------------------------------------------------------------------
 
@@ -244,6 +247,20 @@ class _SyncMixin:
         the first time it is asked for), else None."""
         raw = sync.code_of(self.settings)
         return self._sync_state_for(sync.derive(raw)[0]) if raw is not None else None
+
+    def _sync_adopt(self) -> None:
+        """The start, before the person has changed anything: what is new to
+        this computer - after an update, or where only a server synced so
+        far - noted as it was here (core/sync.State.adopt)."""
+        if sip.isdeleted(self):
+            return
+        try:
+            state = self._sync_state_now()
+            if state is not None and not state.fresh and state.adopt(
+                    sync.collect(self._sync_ctx(state), sync.chosen(self.settings))):
+                self._sync_write_state(state)
+        except Exception:
+            log.debug("sync: what is here not noted", exc_info=True)
 
     def _sync_set_status(self, kind: str, size: int = 0) -> None:
         self._sync_status = (kind, size)
@@ -340,6 +357,7 @@ class _SyncMixin:
         ctx = self._sync_ctx(state)
         try:
             snap = sync.collect(ctx, cats)
+            state.adopt(snap)
             self._sync_sent = sync.digest(ctx, cats)
         except Exception:
             log.warning("sync: what syncs could not be read", exc_info=True)
@@ -356,7 +374,7 @@ class _SyncMixin:
         run_async(self._sync_pool, _work, self._sync_done, self._sync_crashed,
                   remote, key, state.doc, snap, cats, state.fresh, state.joining,
                   frozenset(state.seen), not state.bound,
-                  not state.fresh or self._sync_stale_ok)
+                  not state.fresh or self._sync_stale_ok, state.had)
         return True
 
     # -- what came back ------------------------------------------------------------
@@ -400,11 +418,13 @@ class _SyncMixin:
         try:
             here = sync.collect(ctx, cats)
             applied, keep = sync.apply(ctx, result, snap, here, cats)
+            after = sync.collect(ctx, cats)
         except Exception:
             log.warning("sync: not put in place", exc_info=True)
             self._sync_failed(sync.SyncError("fail"))
             return
         state.doc, state.version = keep, result.version
+        state.took(snap, after, applied)
         joined = state.fresh
         state.fresh = state.joining = False
         self._sync_stale_ok = False
@@ -798,11 +818,13 @@ class _SyncMixin:
             snap = sync.collect(self._sync_ctx(), cats)
             # Shortcuts never synced here yet: as the first round will.
             new = sync.newcomer(state.seen, state.doc, snap.platform)
+            new_here = state.adopt(snap)
+            stamped = sync.stamp(state.doc, snap, cats, int(time.time()), new=new, had=state.had)
             # Written also when nothing changed but the last round's copy was
             # still waiting on the pool (cleared above): left unwritten, the
             # next start took what that round put here for changes made now,
             # and they beat what another computer changed since.
-            if sync.stamp(state.doc, snap, cats, int(time.time()), new=new) \
+            if state.note(snap) or stamped or new_here \
                     or getattr(self, "_sync_unwritten", False):
                 self._sync_write_state(state, wait=True)
         except Exception:

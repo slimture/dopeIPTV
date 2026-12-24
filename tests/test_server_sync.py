@@ -19,7 +19,7 @@ import pytest
 from PyQt6.QtCore import QSettings
 
 from dopeiptv import terminal
-from dopeiptv.core import build_check, offline, sync, sync_pair
+from dopeiptv.core import build_check, offline, profiles, sync, sync_pair
 from dopeiptv.core.stores import FavoriteStore, PlaylistStore
 from dopeiptv.i18n import tr
 from dopeiptv.services import server_sync
@@ -124,6 +124,61 @@ def test_a_server_never_takes_a_profiles_own_out_of_the_copy_nor_puts_it_here(tm
     there = sync.live(sync.unseal(key, sync.Remote.of(raw, site.url).get()[1]), "settings")
     assert there["theme"] == "dracula" and there["language"] == "sv"
     assert s.value("theme") is None
+
+
+def test_the_window_opened_after_the_servers_join_takes_the_profiles(tmp_path, sites):
+    """The state a server's rounds left says nothing of a profile's own
+    settings: the window opened there sent its default name and colours over
+    everyone's."""
+    site, _pair_site = sites
+    raw = os.urandom(32)
+    remote, key = sync.Remote.of(raw, site.url), sync.derive(raw)[1]
+
+    class Home:
+        def __init__(self, name):
+            self.path = tmp_path / f"{name}-state.json"
+            self.f, self.r = (QSettings(str(tmp_path / f"{name}{x}.ini"),
+                                        QSettings.Format.IniFormat) for x in ("", "-r"))
+            profiles.migrate(self.f, [self.r], name="Me")
+            self.reg = profiles.ProfileStore(self.f)
+            self.state = sync.State.load(self.path, sync.derive(raw)[0])
+
+        def round(self, now):
+            def own(pid):
+                return (profiles.PinnedSettings(self.f, pid), profiles.PinnedSettings(self.r, pid))
+            st = self.state
+            ctx = sync.Context(*own("me"), PlaylistStore(self.f), registry=self.reg, pin=own)
+            ctx.refresh_others()
+            snap = sync.collect(ctx, server_sync.CATS)
+            st.adopt(snap)
+            res = sync.round_trip(remote, key, st.doc, snap, server_sync.CATS, now=now,
+                                  fresh=st.fresh, seen=frozenset(st.seen), had=st.had)
+            applied, st.doc = sync.apply(ctx, res, snap, sync.collect(ctx, server_sync.CATS),
+                                         server_sync.CATS)
+            st.took(snap, sync.collect(ctx, server_sync.CATS), applied)
+            st.seen |= sync.seen_after(server_sync.CATS, applied)
+
+    now = int(time.time())
+    a = Home("a")
+    a.reg.update("me", name="Anna", colour="gold")
+    a.f.setValue("profiles/me/theme", "nord")
+    a.round(now - 100)
+    b = Home("b")
+    b.f.setValue("profiles/me/theme", "dracula")
+    b.state.fresh = b.state.joining = True
+    server_sync.run_round(b.f, threading.RLock(), b.state, raw, site.url)
+    b.reg.reload()
+    b.state = sync.State.load(b.path, b.state.slot)         # the window, opened
+    b.round(now + 100)
+    a.round(now + 200)
+    for pc in (a, b):
+        assert (pc.reg.get("me").name, pc.reg.get("me").colour) == ("Anna", "gold")
+        assert pc.f.value("profiles/me/theme") == "nord"
+    # From then on what is changed there is changed.
+    b.f.setValue("profiles/me/theme", "dawn")
+    b.round(now + 300)
+    a.round(now + 400)
+    assert a.f.value("profiles/me/theme") == "dawn"
 
 
 def test_a_servers_own_copy_keeps_what_it_did_not_put_in_place_as_it_had_it(tmp_path, sites):

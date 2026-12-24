@@ -169,12 +169,14 @@ class Computer:
         # What waits for the person is the state's (as the window keeps it).
         self.ctx.held = self.state.held
         snap = sync.collect(self.ctx, cats)
+        self.state.adopt(snap)
         result = sync.round_trip(remote, key, self.state.doc, snap, cats, now=now,
                                  fresh=self.state.fresh, joining=self.state.joining,
-                                 seen=self.state.seen)
+                                 seen=self.state.seen, had=self.state.had)
         here = sync.collect(self.ctx, cats)
         applied, keep = sync.apply(self.ctx, result, snap, here, cats)
         self.state.doc, self.state.version = keep, result.version
+        self.state.took(snap, sync.collect(self.ctx, cats), applied)
         self.state.fresh = self.state.joining = False
         self.state.seen |= sync.seen_after(cats, applied)
         return result, applied
@@ -1400,6 +1402,37 @@ def test_closing_keeps_when_a_change_was_made(tmp_path, site, qapp):
     assert len(site.calls) == calls
     w._sync_forget()
     w._sync_pool.waitForDone(2000)
+
+
+def test_a_removal_right_after_the_update_is_kept_at_closing(tmp_path, site, qapp):
+    """The first start of a version that keeps what was here (State.had) on
+    a file from one that did not: noted before anything is changed, so what
+    is then taken out is removed even when it closes before a round."""
+    w = _window(tmp_path, "w", site)
+    pid = w.playlist_store.add(dict(PROVIDER))["id"]
+    favs = FavoriteStore(w.settings, f"favorites_{pid}")
+    favs.add("all", {"stream_id": 5, "name": "Five"})
+    favs.add("all", {"stream_id": 6, "name": "Six"})
+    assert w._sync_start_here() and _settle(w)
+    data = json.loads(w._sync_state_file.read_text(encoding="utf-8"))
+    theirs = data["doc"]["c"]["favorites"]
+    item = next(i for i in theirs if '"i"' in i and '"5"' in i)
+    never = item.replace('"5"', '"7"')
+    theirs[never] = {"t": 1, "v": {"stream_id": 7, "name": "Seven"}}   # never taken here
+    del data["had"], data["known"]
+    w._sync_state_file.write_text(json.dumps(data), encoding="utf-8")
+
+    w2 = _window(tmp_path, "w", site)
+    qapp.processEvents()                                # the start's look, then its file
+    assert w2._sync_pool.waitForDone(5000)
+    assert json.loads(w2._sync_state_file.read_text(encoding="utf-8"))["had"]["favorites"]
+    FavoriteStore(w2.settings, f"favorites_{pid}").remove(5)
+    w2._sync_on_close()
+    after = json.loads(w2._sync_state_file.read_text(encoding="utf-8"))["doc"]["c"]["favorites"]
+    assert after[item].get("d") and after[never].get("v")
+    for win in (w, w2):
+        win._sync_forget()
+        win._sync_pool.waitForDone(2000)
 
 
 def test_shortcuts_from_the_other_computer_apply_at_once(tmp_path, site, qapp):
