@@ -1866,11 +1866,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if keep is not None:
             again = keep(again)
         self._set_status(tr("status_loading_content"))
+        waiting = self.__dict__.setdefault("_links_waiting", {})
+        waiting[key] = gen              # until it is in (mw_side_music)
 
         def work():
             return getattr(client, name)(*a, **k)
 
         def done(url) -> None:
+            if waiting.get(key) == gen:
+                del waiting[key]
             if gen != self._link_gens.get(key) or self.client is not client:
                 return
             # A missing command may return nothing without priming the

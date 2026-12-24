@@ -364,6 +364,9 @@ class _SideMusicMixin:
             if getattr(self, "_last_playback", None) is not ended \
                     or not getattr(p, "_eof_seen", False):
                 return          # played again, sought back, or the next began
+            if self._sm_next_on_its_way():
+                QTimer.singleShot(END_LOOK_MS, lambda: self._sm_back_if_idle(ended))
+                return          # not Stop now: that would call it off
             # The video at its end still holds the player: it goes as Stop
             # ends it (where it got to, watched), and Stop's way hands the
             # music back (_sm_video_stopped).
@@ -372,6 +375,17 @@ class _SideMusicMixin:
         if getattr(p, "current_url", None) or self._sm_video_plays():
             return
         self._sm_take_back()
+
+    def _sm_next_on_its_way(self) -> bool:
+        """What comes after the video that ended has begun and is not in the
+        player yet: the home server or a portal is asked for it, or the
+        person is (where to resume, both at once)."""
+        from PyQt6.QtWidgets import QApplication
+        pending = getattr(self, "_hs_switch_pending", None)
+        return bool(getattr(self, "_hsw_asking", 0)
+                    or "play" in (getattr(self, "_links_waiting", None) or {})
+                    or (callable(pending) and pending())
+                    or QApplication.activeModalWidget() is not None)
 
     def _sm_take_back(self) -> bool:
         """The song beside the video goes on in the player from where it is -
