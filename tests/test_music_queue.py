@@ -119,6 +119,31 @@ music(0)
 w.queue_clear()
 out["cleared"] = [os.path.basename(w._sm_song_path() or ""), w._sm_step(1), w._sm_on()]
 quiet()
+
+# A station, and a song of a folder, back in the player: the place shown stays.
+out["stays"] = {}
+for what in ("station", "song"):
+    w._show_place("tv")
+    w._start_playback(*CHANNEL, item=one)
+    with w._from_pane():
+        if what == "station":
+            w._radio_play({"name": "Station", "stationuuid": "st", "url": "http://192.0.2.9/s.mp3",
+                           "stream_icon": "", "_kind": "radio", "_key": "radio:st"})
+        else:
+            w._start_playback(songs[0], "one", None, songs[0], "local",
+                              item={"name": "one", "_path": songs[0], "_kind": "local"})
+    w._show_place("tv")
+    app.processEvents()
+    followed = []
+    w._pane_follow = lambda *a: followed.append(a)
+    beside, player_was = w._sm_on(), player.current_url
+    player.stop_btn.click()
+    until(lambda: player.current_url and player.current_url != player_was)
+    QTest.qWait(50)
+    del w._pane_follow
+    out["stays"][what] = [beside, w._sm_on(), bool(player.current_url), followed, w._place,
+                          callable(w._from_pane)]
+    quiet()
 # more steps
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -162,3 +187,7 @@ def test_cancel_in_play_both_leaves_the_queue_of_what_plays(seen):
 
 def test_a_queue_cleared_beside_a_video_ends_with_its_song(seen):
     assert seen["cleared"] == ["one.mp3", False, True]
+
+
+def test_a_station_or_a_song_back_in_the_player_leaves_the_place_shown(seen):
+    assert seen["stays"] == dict.fromkeys(("station", "song"), [True, False, True, [], "tv", True])

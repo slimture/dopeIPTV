@@ -382,7 +382,8 @@ class _SideMusicMixin:
         # Where it got to, without the resume question (_play_start_at).
         self._sp_start_once = (path, at)
         try:
-            went = self._play_queued(wi)
+            with self._from_pane():     # the pane stays where it is
+                went = self._play_queued(wi)
         finally:
             self._sp_start_once = None
         if not went:
@@ -403,12 +404,9 @@ class _SideMusicMixin:
         p = self.player
         if getattr(p, "_muted", False):
             p.toggle_mute()
-        kept, self._from_pane = getattr(self, "_from_pane", False), True
-        try:
+        with self._from_pane():         # the pane stays where it is
             self._start_playback(row["url"], row.get("name") or "", row.get("stream_icon"),
                                  row.get("_key"), "radio", record=False, item=row)
-        finally:
-            self._from_pane = kept
         self._radio_icy_now = ""
         self._radio_icy_start()
         if paused and getattr(p, "current_url", None) and not getattr(p, "_paused", False):
