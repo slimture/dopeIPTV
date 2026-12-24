@@ -153,7 +153,7 @@ w._mu_srv_paired = lambda: paired
 w._mu_srv_offered = lambda: True
 w._mu_srv_fresh = lambda: None
 w._mu_srv_walk_watch = lambda: None
-w._mu_take(list(w._mu_shelf(ms.OWN).tracks), {}, ms.SERVER)
+w._mu_take(ms.Sorted(w._mu_shelf(ms.OWN).tracks, {}, ms.SERVER), ms.SERVER)
 w._mu_library_pick(ms.SERVER); pump(30)
 on_server = [w._mu_at, bar.value()]
 bar.setValue(300); pump(10)

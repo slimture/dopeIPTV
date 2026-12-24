@@ -45,6 +45,53 @@ def test_reopening_music_while_index_loads_does_not_reread_tags(tmp_path, monkey
     assert window._mu_tracks == [cached]
     assert window._mu_scan.read == 0
 
+
+def test_the_songs_are_sorted_out_where_they_are_read_never_on_the_window_s_thread(
+        tmp_path, monkeypatch):
+    """A hundred thousand songs held the window for seconds as the index
+    came in, and at each letter typed over them."""
+    from dopeiptv.core import music
+    from dopeiptv.ui import mw_music
+
+    (tmp_path / "two.flac").write_bytes(b"sample")
+    path = str(tmp_path / "music_index.json")
+    assert music.save(path, [music.track_of(str(tmp_path / "one.flac"), {"title": "One"})])
+    tasks, working, wrong = [], [False], []
+    real_sort, real_fold = music.Library.__init__, music.fold
+
+    def sort(self, *a, **k):
+        if not working[0]:
+            wrong.append("sorted")
+        real_sort(self, *a, **k)
+
+    monkeypatch.setattr(music.Library, "__init__", sort)
+    monkeypatch.setattr(mw_music, "run_async", lambda pool, work, done, failed: tasks.append((work, done)))
+    window = mw_music._MusicMixin()
+    window._mu_init()
+    window.pool = None
+    window._mu_index_path = lambda: path
+    window._mu_away_path = lambda: str(tmp_path / "away.json")
+    window._mu_roots = lambda: [str(tmp_path)]
+    window._mu_render = lambda: None
+    window._mu_look()
+    seen = []
+    while tasks:
+        work, done = tasks.pop(0)
+        working[0] = True
+        got = work()
+        working[0] = False
+        done(got)
+        seen.append([t.title for t in window._mu_tracks])
+    assert ["One"] in seen and seen[-1] == ["two"] and wrong == []
+
+    folded = []
+    monkeypatch.setattr(music, "fold", lambda text: folded.append(text) or real_fold(text))
+    assert [t.title for t in window._mu_lib.matching("tw")[2]] == ["two"]
+    assert "two" not in folded          # its words were ready
+    (row,) = window._mu_rows(window._mu_tracks)
+    assert row["_song_id"] == mw_music.song_id(row["_path"])
+
+
 _CHILD = r"""
 import json, os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

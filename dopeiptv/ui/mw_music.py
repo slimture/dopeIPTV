@@ -58,7 +58,7 @@ from ..i18n import tr
 from .list_place import PlaceCard, line_of
 from .music_place import SECTIONS, MusicPlace
 from .mw_music_lists import MusicLists, ordered, song_id
-from .mw_music_server import OWN, SERVER, MusicServer, Shelf, server_song, shelved, tid_of
+from .mw_music_server import OWN, SERVER, MusicServer, Shelf, Sorted, server_song, shelved
 from .mw_music_viewer import WHO_ROW, MusicViewer
 
 #: The section shown, and the albums' and artists' Grid / List.
@@ -104,12 +104,14 @@ def count(key: str, n: int) -> str:
     return tr(f"{key}_one" if n == 1 else key, n=n)
 
 
-def track_row(t: music.Track, cover: str = "") -> dict:
-    """A song as the window's queue and Now playing take it; a song of the
-    home server's (``_srv_song``) under its name in the app, no file's."""
+def track_row(t: music.Track, cover: str = "", key: str = "") -> dict:
+    """A song as the window's queue and Now playing take it, *key* its song
+    id where it is known; a song of the home server's (``_srv_song``) under
+    its name in the app, no file's."""
     row = {"_path": t.path, "name": t.title, "_kind": "local", "_title": t.title,
            "_artist": t.artist or t.albumartist, "_album": t.album,
-           "stream_icon": cover, "_music": True, "_seconds": t.length, "_song_id": song_id(t.path)}
+           "stream_icon": cover, "_music": True, "_seconds": t.length,
+           "_song_id": key or song_id(t.path)}
     if server_song(t.path):
         # No file here to read tags from: the row says all there is.
         row["_srv_song"] = True
@@ -612,12 +614,12 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             def done(got) -> None:
                 self._mu_loading = False
                 self._mu_loaded = True
-                tracks, covers = got
                 if gen == self._mu_gen and not self._mu_shelf(OWN).tracks:
-                    self._mu_take(tracks, covers)
+                    self._mu_take(got)
                 self._mu_walk()
 
-            run_async(self.pool, lambda: music.load(path), done, lambda _e: done(([], {})))
+            run_async(self.pool, lambda: Sorted(*music.load(path)), done,
+                      lambda _e: done(Sorted([], {})))
             return
         if (tuple(self._mu_roots()) != self._mu_walked_roots
                 or time.monotonic() - self._mu_walked > RESCAN_S):
@@ -648,7 +650,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             if len(kept) != len(own.tracks):
                 self._mu_remember(own.tracks, kept)
                 albums = {music.album_folder(t.path) for t in kept}
-                self._mu_take(kept, {k: v for k, v in own.covers.items() if k in albums})
+                self._mu_take(Sorted(kept, {k: v for k, v in own.covers.items() if k in albums}))
                 pruned = True
         if not roots:
             self._mu_scan = None
@@ -659,6 +661,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         scan = self._mu_scan = music.Scan(roots, known=own.tracks)
         self._mu_render()
         away, away_path, today = self._mu_away, self._mu_away_path(), _today()
+        shown, shown_covers = own.tracks, own.covers
 
         def work():
             # A share that was away, back: its songs are known from before.
@@ -666,10 +669,14 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             scan.remember(t for t, _day in (read if away is None else away).values())
             while not scan.step(SLICE_S):
                 pass
-            return scan, read
+            changed = not scan.cancelled and (
+                {(t.path, t.size, t.mtime) for t in scan.tracks}
+                != {(t.path, t.size, t.mtime) for t in shown}
+                or scan.covers != shown_covers)
+            return scan, read, Sorted(scan.tracks, scan.covers) if changed else None
 
         def done(got) -> None:
-            s, read = got
+            s, read, fresh = got
             if read is not None and self._mu_away is None:
                 self._mu_away = read
             if s is not self._mu_scan or s.cancelled:
@@ -681,14 +688,10 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                 log.info("music: the walk stopped at its limit (%d tracks, %d folders)",
                          len(s.tracks), s.dirs)
             log.info("music: %d tracks in %d folders (%d read)", len(s.tracks), s.dirs, s.read)
-            own = self._mu_shelf(OWN)
-            changed = ({(t.path, t.size, t.mtime) for t in s.tracks}
-                       != {(t.path, t.size, t.mtime) for t in own.tracks}
-                       or s.covers != own.covers)
-            if changed:
-                self._mu_remember(own.tracks, s.tracks)
-                self._mu_take(s.tracks, s.covers)
-            if changed or pruned:
+            if fresh is not None:
+                self._mu_remember(self._mu_shelf(OWN).tracks, s.tracks)
+                self._mu_take(fresh)
+            if fresh is not None or pruned:
                 self._mu_save()
             self._mu_render()
 
@@ -727,16 +730,12 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             run_async(self.pool, lambda: music.save_away(path, away), lambda _r: None,
                       lambda e: log.debug("music: the songs away were not kept: %s", e))
 
-    def _mu_take(self, tracks, covers, at: str = OWN) -> None:
+    def _mu_take(self, got: Sorted, at: str = OWN) -> None:
         """The songs of the library *at* (this computer's by default) as a
-        walk or the server gave them."""
+        walk or the server gave them, sorted out where they were read."""
         shelf = self._mu_shelf(at)
-        shelf.tracks = list(tracks)
-        shelf.index = {song_id(t.path): t for t in shelf.tracks}
-        shelf.tids = {tid_of(t.path): key for key, t in shelf.index.items()} if at == SERVER \
-            else {}
-        shelf.covers = dict(covers)
-        shelf.lib = music.Library(shelf.tracks, shelf.covers)
+        for part in Sorted.__slots__:
+            setattr(shelf, part, getattr(got, part))
         if at == OWN:
             self._mu_gen += 1
         if at == self._mu_at and self._mu_open is not None:
@@ -1190,15 +1189,19 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
 
     def _mu_rows(self, tracks) -> list[dict]:
         out = []
+        shown = self._mu_shelf_now()
+        covers: dict[int, str] = {}         # an album's asked for once
         for t in tracks:
             shelf = self._mu_shelf_of(t.path)
             lib = shelf.lib if shelf is not None else None
             album = lib.album_of.get(t.path) if lib is not None else None
             cover = ""
             if album is not None:
-                cover = (self._mu_cover(album) if shelf is self._mu_shelf_now()
-                         else album.cover or shelf.inner.get(album.key, ""))
-            out.append(track_row(t, cover))
+                if id(album) not in covers:
+                    covers[id(album)] = (self._mu_cover(album) if shelf is shown
+                                         else album.cover or shelf.inner.get(album.key, ""))
+                cover = covers[id(album)]
+            out.append(track_row(t, cover, shelf.ids.get(t.path, "") if shelf is not None else ""))
         return out
 
     def _mu_play(self, tracks, start: int = 0) -> None:
@@ -1214,7 +1217,10 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             for i in range(max(0, start), len(rows)):
                 if self._play_queued(i):
                     break
-        self._mu_render()
+        if self._mu_section() == "queue" and self._mu_open is None:
+            self._mu_render()
+        else:
+            self._mu_mark_playing()         # the cards are the same: only what plays moved
 
     def _mu_open_tracks(self) -> list[music.Track]:
         lib, opened = self._mu_lib, self._mu_open

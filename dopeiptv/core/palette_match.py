@@ -10,19 +10,24 @@ of thousands of channels is a pass of substring tests and nothing more.
 from __future__ import annotations
 
 import heapq
+import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 
 # Letters NFKD leaves whole.
 _PLAIN = str.maketrans({"ø": "o", "đ": "d", "ł": "l", "ħ": "h", "ı": "i",
                         "æ": "ae", "œ": "oe", "þ": "th", "ð": "d"})
+_GAPS = re.compile(r"[^0-9a-z]+")
 
 
 def fold(text: str) -> str:
     """*text* as matching sees it: lower case, no accents, every run of
     anything but letters and digits one space, a space before and after
     (so a word start is " word")."""
-    low = unicodedata.normalize("NFKD", (text or "").casefold()).translate(_PLAIN)
+    low = (text or "").casefold()
+    if low.isascii():          # most names: the same, several times as fast
+        return " " + _GAPS.sub(" ", low).strip() + " "
+    low = unicodedata.normalize("NFKD", low).translate(_PLAIN)
     out = []
     space = True
     for ch in low:

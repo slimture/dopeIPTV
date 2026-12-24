@@ -17,6 +17,7 @@ network: a picture is only one the loaders have, or a file of one's own.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Sequence
 
 from PyQt6.QtGui import QImage, QPixmap
 
@@ -45,6 +46,32 @@ def split_icy(text: str) -> tuple[str, str]:
             if artist.strip() and title.strip():
                 return title.strip(), artist.strip()
     return text, ""
+
+
+class _Coming(Sequence):
+    """The queue's coming songs as Now playing's list draws them, each made
+    as it is asked for: a whole library may be the queue, and a few rows
+    show."""
+
+    def __init__(self, queue: list[dict], cached: Callable[[object], QPixmap | None],
+                 mark: Callable[[], QPixmap]) -> None:
+        self._queue, self._cached, self._mark = queue, cached, mark
+        self._server: QPixmap | None = None
+
+    def __len__(self) -> int:
+        return len(self._queue)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return tuple(self[n] for n in range(*i.indices(len(self))))
+        it = self._queue[i]
+        # A server song has no star here: the server's mark in its place.
+        server = bool(it.get("_srv_song"))
+        if server and self._server is None:
+            self._server = self._mark()
+        return SongRow(it.get("_artist", ""), it.get("_seconds"),
+                       "" if server else it.get("_song_id", ""),
+                       self._cached(it.get("stream_icon")), self._server if server else None)
 
 
 class _NowPlayingMixin:
@@ -225,19 +252,14 @@ class _NowPlayingMixin:
             return ()
         return tuple(str(it.get("_title") or it.get("name") or "♪") for it in q[i + 1:])
 
-    def _np_song_rows(self) -> tuple[SongRow, ...]:
+    def _np_song_rows(self) -> _Coming:
         queue = getattr(self, "_track_queue", []) or []
         index = getattr(self, "_track_index", -1)
-        mark = None
-        if any(it.get("_srv_song") for it in queue[index + 1:]):
+
+        def mark() -> QPixmap:
             from .theme import P
-            mark = self._action_pixmap("server", 16, P["accent"])
-        # A server song has no star here: the server's mark in its place.
-        return tuple(SongRow(it.get("_artist", ""), it.get("_seconds"),
-                             "" if it.get("_srv_song") else it.get("_song_id", ""),
-                             self._np_cached(it.get("stream_icon")),
-                             mark if it.get("_srv_song") else None)
-                     for it in queue[index + 1:])
+            return self._action_pixmap("server", 16, P["accent"])
+        return _Coming(queue[index + 1:], self._np_cached, mark)
 
     def _np_read_song(self, path: str, gen: int) -> None:
         """The song's own tags, cover and words, read on the pool."""

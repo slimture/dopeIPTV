@@ -31,6 +31,14 @@ def test_case_accents_and_punctuation_do_not_count():
     assert idx.search("", 5) == [] and idx.search("x", 0) == []
 
 
+def test_plain_letters_fold_as_every_other_text_does():
+    """The short way for ASCII gives what the way through every character does."""
+    every = "".join(map(chr, range(128)))
+    for text in ("", "  AC/DC  ", "Hello, World", "a_b", "--", "É", every, "\x00x\x7f", "S01E02"):
+        # A letter outside ASCII takes the long way; without it, the same words.
+        assert pm.fold(text) == f" {' '.join(pm.fold(text + ' ø').split()[:-1])} ", text
+
+
 def test_every_word_has_to_be_there_and_word_starts_weigh_more():
     texts = ["Nightly news", "Midnight movie", "Night mode", "Sports at night", "Knight rider"]
     idx = pm.Index(texts)

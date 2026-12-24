@@ -22,6 +22,7 @@ The Music place (ui/mw_music.py) and the phone remote read it. Its parts:
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -146,13 +147,17 @@ def name_key(name: str) -> str:
     or its signs, behind a space, when that is all it has: "¥$", "!!!" and
     "÷" are each a name, not the same and not none. So is "÷ (Deluxe)", what
     is in brackets aside."""
-    letters, whole = fold(name or "").strip(), signs(name)
+    letters = fold(name or "").strip()
+    if letters and name.isascii() and "(" not in name and "[" not in name:
+        return letters
+    whole = signs(name)
     before = whole.partition("(")[0].partition("[")[0]
     if letters and (not before.strip() or fold(before).strip()):
         return letters
     return " " + whole if whole else ""
 
 
+@functools.lru_cache(maxsize=8192)       # an artist and an album per song, over and over
 def sort_key(name: str) -> str:
     """How a name sorts: case and accents aside, "The" and "A" before it too;
     one of signs alone before the letters."""
@@ -256,6 +261,23 @@ class Library:
                             key=lambda t: (sort_key(t.artist or t.albumartist),
                                            sort_key(t.album), *_track_order(t)))
         self.album_of = {t.path: a for a in albums for t in a.tracks}
+        self._folded: list[str] | None = None
+
+    def folded(self) -> list[str]:
+        """Each song's words as ``matching`` looks through them, worked out
+        once: on the worker that sorted the songs, not at every letter typed."""
+        if self._folded is None:
+            known: dict[str, str] = {}
+
+            def of(text: str) -> str:
+                got = known.get(text)
+                if got is None:
+                    got = known[text] = fold(text)
+                return got
+
+            self._folded = [" ".join(of(x) for x in (t.title, t.artist, t.album) if x)
+                            for t in self.songs]
+        return self._folded
 
     @staticmethod
     def artist_sort(name: str) -> tuple[int, str]:
@@ -285,6 +307,8 @@ class Library:
 
         return ([p for p in self.artists if p.name != VARIOUS and has(p.name)],
                 [a for a in self.albums if has(a.title, "" if a.various else a.artist)],
+                [t for t, hay in zip(self.songs, self.folded(), strict=True)
+                 if all(f" {w}" in hay for w in terms)] if terms else
                 [t for t in self.songs if has(t.title, t.artist, t.album)])
 
 

@@ -36,7 +36,9 @@ from PyQt6.QtCore import QRect, Qt, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QListWidgetItem, QStyledItemDelegate
 
+from ..core import music
 from ..core.log import log
+from ..core.music_lists import song_id
 from ..core.workers import run_async
 from ..i18n import tr
 from .theme import P
@@ -75,11 +77,13 @@ def tid_of(path: Any) -> str:
 class Shelf:
     """One library's songs as the place holds them."""
 
-    __slots__ = ("tracks", "index", "covers", "inner", "asked", "retry", "lib", "tids")
+    __slots__ = ("tracks", "index", "ids", "covers", "inner", "asked", "retry", "lib", "tids")
 
     def __init__(self) -> None:
         self.tracks: list = []
         self.index: dict = {}
+        #: Each song's key in ``index`` by its path.
+        self.ids: dict[str, str] = {}
         self.covers: dict[str, str] = {}
         self.inner: dict[str, str] = {}
         self.asked: set[str] = set()
@@ -87,6 +91,23 @@ class Shelf:
         self.lib: Any = None
         #: The server's library: each song's key in ``index`` by its id there.
         self.tids: dict[str, str] = {}
+
+
+class Sorted:
+    """A library's songs sorted out for its shelf - what takes a second or
+    two with a hundred thousand songs, so on the worker that read them."""
+
+    __slots__ = ("tracks", "covers", "ids", "index", "tids", "lib")
+
+    def __init__(self, tracks: Any, covers: dict[str, str], at: str = OWN) -> None:
+        self.tracks = list(tracks)
+        self.covers = dict(covers)
+        self.ids = {t.path: song_id(t.path) for t in self.tracks}
+        self.index = {self.ids[t.path]: t for t in self.tracks}
+        self.tids = {tid_of(t.path): key for key, t in self.index.items()} if at == SERVER \
+            else {}
+        self.lib = music.Library(self.tracks, self.covers)
+        self.lib.folded()
 
 
 def shelved(name: str) -> property:
@@ -326,7 +347,7 @@ class MusicServer:
                 tracks = server_songs.catalogue(paired)
             except server_link.LinkError as e:
                 return "error", e.code, None
-            return "ok", tracks, self._mu_srv_covers_on_disk()
+            return "ok", Sorted(tracks, {}, SERVER), self._mu_srv_covers_on_disk()
 
         def done(got: tuple[str, Any, Any]) -> None:
             self._mu_srv_loading = False
@@ -343,8 +364,8 @@ class MusicServer:
             self._mu_srv_read = said
             self._mu_srv_read_at = time.monotonic()
             self._mu_srv_kept = kept
-            log.info("music: %d songs on the home server", len(value))
-            self._mu_take(value, {}, SERVER)
+            log.info("music: %d songs on the home server", len(value.tracks))
+            self._mu_take(value, SERVER)
             # The last status can arrive while a partial catalogue is in flight.
             state = self._mu_srv_state
             if (self._mu_at == SERVER and state is not None

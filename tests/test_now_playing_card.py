@@ -199,3 +199,22 @@ def test_now_playing_follows_the_picture_into_the_pop_out_and_back():
     out = subprocess.run([sys.executable, "-c", _POPOUT_CHILD], cwd=root, env=env,
                          capture_output=True, text=True, timeout=180)
     assert "NP_POPOUT_OK" in out.stdout, out.stdout + out.stderr[-3000:]
+
+
+def test_a_long_queue_s_songs_are_made_only_as_they_are_drawn():
+    """A whole library may be the queue: a hundred thousand rows made anew at
+    each song held the window for most of a second."""
+    from dopeiptv.ui.mw_now_playing import _NowPlayingMixin
+
+    asked, marks = [], []
+    w = _NowPlayingMixin()
+    w._track_queue = [{"name": f"S{i}", "_artist": f"A{i}", "_seconds": i, "_song_id": f"k{i}",
+                       "stream_icon": f"c{i}", "_srv_song": i == 3} for i in range(5000)]
+    w._track_index = 0
+    w._np_cached = lambda icon: asked.append(icon)
+    w._action_pixmap = lambda *a: marks.append(a) or "mark"
+    rows = w._np_song_rows()
+    assert len(rows) == 4999 and asked == [] and marks == []
+    assert (rows[0].artist, rows[0].seconds, rows[0].key, rows[0].mark) == ("A1", 1, "k1", None)
+    assert (rows[2].key, rows[2].mark) == ("", "mark")
+    assert set(asked) == {"c1", "c3"} and rows[-1].artist == "A4999"
