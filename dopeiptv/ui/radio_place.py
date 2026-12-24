@@ -105,7 +105,7 @@ class RadioPlace(ListPlace):
             f" border:none; border-radius:{r}px; padding:0 6px; font-size:12px;"
             " font-weight:600; }"
             f"QToolButton#RadioCountry:hover {{ background:{P['btn']}; color:{P['text']}; }}"
-            f"QToolButton#RadioCountry:focus {{ border:2px solid {P['accent_hi']}; }}"
+            f"QToolButton#RadioCountry:focus {{ border:2px solid {P['focus']}; }}"
             "QToolButton#RadioCountry::menu-indicator { image:none; width:0; }")
 
     def _make_rows(self, loader) -> None:

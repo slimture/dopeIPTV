@@ -863,7 +863,7 @@ class ActivityPanel(QFrame):
             f"#NoticeTab:hover, #NoticeChip:hover {{ color: {c['title']}; }}"
             f"#NoticeTab:checked, #NoticeChip:checked {{ color: {c['action']};"
             f" background: {c['action_bg']}; }}"
-            f"#NoticeTab:focus, #NoticeChip:focus {{ border: 1px solid {P['accent']}; }}"
+            f"#NoticeTab:focus, #NoticeChip:focus {{ border: 1px solid {P['focus']}; }}"
             "#NoticeHistScroll, #NoticeHistBody { background: transparent; border: none; }")
 
     def _changed(self) -> None:

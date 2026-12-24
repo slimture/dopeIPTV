@@ -649,7 +649,7 @@ class _SettingsMixin:
         self.count_lbl.setStyleSheet(
             f"color:{P['muted3']}; font-size:11px;")
         self.update_status_btn.setStyleSheet(
-            f"color:{P['accent']}; font-size:11px; font-weight:600;"
+            f"color:{P['accent_ink']}; font-size:11px; font-weight:600;"
             "border:none; background:transparent; padding:0 4px;")
         self._apply_play_icon()   # redraw the play triangle in the new accent
         if self.d_logo.pixmap().isNull():    # no picture: its ground, letter or none

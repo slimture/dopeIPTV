@@ -253,12 +253,12 @@ class SideMusicStrip(QWidget):
             f"QWidget#SideMusicOpen:hover {{ background:{wash}; border-radius:8px; }}"
             f"QToolButton {{ background:transparent; border:none; border-radius:15px; }}"
             f"QToolButton:hover {{ background:{P['hover']}; }}"
-            f"QToolButton:focus {{ border:2px solid {P['accent']}; }}"
+            f"QToolButton:focus {{ border:2px solid {P['focus']}; }}"
             f"QSlider::groove:horizontal {{ height:4px; background:{P['hover']}; border-radius:2px; }}"
             f"QSlider::sub-page:horizontal {{ background:{P['text2']}; border-radius:2px; }}"
             f"QSlider::handle:horizontal {{ background:{P['text']}; width:12px; height:12px;"
             f" margin:-4px 0; border-radius:6px; }}"
-            f"QSlider::handle:horizontal:focus {{ border:2px solid {P['accent']}; }}")
+            f"QSlider::handle:horizontal:focus {{ border:2px solid {P['focus']}; }}")
         self.title.setStyleSheet(
             f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
         self.line.setStyleSheet(f"font-size:11px; color:{P['muted']}; background:transparent;")

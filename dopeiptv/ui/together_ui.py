@@ -333,8 +333,8 @@ class TogetherStrip(QWidget):
             f" border-radius:6px; color:{P['text2']}; padding:0px 6px;"
             " font-size:12px; font-weight:600; }"
             f"QPushButton:hover {{ background:{P['hover']}; color:{P['text']}; }}"
-            f"QPushButton:focus {{ border-color:{P['accent']}; }}")
-        self.dot.setStyleSheet(f"color:{P['accent']}; font-size:11px; background:transparent;")
+            f"QPushButton:focus {{ border-color:{P['focus']}; }}")
+        self.dot.setStyleSheet(f"color:{P['accent_ink']}; font-size:11px; background:transparent;")
         self.title.setStyleSheet(
             f"font-size:12px; font-weight:600; color:{P['text']}; background:transparent;")
         self.code.setStyleSheet(

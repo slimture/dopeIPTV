@@ -165,7 +165,7 @@ class SportDelegate(QStyledItemDelegate):
         big.setBold(True)
         top = r.top() + 8
         painter.setFont(small)
-        painter.setPen(QColor(P["accent"] if on else P["text2"]))
+        painter.setPen(QColor(P["accent_ink"] if on else P["text2"]))
         painter.drawText(place(self.PAD, top, self.TIME_W, 18), lead | Qt.AlignmentFlag.AlignVCenter,
                          hhmm(ev.start))
         painter.setPen(QColor(P["muted"]))

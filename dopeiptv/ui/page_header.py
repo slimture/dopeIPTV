@@ -371,7 +371,7 @@ class PageHeader(QWidget):
             " font-weight:600; }"
             f"{sel}:hover {{ color:{P['text']}; background:{P['btn']}; }}"
             # A tool button takes the focus from Tab alone: the keyboard's ring.
-            f"{sel}:focus {{ border:2px solid {P['accent_hi']}; }}"
+            f"{sel}:focus {{ border:2px solid {P['focus']}; }}"
             f"{sel}::menu-indicator {{ image:none; width:0; }}")
 
     def add_lead(self, w: QWidget) -> None:

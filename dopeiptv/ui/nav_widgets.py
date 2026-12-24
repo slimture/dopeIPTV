@@ -476,7 +476,7 @@ class SourceAvatar(QPushButton):
         box = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         pr.drawRoundedRect(box, 8.0, 8.0)
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus:
-            ring = QPen(QColor(P.get("text", "#ECECF1")), 1.5)
+            ring = QPen(QColor(ink), 1.5)
             pr.setPen(ring)
             pr.setBrush(Qt.BrushStyle.NoBrush)
             pr.drawRoundedRect(box.adjusted(1, 1, -1, -1), 7.0, 7.0)

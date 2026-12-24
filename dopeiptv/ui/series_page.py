@@ -273,7 +273,7 @@ class SeriesHeader(QWidget):
         self.left.setStyleSheet(f"color:{P['text2']}; font-size:11px;"
                                 " background:transparent;")
         self.more_plot.setStyleSheet(
-            f"QPushButton#SeriesLink {{ color:{P['accent']}; background:transparent;"
+            f"QPushButton#SeriesLink {{ color:{P['accent_ink']}; background:transparent;"
             " border:none; padding:0; font-size:12px; font-weight:600; }"
             f"QPushButton#SeriesLink:hover {{ color:{P['accent_hi']}; }}")
         # Over a backdrop washed toward a light page the actions' usual fill

@@ -517,6 +517,16 @@ def tinted(colour: str, over: str, ratio: float, text: str,
     return wash, ink
 
 
+def legible(ink: str, grounds: tuple[str, ...], toward: str, need: float = 4.5) -> str:
+    """*ink* itself while it reads at *need*:1 on every one of *grounds*, else
+    moved step by step toward *toward* (the theme's own text) until it does."""
+    out, step = ink, 0
+    while step < 20 and min(contrast(out, g) for g in grounds) < need:
+        step += 1
+        out = _mix(toward, ink, step / 20)
+    return out
+
+
 def nav_active_colors(colour: str, side: str, text: str) -> tuple[str, str]:
     """The selected nav entry: (fill, ink) - a light tint of *colour* over
     the sidebar, and the label, icon and leading bar in *colour* made
@@ -570,6 +580,13 @@ def apply_theme(settings=None, theme: str | None = None,
     P["accent"], P["accent_hi"] = resolve_accent(theme, accent or "blue",
                                                  custom)
     P["on_accent"] = on_accent(P["accent"])
+    # The quiet texts at 4.5:1, the accent as text (accent_ink) too, and the
+    # keyboard's ring (focus) at 3:1, on whatever ground the window has.
+    grounds = (P["bg"], P["side"], P["pane"])
+    for key in ("text3", "muted", "muted2", "muted3", "muted4"):
+        P[key] = legible(P[key], grounds, P["text"])
+    P["accent_ink"] = legible(P["accent"], grounds, P["text"])
+    P["focus"] = legible(P["accent_hi"], (*grounds, P["input"], P["btn"]), P["text"], 3.0)
     P["nav_tint"], P["nav_ink"] = nav_active_colors(
         P["accent"], P["side"], P["text"])
     P["nav_pill"], P["nav_pill_ink"] = tinted(
@@ -758,6 +775,8 @@ QPushButton#NavBtn {{
    small type hierarchy that structures the sidebar without extra chrome. */
 QPushButton#NavBtn[primary="true"] {{ font-size: 16px; }}
 QPushButton#NavBtn:hover  {{ background: {p['hover']}; }}
+QPushButton#NavBtn:focus {{ border: 2px solid {p['focus']}; padding: 2px 10px; }}
+QPushButton#NavBtn[rail="true"]:focus {{ padding: 2px 0; }}
 /* The entry you are on: a light wash of the accent, the label and icon in
    it, and a 3 px bar at the leading edge (widgets.NavButton paints the
    bar, on the right in a right-to-left language). */
@@ -771,6 +790,7 @@ QPushButton#SideIcon {{
     background: transparent; border: none; border-radius: 8px; padding: 0;
 }}
 QPushButton#SideIcon:hover {{ background: {p['hover']}; }}
+QPushButton#SideIcon:focus {{ border: 2px solid {p['focus']}; }}
 QPushButton#SideIcon:pressed {{ background: {p['sel']}; }}
 
 /* Leave a tip: a small red heart beside the sidebar's logo, its
@@ -803,7 +823,7 @@ QLineEdit#Search {{
     background: {field}; border: 1px solid {edge}; border-radius: 9px;
     padding: 8px 12px; font-size: 13px;
 }}
-QLineEdit#Search:focus {{ border: 1px solid {ACCENT}; }}
+QLineEdit#Search:focus {{ border: 1px solid {p['focus']}; }}
 
 QListView#Channels {{
     background: transparent; border: none; outline: none; font-size: 13px;
@@ -842,7 +862,7 @@ QSlider::handle:horizontal:hover {{ background: {p['accent_hi']}; }}
 #DetailTitle {{ font-size: 20px; font-weight: 700; }}
 #DetailMeta  {{ color: {p['muted']}; font-size: 12px; }}
 #NowTitle    {{ font-size: 15px; font-weight: 600; }}
-#NowTime     {{ color: {ACCENT}; font-size: 11px; font-weight: 700; }}
+#NowTime     {{ color: {p['accent_ink']}; font-size: 11px; font-weight: 700; }}
 #NowDesc     {{ color: {p['text3']}; font-size: 12px; }}
 
 QFrame#Card {{
@@ -865,7 +885,7 @@ QFrame#NowCard {{
 QFrame#EpgRow {{ background: {p['pane']}; border: none; border-radius: 8px; }}
 QFrame#EpgRow:hover {{ background: {p['hover']}; }}
 QFrame#EpgRow:focus {{ background: {p['sel']}; }}
-QLabel#EpgRowTime  {{ color: {ACCENT}; font-size: 12px; font-weight: 700;
+QLabel#EpgRowTime  {{ color: {p['accent_ink']}; font-size: 12px; font-weight: 700;
                       background: transparent; }}
 QLabel#EpgRowTitle {{ font-size: 13px; background: transparent; }}
 
@@ -875,6 +895,8 @@ QPushButton {{
 }}
 QPushButton:hover  {{ background: {p['btn_hover']}; }}
 QPushButton#Primary {{ background: {ACCENT}; border: none; color: {ON}; }}
+QPushButton:focus {{ border: 2px solid {p['focus']}; padding: 8px 15px; }}
+QPushButton#Primary:focus {{ border: 2px solid {p['text']}; padding: 8px 14px; }}
 QPushButton#Primary:hover {{ background: {p['accent_hi']}; }}
 /* A button that cannot be pressed has to look it: without these a disabled
    button - the accent one above all - read exactly like a live one. */
@@ -884,6 +906,7 @@ QPushButton#Primary:disabled {{ background: {p['btn']}; color: {p['muted2']}; }}
    a faint dark outline so it reads over any artwork) - no disc or ring. Fully
    transparent button; a barely-there wash on hover is the only chrome. */
 QPushButton#PlayGhost {{ background: transparent; border: none; padding: 0; }}
+QPushButton#PlayGhost:focus {{ border: 2px solid {p['focus']}; border-radius: 6px; }}
 QPushButton#PlayGhost:hover {{ background: rgba(255,255,255,0.10); border-radius: 6px; }}
 QPushButton#MiniBtn {{
     padding: 0; font-size: 13px; border-radius: 6px; text-align: center;
@@ -908,7 +931,7 @@ QToolButton#SectionToggle:checked {{ background: {p['hover']}; }}
    the keyboard, drawn by none of the styles once a rule styles the button. */
 QToolButton#SectionToggle:focus, QToolButton#ReopenStrip:focus,
 QToolButton#InlineToggle:focus {{
-    border: 1px solid {p['accent_hi']};
+    border: 1px solid {p['focus']};
 }}
 
 QToolButton#ReopenStrip {{
@@ -1005,7 +1028,7 @@ QComboBox {{
     combobox-popup: 0;
 }}
 QComboBox:hover {{ background: {field_hi}; }}
-QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox:focus {{ border: 1px solid {p['focus']}; }}
 QComboBox::drop-down {{
     subcontrol-origin: padding; subcontrol-position: center right;
     width: 18px; border: none; background: transparent;
@@ -1063,7 +1086,7 @@ QDateTimeEdit {{
     background: {field}; border: 1px solid {edge}; border-radius: 8px;
     padding: 5px 10px; font-size: 12px;
 }}
-QDateTimeEdit:focus {{ border: 1px solid {ACCENT}; }}
+QDateTimeEdit:focus {{ border: 1px solid {p['focus']}; }}
 /* The arrows sit in the field, not in a boxed column of their own. */
 QDateTimeEdit::up-button {{
     subcontrol-origin: border; subcontrol-position: top right;
@@ -1089,7 +1112,7 @@ QLineEdit {{
     background: {field}; border: 1px solid {edge}; border-radius: 8px;
     padding: 8px 10px;
 }}
-QLineEdit:focus {{ border: 1px solid {ACCENT}; }}
+QLineEdit:focus {{ border: 1px solid {p['focus']}; }}
 /* A few typed lines of a source's Nerd options (its headers, its backup
    addresses): a field like the line edits - the style's own was the
    theme's light text on white. Settings styles its own. */
@@ -1097,7 +1120,7 @@ QPlainTextEdit#NerdText {{
     background: {field}; border: 1px solid {edge}; border-radius: 8px;
     padding: 4px 6px; color: {p['text']};
 }}
-QPlainTextEdit#NerdText:focus {{ border: 1px solid {ACCENT}; }}
+QPlainTextEdit#NerdText:focus {{ border: 1px solid {p['focus']}; }}
 
 /* Check boxes: a clearly bordered indicator that fills with the accent when
    checked (drawn check-mark image - see _check_png). Styled explicitly so it
@@ -1122,7 +1145,7 @@ QSpinBox, QDoubleSpinBox {{
     border: 1px solid {edge}; border-radius: 8px;
     padding: 5px 8px; font-size: 12px;
 }}
-QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {ACCENT}; }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {p['focus']}; }}
 /* Clear arrows at the right edge, inside the field rather than in a boxed
    column of their own; they light up under the pointer. */
 QSpinBox::up-button, QDoubleSpinBox::up-button {{

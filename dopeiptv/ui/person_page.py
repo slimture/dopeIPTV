@@ -191,7 +191,7 @@ class PersonPage(PlacePage):
             " border:none; border-radius:8px; padding:0 10px 0 6px; font-size:13px;"
             " font-weight:600; }"
             f"QPushButton#PersonBack:hover {{ background:{P['hover']}; color:{P['text']}; }}"
-            f"QPushButton#PersonBack:focus {{ border:2px solid {P['accent']}; }}")
+            f"QPushButton#PersonBack:focus {{ border:2px solid {P['focus']}; }}")
         dpr = self.devicePixelRatioF() or 1.0
         self.back.setIcon(drawn_icon("back", 16, P["text2"], self.isRightToLeft(), dpr))
         self.name.setStyleSheet(f"color:{P['text']}; font-size:26px; font-weight:700;"

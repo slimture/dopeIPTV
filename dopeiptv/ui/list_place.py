@@ -384,7 +384,7 @@ class ListPlace(PlacePage):
                 f"QToolButton#{n} {{ background:{P['input']}; border:none;"
                 f" border-radius:{r}px; }}"
                 f"QToolButton#{n}:hover {{ background:{P['btn']}; }}"
-                f"QToolButton#{n}:focus {{ border:2px solid {P['accent_hi']}; }}"
+                f"QToolButton#{n}:focus {{ border:2px solid {P['focus']}; }}"
                 f"QToolButton#{n}::menu-indicator {{ image:none; width:0; }}")
         self.note.setStyleSheet(f"color:{P['muted']}; font-size:13px;"
                                 " background:transparent; padding:12px 0;")

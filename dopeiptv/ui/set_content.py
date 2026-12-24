@@ -574,7 +574,7 @@ def build_metadata(ctx: SettingsContext) -> None:
                 return
             tmdb_status.setText(tr("tmdb_key_works"))
             tmdb_status.setStyleSheet(
-                f"color:{P['accent']}; font-size:12px; font-weight:600;")
+                f"color:{P['accent_ink']}; font-size:12px; font-weight:600;")
 
         def fail(msg):
             if sip.isdeleted(tmdb_status):

@@ -872,7 +872,7 @@ class _BuildMixin(_BuildDetailMixin):
         self.update_status_btn.setFlat(True)
         self.update_status_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.update_status_btn.setStyleSheet(
-            f"color:{P['accent']}; font-size:11px; font-weight:600;"
+            f"color:{P['accent_ink']}; font-size:11px; font-weight:600;"
             "border:none; background:transparent; padding:0 4px;")
         self.update_status_btn.clicked.connect(self.show_about)
         self.update_status_btn.hide()
@@ -883,7 +883,7 @@ class _BuildMixin(_BuildDetailMixin):
         self.desktop_entry_btn.setFlat(True)
         self.desktop_entry_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.desktop_entry_btn.setStyleSheet(
-            f"color:{P['accent']}; font-size:11px; font-weight:600;"
+            f"color:{P['accent_ink']}; font-size:11px; font-weight:600;"
             "border:none; background:transparent; padding:0 4px;")
         self.desktop_entry_btn.clicked.connect(self._ask_desktop_entry)
         self.desktop_entry_btn.hide()

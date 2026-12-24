@@ -1732,7 +1732,8 @@ class ChipBar(QWidget):
             f"QPushButton#MittChip:hover {{ color:{P['text']}; background:{P['btn']}; }}"
             f"QPushButton#MittChip:checked {{ background:{P['accent']};"
             f" color:{P['on_accent']}; }}"
-            f"QPushButton#MittChip:focus {{ outline:none; border:2px solid {P['accent_hi']}; }}")
+            f"QPushButton#MittChip:focus {{ outline:none; border:2px solid {P['focus']}; }}"
+            f"QPushButton#MittChip:checked:focus {{ border:2px solid {P['on_accent']}; }}")
 
     def retranslate(self, labels: Sequence[str]) -> None:
         for b, label in zip(self.buttons, labels, strict=False):
@@ -2128,7 +2129,7 @@ class MittPage(QWidget):
             f"QLineEdit#MittSearch {{ background:{P['input']}; color:{P['text']};"
             f" border:2px solid transparent; border-radius:{r}px; padding:0 10px;"
             " min-height:36px; font-size:14px; }"
-            f"QLineEdit#MittSearch:focus {{ border:2px solid {P['accent_hi']}; }}")
+            f"QLineEdit#MittSearch:focus {{ border:2px solid {P['focus']}; }}")
         self._icon.setIcon(search_icon(P["muted"], 16, self.devicePixelRatioF() or 1.0))
         self.chips.restyle()
         for head in (*self.heads.values(), self.folder_head):

@@ -253,7 +253,7 @@ class ResultsDelegate(QStyledItemDelegate):
         if row.kind in ("more", "ask"):
             self._surface(p, option, rect, rtl)
             f.setWeight(QFont.Weight.DemiBold)
-            p.setPen(QColor(P["accent"]))
+            p.setPen(QColor(P["accent_ink"]))
             text = (row.text if row.kind == "ask"
                     else tr("sa_show_all", n=QLocale().toString(row.count)))
         elif row.kind == "note":

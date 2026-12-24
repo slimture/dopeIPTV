@@ -313,7 +313,7 @@ class PlotText(QWidget):
         self.label.setStyleSheet(f"color:{P['text2']}; font-size:{self._size}px;"
                                  " background:transparent;")
         self.more.setStyleSheet(
-            f"QPushButton#DetailLink {{ color:{P['accent']}; background:transparent;"
+            f"QPushButton#DetailLink {{ color:{P['accent_ink']}; background:transparent;"
             " border:none; padding:0; font-size:13px; font-weight:600; }"
             f"QPushButton#DetailLink:hover {{ color:{P['accent_hi']}; }}")
         self._fit()
@@ -470,7 +470,7 @@ class ActionButton(QToolButton):
             f"QToolButton#DetailAction {{ background:{P['btn']}; border:none; border-radius:{r}px; }}"
             f"QToolButton#DetailAction:hover {{ background:{P['btn_hover']}; }}"
             f"QToolButton#DetailAction:checked {{ background:{P['sel']}; }}"
-            f"QToolButton#DetailAction:focus {{ border:2px solid {P['accent']}; }}")
+            f"QToolButton#DetailAction:focus {{ border:2px solid {P['focus']}; }}")
         self.redraw()
 
 
@@ -626,10 +626,10 @@ class CastLine(QWidget):
                f" color:{P['text2']}; background:transparent; border:none; padding:0 1px;"
                " font-size:12px; }"
                f"QToolButton#DetailCastName:hover, QToolButton#DetailCastMore:hover {{"
-               f" color:{P['accent']}; text-decoration:underline; }}"
+               f" color:{P['accent_ink']}; text-decoration:underline; }}"
                f"QToolButton#DetailCastName:disabled {{ color:{P['text2']}; }}"
                f"QToolButton#DetailCastName:focus, QToolButton#DetailCastMore:focus {{"
-               f" color:{P['accent']}; text-decoration:underline; }}")
+               f" color:{P['accent_ink']}; text-decoration:underline; }}")
         self.setStyleSheet(css)
 
 
@@ -745,7 +745,7 @@ class CastGrid(QWidget):
         self.toggle.setStyleSheet(
             f"QToolButton#DetailRound {{ background:{P['btn']}; border:none; border-radius:15px; }}"
             f"QToolButton#DetailRound:hover {{ background:{P['btn_hover']}; }}"
-            f"QToolButton#DetailRound:focus {{ border:2px solid {P['accent']}; }}")
+            f"QToolButton#DetailRound:focus {{ border:2px solid {P['focus']}; }}")
         for t in self.tiles:
             t.restyle()
         self._toggle_icon()
@@ -1032,7 +1032,7 @@ class MediaDetail(QWidget):
             f"QToolButton#DetailImdb {{ background:{P['input']}; color:{P['text2']}; border:none;"
             " border-radius:12px; padding:3px 10px; font-size:13px; }"
             f"QToolButton#DetailImdb:hover {{ background:{P['btn']}; color:{P['text']}; }}"
-            f"QToolButton#DetailImdb:focus {{ border:2px solid {P['accent']}; }}")
+            f"QToolButton#DetailImdb:focus {{ border:2px solid {P['focus']}; }}")
         dpr = self.devicePixelRatioF() or 1.0
         self.imdb.setIcon(glyph("external", 11, P["text2"], dpr))
         self.imdb.setLayoutDirection(Qt.LayoutDirection.LeftToRight if self.isRightToLeft()

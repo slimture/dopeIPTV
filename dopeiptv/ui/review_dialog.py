@@ -271,7 +271,7 @@ class ReviewDialog(_ShownIsSent, QDialog):
             button.setAutoDefault(True)
             button.setAccessibleDescription(topics_label.text())
             button.setStyleSheet("QPushButton#FilterChip { padding: 0 9px; font-weight: 500; }"
-                                 f"QPushButton#FilterChip:focus {{ border-color: {P['accent']}; }}")
+                                 f"QPushButton#FilterChip:focus {{ border-color: {P['focus']}; }}")
             self.topics[key] = button
             choices.addWidget(button, i // 3, i % 3)
         col.addLayout(choices)

@@ -221,7 +221,7 @@ def build_integrations(ctx: SettingsContext) -> None:
 
         def ok(_r):
             os_say(tr("tmdb_key_works"),
-                   f"color:{P['accent']}; font-size:12px; font-weight:600;")
+                   f"color:{P['accent_ink']}; font-size:12px; font-weight:600;")
 
         def fail(msg):
             os_say(tr("tmdb_key_failed", msg=msg),

@@ -62,7 +62,7 @@ def _text_button_css() -> str:
             f" border:none; border-radius:{r}px; padding:0 14px;"
             " font-size:13px; font-weight:600; }"
             f"QPushButton#DetailTextAction:hover {{ background:{P['btn_hover']}; }}"
-            f"QPushButton#DetailTextAction:focus {{ border:2px solid {P['accent']}; }}")
+            f"QPushButton#DetailTextAction:focus {{ border:2px solid {P['focus']}; }}")
 
 
 class ChannelCard(QFrame):
@@ -233,10 +233,10 @@ class ChannelCard(QFrame):
         self.name.setStyleSheet(f"color:{P['text']}; font-size:19px; font-weight:700;"
                                 " background:transparent;")
         self.line.setStyleSheet(f"color:{P['muted']}; font-size:12px; background:transparent;")
-        self.now_mark.setStyleSheet(f"color:{P['accent']}; font-size:11px; font-weight:700;"
+        self.now_mark.setStyleSheet(f"color:{P['accent_ink']}; font-size:11px; font-weight:700;"
                                     " letter-spacing:1px; background:transparent;")
         self.now_time.setStyleSheet(f"color:{P['text2']}; font-size:12px; background:transparent;")
-        self.now_facts.setStyleSheet(f"color:{P['accent']}; font-size:12px; font-weight:600;"
+        self.now_facts.setStyleSheet(f"color:{P['accent_ink']}; font-size:12px; font-weight:600;"
                                      " background:transparent;")
         self.now_title.setStyleSheet(f"color:{P['text']}; font-size:16px; font-weight:600;"
                                      " background:transparent;")
@@ -356,13 +356,13 @@ class ProgrammeRow(QFrame):
         self.setStyleSheet(
             f"QFrame#ProgrammeRow {{ background:transparent; border:none; border-radius:{r}px; }}"
             f"QFrame#ProgrammeRow[on=\"true\"] {{ background:{P['hover']}; }}"
-            f"QFrame#ProgrammeRow:focus {{ border:2px solid {P['accent']}; }}"
+            f"QFrame#ProgrammeRow:focus {{ border:2px solid {P['focus']}; }}"
             f"QPushButton#ProgrammeAction {{ background:{P['btn']}; color:{P['text']}; border:none;"
             " border-radius:8px; padding:0 10px; min-height:28px; font-size:12px; }"
             f"QPushButton#ProgrammeAction:hover {{ background:{P['btn_hover']}; }}"
-            f"QPushButton#ProgrammeAction:focus {{ border:2px solid {P['accent']}; }}")
+            f"QPushButton#ProgrammeAction:focus {{ border:2px solid {P['focus']}; }}")
         past = self.kind == "past"
-        self.when.setStyleSheet(f"color:{P['muted'] if past else P['accent']}; font-size:13px;"
+        self.when.setStyleSheet(f"color:{P['muted'] if past else P['accent_ink']}; font-size:13px;"
                                 " font-weight:600; background:transparent;")
         self.title.setStyleSheet(f"color:{P['text2'] if past else P['text']}; font-size:13px;"
                                  " background:transparent;")

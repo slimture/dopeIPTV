@@ -238,7 +238,7 @@ class AnswersDialog(QDialog):
                 continue
             i += 1
             fresh = (code, i) in self._new
-            dot = f"<span style='color:{P['accent']}'>●</span>&nbsp; " if fresh else ""
+            dot = f"<span style='color:{P['accent_ink']}'>●</span>&nbsp; " if fresh else ""
             when = QLabel(dot + _html.escape(tr("fba_answer", date=format_when(float(a.get("t") or 0),
                                                                               "d MMM yyyy"))))
             when.setTextFormat(Qt.TextFormat.RichText)
@@ -512,7 +512,7 @@ def privacy_link() -> QPushButton:
     btn.setToolTip(PRIVACY_URL.split("?")[0])
     btn.setAutoDefault(False)       # never what Enter elsewhere in the window opens
     btn.setStyleSheet(f"QPushButton {{ border:none; background:transparent; padding:0;"
-                      f" color:{P['accent']}; font-size:12px; font-weight:600; }}"
+                      f" color:{P['accent_ink']}; font-size:12px; font-weight:600; }}"
                       f" QPushButton:hover {{ text-decoration:underline; }}")
     btn.clicked.connect(lambda: open_url(PRIVACY_URL))
     return btn
@@ -580,7 +580,7 @@ class FeedbackDialog(_ShownIsSent, QDialog):
                 self.all_btn.setFlat(True)
                 self.all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 self.all_btn.setStyleSheet(f"QPushButton {{ border:none; background:transparent; padding:0;"
-                                           f" color:{P['accent']}; font-size:12px; font-weight:600; }}"
+                                           f" color:{P['accent_ink']}; font-size:12px; font-weight:600; }}"
                                            f" QPushButton:hover {{ text-decoration:underline; }}")
                 self.all_btn.clicked.connect(self._open_all_answers)
                 title_row.addWidget(self.all_btn)
