@@ -2169,12 +2169,15 @@ class EpgGrid(QWidget):
             if any(start < p["stop_timestamp"] and stop > p["start_timestamp"]
                    for start, stop in rec_spans):
                 prefix += "⏺ "
+                data["marks"] = [tr("rec_status_scheduled" if p["start_timestamp"] > now
+                                    else "rec_status_recording")]
             if (p["start_timestamp"] > now
                     and ch.get("stream_id") is not None
                     and getattr(self.window, "reminders", None) is not None
                     and self.window.reminders.has(ch.get("stream_id"),
                                                   p["start_timestamp"])):
                 prefix += "🔔 "
+                data["marks"] = [*data.get("marks", ()), tr("detail_reminder_set")]
             text = prefix + (p.get("title") or "?")
             # A card wide enough has its start time under the title; a
             # narrower one the title alone, centred.
@@ -2807,7 +2810,9 @@ class EpgGrid(QWidget):
             f"{data['channel'].get('name') or '?'} · {date_tag}"
             f"{start}–{stop} ({tr('opt_minutes', n=mins)})  "
             f"{p.get('title') or ''}" + (f" · {facts}" if facts else "") + tag)
-        self.view.setAccessibleName(self.info.text().replace("⟲", "").strip())
+        # The card's own marks (a recording, a reminder) are glyphs: said here.
+        self.view.setAccessibleName(" · ".join(
+            [self.info.text().replace("⟲", "").strip(), *data.get("marks", ())]))
         d = (p.get("description") or "").strip()
         if d:
             self.desc.setText(d)

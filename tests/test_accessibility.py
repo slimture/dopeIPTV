@@ -522,6 +522,19 @@ assert grid._focus is not None, "Tab into the guide picked no programme"
 assert "Unified Live" in grid.view.accessibleName(), grid.view.accessibleName()
 for key, mods in ((Qt.Key.Key_Menu, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_F10, shift)):
     assert i18n.tr("epg_play_channel") in menu_from(grid.view, key, mods)
+# A card's recording and reminder marks are glyphs: the picked programme's words say them.
+ch, blocks = grid._rows[0]
+later = [b["data"]["prog"] for b in blocks if b["data"]["prog"]
+         and b["data"]["prog"]["start_timestamp"] > time.time()][0]
+w.reminders.has = lambda sid, start: start == later["start_timestamp"]
+grid._rec_spans = lambda _ch: [(later["start_timestamp"] + 1, later["stop_timestamp"] - 1)]
+grid._draw_channel_row(0, ch)
+marked = [b for b in grid._rows[0][1] if b["data"]["prog"]
+          and b["data"]["prog"]["start_timestamp"] == later["start_timestamp"]][0]
+grid._apply_selection(marked["item"], marked["data"])
+said = grid.view.accessibleName()
+assert i18n.tr("rec_status_scheduled") in said, said
+assert i18n.tr("detail_reminder_set") in said, said
 w._show_place("tv")
 pump(15)
 w._rmb_selecting = True                 # chosen, never played
