@@ -240,6 +240,7 @@ def _install_crash_hooks() -> None:
     printing them."""
     import faulthandler
     import io
+    import socket
     import threading
     import traceback
 
@@ -252,16 +253,20 @@ def _install_crash_hooks() -> None:
         "urllib3.exceptions.NewConnectionError",
         "urllib3.exceptions.NameResolutionError",
         "urllib3.exceptions.ConnectTimeoutError",
-        "socket.gaierror",
-        "socket.timeout",
-        "OSError",
-        "ConnectionResetError",
         # A Chromecast let go of while its own thread was still connecting:
         # the app's doing, and the thread ends as it should.
         "pychromecast.error.PyChromecastStopped",
     }
 
+    # A connection cut, refused or timed out, a name not found - by class:
+    # a built-in's name is "builtins.<name>", so a list of names missed
+    # them. Never OSError itself: a full disk or a file that may not be
+    # read is a fault to hear about.
+    routine = (ConnectionError, TimeoutError, socket.gaierror)
+
     def _is_quiet(exc_type) -> bool:
+        if isinstance(exc_type, type) and issubclass(exc_type, routine):
+            return True
         try:
             name = f"{exc_type.__module__}.{exc_type.__name__}"
         except Exception:
@@ -270,6 +275,7 @@ def _install_crash_hooks() -> None:
 
     def _hook(exc_type, exc_value, exc_tb):
         if _is_quiet(exc_type):
+            log.debug("uncaught, and routine: %s: %s", getattr(exc_type, "__name__", exc_type), exc_value)
             return
         if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
             # Ctrl+C in the terminal, raised in whatever Qt callback ran

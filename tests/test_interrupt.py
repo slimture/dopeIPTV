@@ -62,3 +62,39 @@ def test_a_keyboard_interrupt_is_not_reported_as_a_crash(monkeypatch):
         threading.excepthook = saved_thread
         if not was:
             faulthandler.disable()
+
+
+def test_a_cut_connection_is_routine_and_a_real_fault_is_still_offered(monkeypatch):
+    """The list of routine faults named the built-in ones without their module,
+    so a connection reset on a thread was offered as a crash to report."""
+    import faulthandler
+    import socket
+    import threading
+
+    from dopeiptv.core import report
+    sent = []
+    monkeypatch.setattr(report, "notify_error", lambda text: sent.append(text))
+    saved = (sys.excepthook, sys.unraisablehook, threading.excepthook)
+    was = faulthandler.is_enabled()
+
+    def on_a_thread(exc):
+        def run():
+            raise exc
+        sent.clear()
+        t = threading.Thread(target=run)
+        t.start()
+        t.join()
+        return len(sent)
+
+    try:
+        app_mod._install_crash_hooks()
+        for routine in (ConnectionResetError(104, "reset"), ConnectionRefusedError(), BrokenPipeError(),
+                        TimeoutError("timed out"), socket.gaierror(-3, "try again")):
+            assert on_a_thread(routine) == 0, routine
+        for real in (OSError(28, "No space left on device"), PermissionError(13, "denied"),
+                     FileNotFoundError(2, "gone"), ValueError("a real one")):
+            assert on_a_thread(real) == 1, real
+    finally:
+        sys.excepthook, sys.unraisablehook, threading.excepthook = saved
+        if not was:
+            faulthandler.disable()
