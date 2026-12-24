@@ -7,7 +7,7 @@ import threading
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QTranslator  # noqa: E402
+from PyQt6.QtCore import QCoreApplication, QEvent, QTranslator  # noqa: E402
 from PyQt6.QtGui import QImage  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
     QApplication, QDialogButtonBox, QMessageBox,
@@ -102,3 +102,24 @@ def test_a_worker_decoding_an_image_never_runs_python():
         i18n.set_language("en")
         qt_i18n.apply_qt_language(app)
     assert calls == []
+
+
+def test_a_language_left_takes_its_translators_with_it():
+    """Each switch left the old language's two, their words loaded, as the
+    app's children until it closed."""
+    before = i18n.current_language()
+
+    def count():
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        return len(app.findChildren(QTranslator))
+    try:
+        i18n.set_language("en")
+        qt_i18n.apply_qt_language(app)
+        none = count()
+        for code in ("sv", "de", "sv", "en"):
+            i18n.set_language(code)
+            qt_i18n.apply_qt_language(app)
+        assert count() == none
+    finally:
+        i18n.set_language(before)
+        qt_i18n.apply_qt_language(app)

@@ -167,6 +167,7 @@ def apply_qt_language(app) -> None:
         old = _installed.pop(name, None)
         if old is not None:
             app.removeTranslator(old)
+            old.deleteLater()       # the app's child: it stayed, its words loaded, for good
     code = current_language()
     # Widgets made from now on - calendar popups above all - speak it too.
     QLocale.setDefault(app_locale())
