@@ -30,12 +30,12 @@ move to that account (on Solecraft AB's) are not in it.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -158,7 +158,7 @@ def donations(key: str, api_version: str = "", max_age: int = 300) -> dict:
                 "how": "Monthly support" if monthly else "Tip",
                 "who": pi.get("receipt_email") or "",
             })
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:
         msg = getattr(e, "reason", None) or str(e)
         return {"error": f"Stripe: {msg}"[:200], "list": []}
     rows.sort(key=lambda r: -r["t"])
@@ -1029,7 +1029,7 @@ def builds(site_dir: str, max_age: int = 120, keep: int = 10) -> dict:
             got = _test_builds(keep)
             with _BUILDS_LOCK:
                 _BUILDS.update(at=time.time(), list=got, error="")
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as e:
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
             msg = getattr(e, "reason", None) or str(e)
             with _BUILDS_LOCK:
                 _BUILDS.update(at=time.time(), error=f"GitHub: {msg}"[:200])

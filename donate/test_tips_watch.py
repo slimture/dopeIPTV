@@ -93,6 +93,24 @@ def test_a_stop_in_the_middle_leaves_what_was_told(monkeypatch):
         assert d._told_load(path) == ({"pi_1"}, 0.0)
 
 
+def test_a_connection_cut_short_is_an_error_said_not_an_empty_page(monkeypatch):
+    # Only some of a connection's failures were caught: with the others the
+    # admin page got no answer at all.
+    import http.client
+    for fault in (ConnectionResetError("reset"), http.client.RemoteDisconnected("gone"),
+                  http.client.IncompleteRead(b"")):
+        def urlopen(req, timeout=0, _fault=fault):
+            raise _fault
+        monkeypatch.setattr(admin.urllib.request, "urlopen", urlopen)
+        admin._CACHE.update(at=0, data=None)
+        got = admin.donations("sk_test", max_age=0)
+        assert got["list"] == [] and got["error"].startswith("Stripe: ")
+        admin._BUILDS.update(at=0, list=None, error="")
+        assert admin.builds(tempfile.mkdtemp())["error"].startswith("GitHub: ")
+    admin._CACHE.update(at=0, data=None)
+    admin._BUILDS.update(at=0, list=None, error="")
+
+
 class _Answer(io.BytesIO):
     def __enter__(self):
         return self
