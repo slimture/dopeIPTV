@@ -487,7 +487,7 @@ for place in places.PLACES:
 
 
 # -- the menus, from the keyboard --------------------------------------------------------------
-from PyQt6.QtWidgets import QMenu
+from PyQt6.QtWidgets import QMenu, QWidget
 
 
 def menu_from(view, key, mods=Qt.KeyboardModifier.NoModifier):
