@@ -69,9 +69,13 @@ def test_a_search_leaves_the_device_a_cast_is_connecting_to(manager, monkeypatch
     device.go.set()
     t.join(5)
     assert out == (["no"] if fails else ["Living room"])
-    # The cast begun - or failed -, the next search is a real one again.
+    # The cast begun, the next search is a real one again - round the device
+    # it runs on; the cast over, that one is let go of too.
     manager.scan()
-    assert device.gone and len(manager.searches) == 2
+    assert len(manager.searches) == 2 and not device.gone and manager.active is device
+    manager.stop()
+    manager.scan()
+    assert device.gone and len(manager.searches) == 3
 
 
 def test_a_device_let_go_while_it_connects_is_no_crash():

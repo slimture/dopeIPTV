@@ -24,6 +24,7 @@ from ..core.log import log
 from ..i18n import LocalizedError
 from . import cast_devices
 from .cast_feed import is_loopback
+from .cast_turn import CastTurn
 from .chromecast import ChromecastManager, _host_of
 from .dlna import DlnaManager
 from .dlna import host_of as dlna_host_of
@@ -55,6 +56,10 @@ class CastHub:
         # entries() and what every manager answers.
         self.added: list[Any] = []
         self._current: Any = self.chromecast
+        # One cast at a time over them all, the newest wins.
+        self.turn = CastTurn()
+        for mgr in (self.chromecast, self.dlna, self.kodi):
+            mgr.turn = self.turn
 
     def add_receiver(self, mgr: Any) -> None:
         self.added.append(mgr)
@@ -104,6 +109,23 @@ class CastHub:
     def duration(self) -> float:
         return self._current.duration
 
+    def length(self) -> float:
+        """The title's length as the device tells it, 0 when it does not."""
+        fn = getattr(self._current, "length", None)
+        return float(fn() or 0.0) if callable(fn) else 0.0
+
+    def played_out(self) -> bool:
+        """The title was played to its end on the device, which has nothing
+        more of it - only a Kodi says so."""
+        fn = getattr(self._current, "played_out", None)
+        return bool(callable(fn) and fn())
+
+    def leave(self) -> None:
+        """The cast is over there: the device left as it is."""
+        fn = getattr(self._current, "leave", None)
+        if callable(fn):
+            fn()
+
     @property
     def bridge(self) -> Any:
         return self._current.bridge
@@ -137,13 +159,34 @@ class CastHub:
     def seek(self, seconds: float) -> None:
         self._current.seek(seconds)
 
+    def starting(self) -> bool:
+        """A cast is on its way to a device."""
+        return self.turn.busy()
+
+    def cancel(self) -> None:
+        """A cast on its way is not wanted any more: it ends by itself, the
+        TV told to stop if it had been given anything. Never waits."""
+        self.turn.cancel()
+
+    @property
+    def touched(self) -> int:
+        """Changes once a cast has done anything to a TV (cast_turn.py)."""
+        return self.turn.touched
+
     def stop(self) -> None:
-        self._current.stop()
+        self.turn.cancel()
+        now = self._current
+        now.stop()
+        for mgr in self._managers():
+            # A cast stopped on its way from one kind of device to another.
+            if mgr is not now and getattr(mgr, "active", None) is not None:
+                mgr.stop()
 
     def shutdown(self) -> None:
         # The one with a cast running goes first. On app close this races
         # the process exit, and tearing down Chromecast discovery must not
         # spend the time the TV's Stop needs.
+        self.turn.cancel()
         managers = sorted(self._managers(),
                           key=lambda m: getattr(m, "active", None) is None)
         for mgr in managers:
@@ -359,6 +402,11 @@ class CastHub:
         another - another id, another address - nothing is sent to it: the
         person picks it knowingly, with its address in sight (the cast
         window), or not at all."""
+        with self.turn.take(lambda: self._current.bridge.stop()):
+            return self._cast(device_name, url, title, args, kwargs)
+
+    def _cast(self, device_name: str, url: str, title: str,
+              args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
         mgr = self._for(device_name)
         # Before anything changes: an encrypted channel reaches a TV only as
         # the pieces of the buffer the app decrypts it into, through a
@@ -391,10 +439,14 @@ class CastHub:
             log.info("cast: moving to %s - stopping the cast on the other "
                      "kind of device", device_name)
             try:
-                other.stop()
+                # Not stop(): that would end this very cast as well.
+                with self.turn.stopping():
+                    getattr(other, "let_go", other.stop)()
+                self.turn.touched += 1
             except Exception as e:
                 log.info("cast: stopping the old cast failed (%s)", e)
         self._current = mgr
+        self.turn.check()
         if not getattr(mgr, "TAKES_FEED", False):
             # A TV or a Kodi plays an address as it is: the pieces of an
             # archive or the rewind buffer are a converter's to read - and

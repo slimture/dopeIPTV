@@ -47,6 +47,7 @@ from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
 from .cast_bridge import lan_address
+from .cast_turn import CastStopped, CastTurn
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 
 SSDP_ADDR = ("239.255.255.250", 1900)
@@ -713,6 +714,7 @@ class DlnaManager:
         self._dvr = False
         self._poll_gen = 0
         self._lock = threading.RLock()
+        self.turn = CastTurn()          # one cast at a time (cast_turn.py)
 
     @staticmethod
     def available() -> bool:
@@ -831,6 +833,28 @@ class DlnaManager:
              settle: bool = False, source: str | None = None,
              quality: str = "original", height: int = 0,
              fps: float = 0.0, dvr: bool = False) -> str:
+        with self.turn.take():
+            was = self.active
+            try:
+                took = self._cast(device_name, url, title, start, duration,
+                                  settle, source, dvr)
+                self.turn.check()
+                return took
+            except Exception as e:
+                if not self.turn.stopped():
+                    raise
+                # Stopped meanwhile, whatever this step made of it.
+                log.info("dlna: stopped while the cast was starting")
+                # Only what this cast began: a stream given a moment ago, or
+                # the one before it - never what the device plays of its own.
+                with self.turn.stopping():
+                    self.active = (self.renderers.get(device_name) if self.turn.handed
+                                   else was if self.active is not None else None)
+                    self.let_go()
+                raise CastStopped() from e
+
+    def _cast(self, device_name: str, url: str, title: str, start: float,
+              duration: float, settle: bool, source: str | None, dvr: bool) -> str:
         with self._lock:
             r = self.renderers.get(device_name)
             if r is None:
@@ -840,8 +864,17 @@ class DlnaManager:
                 r = self.renderers.get(device_name)
             if r is None:
                 raise LocalizedError("cast_err_not_found", name=device_name)
+        old = self.active
+        if old is not None and old.location != r.location and not (old.udn and old.udn == r.udn):
+            # One cast at a time: moved to another one, it ends on the first.
+            log.info("dlna: moving to %s - stopping the cast on the other one", device_name)
+            with self.turn.stopping():
+                self.let_go()
+            self.turn.touched += 1
+            settle = True
         if settle:
             time.sleep(1.5)
+            self.turn.check()
         # The address the player itself reads: a TV takes a transport
         # stream where it may not take the provider's HLS wrapper of it.
         target = source or url
@@ -864,8 +897,9 @@ class DlnaManager:
         log.info("dlna -> %s: %s (%s)", device_name, url_for_log(target), mime)
         meta = didl(target, title, mime)
         try:
-            self._set_uri(target, meta)
-            self._call("Play", [("InstanceID", 0), ("Speed", "1")])
+            with self.turn.handing_over():
+                self._set_uri(target, meta)
+                self._call("Play", [("InstanceID", 0), ("Speed", "1")])
         except SoapError as e:
             log.info("dlna: %s refused the stream (%s)", device_name, e)
             self.active = None
@@ -878,7 +912,7 @@ class DlnaManager:
             raise LocalizedError("cast_err_dlna_no_answer",
                                  name=device_name) from e
         if not self._wait_for_playing():
-            self.stop()
+            self.let_go()
             raise LocalizedError("cast_err_dlna_no_start")
         if start and start > 1:
             try:
@@ -917,6 +951,7 @@ class DlnaManager:
         deadline = time.monotonic() + START_WAIT_S
         last = ""
         while time.monotonic() < deadline:
+            self.turn.check()
             try:
                 state, status = self._transport()
             except Exception as e:
@@ -991,6 +1026,10 @@ class DlnaManager:
         if n % 4 == 0:
             self._read_volume()
 
+    def length(self) -> float:
+        """The title's length as the TV tells it (0: it does not say)."""
+        return self._track_length
+
     def _at_end(self) -> bool:
         """The TV stopped where the title ends - not before it, as its own
         remote's Stop does, nor where its length is not known."""
@@ -1062,6 +1101,12 @@ class DlnaManager:
             log.info("dlna: the TV would not seek (%s)", e)
 
     def stop(self) -> None:
+        self.turn.cancel()              # one still starting is told first
+        with self.turn.stopping():
+            self.let_go()
+
+    def let_go(self) -> None:
+        """The TV told to stop."""
         with self._lock:
             self._poll_gen += 1
             if self.active is not None:

@@ -13,6 +13,7 @@ from .cast_bridge import (
     normalise_quality,
 )
 from .cast_feed import is_loopback as _is_loopback
+from .cast_turn import CastStopped, CastTurn
 
 # pychromecast drags in zeroconf + ifaddr (~130 ms of the app's startup),
 # and this module sits on the main window's import chain - so the import is
@@ -278,7 +279,11 @@ class _CastWatch:
         # Where the TV has got to. It is the only place that number exists -
         # the sender is not playing anything - and it is what a resume point
         # is made of.
-        if self.manager is not None:
+        # The TV the cast was moved from goes on reporting for a moment: its
+        # goodbye is not the new one's.
+        on = getattr(getattr(self.manager, "active", None), "media_controller", None)
+        ours = self.manager is not None and (on is None or self.mc is None or on is self.mc)
+        if ours:
             try:
                 pos = float(getattr(status, "current_time", 0) or 0)
                 if pos > 0:
@@ -294,7 +299,7 @@ class _CastWatch:
                 pass
         cur = (f"{getattr(status, 'player_state', '?')}/"
                f"{getattr(status, 'idle_reason', None)}")
-        if self.manager is not None:
+        if ours:
             # Kept so the app can tell a cast that ENDED from one that is
             # merely between fragments. An archive playlist is finite - it
             # stops when it catches up with now - and something has to notice
@@ -408,6 +413,14 @@ def _uuid_of(h: dict):
         return uuid.uuid5(uuid.NAMESPACE_URL, "chromecast://" + str(h.get("host")))
 
 
+def _same_device(a, b) -> bool:
+    if a is None or b is None:
+        return False
+    ua, ub = getattr(a, "uuid", None), getattr(b, "uuid", None)
+    return bool(ua and ub and str(ua) == str(ub)
+                or a.name == b.name and _host_of(a) == _host_of(b))
+
+
 class ChromecastManager:
     #: True while the converter readies a stream for the TV (the cast card
     #: says so): read from the window's thread, set on the worker.
@@ -418,7 +431,6 @@ class ChromecastManager:
     def __init__(self) -> None:
         self.devices: list = []
         self.active = None
-        self._browser = None
         # Chromecasts known by their address (added by hand, or found on
         # another part of the network, where mDNS does not reach): each a
         # {"host", "port", "name", "uuid", "model"}, set by set_hosts and
@@ -447,6 +459,7 @@ class ChromecastManager:
         # moving since. Between two reports the clock is carried by this.
         self.position_at = 0.0
         self.state = ""
+        self.bridge.receiver_state = lambda: self.state
         self.duration = 0.0
         # Discovery runs in the worker pool and so can a cast - and a cast may
         # have to discover first (see cast()). Two of those at once would tear
@@ -456,13 +469,24 @@ class ChromecastManager:
         # every device it knew, and one a cast is just connecting to must
         # not lose its socket (scan).
         self._opening = 0
+        # One cast at a time, the newest wins, a Stop ends the one under way
+        # (CastHub gives its managers one between them).
+        self.turn = CastTurn()
+        # Each search's browser with the devices it found: a device in use
+        # keeps the browser it came from (_drop_devices).
+        self._rounds: list[tuple] = []
 
     @staticmethod
     def available() -> bool:
         return _pc() is not None
 
     def _tear_down(self) -> None:
-        """Drop the previous round of devices, then the browser behind them.
+        self._drop_devices()
+        self.active = None
+
+    def _drop_devices(self, keep=None) -> None:
+        """Drop the previous round of devices, then the browser behind them -
+        all but *keep*, the one a cast runs on, and its browser.
 
         The order is the whole point. Every Chromecast object keeps the
         browser's zeroconf instance and its socket thread reaches for it
@@ -477,18 +501,22 @@ class ChromecastManager:
         zeroconf.
         """
         for cc in self.devices:
+            if cc is keep:
+                continue
             try:
                 cc.disconnect(timeout=2)
             except Exception:
                 pass
-        self.devices = []
-        self.active = None
-        if self._browser is not None:
+        self.devices = [keep] if keep is not None else []
+        rounds, self._rounds = self._rounds, []
+        for browser, found in rounds:
+            if any(c is keep for c in found):
+                self._rounds.append((browser, [keep]))
+                continue
             try:
-                self._browser.stop_discovery()
+                browser.stop_discovery()
             except Exception:
                 pass
-            self._browser = None
 
     def labels(self) -> dict:
         """Each device under the name the list shows it by: its own - or,
@@ -529,26 +557,21 @@ class ChromecastManager:
                 # last search found, rather than that cast cut off.
                 log.info("cast: a cast is starting - the devices known are kept")
                 return sorted(self.labels())
-            was_active = getattr(self.active, "name", None)
-            was_at = _host_of(self.active) if self.active is not None else ""
-            self._tear_down()
+            # The device a cast runs on stays as it is, connected: a new
+            # object for it knows nothing of the cast, and Stop, pause and the
+            # end of an episode would all be lost with the old one. (The TV
+            # plays on by itself either way.)
+            keep = self.active
+            self._drop_devices(keep)
             devices, browser = _pc().get_chromecasts(timeout=6)
-            self._browser = browser
-            self.devices = list(devices)
-            self._hosted = []
+            devices = list(devices)
+            self._rounds.append((browser, devices))
+            self.devices += [c for c in devices if not _same_device(c, keep)]
+            self._hosted = [c for c in self._hosted if c is keep]
             self._add_hosts()
             # As the DLNA and Kodi searches say theirs: how many, no names.
             log.info("cast: %d Chromecast(s) on the network%s", len(devices),
                      f" (+{len(self._hosted)} by address)" if self._hosted else "")
-            # A running cast survives all this: the receiver plays the stream
-            # by itself, so dropping the sender socket does not stop the TV.
-            # Re-point 'active' at the freshly discovered object with the same
-            # name, or the stop button would have nothing left to talk to -
-            # the one at the same address, when two answer to that name.
-            if was_active:
-                same = [c for c in self.devices if c.name == was_active]
-                self.active = next((c for c in same if _host_of(c) == was_at),
-                                   same[0] if same else None)
             return sorted(self.labels())
 
     def set_hosts(self, hosts: list[dict], attach: bool = True) -> list[str]:
@@ -627,29 +650,45 @@ class ChromecastManager:
         """*feed*: the archive or the rewind buffer in pieces
         (cast_feed.Feed): converted here into one playlist, so the receiver
         never sees a piece end - nor the buffer's loopback address."""
-        with self._lock:
-            cc = self._device(device_name)
-            if cc is None:
-                # The dialog offers the devices you cast to last time before
-                # discovery has finished, so the first press can name a device
-                # this run has not met yet - and casting then always took two
-                # presses, the first one only to be told to rescan. Discover
-                # now instead. The lock means a press during the opening scan
-                # simply waits for it rather than starting a second one.
-                log.info("cast: %s not discovered yet - scanning first",
-                         device_name)
-                self.scan()
-                cc = self._device(device_name)
-            if cc is None:
-                raise LocalizedError("cast_err_not_found", name=device_name)
-            self._opening += 1
-        try:
-            return self._cast_to(cc, device_name, url, title, known_codecs,
-                                 audio, subs, start, duration, settle, source,
-                                 quality, height, fps, dvr, feed)
-        finally:
+        with self.turn.take(self.bridge.stop):
+            was = self.active
             with self._lock:
-                self._opening -= 1
+                cc = self._device(device_name)
+                if cc is None:
+                    # The dialog offers the devices you cast to last time before
+                    # discovery has finished, so the first press can name a device
+                    # this run has not met yet - and casting then always took two
+                    # presses, the first one only to be told to rescan. Discover
+                    # now instead. The lock means a press during the opening scan
+                    # simply waits for it rather than starting a second one.
+                    log.info("cast: %s not discovered yet - scanning first",
+                             device_name)
+                    self.scan()
+                    cc = self._device(device_name)
+                if cc is None:
+                    raise LocalizedError("cast_err_not_found", name=device_name)
+                self._opening += 1
+            try:
+                took = self._cast_to(cc, device_name, url, title, known_codecs,
+                                     audio, subs, start, duration, settle, source,
+                                     quality, height, fps, dvr, feed)
+                self.turn.check()
+                return took
+            except Exception as e:
+                if not self.turn.stopped():
+                    raise
+                # Stopped meanwhile, whatever this step made of it: a stream
+                # the TV was still loading then is told to go once more.
+                log.info("cast: stopped while it was starting")
+                with self.turn.stopping():
+                    # Never what the device plays of its own.
+                    self.active = (cc if self.turn.handed
+                                   else was if self.active is not None else None)
+                    self.let_go()
+                raise CastStopped() from e
+            finally:
+                with self._lock:
+                    self._opening -= 1
 
     def _cast_to(self, cc, device_name: str, url: str, title: str,
                  known_codecs: list[str] | None, audio: dict | None,
@@ -657,6 +696,16 @@ class ChromecastManager:
                  settle: bool, source: str | None, quality: str, height: int,
                  fps: float, dvr: bool, feed) -> str:
         """The cast itself, to a device no search takes away meanwhile."""
+        old = self.active
+        if old is not None and not _same_device(old, cc):
+            # One cast at a time: moved to another Chromecast, it ends on the
+            # first - once the new one is there to take it.
+            cc.wait(timeout=10)
+            log.info("cast: moving to %s - stopping the cast on the other one", device_name)
+            with self.turn.stopping():
+                self.let_go()
+            self.turn.touched += 1
+            settle = True
         if settle:
             # The player was holding a connection a moment ago and this
             # account has one. The panel goes on counting a closed session for
@@ -674,6 +723,7 @@ class ChromecastManager:
                 self.bridge.stop()
             log.info("cast: letting the provider release the connection")
             time.sleep(1.5)
+            self.turn.check()
         if not url:
             # Nothing to hand over. It has happened - a panel reopened on a
             # session whose address had not been recorded - and casting an
@@ -681,6 +731,7 @@ class ChromecastManager:
             raise LocalizedError("cast_err_no_address")
         quality = self._needed_quality(quality, height, fps)
         cc.wait(timeout=10)
+        self.turn.check()
         mc = cc.media_controller
         # Attach the watcher BEFORE handing anything over, so the receiver's
         # first verdict is caught too - and it keeps reporting for the whole
@@ -758,6 +809,7 @@ class ChromecastManager:
         # The connection this costs is not what stops a cast either: the same
         # logs show a channel starting to play immediately after the probe.
         resolved, served = _resolve_redirects(url)
+        self.turn.check()
         # The server's own type wins; otherwise guess from whichever address
         # still HAS an extension - the resolved one usually does not.
         ctype = served or cast_content_type(
@@ -807,6 +859,7 @@ class ChromecastManager:
         # costs nothing. Reading the transport stream is the fallback for when
         # the channel is not playing locally.
         codecs = codecs or [c.lower() for c in _probe_codecs(resolved)]
+        self.turn.check()
         log.info("cast: the stream contains %s",
                  ", ".join(codecs) if codecs else "something we could not "
                  "identify - converting it anyway")
@@ -926,6 +979,7 @@ class ChromecastManager:
         if audio is None and subs is None and quality == "original":
             log.info("cast: %s cannot decode %s - converting it here",
                      device_name, " + ".join(bad) or "this stream")
+        self.turn.check()
         self.preparing = True
         try:
             bridged = self.bridge.start(
@@ -938,6 +992,7 @@ class ChromecastManager:
             # ffmpeg does the seeking, so the converted stream starts at zero
             # and the offset is added back when the position is read.
             self.position_offset = start
+            self.turn.check()
             # A text subtitle travels beside the picture as a WebVTT
             # rendition, which means the bridge hands over a playlist rather
             # than one long response - and a receiver told "video/mp4" about
@@ -999,19 +1054,20 @@ class ChromecastManager:
         log.info("cast: handing over as %s",
                  f"BUFFERED ({self.duration:.0f} s), from {start:.0f} s"
                  if seekable else "LIVE, with nothing to draw")
-        if seekable:
-            mc.play_media(url, ctype, title=title or "dopeIPTV",
-                          current_time=float(start),
-                          stream_type="BUFFERED",
-                          media_info={"duration": float(self.duration)})
-        else:
-            # Told where to start when there is a playlist: LIVE with no
-            # currentTime means the live edge, and for a growing playlist
-            # that is the converter's write head, which it starves at.
-            hls = converted and getattr(self.bridge, "hls", False)
-            mc.play_media(url, ctype,
-                          current_time=start or (0.0 if hls else None),
-                          stream_type="LIVE")
+        with self.turn.handing_over():
+            if seekable:
+                mc.play_media(url, ctype, title=title or "dopeIPTV",
+                              current_time=float(start),
+                              stream_type="BUFFERED",
+                              media_info={"duration": float(self.duration)})
+            else:
+                # Told where to start when there is a playlist: LIVE with no
+                # currentTime means the live edge, and for a growing playlist
+                # that is the converter's write head, which it starves at.
+                hls = converted and getattr(self.bridge, "hls", False)
+                mc.play_media(url, ctype,
+                              current_time=start or (0.0 if hls else None),
+                              stream_type="LIVE")
         mc.block_until_active(timeout=10)
         self._report_receiver_ui(mc)
         self._ask_for_the_subtitle(mc)
@@ -1019,12 +1075,15 @@ class ChromecastManager:
             self.VERDICT_WAIT if wait is None else wait)
         while time.monotonic() < deadline:
             time.sleep(0.3)
+            self.turn.check()
             state = getattr(mc.status, "player_state", "?")
             why = getattr(mc.status, "idle_reason", None)
             if state in ("PLAYING", "BUFFERING"):
                 return True
             # INTERRUPTED is our own load replacing an earlier one - it says
             # nothing about the stream, so it is not a refusal.
+            if state == "IDLE" and why == "CANCELLED" and self.stale(mc.status):
+                continue            # the last stream's end, as it was told
             if state == "IDLE" and why in ("ERROR", "CANCELLED"):
                 return False
         return None
@@ -1236,13 +1295,21 @@ class ChromecastManager:
         # bridge first spent that budget waiting on ffmpeg and on the HTTP
         # server - so the STOP never reached the receiver and the cast simply
         # carried on after the app had quit.
-        with self._lock:
-            if self.active:
-                try:
-                    self.active.media_controller.stop()
-                except Exception:
-                    pass
-                self.active = None
+        #
+        # A cast still starting is told first, and never with the search's
+        # lock: a search takes seconds, and Stop does not wait for it.
+        self.turn.cancel()
+        with self.turn.stopping():
+            self.let_go()
+
+    def let_go(self) -> None:
+        """The TV told to stop, and the converter with it."""
+        cc, self.active = self.active, None
+        if cc is not None:
+            try:
+                cc.media_controller.stop()
+            except Exception:
+                pass
         # The bridge goes down with the cast either way - otherwise ffmpeg
         # keeps reading the channel and holds a provider connection for a
         # stream nobody is watching.

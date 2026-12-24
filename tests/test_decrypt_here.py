@@ -184,6 +184,7 @@ def test_the_player_takes_an_encrypted_hls_channel_into_the_buffer(monkeypatch):
 def test_a_tv_gets_an_encrypted_channel_only_from_the_decrypted_buffer(monkeypatch):
     from dopeiptv.i18n import LocalizedError
     from dopeiptv.providers import casting
+    from dopeiptv.providers.cast_turn import CastTurn
     url = "http://p.example/live/chan.mpd"
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
     hub = casting.CastHub.__new__(casting.CastHub)
@@ -196,6 +197,7 @@ def test_a_tv_gets_an_encrypted_channel_only_from_the_decrypted_buffer(monkeypat
             self.sent.append((a, kw))
     mgr = Mgr()
     hub._current = None
+    hub.turn = CastTurn()
     monkeypatch.setattr(hub, "_for", lambda _n: mgr, raising=False)
     monkeypatch.setattr(hub, "is_airplay", lambda _n: False, raising=False)
     monkeypatch.setattr(hub, "stop", lambda *a, **k: None, raising=False)

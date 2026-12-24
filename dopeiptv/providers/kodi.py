@@ -39,7 +39,8 @@ from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
 from . import mdns
 from .cast_bridge import lan_address
-from .dlna import FileShare, _NoBridge, _read_body
+from .cast_turn import CastStopped, CastTurn
+from .dlna import END_NEAR_S, FileShare, _NoBridge, _read_body
 
 # A Kodi's name in the device list says what it is, and keeps it apart from
 # a Chromecast or a TV of the same name.
@@ -346,8 +347,13 @@ class KodiManager:
         self._player_id = 1
         self._file = ""
         self._dvr = False
+        # The title's length as Kodi tells it; and whether it was played to
+        # its end there - the window decides what follows.
+        self._track_length = 0.0
+        self._played_out = False
         self._poll_gen = 0
         self._lock = threading.RLock()
+        self.turn = CastTurn()          # one cast at a time (cast_turn.py)
 
     @staticmethod
     def available() -> bool:
@@ -579,6 +585,28 @@ class KodiManager:
              settle: bool = False, source: str | None = None,
              quality: str = "original", height: int = 0,
              fps: float = 0.0, dvr: bool = False) -> str:
+        with self.turn.take():
+            was = self.active
+            try:
+                took = self._cast(device_name, url, title, start, duration,
+                                  settle, source, dvr)
+                self.turn.check()
+                return took
+            except Exception as e:
+                if not self.turn.stopped():
+                    raise
+                # Stopped meanwhile, whatever this step made of it.
+                log.info("kodi: stopped while the cast was starting")
+                # Only what this cast began: a stream given a moment ago, or
+                # the one before it - never what the device plays of its own.
+                with self.turn.stopping():
+                    self.active = (self.devices.get(device_name) if self.turn.handed
+                                   else was if self.active is not None else None)
+                    self.let_go()
+                raise CastStopped() from e
+
+    def _cast(self, device_name: str, url: str, title: str, start: float,
+              duration: float, settle: bool, source: str | None, dvr: bool) -> str:
         with self._lock:
             dev = self.device(device_name)
             if dev is None:
@@ -592,8 +620,17 @@ class KodiManager:
             log.info("kodi: %s at %s - its login is not sent over plain http unasked",
                      dev.name, dev.address)
             raise LocalizedError("cast_err_kodi_plain", name=dev.name)
+        old = self.active
+        if old is not None and old.address != dev.address:
+            # One cast at a time: moved to another one, it ends on the first.
+            log.info("kodi: moving to %s - stopping the cast on the other one", device_name)
+            with self.turn.stopping():
+                self.let_go()
+            self.turn.touched += 1
+            settle = True
         if settle:
             time.sleep(1.5)
+            self.turn.check()
         # The address the player itself reads, as the provider serves it:
         # Kodi takes a transport stream, and an HLS wrapper too.
         target = source or url
@@ -619,11 +656,13 @@ class KodiManager:
         self._played = False
         self._file = ""
         self._dvr = bool(dvr)
+        self._track_length, self._played_out = 0.0, False
         self.last_position = self.position_offset = self.position_at = 0.0
         self.duration = 0.0 if dvr else float(duration or 0.0)
         log.info("kodi -> %s (%s): %s", dev.name, dev.address, url_for_log(shown))
         try:
-            self._call("Player.Open", {"item": {"file": target}}, timeout=15)
+            with self.turn.handing_over():
+                self._call("Player.Open", {"item": {"file": target}}, timeout=15)
         except KodiAuthError as e:
             self._drop()
             raise LocalizedError("cast_err_kodi_login", name=dev.name) from e
@@ -636,7 +675,7 @@ class KodiManager:
             self._drop()
             raise LocalizedError("cast_err_dlna_no_answer", name=dev.name) from e
         if not self._wait_for_playing():
-            self.stop()
+            self.let_go()
             raise LocalizedError("cast_err_kodi_no_start")
         if start and start > 1 and not dvr:
             try:
@@ -669,6 +708,7 @@ class KodiManager:
         deadline = time.monotonic() + START_WAIT_S
         seen = False
         while time.monotonic() < deadline:
+            self.turn.check()
             try:
                 players = self._players()
                 if players:
@@ -724,6 +764,13 @@ class KodiManager:
                         log.info("kodi %s: the stretch ended",
                                  getattr(self.active, "name", "?"))
                     self.state = "IDLE/FINISHED"
+                elif self._played_out:
+                    pass
+                elif self._at_end():
+                    log.info("kodi %s: played to its end",
+                             getattr(self.active, "name", "?"))
+                    self.last_position = self._length()
+                    self.state, self._played_out = "IDLE/FINISHED", True
                 else:
                     self._ended("stopped on Kodi")
             elif not self._played:
@@ -740,10 +787,33 @@ class KodiManager:
         self.state = new
         self.last_position = seconds_of(props.get("time"))
         self.position_at = time.monotonic()
+        self._track_length = seconds_of(props.get("totaltime")) or self._track_length
         if n % 4 == 0:
             self._read_volume()
             self._check_item()
         return 0
+
+    def length(self) -> float:
+        """The title's length as Kodi tells it (0: it does not say)."""
+        return self._track_length
+
+    def _length(self) -> float:
+        return self._track_length or self.duration
+
+    def _at_end(self) -> bool:
+        """The player went where the title ends - as a DLNA TV is judged
+        (dlna.END_NEAR_S), not where Kodi's own remote stopped it."""
+        length = self._length()
+        return length > 0 and self.position() >= length - min(END_NEAR_S, length / 10)
+
+    def played_out(self) -> bool:
+        """The title was played to its end on Kodi."""
+        return self._played_out
+
+    def leave(self) -> None:
+        """The cast is over, Kodi left as it is."""
+        self._poll_gen += 1
+        self._drop()
 
     def _check_item(self) -> None:
         """Whether Kodi still plays what was cast: another item started on
@@ -831,6 +901,12 @@ class KodiManager:
             log.info("kodi: would not seek (%s)", e)
 
     def stop(self) -> None:
+        self.turn.cancel()              # one still starting is told first
+        with self.turn.stopping():
+            self.let_go()
+
+    def let_go(self) -> None:
+        """Kodi told to stop."""
         with self._lock:
             self._poll_gen += 1
             if self.active is not None:
