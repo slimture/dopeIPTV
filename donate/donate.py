@@ -1280,6 +1280,14 @@ def tips_seen_now() -> bool:
     return True
 
 
+def _told_save(path: str, data: dict) -> None:
+    """The watcher's file, whole: half of one reads as nothing told."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
 def _watch_donations() -> None:
     """Every minute and a half: any paid tip or monthly support not yet told
     goes to the devices, once - remembered by its id, so a tip that took a
@@ -1293,8 +1301,7 @@ def _watch_donations() -> None:
             now = time.time()
             if not push_subs():
                 told = None                 # nobody to tell: not saved up for later
-                with open(path, "w", encoding="utf-8") as fh:
-                    json.dump({"t": now}, fh)   # a restart takes what came meanwhile as told
+                _told_save(path, {"t": now})    # a restart takes what came meanwhile as told
             else:
                 import admin
                 got = admin.donations(_secret(), API_VERSION, max_age=60)
@@ -1305,8 +1312,7 @@ def _watch_donations() -> None:
                         who = f" · {r['who']}" if r.get("who") else ""
                         push(f"New {r['how'].lower()}: {_amount_text(r['amount'], r['currency'])}",
                              f"dopeIPTV{who}", tag=f"support-{r.get('id', '')}")
-                    with open(path, "w", encoding="utf-8") as fh:
-                        json.dump({"t": now, "ids": sorted(told)}, fh)
+                    _told_save(path, {"t": now, "ids": sorted(told)})
         except Exception as e:  # noqa: BLE001 - the watcher keeps watching
             print(f"[donate] donation watcher: {e!r}", file=sys.stderr, flush=True)
         time.sleep(PUSH_EVERY)

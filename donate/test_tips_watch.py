@@ -67,6 +67,32 @@ def test_the_watchers_file_is_read_as_from_outside():
         assert d._told_load(path) == want, text
 
 
+def test_a_stop_in_the_middle_leaves_what_was_told(monkeypatch):
+    # The file was emptied and then written: a stop in between read as
+    # nothing told, and every tip of the days kept was announced again.
+    d = _donate()
+    folder = tempfile.mkdtemp()
+    path = os.path.join(folder, "notified.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"t": NOW, "ids": ["pi_1"]}, fh)
+
+    class Stop(BaseException):
+        pass
+
+    def stop(*_a, **_k):
+        raise Stop
+    monkeypatch.setattr(d, "_stats_dir", lambda: folder)
+    monkeypatch.setattr(d.json, "dump", stop)
+    for subs in ([], [{"endpoint": "x"}]):
+        monkeypatch.setattr(d, "push_subs", lambda subs=subs: subs)
+        monkeypatch.setattr(admin, "donations", lambda *_a, **_k: {"list": []})
+        try:
+            d._watch_donations()
+        except Stop:
+            pass
+        assert d._told_load(path) == ({"pi_1"}, 0.0)
+
+
 class _Answer(io.BytesIO):
     def __enter__(self):
         return self
