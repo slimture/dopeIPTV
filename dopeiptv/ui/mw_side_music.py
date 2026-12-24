@@ -458,6 +458,13 @@ class _SideMusicMixin:
         if at >= 0:
             self._sm_queue, self._sm_index = rows, at
 
+    def _sm_queue_cleared(self) -> None:
+        """(queue_clear) The queue the song here is in is cleared: it plays to
+        its end and nothing after it. A video's queue is not the music's."""
+        row = self._sm_row()
+        if row and self._sm_queue_holding(row.get("_path"))[1] >= 0:
+            self._sm_queue, self._sm_index = [row], 0
+
     def _sm_url(self, row: dict) -> str:
         if row.get("_kind") == "radio":
             return str(row.get("url") or "")

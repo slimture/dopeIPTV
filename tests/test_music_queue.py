@@ -111,6 +111,14 @@ out["cancel_queue"] = [len(asked), now(), w._track_index]
 w._queue_autoplay()
 out["cancel_next"] = now()
 quiet()
+
+# The queue cleared while its song plays beside a video.
+w.settings.setValue("sound_beside_video", "both")
+w._start_playback(*CHANNEL, item=one)
+music(0)
+w.queue_clear()
+out["cleared"] = [os.path.basename(w._sm_song_path() or ""), w._sm_step(1), w._sm_on()]
+quiet()
 # more steps
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -150,3 +158,7 @@ def test_cancel_in_play_both_leaves_the_queue_of_what_plays(seen):
     assert seen["cancel"] == [1, episodes[0], episodes, 0, False]
     assert seen["cancel_queue"] == [2, episodes[0], 0]
     assert seen["cancel_next"] == episodes[1]
+
+
+def test_a_queue_cleared_beside_a_video_ends_with_its_song(seen):
+    assert seen["cleared"] == ["one.mp3", False, True]

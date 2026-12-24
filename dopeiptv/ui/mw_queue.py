@@ -148,6 +148,7 @@ class _QueueMixin:
 
     def queue_clear(self) -> None:
         getattr(self, "_local_cancel_queue", _none)()
+        getattr(self, "_sm_queue_cleared", _none)()
         self._track_queue = []
         self._track_index = -1
         self._queue_explicit = False
