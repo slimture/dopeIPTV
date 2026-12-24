@@ -153,7 +153,7 @@ def signature(token: str, method: str, target: str, stamp: str, nonce: str, body
 
 
 #: What an address of before is answered: the code is to be scanned again.
-OLD_ADDRESS = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+OLD_ADDRESS = ("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                "<title>dopeIPTV Remote</title><body style='font:16px system-ui;margin:2em'>"
                "<p>This address of the remote is out of date. Open <b>Phone remote</b> in dopeIPTV and "
                "scan its code again.</p>").encode("utf-8")

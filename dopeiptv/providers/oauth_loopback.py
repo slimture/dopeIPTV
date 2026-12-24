@@ -17,10 +17,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from ..i18n import tr
+from ..i18n import current_language, is_rtl, tr
 from ..core.exclusive_bind import ExclusiveBindMixin
 
-_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+_PAGE = """<!doctype html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8">
 <title>dopeIPTV</title></head>
 <body style="font-family:sans-serif;background:#17171C;color:#C9C9D2;
 text-align:center;padding-top:16vh;margin:0">
@@ -57,7 +57,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.oauth_result = params        # type: ignore[attr-defined]
         ok = "code" in params and "error" not in params
         msg = (tr("oauth_page_ok") if ok else tr("oauth_page_failed"))
-        body = _PAGE.format(msg=html.escape(msg),
+        body = _PAGE.format(lang=current_language(), dir="rtl" if is_rtl() else "ltr",
+                            msg=html.escape(msg),
                             close=html.escape(tr("oauth_page_close"))
                             ).encode("utf-8")
         self._answer(200, body)

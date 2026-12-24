@@ -208,10 +208,12 @@ def test_loopback_captures_the_redirect_query():
 
 
 def _ask(port, path):
-    """GET *path*; its status (urllib raises on 4xx) and headers."""
+    """GET *path*; its status (urllib raises on 4xx) and headers, the page in
+    ``X-Body``."""
     for _ in range(50):
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=15) as r:
+                r.headers["X-Body"] = r.read().decode("utf-8")
                 return r.status, r.headers
         except urllib.error.HTTPError as e:
             return e.code, e.headers
@@ -277,6 +279,22 @@ def test_loopback_says_a_sign_in_turned_down():
     assert _ask(port, "/callback?error=access_denied&state=S")[0] == 200
     th.join(5)
     assert out["params"] == {"error": "access_denied", "state": "S"}
+
+
+def test_the_page_after_the_sign_in_says_its_language():
+    # Else a screen reader reads the words with another language's voice.
+    from dopeiptv import i18n
+    was = i18n.current_language()
+    i18n.set_language("ar")
+    try:
+        port = _free_port()
+        th = threading.Thread(target=lambda: capture_oauth_redirect(port, timeout=10))
+        th.start()
+        page = _ask(port, "/callback?code=x")[1]["X-Body"]
+        th.join(5)
+    finally:
+        i18n.set_language(was)
+    assert '<html lang="ar" dir="rtl">' in page
 
 
 def test_loopback_cancel_returns_none():
