@@ -1009,6 +1009,9 @@ jobs:
     environment: macos-signing
     permissions:
       contents: read       # hands its files on; the publish job attaches them
+    outputs:
+      # "yes" once the Apple Silicon .dmg was handed on: its leg alone sets it.
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -1031,7 +1034,8 @@ jobs:
           # no .mpd channel played on an M-series Mac, ClearKey's included.
           # conda-forge builds FFmpeg with libxml2 and the DASH reader, and
           # --self-check now fails a build that has none.
-          - runner: macos-15
+          - &macos_arm64
+            runner: macos-15
             arch: arm64
             deps: conda
             experimental: false
@@ -1061,7 +1065,7 @@ jobs:
     # experimental.
     # A test build publishes what was built, whatever the leg.
     continue-on-error: ${{ matrix.experimental || (inputs.nightly_version || '') != '' }}
-    steps:
+    steps: &macos_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
@@ -1712,9 +1716,34 @@ jobs:
         with:
           name: macos-dmg-${{ matrix.arch }}
           path: '*.dmg'
+      - name: Handed on
+        id: handed
+        run: echo "handed_${{ matrix.arch }}=yes" >> "$GITHUB_OUTPUT"
       - name: Remove the signing keychain
         if: always() && steps.sign.outputs.keychain != ''
         run: security delete-keychain "${{ steps.sign.outputs.keychain }}" || true
+
+  # A test build's Apple Silicon .dmg, once more when the job above handed
+  # none on: GitHub had no free Mac within its 15 minutes ("The job was not
+  # acquired by Runner of type hosted"), or a download was turned away. The
+  # very same steps, rights and environment (the YAML aliases); it starts,
+  # and the test build waits for it, only then. Told by what the job handed
+  # on, not by its result: a test build's failed job may read as a success.
+  # Never a release's - its failed jobs are run again by hand.
+  macos-dmg-again:
+    needs: [ytdlp-pin, wireguard, macos-dmg]
+    if: ${{ !cancelled() && (inputs.nightly_version || '') != '' && needs.ytdlp-pin.result == 'success' && needs.macos-dmg.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, second go)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
 
   # --------------------------------------------------------------- Windows ---
   # Produces a portable zip (unzip -> run dopeiptv.exe). A failure now marks the

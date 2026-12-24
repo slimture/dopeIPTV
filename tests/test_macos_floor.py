@@ -18,7 +18,7 @@ def _legs() -> dict[str, str]:
     job = text[text.index("\n  macos-dmg:"):]
     job = job[:job.index("\n    steps:")]
     legs = {}
-    for chunk in job.split("- runner:")[1:]:
+    for chunk in re.split(r"- (?:&\w+\n\s+)?runner:", job)[1:]:
         arch = re.search(r"^\s+arch: (\S+)", chunk, re.M)
         floor = re.search(r"^\s+macos_min: '([\d.]+)'", chunk, re.M)
         assert arch, chunk

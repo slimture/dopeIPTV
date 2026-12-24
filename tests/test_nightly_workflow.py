@@ -193,8 +193,9 @@ def test_a_test_build_publishes_what_built_and_a_release_fails_loud():
     # Every job of release.yml may fail without failing a test build (a
     # download that times out sends no failure mail) - never a release.
     expr = "(inputs.nightly_version || '') != ''"
-    # With the Docker image's, the Snap's and its upload's.
-    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 7
+    # With the Docker image's, the Snap's and its upload's, and the Mac's
+    # second go.
+    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 8
     assert f"continue-on-error: ${{{{ matrix.experimental || {expr} }}}}" \
         in RELEASE
     # What did not build is named in the notes; no AppImage, no nightly.
@@ -283,11 +284,12 @@ BUILDS = ("python-dist", "linux-bundle", "macos-dmg", "windows-zip", "flatpak")
 
 
 def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: str = "",
-          ref: str = "refs/tags/v1.2.3") -> bool:
+          ref: str = "refs/tags/v1.2.3", handed: str | None = None) -> bool:
     """Whether *job* of release.yml runs once *failed* did not succeed and
     the rest did: its own if:, read as GitHub reads it - without a status
     function in it a job is skipped when anything before it, however far,
-    did not succeed."""
+    did not succeed. *handed*: what the macOS job says it handed on, else
+    as it ended."""
     jobs = _jobs(RELEASE)
 
     def needs(name: str) -> list[str]:
@@ -303,13 +305,16 @@ def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: st
     assert named <= set(needs(job)), named        # another job's result reads as empty
     if "cancelled()" not in said and any(ends[n] != "success" for n in before(job)):
         return False
+    if handed is None:
+        handed = "" if "macos-dmg" in failed else "yes"
+    said = said.replace("needs.macos-dmg.outputs.handed_arm64", "handed")
     for was, now in ((r"needs\.([\w-]+)\.result", r"ends['\1']"), (r"startsWith\((.+?), ('.+?')\)", r"\1.startswith(\2)"),
                      (r"inputs\.nightly_version", "nightly"), (r"inputs\.replace_macos_dmg", "replace"),
                      (r"github\.ref", "ref"), (r"github\.run_attempt", "'1'"),
                      (r"github\.event_name", "'push'"),
                      (r"!cancelled\(\)", "True"), ("&&", " and "), (r"\|\|", " or "), (r"\s+", " ")):
         said = re.sub(was, now, said)
-    return bool(eval(said.strip(), {}, {"ends": ends, "nightly": nightly, "replace": replace, "ref": ref}))
+    return bool(eval(said.strip(), {}, {"ends": ends, "handed": handed, "nightly": nightly, "replace": replace, "ref": ref}))
 
 
 def test_a_test_build_without_wireguard_still_has_its_docker_image_and_snap():
@@ -322,6 +327,30 @@ def test_a_test_build_without_wireguard_still_has_its_docker_image_and_snap():
         assert _runs(job, ("wireguard",), **testing), job
     for job in ("docker", "snap"):
         assert not _runs(job, ("linux-bundle",), **testing), job
+
+
+def test_a_nightlys_apple_silicon_dmg_gets_a_second_go():
+    # Eight of nine failed test builds failed on that job alone, most often
+    # because GitHub had no free Mac within 15 minutes.
+    testing = {"nightly": "1.2.3.45", "ref": "refs/heads/testing"}
+    assert _runs("macos-dmg-again", ("macos-dmg",), **testing)
+    assert _runs("macos-dmg-again", ("macos-dmg", "wireguard"), **testing)
+    # A test build's job that failed may read as a success: the file tells.
+    assert _runs("macos-dmg-again", handed="", **testing)
+    assert not _runs("macos-dmg-again", **testing)
+    assert not _runs("macos-dmg-again", ("macos-dmg",))                # never a release's
+    assert not _runs("macos-dmg-again", ("macos-dmg",), replace="v1.2.3")
+    jobs = _jobs(RELEASE)
+    mac = jobs["macos-dmg"]
+    # Said only after the upload, by the leg itself.
+    assert mac.index("name: macos-dmg-${{ matrix.arch }}") < mac.index("id: handed\n")
+    assert 'echo "handed_${{ matrix.arch }}=yes" >> "$GITHUB_OUTPUT"' in mac
+    assert "handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}" in mac
+    # The Apple Silicon leg's own entry, and what the leg's name means.
+    assert re.search(r"- &macos_arm64\n\s+runner: macos-15\n\s+arch: arm64\n", mac)
+    assert "- *macos_arm64\n" in jobs["macos-dmg-again"]
+    # Nothing else in release.yml waits for it.
+    assert not any("macos-dmg-again" in b.split("    steps:")[0] for n, b in jobs.items() if n != "macos-dmg-again")
 
 
 def test_a_release_is_never_signed_with_something_missing():
@@ -344,6 +373,13 @@ def test_the_apple_secrets_reach_the_macos_job_alone_in_its_own_environment():
     apple = ("MACOS_CERT_P12", "MACOS_CERT_PASSWORD", "APPLE_API_KEY_P8",
              "APPLE_API_KEY_ID", "APPLE_API_ISSUER_ID")
     assert "environment: macos-signing" in jobs["macos-dmg"]
+    # Its second go is that job once more: the environment, and the very
+    # steps by their alias - nothing of its own.
+    again = jobs["macos-dmg-again"]
+    assert "environment: macos-signing" in again and "    steps: *macos_steps\n" in again
+    assert "steps: &macos_steps\n" in jobs["macos-dmg"] and "- uses:" not in again and "run: " not in again
+    assert re.search(r"permissions:\n      contents: read .*\n    runs-on", again)
+    assert [n for n, b in jobs.items() if "environment: macos-signing" in b] == ["macos-dmg", "macos-dmg-again"]
     for name, block in jobs.items():
         named = [s for s in apple if f"secrets.{s}" in block]
         assert not named or name == "macos-dmg", (name, named)

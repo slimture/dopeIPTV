@@ -127,6 +127,11 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   takes the tested Windows zip and installer together, and only the
   Flatpak handed on after the smoke test. Never overwrite a nightly tag.
   If publication stops after creating the tag, start a fresh run too.
+  When the Apple Silicon .dmg was not handed on - usually GitHub had no
+  free Mac within 15 minutes - `macos-dmg-again` builds it once more, with
+  the same steps, before the test build is published; the test build waits
+  for it then (one long queue and a build more), and goes out without the
+  .dmg if that fails too.
   Older runs still use their original workflow on retry.
 - **`codeql.yml`** - GitHub's code scanning on `main`, pull requests to it
   and once a week, never on `testing`: Python and the workflows, with the
