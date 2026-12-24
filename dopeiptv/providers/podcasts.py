@@ -89,15 +89,16 @@ def address(v: Any, base: str = "") -> str:
     s = v.strip()
     if base and s and "://" not in s[:12]:
         s = urljoin(base, s)
-    if len(s) > URL_MAX or _CONTROL.search(s) or " " in s:
+    if len(s) > URL_MAX or _CONTROL.search(s):
         return ""
     try:
         u = urlsplit(s)
     except ValueError:
         return ""
-    if u.scheme.lower() not in ("http", "https") or not u.hostname:
+    if u.scheme.lower() not in ("http", "https") or not u.hostname or " " in u.netloc:
         return ""
-    return s
+    # A file named with spaces, written as it is: many feeds do.
+    return s.replace(" ", "%20")
 
 
 def refusal(url: str, home_ok: bool = False, note: bool = True) -> str:

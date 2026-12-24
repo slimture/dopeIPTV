@@ -65,6 +65,15 @@ def test_the_feed_parsed_bounded_and_kept_off_home():
     assert "Loopback" not in [e.title for e in home.episodes]           # never this computer
 
 
+def test_an_episode_whose_file_has_spaces_in_its_name_is_there():
+    feed = pc.parse_feed(
+        b'<rss><channel><title>Show</title><item><title>One</title>'
+        b'<enclosure url="https://cdn.example/My Show/part 1.mp3?a=b c"/></item>'
+        b'<item><title>Two</title><enclosure url="https://cdn .example/2.mp3"/></item>'
+        b'</channel></rss>', "https://show.example/rss")
+    assert [e.url for e in feed.episodes] == ["https://cdn.example/My%20Show/part%201.mp3?a=b%20c"]
+
+
 def test_a_long_feed_written_oldest_first_keeps_its_newest_episodes(monkeypatch):
     monkeypatch.setattr(pc, "EPISODES_MAX", 3)
     items = "".join(
