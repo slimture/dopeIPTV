@@ -1168,7 +1168,19 @@ class _PaintedView(QListView):
     / the back button said as signals, and - shown inside a page that
     scrolls (``set_host``) - as tall as its content, the page scrolling,
     with pictures asked for only for what the page shows and a few lines
-    past it."""
+    past it. Qt draws no widget past 16 777 215 pixels: content taller than
+    ``TALLEST`` scrolls the rest of the way inside the view, along with the
+    page (``_host_scrolled``)."""
+
+    #: The tallest a view in a page is made, room left for the page's rows.
+    TALLEST = 16_000_000
+    #: At either end of a taller one the page alone scrolls, pixel for pixel:
+    #: more than the rows over any place's cards.
+    EDGE = 4000
+    _tall = False                   # taller than that (Qt asks as it is made)
+    _tall_span = 0
+    _host_at = 0
+    _host_moving = False
 
     #: The card or row (Enter, a click where one plays, a double click).
     activated = pyqtSignal(object)
@@ -1288,7 +1300,13 @@ class _PaintedView(QListView):
         if self._host is None:
             self.scrollTo(idx)
         else:
+            self._come_near(idx)
             self.moved.emit(self.visualRect(idx))
+
+    def scrollTo(self, index: QModelIndex,  # noqa: N802 - Qt's name
+                 hint=QAbstractItemView.ScrollHint.EnsureVisible) -> None:
+        if not self._tall:              # else the page brings it (moved)
+            super().scrollTo(index, hint)
 
     # -- a page that scrolls --------------------------------------------------------
 
@@ -1298,7 +1316,8 @@ class _PaintedView(QListView):
         view scrolls itself."""
         if self._host is not None and not sip.isdeleted(self._host):
             try:
-                self._host.verticalScrollBar().valueChanged.disconnect(self._ask_ahead)
+                self._host.verticalScrollBar().valueChanged.disconnect(self._host_scrolled)
+                self._host.verticalScrollBar().rangeChanged.disconnect(self._host_ranged)
             except (TypeError, RuntimeError):
                 pass
         self._host = area
@@ -1308,8 +1327,11 @@ class _PaintedView(QListView):
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed if fit else QSizePolicy.Policy.Expanding)
         if fit:
-            area.verticalScrollBar().valueChanged.connect(self._ask_ahead)
+            self._host_at = area.verticalScrollBar().value()
+            area.verticalScrollBar().valueChanged.connect(self._host_scrolled)
+            area.verticalScrollBar().rangeChanged.connect(self._host_ranged)
         else:
+            self._tall = False
             self.setMinimumHeight(0)
             self.setMaximumHeight(16777215)
             self._fit_h = -1
@@ -1322,9 +1344,86 @@ class _PaintedView(QListView):
         if self._host is None:
             return
         h = max(4, self.content_height())
+        self._tall = h > self.TALLEST
+        if not self._tall:
+            self._tall_span = 0
+        h = min(h, self.TALLEST)
         if h != self._fit_h:
             self._fit_h = h
             self.setFixedHeight(h)
+
+    # -- taller than Qt draws --------------------------------------------------------
+
+    def _host_scrolled(self, value: int) -> None:
+        if self._tall and not self._host_moving:
+            bar = self._host.verticalScrollBar()
+            step = value - self._host_at
+            if bar.isSliderDown() or abs(step) > 4 * self._host.viewport().height():
+                self._scroll_whole(self._whole_at(value))   # its handle: that far down
+            else:                       # a wheel's notch, a key: as many pixels
+                self._scroll_whole(value + self.verticalScrollBar().value())
+        self._host_at = value
+        self._ask_ahead()
+
+    def _host_ranged(self, *_a) -> None:
+        """The page or the view laid out anew: as far down as the page's
+        bar says."""
+        if self._tall and not self._host_moving:
+            self._scroll_whole(self._whole_at(self._host.verticalScrollBar().value()))
+
+    def _edges(self) -> tuple[int, int, int]:
+        """How far the page scrolls, how far the view scrolls inside it, and
+        the ends where the page scrolls alone."""
+        far = self._host.verticalScrollBar().maximum()
+        return far, self.verticalScrollBar().maximum(), min(self.EDGE, far // 3)
+
+    def _whole_at(self, value: int) -> int:
+        """How far down page and view together are with the page's bar at
+        *value*."""
+        far, more, edge = self._edges()
+        if value <= edge:
+            return value
+        if value >= far - edge:
+            return value + more
+        return edge + round((value - edge) * (far + more - 2 * edge) / max(1, far - 2 * edge))
+
+    def _scroll_whole(self, at: int) -> None:
+        """Page and view together *at* pixels down: the bar where that is of
+        the whole way, the rest inside the view."""
+        far, more, edge = self._edges()
+        at = max(0, min(far + more, at))
+        if at <= edge:
+            value = at
+        elif at >= far + more - edge:
+            value = at - more
+        else:
+            value = edge + round((at - edge) * (far - 2 * edge) / max(1, far + more - 2 * edge))
+        self._host_moving = True
+        try:
+            self.verticalScrollBar().setValue(at - value)
+            self._host.verticalScrollBar().setValue(value)
+        finally:
+            self._host_moving = False
+        self._host_at = value
+
+    def _come_near(self, idx: QModelIndex) -> None:
+        """*idx* far from what shows of a view taller than Qt draws: in the
+        middle of the page, which then has the last pixels to go."""
+        if not self._tall:
+            return
+        rect = self.visualRect(idx)
+        top, bottom = self.shown_span()
+        page = bottom - top + 1
+        if rect.bottom() >= top - page and rect.top() <= bottom + page:
+            return
+        self._scroll_whole(self._host.verticalScrollBar().value() + self.verticalScrollBar().value()
+                           + rect.center().y() - (top + bottom) // 2)
+
+    def updateGeometries(self) -> None:  # noqa: N802 - Qt's name
+        super().updateGeometries()
+        if self._tall and self.verticalScrollBar().maximum() != self._tall_span:
+            self._tall_span = self.verticalScrollBar().maximum()
+            self._host_ranged()
 
     def layout_width(self) -> int:
         """The width Qt lays items out in: the viewport the view could have,
@@ -1433,6 +1532,7 @@ class _PaintedView(QListView):
         it = self.model_.item_at(cur.row()) if cur.isValid() else None
         self.current_item_changed.emit(it)
         if cur.isValid() and self._host is not None and not self._pressing:
+            self._come_near(cur)
             self.moved.emit(self.visualRect(cur))
 
     def keyPressEvent(self, e) -> None:
@@ -1902,7 +2002,7 @@ class CardView(_PaintedView):
         if not n:
             return range(0)
         top, bottom = self.shown_span()
-        off = self.verticalOffset() if self._host is None else 0
+        off = self.verticalOffset()
         top, bottom = top + off, bottom + off
         if bottom < 0:
             return range(0)

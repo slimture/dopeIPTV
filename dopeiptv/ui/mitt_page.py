@@ -543,7 +543,7 @@ class _RowList(mc._PaintedView):
         if not n:
             return range(0)
         top, bottom = self.shown_span()
-        off = self.verticalOffset() if self._host is None else 0
+        off = self.verticalOffset()
         a = max(0, (top + off) // self.ROW_H - margin * 4)
         b = min(n - 1, (bottom + off) // self.ROW_H + margin * 4)
         return range(a, b + 1) if b >= a and bottom + off >= 0 else range(0)
