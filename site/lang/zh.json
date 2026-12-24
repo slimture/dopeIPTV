@@ -66,7 +66,7 @@
     "sp_all_h": "所有来源汇成一个列表",
     "sp_all_p": "Xtream Codes、M3U、Stalker、Enigma2、Tvheadend、HDHomeRun、SAT>IP 以及你自己的文件夹——共用一份节目指南。",
     "sp_safe_h": "从设计上保护隐私",
-    "sp_safe_p": "只有你配对或允许的设备才能观看，每台设备都有自己的密钥。你看的内容从不经过我们，代码也对所有人公开，任何人都可以检查。",
+    "sp_safe_p": "只有你配对或允许的设备才能观看。你看的内容从不经过我们，代码也对所有人公开，任何人都可以检查。",
     "sp_steps_h": "三步完成设置",
     "sp_s1_h": "下载 dopeIPTV",
     "sp_s1_p": "适用于 Linux、macOS 或 Windows。添加你的 IPTV 提供商、接收机或文件夹。",

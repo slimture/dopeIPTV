@@ -157,3 +157,10 @@ def test_clearkey_channels_promise_what_the_app_does():
     for code in _codes():
         text = _words(code)["fl_encrypted_p"]
         assert "Chromecast" in text and "–" not in text and "—" not in text, code
+
+
+def test_a_device_let_in_by_its_address_is_not_given_a_key_in_the_words():
+    # Paired devices have a key each; one let in to the tuner has none.
+    assert "key" not in _words("en")["sp_safe_p"]
+    assert "nyckel" not in _words("sv")["sp_safe_p"]
+    assert "Schlüssel" not in _words("de")["sp_safe_p"]
