@@ -773,6 +773,8 @@ class BouquetEditorDialog(QDialog):
         self.backup_line = QLabel("")
         self.backup_line.setTextFormat(Qt.TextFormat.RichText)
         self.backup_line.setWordWrap(True)
+        self.backup_line.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                                 | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.backup_line.setStyleSheet(f"color:{P['muted']}; font-size:12px;")
         self.backup_line.linkActivated.connect(self._backup_link)
         self.backup_line.hide()

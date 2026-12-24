@@ -105,9 +105,11 @@ class SubtitleSearchDialog(QDialog):
 
         top = QHBoxLayout()
         self.query = QLineEdit(ctx.get("query") or "")
+        self.query.setAccessibleName(tr("tmdb_search_placeholder"))
         self.query.returnPressed.connect(self._search)
         top.addWidget(self.query, 1)
         self.lang = QComboBox()
+        self.lang.setAccessibleName(tr("setting_language"))
         for code in sorted(LANGUAGES, key=lambda c: language_name(c).lower()):
             self.lang.addItem(language_name(code), code)
         self.lang.setCurrentIndex(max(0, self.lang.findData(language)))
@@ -119,6 +121,7 @@ class SubtitleSearchDialog(QDialog):
         lay.addLayout(top)
 
         self.tree = QTreeWidget()
+        self.tree.setAccessibleName(tr("subs_title"))
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(
@@ -137,6 +140,8 @@ class SubtitleSearchDialog(QDialog):
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setOpenExternalLinks(True)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                            | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.status.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.status)
 

@@ -118,6 +118,7 @@ class SyncReviewDialog(QDialog):
         # Many playlists, or long rules: they scroll, the answer stays on
         # the screen.
         box = QScrollArea()
+        box.setAccessibleName(self.windowTitle())   # what changed, read by scrolling
         box.setWidget(body)
         box.setWidgetResizable(True)
         box.setFrameShape(QScrollArea.Shape.NoFrame)

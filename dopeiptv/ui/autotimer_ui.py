@@ -101,6 +101,7 @@ class AutoTimerDialog(QDialog):
         self.search.setCurrentIndex(max(0, self.search.findData(r.search_type)))
         self.case = QCheckBox(tr("at_case"))
         self.case.setChecked(r.case)
+        self.search.setAccessibleName(tr("series_match"))
         f.addRow(tr("series_match"), self._line(self.search, self.case))
         self.name = QLineEdit(r.name if r.name != r.match else "")
         f.addRow(tr("at_name"), self.name)
@@ -111,6 +112,8 @@ class AutoTimerDialog(QDialog):
                               (r.timespan or ("20:00", "23:00")), strict=True):
             edit.setDisplayFormat("HH:mm")
             edit.setTime(QTime.fromString(text, "HH:mm"))
+        self.span_from.setAccessibleName(f"{tr('at_span')} · {tr('field_start')}")
+        self.span_to.setAccessibleName(f"{tr('at_span')} · {tr('field_stop')}")
         self.span.setChecked(r.timespan is not None)
         f.addRow("", self._line(self.span, self.span_from, QLabel("–"), self.span_to))
         self.days = [Chip(self._day(i), str(i) in r.day_set()) for i in range(7)]
@@ -187,6 +190,7 @@ class AutoTimerDialog(QDialog):
         them all (the rule follows the bouquet), a channel ticked only it."""
         r = self.rule
         self.tree = QTreeWidget()
+        self.tree.setAccessibleName(tr("box_channels"))
         self.tree.setHeaderHidden(True)
         self.tree.setMinimumHeight(170)
         services = {_key(s) for s in r.services}

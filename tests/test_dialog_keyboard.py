@@ -254,3 +254,21 @@ def test_a_teletext_page_is_read_as_words_without_what_is_hidden():
     assert "Answer" in view.accessibleName() and "forty-two" not in view.accessibleName()
     view.set_reveal(True)
     assert "forty-two" in view.accessibleName()
+
+
+def test_links_and_fields_that_only_the_mouse_reached():
+    from dopeiptv.ui.dialogs import ChannelSettingsDialog, ProblemDialog
+    from dopeiptv.ui.smart_folder_dialog import SmartFolderDialog
+    from dopeiptv.ui.feedback_dialogs import privacy_link
+    from dopeiptv.ui.subtitle_search import SubtitleSearchDialog
+    assert not privacy_link().autoDefault()
+    window = QWidget()
+    window._subtitle_client = lambda: None
+    d = SubtitleSearchDialog(window, {"title": "Dune", "kind": "vod", "path": ""}, "en")
+    assert d.status.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+    assert a11y.unnamed(d) == []
+    channel = ChannelSettingsDialog(None, "TV4 HD", {"alang": "ger"})
+    assert all(a11y.spoken_name(b) for b in (channel.alang, channel.slang, channel.deint, channel.aspect))
+    assert a11y.unnamed(ProblemDialog(None, "Title", "What", "The details")) == []
+    folder = SmartFolderDialog(None, "live", "Channels", "all", [], None)
+    assert [a for a in folder.findChildren(QScrollArea) if a.focusPolicy()] == []

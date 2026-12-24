@@ -510,6 +510,7 @@ def privacy_link() -> QPushButton:
     btn.setFlat(True)
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     btn.setToolTip(PRIVACY_URL.split("?")[0])
+    btn.setAutoDefault(False)       # never what Enter elsewhere in the window opens
     btn.setStyleSheet(f"QPushButton {{ border:none; background:transparent; padding:0;"
                       f" color:{P['accent']}; font-size:12px; font-weight:600; }}"
                       f" QPushButton:hover {{ text-decoration:underline; }}")

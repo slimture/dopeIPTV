@@ -850,6 +850,7 @@ class ContentManagerDialog(QDialog):
         self.lock_btn = QPushButton(tr("cm_lock"))
         self.others_btn = QPushButton(tr("cm_hide_others"))
         for b in (self.rename_btn, self.hide_btn, self.lock_btn, self.others_btn):
+            b.setAutoDefault(False)     # Enter in the filter renames nothing
             btns.addWidget(b)
         lay.addLayout(btns)
 
@@ -1261,6 +1262,7 @@ class ProblemDialog(QDialog):
         what.setStyleSheet(f"font-size:12px; font-weight:700; color:{P['muted']};")
         col.addWidget(what)
         self.details = QPlainTextEdit(detail)
+        self.details.setAccessibleName(tr("problem_details"))
         self.details.setReadOnly(True)
         self.details.setObjectName("NerdText")
         self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
@@ -1429,6 +1431,7 @@ class ClearHistoryDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("clear_range")))
         self.range = QComboBox()
+        self.range.setAccessibleName(tr("clear_range"))
         for rid, secs in RANGES:
             self.range.addItem(tr(f"clear_range_{rid}"), secs)
         self.range.setCurrentIndex(0)
@@ -1635,6 +1638,7 @@ class ChannelSettingsDialog(QDialog):
             lbl.setStyleSheet(f"font-size:13px; color:{P['text2']};")
             form.addWidget(lbl, i, 0)
             form.addWidget(widget, i, 1)
+            a11y.name_fields(widget, label)
         form.setColumnStretch(1, 1)
         col.addLayout(form)
         col.addSpacing(8)

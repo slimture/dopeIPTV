@@ -833,8 +833,10 @@ class _RecordingMixin(_TimeshiftMixin):
         row = QHBoxLayout()
         val_edit = QLineEdit()
         val_edit.setPlaceholderText(tr("size_value_placeholder"))
+        val_edit.setAccessibleName(tr("rec_stop_recording_at"))
         unit_box = self._combo(
             [("MB", "MB"), ("GB", "GB"), ("TB", "TB")], "GB")
+        unit_box.setAccessibleName(tr("label_size"))
         row.addWidget(val_edit)
         row.addWidget(unit_box)
         f.addRow(tr("rec_stop_recording_at"), row)

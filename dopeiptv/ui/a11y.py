@@ -37,8 +37,8 @@ CONTROLS = (QAbstractButton, QLineEdit, QComboBox, QAbstractSlider, QAbstractSpi
             QAbstractItemView, QTextEdit, QPlainTextEdit)
 
 #: Qt's own pieces, which say what they are by their role: a scroll bar, a
-#: menu, a tab bar (its tabs are named by their text).
-_QT_OWN = (QScrollBar, QMenu, QMenuBar, QTabBar)
+#: menu, a tab bar and a list's headings (named by their text).
+_QT_OWN = (QScrollBar, QMenu, QMenuBar, QTabBar, QHeaderView)
 
 
 def _strip_amp(text: str) -> str:

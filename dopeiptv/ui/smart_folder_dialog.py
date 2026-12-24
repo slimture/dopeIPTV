@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 
 from ..core import smart_folders as sf
 from ..i18n import tr
-from . import message_box
+from . import a11y, message_box
 from .theme import P
 
 
@@ -51,7 +51,7 @@ class SmartFolderDialog(QDialog):
         selection.addWidget(self.remove)
         layout.addLayout(selection)
         layout.addWidget(_label(tr("smart_hint")))
-        scroll = QScrollArea()
+        scroll = a11y.unfocused(QScrollArea())
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         body = QWidget()
