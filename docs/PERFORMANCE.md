@@ -141,6 +141,10 @@ Fixed, each with a test that fails without it:
   first use (`Mirrored.session`, `on_session`). 620 modules by the first
   frame, now 491; three clients made in 36-54 ms, now 5-15 ms.
   (`tests/test_lazy_imports.py`, `tests/test_perf_start.py`)
+- **Every language at every start.** `i18n.py` read all 26 locale files as it
+  was imported - in the window, the server, `dopeiptvctl` and each guide
+  parse process. A language is now read the first time it is used: 120 ms and
+  22 MB, now 11 ms and 6 MB. (`tests/test_i18n.py`)
 - **A guide's times through strptime.** Three quarters of the parse: two
   calls per programme. `epg.xmltv_moment` reads the form nearly every guide
   writes with `int()` and gives exactly what `parse_xmltv_time` gave; the

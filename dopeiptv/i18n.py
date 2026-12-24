@@ -30,9 +30,10 @@ Contributor guide (how translation works in this codebase)
   tool lists what's missing).
 * To ADD A LANGUAGE: create ``dopeiptv/locale/<code>.json`` ({key: "text"}) and
   add its code + native name to ``_NATIVE_NAMES`` at the bottom. It joins the
-  picker automatically once the file covers most keys. Run ``tests`` - the suite
-  checks core languages are complete, placeholders line up, and every
-  ``tr("…")`` used in the code has a matching key.
+  picker by its file being there. Run ``tests`` - the suite checks that every
+  file loads and covers most keys (``broken_languages``), core languages are
+  complete, placeholders line up, and every ``tr("…")`` used in the code has a
+  matching key.
 * Dialogs/menus that are rebuilt each time they open pick up the current
   language automatically; persistent chrome is refreshed live by
   ``MainWindow.retranslate_ui`` / ``EmbeddedPlayer.retranslate_ui``.
@@ -43,18 +44,18 @@ from __future__ import annotations
 _current_language: str = "en"
 
 # English is the ONLY language that lives in code (below). Every other
-# language — Swedish, Spanish, … — ships as dopeiptv/locale/<code>.json and is
-# merged in + registered here at import (see _load_locale_files / _NATIVE_NAMES
-# at the bottom). So this dict starts English-only; the rest are added at load.
+# language — Swedish, Spanish, … — ships as dopeiptv/locale/<code>.json, is
+# registered here at import by its file being there (_register_languages /
+# _NATIVE_NAMES at the bottom) and read only once it is used (_table).
 LANGUAGES: dict[str, str] = {
     "en": "English",
 }
 
 # ---------------------------------------------------------------------------
 # Every UI string keyed by a descriptive snake_case identifier. English is the
-# source of truth and lives here as ``{"en": "…"}``; translations come from the
-# locale JSONs and are merged onto each entry at import. Keys that contain
-# ``{…}`` placeholders use Python str.format_map().
+# source of truth and lives here as ``{"en": "…"}``; translations stay in the
+# locale JSONs, a table each (_TABLES). Keys that contain ``{…}`` placeholders
+# use Python str.format_map().
 # ---------------------------------------------------------------------------
 
 _STRINGS: dict[str, dict[str, str]] = {
@@ -5171,9 +5172,14 @@ _STRINGS: dict[str, dict[str, str]] = {
 
 
 def set_language(code: str) -> None:
-    """Set the active language.  Falls back to ``"en"`` for unknown codes."""
-    global _current_language
-    _current_language = code if code in LANGUAGES else "en"
+    """Set the active language, its file read now if it was not before.
+    Falls back to ``"en"`` for an unknown code or a file that cannot be read."""
+    global _current_language, _current
+    table = _table(code)
+    # The words before the code: a tr() on another thread meanwhile reads
+    # one language or the other, never a language without its words.
+    _current = table if table is not None else {}
+    _current_language = code if table is not None else "en"
 
 
 def current_language() -> str:
@@ -5197,8 +5203,9 @@ def english_of(text: str) -> str:
     table = _ENGLISH_OF.get(lang)
     if table is None:
         table = {}
-        for entry in _STRINGS.values():
-            said, en = entry.get(lang), entry.get("en")
+        words = _table(lang) or {}
+        for key, entry in _STRINGS.items():
+            said, en = words.get(key), entry.get("en")
             if said and en and said != en:
                 table.setdefault(said, en)
         _ENGLISH_OF.clear()
@@ -5220,7 +5227,7 @@ def tr(key: str, **kwargs: object) -> str:
     entry = _STRINGS.get(key)
     if entry is None:
         return f"?{key}"
-    text = entry.get(_current_language) or entry.get("en", f"?{key}")
+    text = _current.get(key) or entry.get("en", f"?{key}")
     if kwargs:
         try:
             return text.format_map(kwargs)
@@ -5238,7 +5245,7 @@ def tr_in(code: str, key: str) -> str:
     entry = _STRINGS.get(key)
     if entry is None:
         return f"?{key}"
-    return entry.get(code) or entry.get("en", f"?{key}")
+    return (_table(code) or {}).get(key) or entry.get("en", f"?{key}")
 
 
 def language_of(accept: str | None) -> str:
@@ -5265,15 +5272,19 @@ def language_of(accept: str | None) -> str:
 # the ones that used to live in code (Swedish, Spanish, German, French, Chinese,
 # Russian, Thai) — ships as dopeiptv/locale/<code>.json ({key: "translation"}),
 # so the English source stays readable and each language is one reviewable file
-# a native speaker can correct in isolation. Each file is merged into _STRINGS
-# at import; any key it doesn't cover falls back to English (see tr()). A code
-# joins the language PICKER only once its file translates most of the base
-# strings, so a half-finished locale never ships a half-English UI.
+# a native speaker can correct in isolation. A file is read the first time its
+# language is used - all 26 took more of the start than any other module, and
+# 19 MB, in every process of the app's; any key it doesn't cover falls back to
+# English (see tr()). A code joins the language PICKER by its file; that every
+# file loads and translates most of the base strings is proven before a release,
+# by the tests, the wheel's check and --self-check (broken_languages), so a
+# half-finished locale never ships a half-English UI.
 # --------------------------------------------------------------------------
 
 import json as _json
 import os as _os
 import sys as _sys
+import threading as _threading
 
 #: Right-to-left languages (Arabic, Persian, Hebrew, Urdu). They ship as add-on
 #: locales; the UI mirrors its layout direction for these (see is_rtl / apply in
@@ -5284,8 +5295,7 @@ RTL_LANGUAGES = frozenset({"ar", "fa", "he", "ur"})
 #: seeded separately (always first), then the rest are ordered alphabetically
 #: by their English language name (shown in the trailing comment on each line),
 #: which is deterministic and easy to keep sorted when a language is added.
-#: A code is offered in the picker once its locale file covers
-#: _LOCALE_READY_RATIO of the base keys.
+#: A code is offered in the picker when its locale file is there.
 _NATIVE_NAMES = {
     "ar": "العربية",           # Arabic
     "zh": "中文",               # Chinese
@@ -5315,8 +5325,8 @@ _NATIVE_NAMES = {
     "vi": "Tiếng Việt",        # Vietnamese
 }
 
-#: A locale must translate at least this fraction of the base keys before it
-#: is offered in the picker (English fallback covers the rest).
+#: A locale that ships must translate at least this fraction of the base keys
+#: (broken_languages; English fallback covers the rest).
 _LOCALE_READY_RATIO = 0.9
 
 
@@ -5348,42 +5358,69 @@ def _locale_dir() -> str:
     return candidates[0]
 
 
-def _load_locale_files() -> None:
-    """Merge every dopeiptv/locale/<code>.json into _STRINGS, then register each
-    language in LANGUAGES — in _NATIVE_NAMES order — once its file covers
-    _LOCALE_READY_RATIO of the base keys. English is always present; malformed
-    files are skipped, never fatal."""
-    base_total = len(_STRINGS)
-    coverage: dict[str, int] = {}
+#: Each language read so far: its words by key, whole and never changed once
+#: it is here; None for a file that could not be read. English has none of its
+#: own - every reader falls back to _STRINGS.
+_TABLES: dict[str, dict[str, str] | None] = {"en": {}}
+_TABLES_LOCK = _threading.Lock()
+#: The current language's words.
+_current: dict[str, str] = {}
+
+
+def _read_locale(code: str) -> dict[str, str] | None:
+    """dopeiptv/locale/<code>.json's words for the keys the app has; None
+    when there is no such file or it is no table of words."""
     try:
-        files = sorted(_os.listdir(_locale_dir()))
+        with open(_os.path.join(_locale_dir(), f"{code}.json"), encoding="utf-8") as fh:
+            data = _json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {key: value for key, value in data.items()
+            if key in _STRINGS and isinstance(value, str) and value.strip()}
+
+
+def _table(code: str) -> dict[str, str] | None:
+    """Language *code*'s words, its file read the first time any thread asks
+    (the web player's page speaks the browser's language on a server's
+    thread); None for a language the app does not have or cannot read."""
+    if code in _TABLES:
+        return _TABLES[code]
+    if code not in LANGUAGES:
+        return None
+    with _TABLES_LOCK:
+        if code not in _TABLES:
+            _TABLES[code] = _read_locale(code)
+            if _TABLES[code] is None:
+                import logging
+                logging.getLogger("dopeiptv").warning(
+                    "language %s: its file cannot be read - English instead", code)
+        return _TABLES[code]
+
+
+def _register_languages() -> None:
+    """Every language whose file is there into LANGUAGES, in _NATIVE_NAMES
+    order, without reading any of them. English is always present."""
+    try:
+        have = set(_os.listdir(_locale_dir()))
     except OSError:
-        files = []
-    for fn in files:
-        if not fn.endswith(".json") or fn.startswith("_"):
-            continue
-        code = fn[:-5]
-        try:
-            with open(_os.path.join(_locale_dir(), fn), encoding="utf-8") as fh:
-                data = _json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        translated = 0
-        for key, value in data.items():
-            entry = _STRINGS.get(key)
-            if entry is None or not isinstance(value, str) or not value.strip():
-                continue
-            entry[code] = value
-            translated += 1
-        coverage[code] = translated
-    if not base_total:
-        return
+        have = set()
     for code, name in _NATIVE_NAMES.items():
-        if code not in LANGUAGES and (
-                coverage.get(code, 0) / base_total >= _LOCALE_READY_RATIO):
+        if f"{code}.json" in have:
             LANGUAGES[code] = name
+
+
+def broken_languages() -> list[str]:
+    """The languages that do not load whole: no file, one that cannot be
+    read, or one that translates less than _LOCALE_READY_RATIO of the keys.
+    Reads every file - for the tests and a build's check, never the app."""
+    bad = []
+    for code in _NATIVE_NAMES:
+        words = _read_locale(code)
+        if words is None or len(words) < _LOCALE_READY_RATIO * len(_STRINGS):
+            bad.append(code)
+    return bad
 
 
 def is_rtl(code: str | None = None) -> bool:
@@ -5424,4 +5461,4 @@ class LocalizedError(RuntimeError):
         return str(self)
 
 
-_load_locale_files()
+_register_languages()

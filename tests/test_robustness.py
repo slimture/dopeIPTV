@@ -17,8 +17,8 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 # -- i18n ---------------------------------------------------------------------
 
 # English lives inline in i18n.py; every other language (the former "core"
-# seven included) ships as dopeiptv/locale/<code>.json and is merged onto each
-# _STRINGS entry at import. These are the languages that must be 100% complete —
+# seven included) ships as dopeiptv/locale/<code>.json, read as it is used.
+# These are the languages that must be 100% complete —
 # they are always offered and must never fall back to English.
 _CORE_LANGUAGES = ("sv", "es", "de", "fr", "zh", "ru", "th")
 
@@ -53,12 +53,13 @@ def test_i18n_placeholders_match_across_languages():
     """Every language's text for a key must use exactly the English
     placeholders. A language missing {n} (or inventing {m}) renders a broken
     string - or nothing - only for users of that language, which no other test
-    sees. Checks the merged runtime table (English inline + every locale JSON)."""
+    sees. Checks the words as the app reads them (English inline + every locale JSON)."""
     from dopeiptv import i18n
     bad = []
     for key, entry in i18n._STRINGS.items():
         ref = set(re.findall(r"\{(\w+)\}", entry.get("en", "")))
-        for lang, text in entry.items():
+        for lang in i18n.LANGUAGES:
+            text = i18n._table(lang).get(key, entry["en"])
             if set(re.findall(r"\{(\w+)\}", text)) != ref:
                 bad.append((key, lang, sorted(ref)))
     assert not bad, f"placeholder mismatches: {bad}"

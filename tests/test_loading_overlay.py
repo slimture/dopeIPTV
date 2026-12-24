@@ -813,8 +813,9 @@ def test_new_strings_are_in_every_language():
 
     for key in ("player_loading_connecting", "player_loading_slow",
                 "player_loading_buffering", "player_loading_buffering_pct"):
-        assert set(i18n._STRINGS[key]) == set(i18n.LANGUAGES), key
-        assert all(i18n._STRINGS[key].values()), key
+        assert i18n._STRINGS[key]["en"], key
+        for lang in set(i18n.LANGUAGES) - {"en"}:
+            assert i18n._table(lang).get(key), (key, lang)
 
 
 # -- after 1.6.0's review --------------------------------------------------------------

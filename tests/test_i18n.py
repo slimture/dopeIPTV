@@ -2,6 +2,9 @@
 
 import pathlib
 import re
+import shutil
+import subprocess
+import sys
 
 from dopeiptv import i18n
 
@@ -25,17 +28,19 @@ def test_every_key_has_english_source_and_no_stray_langs():
     Add-on locales may cover only part of the keys (they fall back to English by
     design), so we don't require every language on every key - but no entry may
     carry a language code we don't declare (a typo'd locale filename, say)."""
-    known = {"en"} | set(i18n._NATIVE_NAMES)
     for key, translations in i18n._STRINGS.items():
         assert translations.get("en"), f"{key} has no English source"
-        stray = set(translations) - known
-        assert not stray, f"{key} has undeclared language(s) {stray}"
+        assert set(translations) == {"en"}, f"{key}: other languages live in locale/"
+    files = {p.stem for p in (pathlib.Path(i18n.__file__).parent / "locale").glob("*.json")
+             if not p.name.startswith("_")}
+    assert files == set(i18n._NATIVE_NAMES), "a locale file and its declaration differ"
 
 
 def test_placeholders_match_across_languages():
     for key, translations in i18n._STRINGS.items():
         en_ph = set(re.findall(r"\{(\w+)\}", translations["en"]))
-        for code, text in translations.items():
+        for code in i18n.LANGUAGES:
+            text = i18n._table(code).get(key, translations["en"])
             ph = set(re.findall(r"\{(\w+)\}", text))
             assert ph == en_ph, f"{key}[{code}] placeholders {ph} != {en_ph}"
 
@@ -104,3 +109,99 @@ def test_serbian_is_written_in_one_script():
     cyrillic = sorted(k for k, v in strings.items()
                       if isinstance(v, str) and re.search("[Ѐ-ӿ]", v))
     assert not cyrillic, cyrillic
+
+
+def _child(code: str) -> str:
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=60, cwd=pathlib.Path(__file__).parent.parent)
+    assert out.returncode == 0, out.stderr[-2000:]
+    return out.stdout
+
+
+#: Which locale files a program opens, in order.
+_OPENED = """
+import builtins, os
+opened = []
+real = builtins.open
+def seen(name, *a, **k):
+    if os.path.basename(os.path.dirname(str(name))) == "locale":
+        opened.append(os.path.basename(str(name)))
+    return real(name, *a, **k)
+builtins.open = seen
+from dopeiptv import i18n
+"""
+
+
+def test_only_the_language_in_use_is_read():
+    """All 26 files read in every process took more of the start than any
+    other module of the app's, and 19 MB."""
+    assert _child(_OPENED + """
+assert opened == [] and len(i18n.LANGUAGES) == 27, opened
+assert list(i18n.LANGUAGES) == ["en", *i18n._NATIVE_NAMES]
+i18n.set_language("sv")
+assert i18n.tr("nav_movies") == "Filmer" and i18n.tr("settings_title") != "?settings_title"
+i18n.set_language("ar")                     # another picked while it runs
+assert i18n.is_rtl() and i18n.tr("nav_movies") not in ("Filmer", "Movies")
+assert i18n.english_of(i18n.tr("nav_movies")) == "Movies"
+i18n.set_language("sv")
+assert not i18n.is_rtl() and i18n.english_of("Filmer") == "Movies"
+# The web player's page in the browser's language, the app's own left alone.
+assert i18n.tr_in(i18n.language_of("de-AT,de;q=0.9"), "nav_movies") == "Filme"
+assert i18n.tr("nav_movies") == "Filmer" and i18n.tr_in("en", "nav_movies") == "Movies"
+assert i18n.tr_in("xx", "nav_movies") == "Movies"
+i18n.set_language("en")
+assert i18n.tr("nav_movies") == "Movies"
+print(opened)
+""").strip() == "['sv.json', 'ar.json', 'de.json']"
+
+
+def test_many_threads_ask_first_and_each_gets_its_words():
+    """The server's threads ask for a language nobody has read yet."""
+    assert _child(_OPENED + """
+import threading
+go = threading.Barrier(16)
+said = []
+def ask():
+    go.wait()
+    said.append((i18n.tr_in("sv", "nav_movies"), i18n.tr_in("de", "nav_movies")))
+threads = [threading.Thread(target=ask) for _ in range(16)]
+for t in threads: t.start()
+for t in threads: t.join()
+assert said == [("Filmer", "Filme")] * 16, said
+print(sorted(opened))
+""").strip() == "['de.json', 'sv.json']"
+
+
+def _own_locales(tmp_path, monkeypatch) -> pathlib.Path:
+    """The app's locale files in a folder of the test's, nothing read yet."""
+    folder = tmp_path / "locale"
+    shutil.copytree(pathlib.Path(i18n.__file__).parent / "locale", folder)
+    monkeypatch.setattr(i18n, "_locale_dir", lambda: str(folder))
+    monkeypatch.setattr(i18n, "_TABLES", {"en": {}})
+    monkeypatch.setattr(i18n, "_ENGLISH_OF", {})
+    return folder
+
+
+def test_a_file_that_cannot_be_read_is_english_never_an_error(tmp_path, monkeypatch):
+    folder = _own_locales(tmp_path, monkeypatch)
+    for broken in ("{not json", "[1, 2]", "[" * 100_000):
+        (folder / "sv.json").write_text(broken, encoding="utf-8")
+        i18n._TABLES.pop("sv", None)
+        i18n.set_language("sv")
+        assert i18n.current_language() == "en" and i18n.tr("nav_movies") == "Movies"
+        assert i18n.tr_in("sv", "nav_movies") == "Movies"
+    i18n.set_language("en")
+
+
+def test_a_build_with_a_language_missing_or_thin_is_told(tmp_path, monkeypatch):
+    """--self-check and the wheel's check go by this: the app itself reads
+    only the language in use, so nothing else would notice."""
+    folder = _own_locales(tmp_path, monkeypatch)
+    assert i18n.broken_languages() == []
+    (folder / "fr.json").unlink()
+    (folder / "ko.json").write_text("{", encoding="utf-8")
+    (folder / "th.json").write_text('{"nav_movies": "x"}', encoding="utf-8")
+    assert sorted(i18n.broken_languages()) == ["fr", "ko", "th"]
+    root = pathlib.Path(__file__).parent.parent
+    for check in ("dopeiptv/app.py", ".github/workflows/release.yml"):
+        assert "broken_languages()" in (root / check).read_text(encoding="utf-8"), check

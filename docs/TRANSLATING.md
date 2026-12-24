@@ -59,10 +59,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/test_i18n.py tests/test_robustn
    (this also sets its position in the picker). If it is written
    right-to-left, add its code to `RTL_LANGUAGES` in the same file so the
    whole layout mirrors.
-4. A language only appears in the in-app picker once its file covers about
-   **90 %** of the keys (`_LOCALE_READY_RATIO`), so a half-finished locale
-   never ships a half-English UI. Run `python tools/i18n_status.py` to see
-   where it stands.
+4. A language appears in the in-app picker as soon as its file is there, but
+   the tests and the release build fail until it covers about **90 %** of the
+   keys (`_LOCALE_READY_RATIO`), so a half-finished locale never ships a
+   half-English UI. Run `python tools/i18n_status.py` to see where it stands.
 
 ## Conventions
 

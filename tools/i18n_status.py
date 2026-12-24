@@ -105,6 +105,7 @@ def _table(keys: list[str]) -> int:
         mism = len(_placeholder_mismatches(data, keys))
         pct = 100 * have // len(keys)
         in_picker = "yes" if code in LANGUAGES else "no"
+        thin = have < _LOCALE_READY_RATIO * len(keys)
         flags = []
         if missing:
             flags.append("incomplete")
@@ -112,8 +113,10 @@ def _table(keys: list[str]) -> int:
             flags.append("stray-keys")
         if mism:
             flags.append("placeholder")
+        if thin:
+            flags.append(f"<{ratio_pct}%-not-ready")
         if code not in LANGUAGES:
-            flags.append(f"<{ratio_pct}%-hidden")
+            flags.append("not-declared")
         status = ", ".join(flags) if flags else "ok"
         if flags:
             any_issue = True

@@ -133,8 +133,9 @@ def test_banner_waits_for_its_load_and_updates_without_replaying():
 def test_new_setting_is_translated_in_every_language():
     from dopeiptv import i18n
     for key in ("setting_stream_info", "setting_stream_info_hint"):
-        assert set(i18n._STRINGS[key]) == set(i18n.LANGUAGES)
-        assert all(i18n._STRINGS[key].values())
+        assert i18n._STRINGS[key]["en"]
+        for lang in set(i18n.LANGUAGES) - {"en"}:
+            assert i18n._table(lang).get(key), (key, lang)
 
 
 def test_real_mpv_file_loaded_delivers_observed_source_details():

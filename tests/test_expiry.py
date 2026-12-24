@@ -142,8 +142,9 @@ def test_both_logins_say_it():
 def test_its_words_are_in_every_language():
     from dopeiptv import i18n
     for key in ("expiry_soon", "expiry_today", "expiry_past", "expiry_open"):
-        assert set(i18n._STRINGS[key]) == set(i18n.LANGUAGES), key
-        for lang, text in i18n._STRINGS[key].items():
+        words = {lang: i18n._table(lang).get(key) for lang in i18n.LANGUAGES if lang != "en"}
+        assert len(words) == 26 and all(words.values()), key
+        for lang, text in {"en": i18n._STRINGS[key]["en"], **words}.items():
             if key != "expiry_open":
                 assert "{name}" in text, (key, lang)
             if key in ("expiry_soon", "expiry_past"):

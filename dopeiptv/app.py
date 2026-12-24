@@ -617,8 +617,10 @@ def main() -> int:
         # locale JSONs live outside the code archive in frozen builds, so a
         # packaging slip silently collapses the picker to English-only (the
         # 1.0.0 regression) - fail the build loudly instead.
-        from .i18n import LANGUAGES, _NATIVE_NAMES
-        missing = [c for c in _NATIVE_NAMES if c not in LANGUAGES]
+        # Each file is read here: the app itself reads only the one in use.
+        from .i18n import LANGUAGES, _NATIVE_NAMES, broken_languages
+        broken = broken_languages()
+        missing = [c for c in _NATIVE_NAMES if c not in LANGUAGES or c in broken]
         if missing:
             log.error(
                 "self-check: %d language(s) did not load from the bundle: %s",
