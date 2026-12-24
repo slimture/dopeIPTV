@@ -207,3 +207,15 @@ def test_more_under_a_setting_takes_one_tab_and_enter_each_way():
         QTest.qWait(5)
         assert hint._open is opened
     d.close()
+
+
+def test_enter_never_answers_yes_to_what_cannot_be_undone(monkeypatch):
+    from dopeiptv.ui import message_box
+
+    def enter(self):
+        shown(self)
+        press(self, Key.Key_Return)
+        return self.result()
+    monkeypatch.setattr(message_box.MessageDialog, "exec", enter)
+    assert message_box.confirm(None, "Delete?", "It is gone for good.", danger=True) is False
+    assert message_box.confirm(None, "Go on?", "Nothing is lost.") is True

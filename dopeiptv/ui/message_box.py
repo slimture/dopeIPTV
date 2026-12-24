@@ -488,13 +488,16 @@ def error(parent: QWidget | None, title: str, text: str) -> None:
     _say(parent, title, text, ERROR)
 
 
-def confirm(parent: QWidget | None, title: str, text: str, *, default_yes: bool = True,
+def confirm(parent: QWidget | None, title: str, text: str, *, default_yes: bool | None = None,
             danger: bool = False, yes: str = "", no: str = "") -> bool:
     """Yes or No (or the caller's own words for each): True for Yes.
-    *default_yes*: what Enter answers. *danger*: Yes does what cannot be
+    *default_yes*: what Enter answers - Yes, or No where it is a *danger*,
+    unless said: a quick Enter never deletes anything. *danger*: Yes does what cannot be
     undone (a delete, Reset all) - red, and a warning's mark. Escape and
     the window's close answer No. The answer Enter gives is at the end."""
     yes, no = yes or tr("option_yes"), no or tr("option_no")
+    if default_yes is None:
+        default_yes = not danger
     if default_yes:
         options = [(no, NORMAL), (yes, DANGER if danger else PRIMARY)]
         yes_at, no_at = 1, 0
