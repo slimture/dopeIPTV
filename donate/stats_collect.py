@@ -2491,7 +2491,7 @@ def left_behind(today: date | None = None) -> list:
     marks and sketches kept on the disk before (visitor-keys.json,
     uniques.json, kinds.json, sketches.json), the anonymous visits of before
     (visits-anon), a day's visits past VISITS_DAYS and an update past
-    UPDATES_DAYS. Asked after every run, never assumed."""
+    UPDATES_DAYS, and what a write cut short left (TMP_OLD). Asked after every run, never assumed."""
     today = today or datetime.now(timezone.utc).date()
     out = [p for p in (os.path.join(STATS_DIR, n) for n in
                        ("visitor-keys.json", "uniques.json", "kinds.json", "sketches.json"))
@@ -2503,7 +2503,21 @@ def left_behind(today: date | None = None) -> list:
     updates = (today - timedelta(days=UPDATES_DAYS)).isoformat()
     out += [f for f in sorted(glob.glob(os.path.join(UPDATES_DIR, "*.json")))
             if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= updates]
+    out += [f for folder in (STATS_DIR, VISITS_DIR, UPDATES_DIR)
+            for f in sorted(glob.glob(os.path.join(folder, ".tmp-*"))) if _older(f, TMP_OLD)]
     return out
+
+
+#: A write takes a moment: a file it writes beside the real one and older
+#: than this (seconds) was left by a stop in the middle of it.
+TMP_OLD = 3600
+
+
+def _older(path: str, seconds: float) -> bool:
+    try:
+        return time.time() - os.lstat(path).st_mtime > seconds
+    except OSError:
+        return False
 
 
 def _is_day(text: str) -> bool:
@@ -2710,10 +2724,17 @@ def _load_list(path: str) -> list:
 
 def _save(path: str, data) -> None:
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, separators=(",", ":"))
-    os.chmod(tmp, 0o600)                        # the service's alone, like the folder
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, separators=(",", ":"))
+        os.chmod(tmp, 0o600)                    # the service's alone, like the folder
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 if __name__ == "__main__":

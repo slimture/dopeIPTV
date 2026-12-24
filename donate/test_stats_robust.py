@@ -94,6 +94,29 @@ def _json(root: str, *path: str):
         return json.load(fh)
 
 
+def test_a_failed_write_leaves_nothing_beside_the_statistics():
+    # A full disk left a piece of a day's visits every minute, outside the 30
+    # days they are kept; so did a stop in the middle of a write.
+    sc, root = _module()
+    stats = os.path.join(root, "stats")
+    os.makedirs(stats, exist_ok=True)
+    try:
+        sc._save(os.path.join(stats, "stats.json"), {"days": object()})
+    except TypeError:
+        pass
+    assert not [n for n in os.listdir(stats) if n.startswith(".tmp-")]
+    os.makedirs(sc.VISITS_DIR, exist_ok=True)
+    os.makedirs(sc.UPDATES_DIR)
+    for folder in (stats, sc.VISITS_DIR, sc.UPDATES_DIR):
+        for name, age in ((".tmp-old", 2 * sc.TMP_OLD), (".tmp-new", 0)):
+            with open(os.path.join(folder, name), "w") as fh:
+                fh.write("[")
+            os.utime(fh.name, (time.time() - age,) * 2)
+    assert len(sc.left_behind()) == 3 and sc.sweep_left() == []
+    for folder in (stats, sc.VISITS_DIR, sc.UPDATES_DIR):
+        assert ".tmp-new" in os.listdir(folder) and ".tmp-old" not in os.listdir(folder)
+
+
 def test_an_address_that_cannot_be_read_never_stops_the_run():
     sc, root = _module()
     _write(root, "stats.log", [
