@@ -1507,7 +1507,9 @@ class WatchedStore(_BySource):
     def _mark_stream(self, kind: str, ids: set[int], stream_id: int,
                      source: str | None = None) -> None:
         used, _there = self._source_of(source)
-        if used:
+        # One an older version kept, for no source, goes on counting for them
+        # all: said to be this one's, another's title would lose its mark.
+        if used and (stream_id not in ids or stream_id in self.stream_sources.get(kind, {})):
             self.stream_sources.setdefault(kind, {}).setdefault(stream_id, set()).add(used)
         ids.add(stream_id)
 
@@ -1530,8 +1532,7 @@ class WatchedStore(_BySource):
         own = self.stream_sources.get(kind, {}).get(stream_id)
         used, there = self._source_of(source)
         if not own:
-            # An older version's counts for the source in use alone.
-            return used == self.place()[0]
+            return True             # an older version's, for no source: counts for all
         return used in own or not any(s in there for s in own)
 
     def mark_movie_local_by_stream(self, stream_id: int, source: str | None = None) -> None:

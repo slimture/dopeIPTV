@@ -312,6 +312,30 @@ def test_marks_without_a_source_count_as_before_both_ways():
         assert WatchedStore(s).is_movie_watched_by_stream(8)
 
 
+def test_a_mark_an_older_version_kept_outlives_the_same_id_watched_elsewhere():
+    """2.0.3 marked film 5 of source b, saying no source. Film 5 of source a,
+    another film, watched to its end after the update: b's mark stays."""
+    s = _mock_settings()
+    old = WatchedStore(s)
+    old.mark_movie_local_by_stream(5)
+    old.mark_series_local_by_stream(6)
+    old.mark_episodes_local(None, [], [7])
+    data = json.loads(s.value("trakt_watched_cache"))
+    del data["stream_sources"]
+    s.setValue("trakt_watched_cache", json.dumps(data))
+    w = WatchedStore(s)
+    w.place = lambda: ("a", ["a", "b"])
+    w.mark_movie_local_by_stream(5)
+    w.mark_series_local_by_stream(6)
+    w.mark_episodes_local(None, [], [7])
+    w.mark_movie_local_by_stream(8)
+    w = WatchedStore(s)
+    w.place = lambda: ("b", ["a", "b"])
+    assert w.is_movie_watched_by_stream(5) and w.is_series_watched_by_stream(6)
+    assert w.is_episode_watched_by_stream(7)
+    assert not w.is_movie_watched_by_stream(8), "marked since: its own source's"
+
+
 def test_history_store_add():
     s = _mock_settings()
     hist = HistoryStore(s)
