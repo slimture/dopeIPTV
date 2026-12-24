@@ -379,8 +379,11 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     if rid:
         # A reply waits to be read: out of the archive, unread (its own id
-        # has no mark yet).
-        archive(stats_dir, rid, False)
+        # has no mark yet) - its problem too, which the admin page shows an
+        # error or a crash under.
+        with _LOCK:
+            sigs = {str(r["sig"]) for r in _asking_rows(stats_dir) if r.get("id") == rid and r.get("sig")}
+        archive(stats_dir, [rid, *map(_sig_key, sigs)], False)
     return 200, {"ok": True, "id": row["id"]}
 
 

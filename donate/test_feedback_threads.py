@@ -228,6 +228,21 @@ def test_the_archive_hides_and_unhides_and_a_reply_brings_a_report_back():
     assert other
 
 
+def test_a_reply_takes_a_report_out_of_the_archive_its_problem_is_in():
+    # The admin page shows an error under its problem alone: with the problem
+    # still archived, nobody saw that its sender had replied.
+    d = _fresh()
+    _status, err = feedback.accept(d, {"kind": "error", "version": "1.6.3", "os": "Linux", "reply": CODE,
+                                       "text": "Traceback:\nValueError: bad 3"}, "official")
+    feedback.add_reply(d, "report", err["id"], "needinfo")
+    [g] = feedback.summary(d, 30)["groups"]
+    feedback.archive(d, g["key"], True)
+    assert feedback.accept(d, _follow("It happens at start."), "official")[0] == 200
+    s = feedback.summary(d, 30)
+    assert not s["groups"][0]["archived"] and s["new"] == 1
+    assert not next(i for i in s["items"] if i["id"] == err["id"])["archived"]
+
+
 def test_delete_takes_a_report_with_its_whole_thread_and_the_app_finds_nothing():
     d = _fresh()
     rid = _report(d)
