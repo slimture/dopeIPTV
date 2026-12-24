@@ -160,6 +160,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -508,8 +509,30 @@ def _stripe_said(body: object) -> str:
     return " ".join(_plain(err[k], 40) for k in ("type", "code", "decline_code", "param") if err.get(k))
 
 
+#: Tries of one Stripe call whose answer never came, and the wait before each
+#: new one: within what the page and nginx wait for (three of 15 s at the most).
+STRIPE_TRIES = 3
+STRIPE_AGAIN_S = 0.5
+
+
 def _post(url: str, form: dict | None, key: str) -> tuple[int, dict]:
-    """A Stripe call: POST *form*, or GET when *form* is None."""
+    """A Stripe call: POST *form*, or GET when *form* is None. One cut off
+    before its answer is made again under the same Idempotency-Key: Stripe
+    answers it with what it did the first time, so a payment it took already
+    is said to be taken, never made twice nor called failed. (0, error) when
+    no answer came at all."""
+    once = "" if form is None else secrets.token_hex(16)
+    for n in range(STRIPE_TRIES):
+        if n:
+            time.sleep(STRIPE_AGAIN_S * n)
+        status, body = _post_once(url, form, key, once)
+        # 409: the first try is still being worked on there.
+        if status not in (0, 409):
+            break
+    return status, body
+
+
+def _post_once(url: str, form: dict | None, key: str, once: str) -> tuple[int, dict]:
     req = urllib.request.Request(
         url, data=None if form is None else urllib.parse.urlencode(form).encode(),
         method="GET" if form is None else "POST",
@@ -517,15 +540,17 @@ def _post(url: str, form: dict | None, key: str) -> tuple[int, dict]:
                  "Content-Type": "application/x-www-form-urlencoded"})
     if API_VERSION:
         req.add_header("Stripe-Version", API_VERSION)
+    if once:
+        req.add_header("Idempotency-Key", once)
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
             return e.code, json.loads(e.read() or b"{}")
-        except ValueError:
+        except (OSError, http.client.HTTPException, ValueError):
             return e.code, {}
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:
         return 0, {"error": {"message": str(e)}}
 
 

@@ -134,7 +134,7 @@ def test_the_payments_are_read_from_stripes_list_every_page(monkeypatch):
     def urlopen(req, timeout=0):
         url = req.full_url
         assert url.startswith("https://api.stripe.com/v1/payment_intents?") and "search" not in url
-        after = url.partition("starting_after=")[2]
+        after = url.partition("starting_after=")[2].partition("&")[0]
         asked.append(after)
         return _Answer(json.dumps(pages[after]).encode())
 

@@ -1269,7 +1269,7 @@ var iptvCurrency = (function () {
     if (dlg && dlg.open) { dlg.close(); }
   }
 
-  function open(href, from) {
+  function open(href, from, failed) {
     if (!dlg) { build(); }
     if (typeof iptvHit === "function") { iptvHit("support"); }
     el.loading.textContent = T.loading;
@@ -1283,6 +1283,7 @@ var iptvCurrency = (function () {
     getConfig()
       .then(function () {
         currencies(); chips(); prepareWallet(); show(el.amounts);
+        if (failed) { walletFailed(); }
       })
       .catch(function (err) {
         warn("the payment service did not answer (donate.py, nginx /pay/):", err);
@@ -1480,6 +1481,8 @@ var iptvCurrency = (function () {
 
   // Back from a payment method that left the page (Klarna and the like).
   if (/[?&]tipped=1(&|$)/.test(window.location.search)) {
+    // Stripe says how it went: one that failed or was called off is not thanked for.
+    var went = /[?&]redirect_status=([a-z_]+)/.exec(window.location.search);
     try {
       // Stripe's own return parameters go too: the secret is not for the history.
       history.replaceState(null, "", window.location.pathname +
@@ -1487,7 +1490,11 @@ var iptvCurrency = (function () {
           .replace(/[?&]+$/, "").replace(/\?&+/, "?") +
         window.location.hash);
     } catch (e) { /* the address stays; harmless */ }
-    build(); show(el.done); dlg.showModal();
+    if (went && went[1] !== "succeeded" && went[1] !== "processing" && went[1] !== "pending") {
+      open(null, null, true);
+    } else {
+      build(); show(el.done); dlg.showModal();
+    }
   } else if (window.location.hash === "#donate") {
     // The dialog's old link from elsewhere - apps up to 1.6.4, older
     // release notes - opens it.

@@ -34,8 +34,10 @@ import http.client
 import json
 import os
 import re
+import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -101,70 +103,116 @@ _LOCK = threading.Lock()
 #: newest first, a hundred a page. The list is read as it is now - Stripe's
 #: search lags behind its writes by up to an hour, and a tip it had not yet
 #: found was neither counted nor told.
-LIST_PAGES = 5                               # up to 500 payments
+LIST_PAGES = 200                             # up to 20 000 payment forms
+#: The whole list is read this often; in between, its newest pages alone,
+#: down to one read before. What is refunded of an older tip shows by then.
+WHOLE_EVERY_S = 3600
 
 
-def _stripe_list(key: str, api_version: str, pages: int = LIST_PAGES) -> list:
+def _stripe_page(key: str, api_version: str, params: dict) -> dict:
+    req = urllib.request.Request(
+        "https://api.stripe.com/v1/payment_intents?" + urllib.parse.urlencode(params),
+        headers={"Authorization": "Bearer " + key})
+    if api_version:
+        req.add_header("Stripe-Version", api_version)
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        body = json.loads(resp.read() or b"{}")
+    return body if isinstance(body, dict) else {}
+
+
+def _stripe_list(key: str, api_version: str, pages: int = LIST_PAGES,
+                 known: frozenset = frozenset()) -> tuple[list, bool]:
     """The account's PaymentIntents, the newest first: what Stripe's list
-    holds now (every status - the caller keeps the succeeded)."""
+    holds now (every status - the caller keeps the succeeded), each with its
+    last charge, which says what was refunded. Stops after the page that
+    holds one *known*. The second: whether it came to an end."""
     out: list = []
     after = ""
+    charge = True
     for _ in range(pages):
         params = {"limit": "100"}
         if after:
             params["starting_after"] = after
-        req = urllib.request.Request(
-            "https://api.stripe.com/v1/payment_intents?" + urllib.parse.urlencode(params),
-            headers={"Authorization": "Bearer " + key})
-        if api_version:
-            req.add_header("Stripe-Version", api_version)
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            body = json.loads(resp.read() or b"{}")
+        if charge:
+            try:
+                body = _stripe_page(key, api_version, {**params, "expand[]": "data.latest_charge"})
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 403):
+                    raise
+                # A key that may not read charges: the payments without what was refunded.
+                charge = False
+        if not charge:
+            body = _stripe_page(key, api_version, params)
         data = body.get("data") or []
         if not isinstance(data, list):
-            break
+            raise ValueError("no list of payments")
         out += [pi for pi in data if isinstance(pi, dict)]
-        if not body.get("has_more") or not data or not isinstance(data[-1], dict):
-            break
-        after = str(data[-1].get("id") or "")
+        if not body.get("has_more") or not data:
+            return out, True
+        if known and any(str(pi.get("id") or "") in known for pi in data if isinstance(pi, dict)):
+            return out, True
+        after = str(data[-1].get("id") or "") if isinstance(data[-1], dict) else ""
         if not after:
-            break
-    return out
+            raise ValueError("a payment without an id")
+    return out, False
+
+
+def _kept(pi: dict) -> int:
+    """What a payment brought, less what was given back of it."""
+    amount = int(pi.get("amount_received") or pi.get("amount") or 0)
+    charge = pi.get("latest_charge")
+    back = charge.get("amount_refunded") if isinstance(charge, dict) else 0
+    return max(0, amount - int(back or 0))
+
+
+def _row(pi: dict) -> dict:
+    monthly = bool(pi.get("invoice")) or "subscription" in str(pi.get("description") or "").lower()
+    return {
+        "id": str(pi.get("id") or ""),
+        "t": int(pi.get("created") or 0),
+        "amount": _kept(pi),
+        "currency": (pi.get("currency") or "").upper(),
+        "how": "Monthly support" if monthly else "Tip",
+        "who": pi.get("receipt_email") or "",
+    }
 
 
 def donations(key: str, api_version: str = "", max_age: int = 300) -> dict:
     """Succeeded payments on dopeIPTV's own Stripe account - tips (the tip
     dialog) and monthly support (a Payment Link): [{id, t, amount, currency,
-    how, who}], newest first; cached for *max_age* seconds (the page: five
+    how, who}], newest first, each less what was refunded and none that was
+    refunded whole; cached for *max_age* seconds (the page: five
     minutes; the watcher in donate.py: one). {"error"} if Stripe could not be
     asked (the page says so instead of showing zero). The account is
     dopeIPTV's alone, so every succeeded payment on it is support."""
+    now = time.time()
     with _LOCK:
-        if _CACHE["data"] is not None and time.time() - _CACHE["at"] < max_age:
-            return _CACHE["data"]
+        held = _CACHE["data"]
+        if held is not None and now - _CACHE["at"] < max_age:
+            return held
+        rows = dict(_CACHE.get("rows") or {}) if held is not None else {}
+        whole_at = _CACHE.get("whole", 0.0)
     if not key:
         return {"error": "not configured", "list": []}
-    rows = []
+    whole = not rows or not 0 <= now - whole_at < WHOLE_EVERY_S
     try:
-        for pi in _stripe_list(key, api_version):
-            if pi.get("status") != "succeeded":
-                continue
-            monthly = bool(pi.get("invoice")) or "subscription" in str(pi.get("description") or "").lower()
-            rows.append({
-                "id": str(pi.get("id") or ""),
-                "t": int(pi.get("created") or 0),
-                "amount": int(pi.get("amount_received") or pi.get("amount") or 0),
-                "currency": (pi.get("currency") or "").upper(),
-                "how": "Monthly support" if monthly else "Tip",
-                "who": pi.get("receipt_email") or "",
-            })
-    except (OSError, http.client.HTTPException, ValueError) as e:
+        got, ended = _stripe_list(key, api_version, known=frozenset() if whole else frozenset(rows))
+        if whole:
+            rows = {}
+        for pi in got:
+            # Every one is remembered, paid or not: the next look stops at it.
+            rows[str(pi.get("id") or "")] = _row(pi) if pi.get("status") == "succeeded" else None
+    except (OSError, http.client.HTTPException, ValueError, TypeError) as e:
         msg = getattr(e, "reason", None) or str(e)
         return {"error": f"Stripe: {msg}"[:200], "list": []}
-    rows.sort(key=lambda r: -r["t"])
-    data = {"list": rows}
+    if not ended:
+        print(f"[admin] more than {LIST_PAGES * 100} payment forms: the oldest are not counted",
+              file=sys.stderr, flush=True)
+    data = {"list": sorted((r for r in rows.values() if r and r["amount"] > 0), key=lambda r: -r["t"])}
     with _LOCK:
-        _CACHE.update(at=time.time(), data=data)
+        _CACHE.update(at=now, data=data, rows=rows)
+        if whole:
+            _CACHE["whole"] = now
     return data
 
 
