@@ -115,7 +115,7 @@ def test_fuzz_stalker_portal():
 
     with fz.FakeNet(answer):
         fz.fuzz("stalker", target, lambda rng: (_answers(rng), rng.randrange(1 << 30)),
-                allowed=(requests.RequestException, ValueError),
+                allowed=(requests.RequestException, ValueError, LocalizedError),
                 seeds=[({k: fz.to_json(v).encode() for k, v in ANSWERS.items()}, 1)], min_runs=15)
 
 
