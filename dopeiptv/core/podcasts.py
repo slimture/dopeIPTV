@@ -175,6 +175,17 @@ class PodcastStore:
         elif self._state.pop(key, None) is not None:
             self._save_state()
 
+    def forget_places(self, since: float | None) -> int:
+        """Forget where the episodes heard since *since* (None: all) got to;
+        one played stays marked so, as a film watched does. How many went."""
+        gone = [k for k, v in self._state.items()
+                if not v[2] and (since is None or v[3] >= since)]
+        for k in gone:
+            del self._state[k]
+        if gone:
+            self._save_state()
+        return len(gone)
+
     def _put(self, key: str, value: list) -> None:
         self._state.pop(key, None)
         self._state[key] = value

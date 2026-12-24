@@ -337,12 +337,15 @@ def history_keys(settings: Any) -> list[str]:
 
 def clear_recent(settings: Any, resume_settings: Any, history: Any, seconds: int,
                  channels: bool = True, titles: bool = True,
-                 positions: bool = True, viewing: Any = None) -> dict[str, int]:
+                 positions: bool = True, viewing: Any = None,
+                 health: Any = None, podcasts: Any = None) -> dict[str, int]:
     """Clear what was watched in the last *seconds* (0: all), for every
     source - *history* is the active one's store, which the window shows.
     The viewing statistics' time goes with them: *viewing* is the log the
-    window counts into (one is read from *settings* without it). Returns
-    the counts per part, for the note that says what went."""
+    window counts into (one is read from *settings* without it) - and so do
+    the channels' stream health (*health*) and how far the podcasts got
+    (*podcasts*), both the same way. Returns the counts per part, for the
+    note that says what went."""
     from .stores import HistoryStore
     from . import viewing_stats
     since = cutoff(seconds)
@@ -360,7 +363,9 @@ def clear_recent(settings: Any, resume_settings: Any, history: Any, seconds: int
             # Whatever kind is left over (none known today) goes with both.
             out["titles"] += clear_history(store, since, None)
     if positions:
-        out["positions"] = clear_resume(resume_settings, since)
+        from .podcasts import PodcastStore
+        out["positions"] = clear_resume(resume_settings, since) + (
+            podcasts if podcasts is not None else PodcastStore(settings)).forget_places(since)
     # The first profile's history as the first start with profiles left it
     # under the old names (core/profiles.left_behind): cleared the same, not
     # counted - it is not what the window shows.
@@ -388,6 +393,9 @@ def clear_recent(settings: Any, resume_settings: Any, history: Any, seconds: int
         if vlog.clear(since, kinds):
             vlog.save()
     if channels:
+        # When each channel was last played, its failures and its name.
+        from .health import StreamHealth
+        (health if health is not None else StreamHealth(settings)).forget_since(since)
         # The channels' last observed stream details say which were watched.
         # They carry no time, so any clear of channels takes all of them: a
         # cache that fills again as channels play.

@@ -78,6 +78,40 @@ def test_channels_or_titles_alone(settings):
     assert [e["name"] for e in h.items()] == ["SVT1 HD", "TV4", "Avsnitt", "Gammal", "Utan tid"]
 
 
+def test_stream_health_and_podcast_places_are_cleared_by_time(settings):
+    """Nerd's stream health names every channel with when it was last
+    played, and a podcast's place says it was listened to: both stayed."""
+    from dopeiptv.core.health import StreamHealth
+    from dopeiptv.core.podcasts import PodcastStore
+    now = [time.time() - 5 * 3600]
+    sh = StreamHealth(settings, on=lambda: True, clock=lambda: now[0])
+    pods = PodcastStore(settings, clock=lambda: now[0])
+
+    def watch(name):
+        sh.begin(f"a:{name}", name)
+        pods.record(f"podcast:{name}", 300, 3000)
+    watch("old")
+    pods.mark("podcast:done", True)
+    now[0] = time.time() - 60
+    watch("new")
+    h = HistoryStore(settings, "history")
+    counts = privacy.clear_recent(settings, settings, h, 3600, channels=False, titles=True,
+                                  positions=False, health=sh, podcasts=pods)
+    assert len(sh.entries()) == 2 and pods.position("podcast:new") and not any(counts.values())
+    counts = privacy.clear_recent(settings, settings, h, 3600, health=sh, podcasts=pods)
+    assert counts["positions"] == 1
+    for health_, pods_ in ((sh, pods), (StreamHealth(settings), PodcastStore(settings))):
+        assert list(health_.entries()) == ["a:old"]
+        assert pods_.position("podcast:old") and not pods_.position("podcast:new")
+    # What still plays writes nothing of itself back.
+    assert sh.frame() is None and not sh.drop() and list(sh.entries()) == ["a:old"]
+    # Without the window's stores, those in the settings; played stays played.
+    privacy.clear_recent(settings, settings, h, 0)
+    assert not StreamHealth(settings).entries()
+    assert not PodcastStore(settings).position("podcast:old")
+    assert PodcastStore(settings).played("podcast:done")
+
+
 def test_every_source_is_cleared(settings):
     """Each source keeps its own Recently viewed; clearing reaches all of
     them, the one on screen through its own store."""
@@ -371,13 +405,17 @@ assert tr("private_on_toast") in toasts and tr("private_off_toast") in toasts, t
 # Clear recent: what the window chose goes, and it says how much.
 w.history.add("http://h/1.ts", "SVT1 HD", None, 1, "live")
 w.history.add("http://h/2.mp4", "Film", None, 2, "movie")
+w._podcasts().record("podcast:x", 300, 3000)
+w.health._on = lambda: True
+w.health.begin("a:1", "SVT1 HD")
 dialogs.ClearHistoryDialog.exec = lambda self: 1
 dialogs.ClearHistoryDialog.choice = lambda self: {"seconds": 3600, "channels": True,
                                                    "titles": False, "positions": True}
 counts = w.open_clear_history()
-assert counts["channels"] == 1, counts
+assert counts["channels"] == 1 and counts["positions"] == 1, counts
+assert not w.health.entries() and not w._podcasts().position("podcast:x")
 assert [e["name"] for e in w.history.items()] == ["Film"]
-assert tr("clear_done", n=1) in toasts, toasts
+assert tr("clear_done", n=2) in toasts, toasts
 print("PRIVACY_OK")
 """
 

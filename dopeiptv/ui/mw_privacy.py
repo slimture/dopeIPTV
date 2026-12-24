@@ -333,7 +333,9 @@ class _PrivacyMixin:
         self._stats_drop_pending()
         counts = privacy.clear_recent(self.settings, resume_settings, self.history,
                                       c["seconds"], c["channels"], c["titles"], c["positions"],
-                                      viewing=self._stats_store())
+                                      viewing=self._stats_store(),
+                                      health=getattr(self, "health", None),
+                                      podcasts=self._podcasts())
         # The resume store holds its positions in memory: read them again.
         if c["positions"] and getattr(self, "resume", None) is not None:
             from ..services.resume import ResumeStore

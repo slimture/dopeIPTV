@@ -197,6 +197,19 @@ class StreamHealth:
         else:
             self.settings.setValue(self.key, "")
 
+    def forget_since(self, since: float | None) -> int:
+        """Forget the channels played since *since* (None: every one) - and
+        the one being tried now, should it be one of them. How many went."""
+        gone = [k for k, e in self.entries().items() if since is None
+                or max(_float(e.get("at")), _float(e.get("err_at"))) >= since]
+        if self._attempt is not None and self._attempt.key in gone:
+            self.leave()
+        if gone:
+            for k in gone:
+                del self.entries()[k]
+            self._save()
+        return len(gone)
+
     def _touch(self, key: str) -> dict:
         return self.entries().setdefault(key, {})
 
