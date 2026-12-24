@@ -341,6 +341,10 @@ class Enigma2Client(BoxClient):
                         "category": clean_text(genre.text) if genre is not None else ""})
         return out
 
+    #: Channels in a row the box does not answer for before its guide is
+    #: given up.
+    GUIDE_SILENT_MAX = 3
+
     def _guide(self, progress: Callable[[int], None] | None) -> bytes:
         channels = self.guide_channels()
         wanted = {cid for cid, _ in channels}
@@ -360,11 +364,22 @@ class Enigma2Client(BoxClient):
                 events = []
         if not done_multi:
             refs = list({key: sref for sref, key in self._srefs.items()}.values())
+            silent = 0
             for i, sref in enumerate(refs):
                 try:
                     events += self._events(self.get_xml("/web/epgservice", {"sRef": sref},
                                                         timeout=(6.0, 30.0)))
+                    silent = 0
+                except (requests.ConnectionError, requests.Timeout) as e:
+                    # A box turned off: each channel waited its seconds out,
+                    # most of an hour for a long list. A failure, so the
+                    # guide from before stays.
+                    silent += 1
+                    if silent >= self.GUIDE_SILENT_MAX:
+                        log.info("enigma2: the box does not answer (%s) - no guide", type(e).__name__)
+                        raise
                 except Exception as e:
+                    silent = 0
                     log.debug("enigma2: no guide for %s (%s)", sref, e)
                 if progress and refs:
                     progress(min(99, (i + 1) * 100 // len(refs)))
@@ -377,14 +392,14 @@ class Enigma2Client(BoxClient):
         self._srefs = {ch["_sref"]: ch["key"] for ch in channels if ch.get("_sref")}
         self._sref_by_key = {key: sref for sref, key in self._srefs.items()}
         self._brefs = list(dict.fromkeys(ch["_bref"] for ch in channels if ch.get("_bref")))
-        bq: dict[str, tuple[str, list[tuple[str, str]]]] = {}
+        bq: dict[str, tuple[str, dict[str, str]]] = {}
         for ch in channels:
             bref, sref = ch.get("_bref"), ch.get("_sref")
             if bref and sref:
-                name, items = bq.setdefault(bref, (str(ch.get("category") or ""), []))
-                if all(s != sref for s, _n in items):
-                    items.append((sref, clean_text(ch.get("name"))))
-        self._bouquet_list = [(b, name, items) for b, (name, items) in bq.items()]
+                name, items = bq.setdefault(bref, (str(ch.get("category") or ""), {}))
+                if sref not in items:
+                    items[sref] = clean_text(ch.get("name"))
+        self._bouquet_list = [(b, name, list(items.items())) for b, (name, items) in bq.items()]
         super()._take(channels, recordings)
 
     def bouquet_channels(self) -> list[tuple[str, str, list[tuple[str, str]]]]:

@@ -529,3 +529,61 @@ def test_a_recording_from_the_box_that_holds_only_encrypted_packets(app, tmp_pat
     h.rec.jobs.append({"id": "c", "title": "Clear", "status": "done", "path": str(path)})
     h._box_rec_stopped("Clear", "finished")
     assert h.rec.jobs[2]["status"] == "done"
+
+
+def _loaded(n: int, same: int = 1) -> Enigma2Client:
+    c = Enigma2Client("http://192.168.1.10")
+    c.box_info = {"openwebif": True}
+    c._take([{"key": f"k{i}", "_sref": f"1:0:1:{i:X}:0:0:0:0:0:0:", "_bref": "b", "category": "All",
+              "name": f"N{i}", "epg_id": f"k{i}", "url": f"http://192.168.1.10:8001/{i}"}
+             for i in range(n) for _ in range(same)], [])
+    c._loaded = True
+    return c
+
+
+def test_a_box_turned_off_is_not_asked_channel_by_channel(monkeypatch):
+    """Each channel waited its connect timeout out: 50 minutes for 500."""
+    from dopeiptv.core._lazy_requests import requests
+    c, asked = _loaded(500), []
+
+    def off(path, params=None, timeout=None):
+        asked.append(path)
+        raise requests.ConnectTimeout("off")
+    monkeypatch.setattr(c, "get_xml", off)
+    with pytest.raises(requests.ConnectTimeout):
+        c._guide(None)
+    assert len(asked) <= 5
+
+    # A box that answers, only not for the whole bouquet nor every channel,
+    # is still asked for each.
+    asked.clear()
+
+    def some(path, params=None, timeout=None):
+        asked.append(path)
+        if path == "/web/epgmulti" or len(asked) % 3:
+            raise requests.ConnectionError("dropped")
+        raise ValueError("no guide for this one")
+    monkeypatch.setattr(c, "get_xml", some)
+    assert c._guide(None) == b""
+    assert len(asked) == 501
+
+
+def test_a_bouquets_channels_are_listed_once_in_order_without_a_walk_each():
+    c = _loaded(3, same=2)
+    [(ref, name, items)] = c.bouquet_channels()
+    assert (ref, name) == ("b", "All") and [n for _s, n in items] == ["N0", "N1", "N2"]
+
+    class Ref(str):
+        looks = 0
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            Ref.looks += 1
+            return str.__eq__(self, other)
+
+        def __ne__(self, other):
+            Ref.looks += 1
+            return str.__ne__(self, other)
+    c._take([{"key": f"k{i}", "_sref": Ref(f"r{i}"), "_bref": "b", "name": "N", "url": "http://h/x"}
+             for i in range(400)], [])
+    assert Ref.looks < 400 * 20, "every channel compared with every other"
