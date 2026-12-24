@@ -54,8 +54,8 @@ def _calls_in(tree: ast.AST, fn: ast.AST | None = None):
 #: Where a category's name is the provider's own already (server mode's
 #: lineup and the share read the client's categories, never a name given
 #: in the app; so does the .strm export's list of series categories, which
-#: hands titles out as server mode does).
-PROVIDER_NAMES_ONLY = {"services/share.py", "services/home_server.py", "ui/mw_strm.py"}
+#: hands titles out as server mode does; a box client reads its own).
+PROVIDER_NAMES_ONLY = {"services/share.py", "services/home_server.py", "ui/mw_strm.py", "providers/boxes.py"}
 
 
 def test_a_category_for_adults_is_judged_by_the_providers_name_too():
@@ -190,6 +190,8 @@ XML_ALLOWED = {
     ("core/safe_xml.py", "__init__"): ("", "the check itself: expat reading the prolog"),
     ("providers/boxes.py", "parse_xml"): ("refuse_dtd", "a box's answer, its DTD dropped first"),
     ("providers/epg.py", "parse_xmltv_full"): ("refuse_entities", "a guide, checked as it is parsed"),
+    ("providers/epg.py", "_tv_part"): ("refuse_entities", "a guide to be joined with others, "
+                                                          "checked first, then read whole"),
     ("services/share.py", "lineup_guide"): ("Prolog", "a cached guide, checked as it streams"),
     ("core/manifest_pick.py", "_parse"): ("refuse_dtd", "a DASH manifest the bridge picks one "
                                                         "picture quality from, checked first"),
