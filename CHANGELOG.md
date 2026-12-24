@@ -11,14 +11,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - The app starts a little faster and uses about 17 MB less memory: only your
   language is read.
-- Clearer wording in six languages.
+- Every translation has been read through line by line: texts that had fallen
+  behind the English are right again, and one thing has one name.
 
 ### Fixed
 
 #### Sync
 
-Update every computer that syncs: one with an older version keeps the old
-faults.
+**Update every computer that syncs, and do it before you add a source on any of
+them.** A computer still on 2.0.3 that gets a source the others already have can
+take its favorites and history away on all of them.
 
 - Adding a source by hand on a second computer no longer removes its favorites
   and history on the others.
@@ -28,6 +30,12 @@ faults.
   replaces your profile's name and looks everywhere.
 - A source you remove no longer comes back because another computer was using
   it.
+- What you remove no longer comes back when the network dropped in the middle of
+  a sync, and a change made offline no longer beats a later one from another
+  computer.
+- Trying a new sync code that does not work no longer turns off the sync you
+  had.
+- Favorite folders of a kind only a newer version knows are left alone.
 
 #### The window and Settings
 
@@ -44,6 +52,12 @@ faults.
 - Changing language updates all the places and categories at once.
 - Opening dopeIPTV twice no longer takes remote commands away from the first
   window.
+- Settings: "Posters & info" is written with one &, and a few texts point to
+  the page the setting is on now.
+- Screen readers hear everything a row shows, in TV mode and the command palette
+  too, and the guide says when a programme is being recorded or has a reminder.
+- Tab moves through the window in the order it reads. The guide's menu opens
+  with the Menu key, and Shift+F10 does the same everywhere in the main window.
 - Opening the page of a source with its own DNS server no longer flashes an
   empty window.
 - A dropped connection is no longer offered as a crash report.
@@ -122,6 +136,16 @@ faults.
   updates it.
 - Watch later no longer shows titles of a category locked with the parental
   lock, neither on Home nor in its count.
+- Long Trakt lists are read to the end, and one odd entry from Trakt or Simkl
+  no longer stops the sync of what you have watched.
+- A title from another source can be taken off the Watched list again, and
+  marking one from Home no longer marks a different film.
+- What you marked as watched before the update stays marked, and Watch later
+  keeps the order you gave it.
+- A programme that has ended is no longer shown as on now beside the video, and
+  the next one appears as it begins.
+- M3U: a channel whose name holds an unusual control character gets its own
+  address again, and no false channel beside it.
 - HDHomeRun: no more missing hours in the guide.
 - Several guide addresses: one broken guide, or one in an older text format,
   no longer empties the whole guide.
@@ -142,6 +166,8 @@ faults.
 
 #### Recordings and downloads
 
+- A download steps aside at once when you start something of your own while a
+  device watches through server mode.
 - A recording started with "Record now – until stopped" that was still waiting
   when dopeIPTV closed no longer starts by itself later.
 - Stop recording now also saves the recording as MP4 and runs what you chose

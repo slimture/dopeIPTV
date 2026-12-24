@@ -2430,3 +2430,40 @@ apart from the others and each approved by the maintainer.
 
 No new host, listening interface or dependency, and nothing new is sent.
 Casting was tried against simulated receivers, not real ones.
+
+## 24 December 2026 - everything changed since 2.0.3, read once more
+
+A second reading, by reviewers who had not made the changes, of all that is
+new since 2.0.3; an upgrade from it with large lists, several profiles and
+two computers in sync; and every reader of outside data fuzzed for a minute
+each. What was found that does not reach the picture is mended:
+
+- **One connection (the fourth rule above all others).** A download beside a
+  device on server mode stops before the app opens a connection of its own, not
+  a second after; a connection test that is stopped counts until its
+  connection is closed; external players still playing are counted after a new
+  pairing.
+- **Server mode started again by itself (low, rule 7).** Turned off, on and
+  stopped at once - the window closing, or standby taking over - it could still
+  start. A stop calls off a start that waits.
+- **Private viewing (low, rule 4).** A channel played privately could ask the
+  provider for its guide as a programme ended. It uses what is in memory alone.
+- **Answers from Trakt and Simkl (info, rule 5).** A malformed row is left out
+  and counted, never an error that stops the whole; a list that could not be
+  read whole removes nothing here and sends nothing there. Trakt's lists are
+  read page by page, at most 500 pages.
+- **Sync (info).** A code being tried is not kept until its first round has
+  worked, and the one in use is not forgotten for it. What is sent has not
+  changed.
+- **The parental lock** holds in Watch later, on Home, in its list and count.
+- **The longer fuzzing (info, rule 5).** Nothing hung, crashed or grew out of
+  hand. One reader was wrong: a control character in a channel's name in an M3U
+  list ended the line, and the rest of the name became the channel's address.
+  Two tests asked for more than the readers promise and say so now: an HLS
+  version at "http:" without a host, which the request refuses, and a stored
+  device whose profile is "-", which no profile is, so it gets nothing.
+- **What the translations promised (info).** In most languages the texts about
+  pairing left out that adult devices see who is watching live TV and may join.
+  All 26 were read against the English and say it.
+
+No new host, listening interface or dependency.
