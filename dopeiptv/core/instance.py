@@ -15,7 +15,7 @@ import sys
 import zlib
 from typing import Callable
 
-from PyQt6.QtCore import QObject
+from PyQt6.QtCore import QObject, QTimer
 
 from .log import log
 from . import safe_json
@@ -41,6 +41,9 @@ PIPE_KEY = "instance.key"
 #: start ever sends, ends the connection.
 MAX_MESSAGE = 64 * 1024
 MAX_MESSAGES = 8
+#: How long a copy that listens is given to answer as this one starts: at
+#: once, or it is not there.
+_ANSWER_MS = 300
 
 
 def server_name() -> str:
@@ -234,6 +237,7 @@ class CommandServer(QObject):
         super().__init__(parent)
         self._on = on_command
         self._server: QLocalServer | None = None
+        self._other: QLocalSocket | None = None      # the copy that listens already
         if UNAVAILABLE:
             log.warning("commands: Qt's network library could not load (%s) - "
                         "a second start opens a window of its own", UNAVAILABLE)
@@ -250,11 +254,38 @@ class CommandServer(QObject):
             # account could reach.
             log.warning("commands: not listening - %s; a second start opens a window of its own", why)
             return
+        self._listen()
+
+    def _listen(self) -> None:
+        """Take the name, unless another copy of this user's answers on it:
+        a second window that took it from the first left nobody to hand a
+        command to once it closed. This copy takes it when that one goes -
+        its end of the connection says so."""
+        server = self._server
+        if server is None or server.isListening():
+            return
+        name = server_name()
+        other = QLocalSocket(self)
+        other.connectToServer(name)
+        if other.waitForConnected(_ANSWER_MS):
+            self._other = other
+            other.disconnected.connect(self._other_gone)
+            log.info("commands: another copy running listens for them")
+            if other.state() != QLocalSocket.LocalSocketState.ConnectedState:
+                self._other_gone()           # gone before it was heard
+            return
+        other.deleteLater()
         if not server.listen(name):
             # A copy that crashed leaves its socket file behind (Unix).
             QLocalServer.removeServer(name)
             if not server.listen(name):
                 log.info("commands: not listening (%s)", server.errorString())
+
+    def _other_gone(self) -> None:
+        other, self._other = self._other, None
+        if other is not None:
+            other.deleteLater()
+            QTimer.singleShot(0, self._listen)
 
     @property
     def listening(self) -> bool:
@@ -300,5 +331,9 @@ class CommandServer(QObject):
             read()
 
     def close(self) -> None:
-        if self._server is not None:
-            self._server.close()
+        server, self._server = self._server, None
+        other, self._other = self._other, None
+        if other is not None:
+            other.abort()
+        if server is not None:
+            server.close()

@@ -162,6 +162,52 @@ def test_nothing_running_means_no_hand_over(app, socket_name):
     assert send_to_running({"open": True}, timeout_ms=200) is False
 
 
+def test_a_second_window_leaves_the_first_one_its_commands(app, socket_name):
+    """A second copy took the name for its own, and once it was closed
+    nobody listened: a link opened after that started one window more. It
+    leaves the name while the first answers, and takes it when that goes."""
+    from dopeiptv.core.instance import CommandServer, send_to_running
+
+    def until(done, seconds=10.0):
+        end = time.monotonic() + seconds
+        while not done() and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.005)
+        return done()
+    one: list[dict] = []
+    two: list[dict] = []
+    first = CommandServer(one.append)
+    second = CommandServer(two.append)
+    assert first.listening and not second.listening
+    second.close()
+    assert send_to_running({"open": True})
+    assert until(lambda: one) and two == []
+    # The first one gone, whatever way: another copy that waits listens.
+    first.close()
+    old = subprocess.Popen(
+        [sys.executable, "-c",
+         "from PyQt6.QtCore import QCoreApplication\n"
+         "app = QCoreApplication([])\n"
+         "from dopeiptv.core.instance import CommandServer\n"
+         "s = CommandServer(lambda c: None)\n"
+         "print('up' if s.listening else 'no', flush=True)\n"
+         "app.exec()"], cwd=_REPO_ROOT, env=dict(os.environ), stdout=subprocess.PIPE, text=True)
+    try:
+        assert old.stdout.readline().strip() == "up"
+        third = CommandServer(two.append)
+        assert not third.listening
+        old.kill()
+        old.wait(10)
+        assert until(lambda: third.listening)
+        assert send_to_running({"open": True})
+        assert until(lambda: two == [{"open": True}])
+        third.close()
+    finally:
+        old.kill()
+        old.wait(10)
+        old.stdout.close()
+
+
 @pytest.mark.skipif(not hasattr(__import__("socket"), "AF_UNIX"),
                     reason="the crashed copy's socket is a Unix socket")
 def test_a_socket_left_by_a_crash_is_taken_over(app, socket_name):
