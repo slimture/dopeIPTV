@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from itertools import pairwise
 
 from PyQt6 import sip
 from PyQt6.QtCore import (
@@ -309,6 +310,43 @@ def open_menu(window: QWidget) -> None:
     where = w.viewport() if isinstance(w, QAbstractScrollArea) else w
     QApplication.sendEvent(where, QContextMenuEvent(
         QContextMenuEvent.Reason.Keyboard, at, where.mapToGlobal(at)))
+
+
+def stops_as_laid_out(root: QWidget) -> list[QWidget]:
+    """The widgets under *root* that Tab stops at, in the order its layouts
+    show them - whatever order they were made in, which is the one Qt goes
+    by."""
+    out: list[QWidget] = []
+    seen: set[int] = set()
+
+    def widget(w: QWidget | None) -> None:
+        if w is None or id(w) in seen or w.isWindow() and w is not root:
+            return
+        seen.add(id(w))
+        if w.focusPolicy() & Qt.FocusPolicy.TabFocus and w.focusProxy() is None:
+            out.append(w)
+        if isinstance(w, (QComboBox, QAbstractSpinBox, QLineEdit, QAbstractItemView)):
+            return                      # its parts are Qt's
+        items(w.layout())
+        for child in w.children():      # what no layout holds: a scroll area's, a splitter's
+            if isinstance(child, QWidget):
+                widget(child)
+
+    def items(lay) -> None:
+        for i in range(lay.count() if lay is not None else 0):
+            it = lay.itemAt(i)
+            if it is not None:
+                widget(it.widget())
+                items(it.layout())
+
+    widget(root)
+    return out
+
+
+def tab_order(*roots: QWidget) -> None:
+    """Tab goes through *roots*, one after the other, as they are laid out."""
+    for a, b in pairwise(w for root in roots for w in stops_as_laid_out(root)):
+        QWidget.setTabOrder(a, b)
 
 
 def list_move(view: QListView, action, modifiers) -> QModelIndex | None:

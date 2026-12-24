@@ -148,3 +148,41 @@ def test_the_app_and_the_first_run_guide_use_the_ring(ring):
     assert tr("onb_back") in seen
     guide.dismiss()
     win.close()
+
+
+def test_tab_goes_as_the_layout_reads_not_as_it_was_made():
+    box = QWidget()
+    lay = QVBoxLayout(box)
+    last, first, second = QPushButton("last"), QLineEdit(), QPushButton("second")
+    row = QHBoxLayout()
+    row.addWidget(first)
+    row.addWidget(second)
+    lay.addLayout(row)
+    lay.addWidget(last)
+    assert a11y.stops_as_laid_out(box) == [first, second, last]
+    a11y.tab_order(box)
+    assert first.nextInFocusChain() is second and second.nextInFocusChain() is last
+
+
+def test_settings_goes_from_the_list_to_the_page_and_then_to_close():
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell
+    d = QDialog()
+    lay = QVBoxLayout(d)
+    shell = SettingsShell("Search", "None")
+    lay.addWidget(shell)
+    close = QPushButton("Close")
+    lay.addWidget(close)
+    page = shell.add_page(SettingsPage("one", "One"), QIcon())
+    setting = QPushButton("Setting")
+    page.card("Section").row("A setting", setting)
+    d.resize(900, 600)
+    shell.show_page("one")
+    shown(d)
+    shell.nav.setFocus()
+    press(d, Key.Key_Tab)
+    assert QApplication.focusWidget() is setting
+    press(d, Key.Key_Tab)
+    assert QApplication.focusWidget() is close
+    press(d, Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    assert QApplication.focusWidget() is setting
+    d.close()

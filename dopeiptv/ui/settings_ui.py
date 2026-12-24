@@ -1241,6 +1241,18 @@ class SettingsShell(QWidget):
             bar = nav.verticalScrollBar()
             bar.setValue(bar.value() + delta)
 
+    def focusNextPrevChild(self, next: bool) -> bool:    # noqa: N802 - Qt's name
+        """Tab as the window reads: the search, the list, the page shown -
+        its rows are made late, and some again - and then what is under it
+        (Close), which Qt had between the list and the page."""
+        window = self.window()
+        lay = window.layout() if window is not None else None
+        under = [w for i in range(lay.indexOf(self) + 1, lay.count())
+                 if (w := lay.itemAt(i).widget()) is not None] if lay is not None else []
+        page = self.stack.currentWidget()
+        a11y.tab_order(self.search, self.nav, *([page] if page is not None else []), *under)
+        return super().focusNextPrevChild(next)
+
     def _gone(self) -> bool:
         """Settings closed while its pages were still coming out: the
         staggered steps still to come find the sidebar and its rows gone."""

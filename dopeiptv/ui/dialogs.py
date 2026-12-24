@@ -22,7 +22,7 @@ from .box_finder import (
     add_media_kinds,
 )
 from .media_signin import MediaSignIn
-from . import message_box
+from . import a11y, message_box
 from .theme import P
 # Feedback and the backup's restore have modules of their own; their
 # windows stay importable from here.
@@ -728,6 +728,8 @@ class PlaylistDialog(SourceFields, QDialog):
         outer.addWidget(buttons)
         self.kind.currentIndexChanged.connect(self._update_kind)
         self._update_kind()
+        a11y.tab_order(self)            # as it reads, from its first field
+        self.name.setFocus()
 
     def _fit(self) -> None:
         """Grow or shrink with the form (rows shown for the kind, the
