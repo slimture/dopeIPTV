@@ -53,7 +53,7 @@ def xt(tmp_path, monkeypatch):
     home.api = api
     fetched: list[str] = []
 
-    def fetch(pl, url, clock=None, most=sl.LOGO_MAX):
+    def fetch(pl, url, clock=None, most=sl.LOGO_MAX, **_k):
         fetched.append(url)
         return PNG
     monkeypatch.setattr(sl, "fetch", fetch)

@@ -611,7 +611,7 @@ class Posters(server_lineup.Logos):
 
     @staticmethod
     def fetch(pl: dict, url: str) -> bytes | None:
-        return server_lineup.fetch(pl, url, most=POSTER_FETCH_MAX)
+        return server_lineup.fetch(pl, url, most=POSTER_FETCH_MAX, tell=True)
 
     @staticmethod
     def convert(raw: bytes) -> bytes | None:

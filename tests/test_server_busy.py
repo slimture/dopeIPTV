@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -216,6 +217,58 @@ def test_a_logo_not_here_yet_is_answered_soon_and_there_the_next_time(tmp_path, 
     assert time.monotonic() - began < 2.5
     let.set()
     assert logos.png(ch, logos.id_of(ch)) == sl.MAGIC["PNG"] + b"raw"
+
+
+def test_a_picture_that_failed_in_passing_is_asked_for_again(tmp_path, monkeypatch):
+    """The provider busy for a moment as a phone opened its films: every
+    poster stayed away for an hour."""
+    class Busy(BaseHTTPRequestHandler):
+        answers: list = []
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            status = self.answers.pop(0)
+            self.send_response(status)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", "3")
+            self.end_headers()
+            self.wfile.write(b"raw")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Busy)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        home = _Home(3)
+        for i, ch in enumerate(home.now):
+            ch.logo = f"{base}/{i}.png"
+        logos = _logos(home, tmp_path)
+        monkeypatch.setattr(sl.Logos, "convert", staticmethod(lambda raw: sl.MAGIC["PNG"] + raw))
+        monkeypatch.setattr(home, "source", lambda _pid: {
+            "id": "p1", "kind": "tvheadend", "server": base}, raising=False)
+        first, second, third = home.now
+
+        def ask(ch):
+            return logos.png(ch, logos.id_of(ch))
+        Busy.answers = [503, 200]
+        with pytest.raises(sl.LogoBusy):
+            ask(first)
+        with pytest.raises(sl.LogoBusy):
+            ask(first)
+        assert Busy.answers == [200], "its host is left alone for a moment"
+        monkeypatch.setattr(sl, "PASSING_REST_S", 0.0)
+        assert ask(first) == sl.MAGIC["PNG"] + b"raw"
+        # One that keeps failing could not be had, and one that is not there never.
+        Busy.answers = [500] * sl.PASSING_TRIES + [404, 200]
+        for _ in range(sl.PASSING_TRIES - 1):
+            with pytest.raises(sl.LogoBusy):
+                ask(second)
+        assert ask(second) is None and ask(second) is None
+        assert ask(third) is None and ask(third) is None
+        assert Busy.answers == [200]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_host_that_does_not_answer_is_left_alone(tmp_path, monkeypatch):

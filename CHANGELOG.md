@@ -229,6 +229,8 @@ take its favorites and history away on all of them.
 
 #### The home server
 
+- A poster or a logo that could not be fetched because the provider was busy for
+  a moment is asked for again, instead of being away for an hour on paired devices.
 - Turning server mode off and on again no longer freezes the window for a few
   seconds or says its own port is taken.
 - Stopping what plays on the server computer and then quickly playing something

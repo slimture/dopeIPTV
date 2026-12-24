@@ -943,8 +943,9 @@ looked at. (`logo` is `null` when there is none.)
 - `logo` is `null`: the channel has none, or its address holds a login,
   which the server never fetches for a client.
 - `GET /api/v1/logos/<id>` answers `503` with `Retry-After` while the
-  server's logo fetches are all busy: asked again after that many seconds;
-  the logo is still there.
+  server's logo fetches are all busy, or the logo's own host did not answer
+  just now: asked again after that many seconds. One that keeps failing
+  becomes a `404`. A poster is answered the same way.
 - A change of channel (`replaces`) refused - any `409` or `503` - leaves
   the old session playing. Only where its channel had to go first and could
   not be had back does the refusal carry `"ended": "<session>"` in its

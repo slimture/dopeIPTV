@@ -1306,7 +1306,7 @@ def test_logos_are_the_server_s_own_addresses_and_png(watching, monkeypatch):
     home, api, _host, _provider = watching
     fetched = []
 
-    def fetch(pl, url, clock=None):
+    def fetch(pl, url, clock=None, **_k):
         fetched.append(url)
         return PNG
     monkeypatch.setattr(sl, "fetch", fetch)
@@ -1351,7 +1351,7 @@ def _read_with(api, path, token, extra):
 
 def test_a_kids_device_gets_only_its_own_lineup_s_logos(watching, monkeypatch):
     home, api, _host, _provider = watching
-    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None, **_k: PNG)
     grown, _ = _pair(api, "watch")
     kid, _ = _pair(api, "watch", kids=True, name="Tablet")
     items = Client(api, grown).call("GET", "/api/v1/channels")[2]["items"]
@@ -1365,7 +1365,7 @@ def test_a_kids_device_gets_only_its_own_lineup_s_logos(watching, monkeypatch):
 def test_an_svg_logo_is_never_decoded_and_answers_404(watching, monkeypatch):
     home, api, _host, _provider = watching
     svg = b'<svg xmlns="http://www.w3.org/2000/svg"><text>One</text></svg>'
-    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: svg)
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None, **_k: svg)
     token, _ = _pair(api, "watch")
     items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
     logo = next(c["logo"] for c in items if c["stream"] == "2")
@@ -1669,7 +1669,7 @@ def test_a_logo_that_waited_for_its_turn_is_asked_again_later_never_a_404(watchi
     home, api, _host, _provider = watching
     import threading
     let = threading.Event()
-    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG if let.wait(10) else None)
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None, **_k: PNG if let.wait(10) else None)
     monkeypatch.setattr(sl, "LOGO_WAIT_S", 0.2)
     token, _ = _pair(api, "watch")
     items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
@@ -2133,7 +2133,7 @@ def test_one_logo_asked_for_at_once_is_fetched_once(tmp_path, monkeypatch):
     fetched: list = []
     gate = threading.Event()
 
-    def slow(pl, url, clock=None):
+    def slow(pl, url, clock=None, **_k):
         fetched.append(url)
         gate.wait(2.0)
         return PNG
@@ -2165,7 +2165,7 @@ def test_a_demo_server_s_logos_stay_in_the_demo_s_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda loc: str(own)))
     api = _Lineup(["http://logos.example/a.png"])
     api.source = lambda pid: {"id": pid}
-    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None, **_k: PNG)
     monkeypatch.setattr(sl, "to_png", lambda raw: raw)
     logos = sl.Logos(api, b"k" * 32)          # no folder of its own: the app's cache
     ch = api.chans[0]

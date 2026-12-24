@@ -28,7 +28,9 @@ picture_files.picture_size) - an SVG is never decoded here: with ``<text>``
 in it Qt's font database aborts a process without a QGuiApplication, which
 ``dopeiptv --server`` is. Made at most ``LOGO_SIDE`` pixels a side and
 written to the server's cache (``server-logos``) as PNG; a logo that could
-not be had is not asked again for ``MISS_S``. At most ``FETCHING_MAX`` are
+not be had is not asked again for ``MISS_S`` - one whose host did not answer,
+or answered that it is busy, only once it failed so ``PASSING_TRIES`` times:
+until then it is answered as one on its way (``Passing``). At most ``FETCHING_MAX`` are
 fetched at once, on threads of their own: a request waits ``LOGO_WAIT_S``
 for one and is then answered ``503`` with ``Retry-After`` (``LogoBusy``),
 never a 404, while the fetch goes on for the next. The cache
@@ -69,6 +71,10 @@ PIXELS_MAX = 4096 * 4096
 #: A logo that could not be had is not asked again for this long; one kept
 #: is fetched again after FRESH_S.
 MISS_S = 3600.0
+#: One that failed for a reason that may pass is asked for again after
+#: PASSING_REST_S; this many times in a row, and it could not be had.
+PASSING_REST_S = 8.0
+PASSING_TRIES = 3
 FRESH_S = 7 * 86400.0
 #: Logos fetched at once at most (the API's threads).
 FETCHING_MAX = 6
@@ -106,6 +112,8 @@ GUIDE_PROGRAMMES = 200
 _LOGO_ID = re.compile(r"[0-9a-f]{20}")
 _STREAMS = re.compile(r"[0-9A-Za-z._:-]{1,64}(?:,[0-9A-Za-z._:-]{1,64}){0,99}")
 _REDIRECTS = (301, 302, 303, 307, 308)
+#: The app's own refusals (core/_lazy_requests.py): no other answer later.
+_REFUSED_HERE = ("RedirectRefused", "DestinationRefused", "LoginHeld", "OfflineRefused")
 USER_AGENT = "dopeIPTV"
 
 
@@ -116,6 +124,11 @@ def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
 
 class LogoBusy(Exception):
     """The logo is not here yet: asked again later."""
+
+
+class Passing(Exception):
+    """A picture not had for a reason that may pass: its host did not answer
+    or broke off, or said that it is busy (408, 429, 5xx)."""
 
 
 class _Fetch:
@@ -268,10 +281,16 @@ def refusal(url: str, internet: bool, home_ok: bool = False) -> str:
 
 
 def fetch(pl: dict, url: str, clock: Any = time.monotonic,
-          most: int = LOGO_MAX) -> bytes | None:
+          most: int = LOGO_MAX, tell: bool = False) -> bytes | None:
     """Source *pl*'s logo at *url*, as section 8.4 and this module's word
     say: its bytes, or None when it may not or could not be had. *most*:
-    the bytes it may be (a poster's are more)."""
+    the bytes it may be (a poster's are more). *tell*: ``Passing`` raised
+    instead of None where asking again may help."""
+    def passed() -> bytes | None:
+        if tell:
+            raise Passing()
+        return None
+
     from ..core import dest_guard, nerd, net_route
     from ..core.net_adapter import getter
     server = str(pl.get("server") or "")
@@ -290,7 +309,7 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic,
             dest_guard.note_outside(url)
         left = deadline - clock()
         if left <= 0:
-            return None
+            return passed()
         headers = {"User-Agent": USER_AGENT, "Accept": "image/*"}
         proxies = None
         if n.on and own is not None and own[1] and _origin(url) == own:
@@ -306,7 +325,8 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic,
                     timeout=(min(3.05, left), left), proxies=proxies)
         except Exception as e:  # noqa: BLE001 - a logo, never more
             log.debug("server: a logo not fetched (%s)", type(e).__name__)
-            return None
+            # Refused here, before a byte was sent: it stays so.
+            return None if type(e).__name__ in _REFUSED_HERE else passed()
         timer = threading.Timer(max(0.1, deadline - clock()), _cut, args=(r,))
         timer.daemon = True
         timer.start()
@@ -320,7 +340,7 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic,
                 url = target
                 continue
             if r.status_code != 200:
-                return None
+                return passed() if r.status_code in (408, 429) or r.status_code >= 500 else None
             ctype = str(r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             if not ctype.startswith("image/"):
                 return None
@@ -328,13 +348,17 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic,
             size = 0
             for chunk in r.iter_content(16 * 1024):
                 size += len(chunk)
-                if size > most or clock() > deadline:
+                if size > most:
                     return None
+                if clock() > deadline:
+                    return passed()
                 parts.append(chunk)
-            return b"".join(parts) if clock() <= deadline else None
+            return b"".join(parts) if clock() <= deadline else passed()
+        except Passing:
+            raise
         except Exception as e:  # noqa: BLE001 - a logo, never more
             log.debug("server: a logo not read (%s)", type(e).__name__)
-            return None
+            return passed()
         finally:
             timer.cancel()
             try:
@@ -360,7 +384,7 @@ class Logos:
     @staticmethod
     def fetch(pl: dict, url: str) -> bytes | None:
         """Source *pl*'s picture at *url* (``fetch``)."""
-        return fetch(pl, url)
+        return fetch(pl, url, tell=True)
 
     @staticmethod
     def convert(raw: bytes) -> bytes | None:
@@ -381,6 +405,8 @@ class Logos:
         self._by_id: dict[str, Any] = {}
         self._by_channel: dict[tuple[str, str], str] = {}
         self._missed: dict[str, float] = {}
+        #: One that failed for a reason that may pass: (how often in a row, when).
+        self._passing: dict[str, tuple[int, float]] = {}
         self._waiting = threading.BoundedSemaphore(WAITING_MAX)
         self._jobs: dict[str, _Fetch] = {}
         self._line: list[tuple[str, Any, str, str]] = []
@@ -575,6 +601,9 @@ class Logos:
             job = self._jobs.get(lid)
             if job is not None:
                 return job
+            again = self._passing.get(lid)
+            if again is not None and time.monotonic() - again[1] < PASSING_REST_S:
+                raise LogoBusy()
             fails, until = self._hosts.get(host, (0, 0.0))
             if fails >= HOST_FAILS and time.monotonic() < until:
                 raise LogoBusy()
@@ -605,9 +634,11 @@ class Logos:
                     self._workers -= 1
                     return
                 lid, ch, folder, path = self._line.pop()
-            data, began = None, time.monotonic()
+            data, began, busy = None, time.monotonic(), False
             try:
                 data = self._cached(path) or self._made(ch, lid, folder, path)
+            except LogoBusy:
+                busy = True
             except Exception as e:  # noqa: BLE001 - the next one all the same
                 log.debug("server: a logo not kept (%s)", type(e).__name__)
             now = time.monotonic()
@@ -622,7 +653,7 @@ class Logos:
                     self._hosts[host] = (self._hosts.get(host, (0, 0.0))[0] + 1,
                                          now + HOST_REST_S)
             if job is not None:
-                job.data = data
+                job.data, job.busy = data, busy
                 job.done.set()
 
     def _cached(self, path: str) -> bytes | None:
@@ -645,7 +676,20 @@ class Logos:
 
     def _made(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
         pl = self.api.home.source(ch.source)
-        raw = self.fetch(pl, ch.logo) if pl is not None else None
+        try:
+            raw = self.fetch(pl, ch.logo) if pl is not None else None
+        except Passing:
+            raw = None
+            with self._lock:
+                times = self._passing.pop(lid, (0, 0.0))[0] + 1
+                if times < PASSING_TRIES:
+                    if len(self._passing) > 4096:
+                        self._passing.clear()
+                    self._passing[lid] = (times, time.monotonic())
+                    raise LogoBusy() from None
+        else:
+            with self._lock:
+                self._passing.pop(lid, None)
         out = self.convert(raw) if raw else None
         if out is None:
             with self._lock:
