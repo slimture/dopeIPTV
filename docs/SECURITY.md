@@ -2025,7 +2025,8 @@ to the app's bridge (`core/net_bridge.py`):
   or not, after a comma and blanks; a scheme-relative `//host/...`, which
   the client would resolve against the alias's plain http, on the real
   address's scheme - in a redirect's `Location` too; no regular expression, at most
-  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream) -
+  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream at once, one
+  neither named nor read for ten minutes giving its place to a new one) -
   and every DASH manifest the same way (`core/dash_rewrite.py`, where
   FFmpeg's DASH reader takes an address: every BaseURL's text at any level
   and Location's, and the media, initialization, sourceURL and index of a

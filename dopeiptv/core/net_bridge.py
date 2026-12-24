@@ -218,6 +218,10 @@ MAX_ALIASES = 256
 #: bridge reads for it under an alias each (Bridge._host_alias); past them
 #: an address goes on as it came.
 HOSTS_MAX = 16
+#: A host no playlist of the stream's has named and nothing has read for so
+#: long gives its place to a new one: a live stream moves from server to
+#: server over the hours. Longer than any live playlist keeps a segment.
+HOST_IDLE_S = 600.0
 #: How an alias's https server is trusted: as the player checks it, by the
 #: route's pin, or - where the player and recorder would not check either -
 #: not checked.
@@ -1208,6 +1212,8 @@ class Bridge:
         self._aliases: OrderedDict[str, Alias] = OrderedDict()
         #: A host's alias per stream, scheme, host, port and login.
         self._hosts: dict[tuple[str, str, str, int, str | None, str | None], str] = {}
+        #: When each host's alias (its token) was last named or read.
+        self._host_at: dict[str, float] = {}
         self._said: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         self._closed = False
@@ -1258,6 +1264,8 @@ class Bridge:
                 self._aliases.popitem(last=False)
             if len(self._hosts) > 2 * MAX_ALIASES:
                 self._hosts = {k: t for k, t in self._hosts.items() if t in self._aliases}
+            if len(self._host_at) > 2 * MAX_ALIASES:
+                self._host_at = {t: at for t, at in self._host_at.items() if t in self._aliases}
 
     def _host_alias(self, parent: Alias, url: str) -> str | None:
         """What a playlist or a redirect of the stream *parent* is read
@@ -1267,7 +1275,8 @@ class Bridge:
         judged where it lands as any (Policy), its TLS with that host's own
         trust: the pin where the route pins it, else as the player would
         check it (core/nerd.checks_certificate, the stream's source). None
-        to leave *url* as it is: no host, an alias already, past HOSTS_MAX."""
+        to leave *url* as it is: no host, an alias already, past HOSTS_MAX with none of
+        them idle for HOST_IDLE_S."""
         from . import nerd
         try:
             parts = urlsplit(url)
@@ -1285,6 +1294,7 @@ class Bridge:
             token = self._hosts.get(key)
             if token is not None and token in self._aliases:
                 self._aliases.move_to_end(token)
+                self._host_at[token] = time.monotonic()
             else:
                 token = None
                 # Only the hosts' aliases that still answer count: one pushed
@@ -1292,8 +1302,15 @@ class Bridge:
                 for gone in [k for k, t in self._hosts.items()
                              if k[0] == root and t not in self._aliases]:
                     del self._hosts[gone]
-                if sum(1 for k in self._hosts if k[0] == root) >= HOSTS_MAX:
-                    return None
+                mine = [k for k in self._hosts if k[0] == root]
+                if len(mine) >= HOSTS_MAX:
+                    old = min(mine, key=lambda k: self._host_at.get(self._hosts[k], 0.0), default=None)
+                    if (old is None or time.monotonic()
+                            - self._host_at.get(self._hosts[old], 0.0) < HOST_IDLE_S):
+                        return None
+                    gone_token = self._hosts.pop(old)
+                    self._aliases.pop(gone_token, None)
+                    self._host_at.pop(gone_token, None)
         if token is None:
             pin = self.route.pin(host, port) if scheme == "https" else None
             trust = (PINNED if pin else CHECKED if scheme == "https"
@@ -1314,6 +1331,7 @@ class Bridge:
             token = made.token
             with self._lock:
                 self._hosts[key] = token
+                self._host_at[token] = time.monotonic()
         query = _ascii(parts.query)
         return (f"http://{token}{ALIAS_HOST}{_ascii(parts.path or '/')}"
                 + (f"?{query}" if query else ""))
@@ -1350,6 +1368,8 @@ class Bridge:
             with self._lock:
                 if found.token in self._aliases:
                     self._aliases.move_to_end(found.token)      # a stream's in use stays
+                    if found.token in self._host_at:
+                        self._host_at[found.token] = time.monotonic()
         return found
 
     # -- serving ------------------------------------------------------------------

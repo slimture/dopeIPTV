@@ -1584,6 +1584,29 @@ def test_another_host_is_foreign_however_deep_it_is_named(servers, tmp_path, at_
         bridge.close()
 
 
+def test_a_stream_that_moves_from_host_to_host_for_hours_plays_on(monkeypatch):
+    """Two hosts at most, ten named one after another as a CDN moves a live
+    stream: one no playlist names any more gives its place up, one still
+    named or read keeps it - and a stream that names too many at once is
+    held to the cap as before."""
+    now = [1000.0]
+    monkeypatch.setattr(net_bridge, "HOSTS_MAX", 2)
+    monkeypatch.setattr(net_bridge.time, "monotonic", lambda: now[0])
+    bridge = net_bridge.Bridge(net_route.INACTIVE)
+    try:
+        token = bridge.alias("https://tv.example/live.m3u8").split("//")[1].split(".")[0]
+        stream = bridge._alias_of(token)
+        for i in range(10):
+            first = bridge._host_alias(stream, "https://stays.example/1.ts")
+            assert first and bridge._host_alias(stream, f"https://edge{i}.example/1.ts"), i
+            assert bridge._host_alias(stream, "https://too-many.example/1.ts") is None
+            now[0] += net_bridge.HOST_IDLE_S + 1
+            assert bridge._alias_of(first.split("//")[1].split(".")[0]) is not None  # read
+        assert bridge.aliases == 3 and len(bridge._host_at) == 2
+    finally:
+        bridge.close()
+
+
 def test_a_hosts_alias_pushed_out_counts_no_more(monkeypatch):
     """HOSTS_MAX counts the hosts' aliases of a stream that still answer:
     one pushed out past MAX_ALIASES made room for the next host at once,
