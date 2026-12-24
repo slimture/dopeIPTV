@@ -52,8 +52,14 @@ def release(tmp_path_factory):
     return str(path)
 
 
+def _beta(words):
+    """A text as the site says it while the app is in beta."""
+    return re.sub(r"\[/?beta\]|\[store\]", "", words)
+
+
 def _render(release, page, lang="en", apple=None, tmp=None, tips=""):
     tpl = {"index": "index.html", "apple": "apple.html", "apple-support": "apple-support.html",
+           "help": "help.html", "server": "server.html", "features": "features.html",
            "sitemap": None}[page]
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", page, "--arg", "lang", lang, "--arg", "year", "2026",
@@ -115,7 +121,7 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         # the app's name as a sentence of its own, as the page's other headings
         assert f'<h2 id="apsec-h">{en["apple_sec_h"]}</h2>' in sec
         assert en["apple_sec_h"] == en["apple_h"] + "."
-        assert f'<a class="btn primary" href="/apple/">{en["apple_news_go"]}</a>' in sec
+        assert f'<a class="btn primary" href="/apple/">{_beta(en["apple_news_go"])}</a>' in sec
         assert "Coming soon" not in sec and "In beta" not in sec
         for k in ("apple_does_home", "apple_iphone_p", "apple_ipad_p", "apple_tv_p"):
             words = en[k].replace("&", "&amp;").replace("'", "&#039;")
@@ -155,7 +161,7 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     sec = re.search(r'<section id="apple" class="apsec".*?</section>', front, re.S).group(0)
     en0 = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     assert f'<a class="btn primary" href="{store}" rel="noopener">{en0["apple_store_btn"]}</a>' in sec
-    assert en0["apple_news_go"] not in sec
+    assert _beta(en0["apple_news_go"]) not in sec
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
     assert f'href="{store}" rel="noopener">{en["apple_store_btn"]}</a>' in page
@@ -256,13 +262,12 @@ def test_its_pictures_as_delivered(release, tmp_path):
     sv = _render(release, "apple", lang="sv", apple=conf, tmp=str(tmp_path))
     gallery = re.search(r'<section class="ap-gallery".*?</section>', sv, re.S).group(0)
     words = langs["sv"]
-    assert f'alt="{words["apple_alt_player"].replace("%DEVICE%", "Apple TV")}"' in gallery
+    assert f'alt="{words["apple_alt_player"].replace("%DEVICE%", "iPhone")}"' in gallery
     assert f'alt="{words["apple_alt_channels"].replace("%DEVICE%", "iPhone")}"' in gallery
     assert f'alt="{words["apple_alt_home"].replace("%DEVICE%", "iPad")}"' in gallery
     assert f'alt="{words["apple_alt_guide"].replace("%DEVICE%", "Apple TV")}"' in gallery
     assert "%DEVICE%" not in gallery
-    # Every screen the Apple app's store shots have, three per device.
-    assert [len(conf["shots"][d]) for d in ("tv", "ipad", "iphone")] == [3, 3, 3]
+    assert [len(conf["shots"][d]) for d in ("tv", "ipad", "iphone")] == [2, 2, 5]
 
 
 def test_a_replaced_picture_gets_a_new_address():
@@ -364,3 +369,67 @@ def test_the_apple_pages_ask_for_nothing(release, tmp_path):
         foot = page[page.index("<footer>"):]
         assert 'href="/apple/privacy/"' in foot and 'href="/apple/source/"' in foot
         assert 'href="/privacy/"' not in foot and 'href="/terms/"' not in foot
+
+
+#: How each language writes "beta", as its texts about the Apple app do.
+BETA = re.compile("beta|bêta|bèta|بيتا|بتا|تجريبي|بیٹا|בטא|बीटा|ベータ|베타|бета|бете|беті|เบต้า|测试版", re.I)
+#: The texts that say the app is in beta, and what stands there in the store.
+BETA_KEYS = ["apple_news_go", "srv_a_p", "sp_app_p", "apple_desc", "help_server_apple_a", "help_more_away_a",
+             "help_more_server_a", "help_more_appletv_a"]
+
+
+def test_the_texts_marks_are_whole_in_every_language():
+    """[beta]...[/beta] goes when the app is in the store, [store] is the link
+    that takes its place (render.jq beta_or_store): once each, only where they
+    belong, and no word of the beta left outside them."""
+    for f in sorted(os.listdir(_f("lang"))):
+        words = json.load(open(_f("lang", f), encoding="utf-8"))
+        for k, v in words.items():
+            marked = isinstance(v, str) and ("[beta]" in v or "[/beta]" in v or "[store]" in v)
+            assert marked == (k in BETA_KEYS), (f, k)
+        for k in BETA_KEYS:
+            v = words[k]
+            assert (v.count("[beta]"), v.count("[/beta]")) == (1, 1), (f, k)
+            assert v.index("[beta]") < v.index("[/beta]"), (f, k)
+            assert v.count("[store]") == (k == "help_server_apple_a"), (f, k)
+            assert BETA.search(v[v.index("[beta]"):v.index("[/beta]")][6:]), (f, k)
+            rest = re.sub(r"\[beta\].*?\[/beta\]|\[store\]", "", v)
+            assert 'href="/apple/"' not in rest, (f, k)
+            assert rest.count("<") == rest.count(">") and rest.strip(), (f, k)
+
+
+@pytest.mark.parametrize("lang", sorted(f[:-5] for f in os.listdir(os.path.join(SITE, "lang"))))
+def test_every_page_goes_from_the_beta_to_the_store_by_itself(release, tmp_path, lang):
+    store = "https://apps.apple.com/app/id1234567890"
+    words = json.load(open(_f("lang", f"{lang}.json"), encoding="utf-8"))
+    btn = words["apple_store_btn"].replace("&", "&amp;").replace("'", "&#039;")
+    # The words that go, as each page may write them.
+    parts = [re.search(r"\[beta\](.*?)\[/beta\]", words[k]).group(1).strip() for k in BETA_KEYS]
+    parts += [_beta(words["apple_news_go"]), words["wl_join"]]
+    before = after = ""
+    for page in ("index", "apple", "apple-support", "help", "server", "features"):
+        was = _render(release, page, lang, {"app_store": ""}, str(tmp_path))
+        now = _render(release, page, lang, {"app_store": store, "app_id": "1234567890"}, str(tmp_path))
+        for out in (was, now):
+            assert "[beta]" not in out and "[/beta]" not in out and "[store]" not in out, page
+        for part in parts:
+            for form in (part, part.replace("&", "&amp;").replace("'", "&#039;")):
+                if re.search(r"[(（<]", form) or len(form) > 12:
+                    assert form not in now, (page, form)
+        before, after = before + was, after + now
+        if page in ("index", "apple", "help"):
+            assert store in now and store not in was, page
+    assert f'<a href="{store}" rel="noopener">{btn}</a>' in after
+    assert len(BETA.findall(before)) > len(BETA.findall(after))
+
+
+def test_the_site_for_ai_says_what_the_settings_file_says():
+    """public/llms.txt is written by hand: with the App Store address in
+    apple.json its two lines about the beta and the waiting list are to go."""
+    conf = json.load(open(_f("apple.json"), encoding="utf-8"))
+    with open(os.path.join(ROOT, "public", "llms.txt"), encoding="utf-8") as fh:
+        llms = fh.read()
+    if conf["app_store"]:
+        assert "in beta" not in llms and "waiting list" not in llms and conf["app_store"] in llms
+    else:
+        assert "in beta" in llms and "waiting list" in llms

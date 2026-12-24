@@ -123,7 +123,15 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
 | def h: tostring | gsub("&"; "&amp;") | gsub("\""; "&quot;")
     | gsub("'"; "&#039;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-  def t($k): $T[$k] // $E[$k] // $k;
+  # A text's [beta]...[/beta] is what it says while the Apple app is in beta;
+  # its [store] becomes a link to the App Store once the app is there.
+  def beta_or_store:
+    if type != "string" or (contains("[beta]") or contains("[store]") | not) then .
+    elif $APPLE_STORE == "" then gsub("\\[/?beta\\]|\\[store\\]"; "")
+    else gsub("\\[beta\\].*?\\[/beta\\]"; ""; "m")
+      | gsub("\\[store\\]"; "<a href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(($T.apple_store_btn // $E.apple_store_btn) | h)</a>")
+    end;
+  def t($k): $T[$k] // $E[$k] // $k | beta_or_store;
   # PHP's idea of an empty value: what `if ($x)` and empty() skip.
   def truthy: . != null and . != false and . != "" and . != "0" and . != 0
     and . != [] and . != {};
@@ -308,7 +316,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       + "      <div class=\"apsec-stage\">\n"
       + "        " + shot("appletv-guide"; "Apple TV"; "apple_alt_guide"; "apsec-tv"; 1920; 1080; false) + "\n"
       + "        " + shot("ipad-home"; "iPad"; "apple_alt_home"; "apsec-ipad"; 1376; 1032; true) + "\n"
-      + "        " + shot("iphone-channels"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1434; true) + "\n"
+      + "        " + shot("iphone-channels"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1428; true) + "\n"
       + "      </div>\n"
       + "    </div>\n"
       + "  </section>\n\n";

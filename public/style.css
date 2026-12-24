@@ -3198,6 +3198,12 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .ap-group-tv .ap-row > li { width: min(560px, 82vw); }
 .ap-group-ipad .ap-row > li { width: min(440px, 76vw); }
 .ap-group-iphone .ap-row > li { width: min(208px, 44vw); }
+/* With room for them the row is full, none cut off at its end: two on an
+   Apple TV, two on an iPad, five on an iPhone (site/apple.json shots). */
+@media (min-width: 900px) {
+  .ap-group-tv .ap-row > li, .ap-group-ipad .ap-row > li { width: calc((100% - 16px) / 2); }
+  .ap-group-iphone .ap-row > li { width: calc((100% - 64px) / 5); }
+}
 .ap-frame { position: relative; display: block; overflow: hidden; background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line); }
 .ap-group-tv .ap-frame { aspect-ratio: 16 / 9; border-radius: 14px; }

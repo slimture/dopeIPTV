@@ -72,6 +72,7 @@ def _front(release, lang):
 
 
 def _plain(s):
+    s = re.sub(r"\[/?beta\]|\[store\]", "", s)     # as it stands while the Apple app is in beta
     return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;").replace("'", "&#039;"))
 
