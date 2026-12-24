@@ -208,6 +208,27 @@ def source_hosts() -> frozenset[str]:
     return _at
 
 
+def address_holds_login(address: str) -> bool:
+    """Whether a web address - a picture's, a link's - holds a login, so it
+    is never fetched for, or handed to, anything else: what the log would
+    mask in it (core/log.redact_url), but for the name of a host a source is
+    at. A login may be a word of that name - a user "demo" at demo.example
+    lost every picture there -, and the rest of the address is what is
+    looked at. The one check for all of them: a second one beside it kept
+    the logos away when the first had let the posters through."""
+    from .log import redact_url
+    if redact_url(address) == address:
+        return False
+    try:
+        parts = urlsplit(address)
+        if parts.username or parts.password or _host(address) not in _at:
+            return True
+        rest = urlunsplit((parts.scheme, "-", parts.path, parts.query, parts.fragment))
+    except ValueError:
+        return True
+    return redact_url(rest) != rest
+
+
 def _matchers(logins: Iterable[str]) -> tuple[frozenset[str], re.Pattern[str] | None]:
     """What finds *logins*, as written or encoded: the long ones, and the
     short ones' pattern."""

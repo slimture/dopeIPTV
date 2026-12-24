@@ -29,6 +29,7 @@ from ..core import safe_xml, source_load
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.remote_api import stream_path
+from ..core.site_out import address_holds_login
 
 _STEP = 1 << 18
 # The most one unpacking call gives: a crafted step of a gzipped guide
@@ -362,14 +363,14 @@ def public_logo(url: Any) -> str:
     text = str(url or "").strip()
     if not text.lower().startswith(("http://", "https://")):
         return ""
-    return text if redact_url(text) == text else ""
+    return "" if address_holds_login(text) else text
 
 
 def _with_login(text: str) -> bool:
     """Whether an address in a guide carries a login: a user:password@, a
-    token or a key (core/log.redact_url would change it)."""
+    token or a key (core/site_out.address_holds_login)."""
     text = html.unescape(text).strip()
-    return bool(text) and redact_url(text) != text
+    return bool(text) and address_holds_login(text)
 
 
 def _public_only(elem: Any) -> None:

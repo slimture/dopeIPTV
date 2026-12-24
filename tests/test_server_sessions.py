@@ -1337,6 +1337,30 @@ def test_logos_are_the_server_s_own_addresses_and_png(watching, monkeypatch):
     assert len(fetched) == 1
 
 
+@pytest.mark.parametrize("user", ["logos", "logos.example", "two.png"])
+def test_a_channel_s_logo_reaches_a_device_though_a_login_is_a_word_of_its_host(
+        watching, monkeypatch, user):
+    """The demo source: its films' posters came through, its channels' logos
+    did not - a second check of the same kind read the host's name."""
+    from dopeiptv.core import site_out
+    home, api, _host, _provider = watching
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None, **_k: PNG)
+    site_out.forget_for_tests()
+    try:
+        site_out.learn([{"kind": "xtream", "server": "http://logos.example",
+                         "username": user, "password": "hemligt-7"}])
+        home.refresh()
+        token, _ = _pair(api, "watch")
+        items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
+        logo = {c["stream"]: c for c in items}["2"]["logo"]
+        if user == "two.png":
+            assert logo is None, "a login in the rest of the address is still one"
+        else:
+            assert logo and _read(api, logo, token, n=10 ** 6)[0] == 200
+    finally:
+        site_out.forget_for_tests()
+
+
 def _read_with(api, path, token, extra):
     """(status, headers, the whole body) of a GET with *extra* headers."""
     c = Client(api)

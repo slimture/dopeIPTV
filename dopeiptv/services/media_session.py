@@ -239,11 +239,11 @@ def _mostly_light(img: Any) -> bool | None:
 
 def carries_login(url: str) -> bool:
     """Whether a web address holds a login or a token, as the log's own
-    masking finds them (core/log.redact_url: user:password@, an Xtream
+    masking finds them (core/site_out.address_holds_login: user:password@, an Xtream
     path, token/api_key/X-Plex-Token... in the query, an account's own
     values)."""
-    from ..core.log import redact_url
-    return redact_url(url) != url
+    from ..core.site_out import address_holds_login
+    return address_holds_login(url)
 
 
 def art_for_bus(art: str) -> str:

@@ -301,7 +301,7 @@ def kept_icon(icon: object) -> str:
     the sidecar lies beside the recording at the folder's modes, often on
     a share, and travels with it when it is copied."""
     from .drawn_art import is_drawn
-    from .log import redact_url
+    from .site_out import address_holds_login
     from .picture_files import local_path
     text = icon.strip() if isinstance(icon, str) else ""
     if not text or len(text) > INFO_ICON_MAX or any(c < " " or c == "\x7f" for c in text):
@@ -313,7 +313,7 @@ def kept_icon(icon: object) -> str:
             host = urlsplit(text).hostname
         except ValueError:
             return ""
-        if not host or carries_login(text) or redact_url(text) != text:
+        if not host or carries_login(text) or address_holds_login(text):
             return ""
         return text
     return text if local_path(text) is not None else ""

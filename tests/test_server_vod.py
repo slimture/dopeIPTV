@@ -694,6 +694,15 @@ def test_a_login_that_is_a_word_of_the_source_s_host_takes_no_picture_away():
         for held in ("/demo/a.jpg", "/a.jpg?u=demo", "/hemligt-7.jpg", "/movie/x/y/1.jpg"):
             assert not sv.picture_ok(base + held), held
         assert not sv.picture_ok("https://demo:x@demo.example/a.jpg")
+        # Every other place that asks the same: a channel's logo in the lineup
+        # and the shared list, a guide's icon, a recording's sidecar, the bus.
+        from dopeiptv.core import recording
+        from dopeiptv.services import media_session, share
+        logo, held = f"{base}/logos/1.png", f"{base}/demo/1.png"
+        assert share.public_logo(logo) == logo and share.public_logo(held) == ""
+        assert not share._with_login(logo) and share._with_login(held)
+        assert recording.kept_icon(logo) == logo and recording.kept_icon(held) == ""
+        assert not media_session.carries_login(logo) and media_session.carries_login(held)
         # A host that is no source's could be told the login by its name.
         assert not sv.picture_ok("https://demo.elsewhere.example/a.jpg")
         assert not sv.picture_ok("https://hemligt-7.example/a.jpg")

@@ -56,7 +56,7 @@ import re
 import threading
 import time
 from typing import Any
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit
 
 from ..core.log import log
 
@@ -144,21 +144,11 @@ class _Fetch:
 
 def holds_login(url: str) -> bool:
     """Whether a logo's address holds a login: never fetched, its ``logo``
-    null. The name of a host a source is at holds none, though a login may be
-    a word of it - a user "demo" at demo.example lost every picture there:
-    the rest of the address is what is looked at."""
-    from ..core.log import redact_url
-    from ..core.site_out import source_hosts
+    null (core/site_out.address_holds_login)."""
+    from ..core.site_out import address_holds_login
     try:
         parts = urlsplit(url)
-        if parts.username or parts.password:
-            return True
-        if redact_url(url) == url:
-            return False
-        if (parts.hostname or "").rstrip(".") not in source_hosts():
-            return True
-        rest = urlunsplit((parts.scheme, "-", parts.path, parts.query, parts.fragment))
-        return redact_url(rest) != rest
+        return bool(parts.username or parts.password) or address_holds_login(url)
     except ValueError:
         return True
 
