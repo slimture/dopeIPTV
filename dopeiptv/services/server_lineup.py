@@ -56,7 +56,7 @@ import re
 import threading
 import time
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from ..core.log import log
 
@@ -144,11 +144,21 @@ class _Fetch:
 
 def holds_login(url: str) -> bool:
     """Whether a logo's address holds a login: never fetched, its ``logo``
-    null."""
+    null. The name of a host a source is at holds none, though a login may be
+    a word of it - a user "demo" at demo.example lost every picture there:
+    the rest of the address is what is looked at."""
     from ..core.log import redact_url
+    from ..core.site_out import source_hosts
     try:
         parts = urlsplit(url)
-        return bool(redact_url(url) != url or parts.username or parts.password)
+        if parts.username or parts.password:
+            return True
+        if redact_url(url) == url:
+            return False
+        if (parts.hostname or "").rstrip(".") not in source_hosts():
+            return True
+        rest = urlunsplit((parts.scheme, "-", parts.path, parts.query, parts.fragment))
+        return redact_url(rest) != rest
     except ValueError:
         return True
 
@@ -451,7 +461,9 @@ class Logos:
     def _build(self, lineup: Any, whole: bool) -> tuple[dict[str, Any], dict[tuple[str, str], str]]:
         """(under the lock) The map of *lineup*."""
         from ..core import log as masks
-        stamp = masks.secrets_stamp()       # what counts as a login may have grown
+        from ..core.site_out import source_hosts
+        # What counts as a login may have changed.
+        stamp = (masks.secrets_stamp(), source_hosts())
         known = self._ids if self._ids_for == stamp else {}
         ids: dict[tuple[str, str, str], str | None] = {}
         by_id: dict[str, Any] = {}

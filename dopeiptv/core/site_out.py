@@ -97,6 +97,8 @@ _learnt: frozenset[str] = frozenset()
 _never: set[str] = set()
 #: A name under dopeiptv.org a source is at, and the logins of the sources there.
 _own: dict[str, frozenset[str]] = {}
+#: The names of the hosts every source is at (``source_hosts``).
+_at: frozenset[str] = frozenset()
 _long: frozenset[str] = frozenset()
 _short_re: re.Pattern[str] | None = None
 _settings: Any = None
@@ -178,8 +180,8 @@ def logins_of(playlists: Iterable[Any]) -> set[str]:
     return {v for v in out if v and v.strip()}
 
 
-def _own_hosts(row: Mapping[str, Any]) -> set[str]:
-    """The names under dopeiptv.org the source *row* is at."""
+def _hosts_of(row: Mapping[str, Any]) -> set[str]:
+    """The names of the hosts the source *row* is at."""
     opts = row.get("options")
     given = [str(row.get(k) or "") for k in _ADDRESSES]
     if isinstance(opts, Mapping):
@@ -188,9 +190,22 @@ def _own_hosts(row: Mapping[str, Any]) -> set[str]:
     for address in given:
         address = address.strip()
         host = _host(address if "://" in address else "//" + address) if address else None
-        if host and host not in HOSTS and any(host.endswith("." + h) for h in HOSTS):
+        if host:
             out.add(host)
     return out
+
+
+def _own_hosts(row: Mapping[str, Any]) -> set[str]:
+    """The names under dopeiptv.org the source *row* is at."""
+    return {host for host in _hosts_of(row)
+            if host not in HOSTS and any(host.endswith("." + h) for h in HOSTS)}
+
+
+def source_hosts() -> frozenset[str]:
+    """The names of the hosts the person's sources are at now, as learnt: a
+    login that happens to be a word of one ("demo" at demo.example) says
+    nothing where the name stands."""
+    return _at
 
 
 def _matchers(logins: Iterable[str]) -> tuple[frozenset[str], re.Pattern[str] | None]:
@@ -216,7 +231,7 @@ def learn(playlists: Iterable[Any], settings: Any = None) -> None:
     """The sources' logins known from now on - to this check and to the
     log's mask (core/log.register_secrets) before any client is made.
     *settings*: where the sources are kept, read again before a check."""
-    global _learnt, _own, _settings, _seen_raw
+    global _learnt, _own, _at, _settings, _seen_raw
     rows = [p for p in playlists or [] if isinstance(p, Mapping)]
     found = logins_of(rows)
     own: dict[str, frozenset[str]] = {}
@@ -238,6 +253,7 @@ def learn(playlists: Iterable[Any], settings: Any = None) -> None:
             except TypeError:
                 _settings = lambda s=settings: s      # noqa: E731
             _seen_raw = None
+        _at = frozenset(host for p in rows for host in _hosts_of(p))
         _own = own                      # the sources there are now, a removed one's no more
         if found - _learnt:
             _learnt = _learnt | found
@@ -502,10 +518,10 @@ def require_settings() -> None:
 
 def forget_for_tests() -> None:
     """Tests: nothing learnt."""
-    global _learnt, _never, _own, _settings, _seen_raw, _required
+    global _learnt, _never, _own, _at, _settings, _seen_raw, _required
     with _lock:
         _learnt, _settings, _seen_raw, _required = frozenset(), None, None, False
-        _never, _own = set(), {}
+        _never, _own, _at = set(), {}, frozenset()
         _sealed.clear()
         _told.clear()
         _rebuild()

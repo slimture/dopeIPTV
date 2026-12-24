@@ -229,6 +229,8 @@ take its favorites and history away on all of them.
 
 #### The home server
 
+- Paired devices get posters and logos also when the source's user name or
+  password happens to be a word in its own address.
 - A poster or a logo that could not be fetched because the provider was busy for
   a moment is asked for again, instead of being away for an hour on paired devices.
 - Turning server mode off and on again no longer freezes the window for a few

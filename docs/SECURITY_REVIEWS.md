@@ -2476,6 +2476,11 @@ each. What was found that does not reach the picture is mended:
   stopping the app from outside ended it at once, and the rewind buffer's files
   stayed until the next start; `dopeiptv --server` left them too. Both delete
   them before they end.
+- **A login that is a word of the source's address (info, rule 6).** The check
+  that no picture's address holds a login read the host's name too: a user
+  "demo" at demo.example lost every picture. The name of a host one of the
+  person's sources is at is left out; the rest of the address, and every other
+  host whole, is checked as before.
 - **Pictures for paired devices (info, rule 5).** One that failed because its
   host was busy is fetched again after 8 seconds, three times at most before it
   is left alone for an hour, by the same guarded path as before. What the app

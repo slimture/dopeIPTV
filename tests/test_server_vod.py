@@ -680,6 +680,27 @@ def test_a_title_s_words_are_plain(served):
     assert sv.picture_ok("https://image.example/x.jpg")
 
 
+def test_a_login_that_is_a_word_of_the_source_s_host_takes_no_picture_away():
+    """The demo provider's user name was a word of its address: no poster and
+    no logo of it was ever told to a paired device."""
+    from dopeiptv.core import site_out
+    site_out.forget_for_tests()
+    try:
+        site_out.learn([{"kind": "xtream", "server": "https://demo.example:8443",
+                         "username": "demo", "password": "hemligt-7"}])
+        base = "https://demo.example"
+        assert sv.picture_ok(f"{base}/posters/a.jpg") and sv.picture_ok(f"{base}:8443/a.jpg")
+        assert sv.item("p1", sv.FILM, "1", {"name": "A", "stream_icon": f"{base}/a.jpg"})["poster"]
+        for held in ("/demo/a.jpg", "/a.jpg?u=demo", "/hemligt-7.jpg", "/movie/x/y/1.jpg"):
+            assert not sv.picture_ok(base + held), held
+        assert not sv.picture_ok("https://demo:x@demo.example/a.jpg")
+        # A host that is no source's could be told the login by its name.
+        assert not sv.picture_ok("https://demo.elsewhere.example/a.jpg")
+        assert not sv.picture_ok("https://hemligt-7.example/a.jpg")
+    finally:
+        site_out.forget_for_tests()
+
+
 @pytest.mark.parametrize("stop_first", [False, True])
 def test_opening_a_title_keeps_its_slot_until_the_answer_is_closed(served, monkeypatch, stop_first):
     from dopeiptv.core import dvr_ingest
