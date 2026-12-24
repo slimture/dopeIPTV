@@ -287,7 +287,7 @@ def test_the_page_after_the_sign_in_says_its_language():
     was = i18n.current_language()
     i18n.set_language("ar")
     try:
-        port = _free_port()
+        port = free_port()
         th = threading.Thread(target=lambda: capture_oauth_redirect(port, timeout=10))
         th.start()
         page = _ask(port, "/callback?code=x")[1]["X-Body"]
