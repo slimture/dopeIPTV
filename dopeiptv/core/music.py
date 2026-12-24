@@ -28,7 +28,7 @@ import os
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable
 
 from . import audiotags, local_art, safe_json
@@ -49,6 +49,11 @@ VERSION = 1
 #: first file again when it is back.
 AWAY_DAYS = 90
 AWAY_VERSION = 1
+#: How the headers are read: one more when core/audiotags.py learnt to read
+#: something it could not. What an older reader may have got wrong
+#: (``_misread``) is then read again, the rest of the index kept - an app
+#: from before reads the index as ever.
+READER = 2
 #: A folder's picture, as the index keeps it.
 PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 #: The name an album of several artists goes under, and the key it sorts by.
@@ -268,7 +273,7 @@ def _row(t: Track) -> list[Any]:
 
 def dumps(tracks: Iterable[Track], covers: dict[str, str] | None = None) -> str:
     """The index as the cache keeps it."""
-    return json.dumps({"v": VERSION, "tracks": [_row(t) for t in tracks],
+    return json.dumps({"v": VERSION, "r": READER, "tracks": [_row(t) for t in tracks],
                        "covers": dict(covers or {})},
                       ensure_ascii=False, separators=(",", ":"))
 
@@ -277,7 +282,24 @@ def _whole(v: Any, most: int) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= most else 0
 
 
-def _from_row(r: Any) -> Track | None:
+#: Two names with nothing between them ("YeTy"), as READER 1 kept several
+#: artists - and a few that are spelt so.
+_GLUED = re.compile(r"[a-z0-9$!)][A-Z]|[^\x00-\x7f]")
+
+
+def _misread(t: Track) -> bool:
+    """Whether READER 1 may have read *t* wrong: a header at an MP4's end or
+    an Ogg file's behind a large picture not found, an ID3 tag's several
+    artists run together."""
+    ext = os.path.splitext(t.path)[1].lower()
+    if ext in (".m4a", ".m4b", ".mp4", ".alac", ".aac"):
+        return t.length is None
+    if ext in (".ogg", ".oga", ".opus", ".spx"):
+        return not t.artist
+    return ext != ".flac" and bool(_GLUED.search(t.artist) or _GLUED.search(t.albumartist))
+
+
+def _from_row(r: Any, reader: Any = READER) -> Track | None:
     if not isinstance(r, list) or len(r) != 12:
         return None
     path = r[0]
@@ -290,10 +312,12 @@ def _from_row(r: Any) -> Track | None:
             and 0 < length < 4 * 86400):
         length = None
     year = r[7] if isinstance(r[7], str) and len(r[7]) == 4 and r[7].isdigit() else ""
-    return Track(path=path, title=words[0] or _text(os.path.basename(path)), artist=words[1],
-                 album=words[2], albumartist=words[3], track=_whole(r[5], 9999),
-                 disc=_whole(r[6], 99), year=year, length=length, compilation=r[9] == 1,
-                 size=_whole(r[10], 1 << 50), mtime=_whole(r[11], (1 << 63) - 1))
+    t = Track(path=path, title=words[0] or _text(os.path.basename(path)), artist=words[1],
+              album=words[2], albumartist=words[3], track=_whole(r[5], 9999),
+              disc=_whole(r[6], 99), year=year, length=length, compilation=r[9] == 1,
+              size=_whole(r[10], 1 << 50), mtime=_whole(r[11], (1 << 63) - 1))
+    # No file has the time 0: the next walk reads it again.
+    return replace(t, mtime=0) if reader != READER and _misread(t) else t
 
 
 def parse(text: str | bytes, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
@@ -310,7 +334,7 @@ def parse(text: str | bytes, *, limit: int = TRACKS_MAX) -> tuple[list[Track], d
     tracks: list[Track] = []
     seen: set[str] = set()
     for r in rows if isinstance(rows, list) else ():
-        t = _from_row(r)
+        t = _from_row(r, data.get("r"))
         if t is not None and t.path not in seen:
             seen.add(t.path)
             tracks.append(t)
@@ -395,7 +419,7 @@ def away_after(before: Iterable[Track], away: Away, found: Iterable[Track], toda
 
 def dumps_away(away: Away) -> str:
     """The songs that are away as the cache keeps them, beside the index."""
-    return json.dumps({"v": AWAY_VERSION, "away": [[day, _row(t)] for t, day in away.values()]},
+    return json.dumps({"v": AWAY_VERSION, "r": READER, "away": [[day, _row(t)] for t, day in away.values()]},
                       ensure_ascii=False, separators=(",", ":"))
 
 
@@ -418,7 +442,7 @@ def parse_away(text: str | bytes, today: int) -> Away:
         day = r[0]
         if not isinstance(day, int) or isinstance(day, bool) or not 0 <= today - day <= AWAY_DAYS:
             continue
-        t = _from_row(r[1])
+        t = _from_row(r[1], data.get("r"))
         if t is not None and t.path not in out:
             out[t.path] = (t, day)
             if len(out) >= TRACKS_MAX:

@@ -114,6 +114,35 @@ def test_id3_disc_compilation_lyrics_and_an_album_artist_of_its_own(tmp_path):
     assert got.lyrics == "Line one\nLine two"
 
 
+def test_an_id3_tag_s_several_artists_are_kept_apart(tmp_path):
+    f = tmp_path / "t.mp3"
+    f.write_bytes(_id3([(b"TIT2", b"\x03Stars"), (b"TRCK", b"\x031\x002"),
+                        (b"TPE1", "\x03¥$\x00Ye\x00Ty Dolla $ign\x00".encode()),
+                        (b"TPE2", b"\x01" + "Ye".encode("utf-16") + b"\x00\x00"
+                         + "Ty Dolla $ign".encode("utf-16")),
+                        (b"TXXX", b"\x03DISCNUMBER\x002")]) + _mp3_frame() * 5)
+    tags = audiotags.probe(str(f)).tags
+    assert tags["artist"] == "¥$, Ye, Ty Dolla $ign"
+    assert tags["albumartist"] == "Ye, Ty Dolla $ign"
+    assert tags["track"] == "1" and tags["disc"] == "2" and tags["title"] == "Stars"
+
+
+def test_what_an_older_reader_got_wrong_is_read_again_and_nothing_else(tmp_path):
+    def t(name, **kw):
+        return music.Track(path="/m/" + name, title="x", size=1, mtime=9, **kw)
+    kept = [t("a.mp3", artist="Robyn"), t("b.flac", artist="AyBee"), t("c.m4a", length=3.0)]
+    wrong = [t("d.mp3", artist="YeTy Dolla $ign"), t("e.m4a"), t("f.opus")]
+    text = music.dumps(kept + wrong)
+    assert music.parse(text)[0] == kept + wrong
+    old = text.replace('"r":%d,' % music.READER, "")
+    assert old != text
+    assert [x.path for x in music.parse(old)[0] if x.mtime == 0] == [x.path for x in wrong]
+    away = music.dumps_away({x.path: (x, 5) for x in kept + wrong})
+    assert all(x.mtime == 9 for x, _d in music.parse_away(away, 6).values())
+    got = music.parse_away(away.replace('"r":%d,' % music.READER, ""), 6)
+    assert [p for p, (x, _d) in got.items() if x.mtime == 0] == [x.path for x in wrong]
+
+
 def test_mp4_length_disc_and_lyrics(tmp_path):
     def data(val, kind=1):
         return (16 + len(val)).to_bytes(4, "big") + b"data" + kind.to_bytes(4, "big") + bytes(4) + val

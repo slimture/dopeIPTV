@@ -161,18 +161,31 @@ _ID3 = {"TPE1": "artist", "TP1": "artist", "TALB": "album", "TAL": "album",
         "TPOS": "disc", "TPA": "disc", "TCMP": "compilation", "TCP": "compilation"}
 
 
+_NAMES = ("artist", "albumartist")
+
+
 def _id3_codec(enc: int) -> str:
     return {0: "latin-1", 1: "utf-16", 2: "utf-16-be", 3: "utf-8"}.get(enc, "latin-1")
 
 
-def _id3_text(raw: bytes) -> str:
+def _id3_values(raw: bytes) -> list[str]:
+    """A text frame's values: ID3v2.4 keeps several with a zero between."""
     if not raw:
-        return ""
+        return []
     enc, body = raw[0], raw[1:]
     try:
-        return body.decode(_id3_codec(enc), "replace").strip("\x00").strip()
+        text = body.decode(_id3_codec(enc), "replace")
     except (LookupError, UnicodeDecodeError):
-        return ""
+        return []
+    # Each UTF-16 value may begin with a byte order mark of its own.
+    return [v.strip("\ufeff").strip() for v in text.split("\x00")]
+
+
+def _id3_text(raw: bytes, names: bool = False) -> str:
+    """A text frame's first value; every one of them where they are *names*
+    (a song's artists)."""
+    values = [v for v in _id3_values(raw) if v]
+    return ", ".join(dict.fromkeys(values)) if names else next(iter(values), "")
 
 
 def _id3_after_text(body: bytes, enc: int, at: int) -> int:
@@ -236,13 +249,15 @@ def _id3(fh: BinaryIO, info: _Info, want_cover: bool = True,
             continue
         name = fid.decode("latin-1", "replace")
         if name in _ID3:
-            tags.setdefault(_ID3[name], _id3_text(body)[:FIELD_MAX])
+            field = _ID3[name]
+            tags.setdefault(field, _id3_text(body, field in _NAMES)[:FIELD_MAX])
         elif name in ("TXXX", "TXX"):
             # A user's own field: "ALBUM ARTIST" and the like.
-            text = _id3_text(body)
-            key, _, val = text.partition("\x00")
-            if key.strip().lower() in _ALIAS and val.strip():
-                tags.setdefault(key.strip().lower(), val.strip()[:FIELD_MAX])
+            key, *values = _id3_values(body) or [""]
+            key = key.lower()
+            val = ", ".join(v for v in values if v)
+            if key in _ALIAS and val:
+                tags.setdefault(key, val[:FIELD_MAX])
         elif name in ("USLT", "ULT") and not info.lyrics:
             info.lyrics = _id3_lyrics(body)
         elif name in ("APIC", "PIC") and cover is None and want_cover:
