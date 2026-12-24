@@ -2359,3 +2359,44 @@ No new host, listening interface, stored value or dependency.
   cast has begun or failed (`tests/test_cast_scan_while_starting.py`).
 
 No new host, listening interface, stored value or dependency.
+
+## 24 December 2026 - the whole code read again, after 2.0.3
+
+Eleven parts, each read for faults by one AI reviewer, every fix read line by
+line by another before it was merged. No critical or high finding. What
+touched these rules:
+
+- **A device let go kept reading (low, rule 7).** A paired device that was
+  removed could read the recording or the song it had open to its end; the
+  read now ends as the device is revoked, and a replaced token ends the plays
+  the old one began.
+- **A private channel could be inferred (low, rule 4).** A session told a
+  paired app that a channel was the server computer's own while its window
+  watched it privately. It is not said any more; what a device can still work
+  out from the account being busy is written down in
+  `docs/design/server-api.md`.
+- **A picture or a guide naming a codec that takes forever (low, rule 5).**
+  Text decoders whose time grows out of hand with their input are refused in
+  an SVG and in a shared guide, before anything is decoded.
+- **The words of paired devices and servers (info, rule 5)** are cleaned by
+  one rule in one place (`core/outside_text.py`), where several had copies.
+- **Too many guesses, wrongly (info, rule 7).** An Xtream player that asks for
+  many things at once with the right login no longer counts as a guesser; the
+  count for wrong ones is as before.
+- **Services stopped by a name (info, rule 2).** The guard that keeps a
+  source's login out of what goes to dopeiptv.org took the app's own constant
+  addresses, or its own name, for one when the login was a word in them. Those
+  alone are left out of the comparison; everything the app fills in is still
+  looked through.
+- **WireGuard (info).** Letting a device in or taking one out leaves the
+  others' sessions alone, and an answer that comes too late is no longer
+  taken for the next question's.
+- **Lists (info, rule 4).** Recently added and the downloads to come follow
+  the parental lock and hidden categories.
+- **Builds (info, rule 10).** A source or a tool that could not be fetched is
+  tried again; its listed hash or commit is checked each time, and a moved tag
+  is refused at once. The second try of the Apple Silicon image has the same
+  least privilege as the first.
+- **Tests (info).** None can ask a real router to open a port.
+
+No new host, listening interface or dependency, and nothing new is sent.
