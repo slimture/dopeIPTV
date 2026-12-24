@@ -46,9 +46,9 @@ class Provider:
         path = head.split()[1].decode()
         with self.lock:
             self.asked.append(path)
-            self.now += 1
             self.open = {o for o in self.open if not self._gone(o)} | {c}
             self.peak = max(self.peak, len(self.open))
+            self.now += 1       # last: a test waits for it, then closes one
         c.settimeout(0.005)
         if "ts" in path:
             c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n")
