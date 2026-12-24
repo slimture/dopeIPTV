@@ -2161,6 +2161,15 @@ From the app:
   - a device's private viewing never makes the hosting window's own
     reading of that channel private: its picture is not opened again, its
     history stays its player's - whichever came first.
+- **The hosting window's own private viewing** is named to no device: its
+  channel is `{"private": true}` in the status, nothing in `/host`, and a
+  session on that very channel does not say `"host": true`. Honest limit: a
+  device that may control the window is not turned away from the account,
+  and a channel it asks for itself joins the window's one connection - so
+  on an account of one connection that channel opens while every other is
+  answered `409 connection_limit`, which tells such a device which one it
+  is. A device that may only watch is answered `409 host_playing` for every
+  channel of the account.
 - **Between household members** adult pairings share current live TV
   activity through status (11.1). Private plays stay anonymous.
 - **Nothing leaves:** no new host; the transparency page's list stays as it

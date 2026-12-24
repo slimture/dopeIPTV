@@ -1359,7 +1359,10 @@ class Sessions:
         if v is not None and not s.private and not v.channel.private:
             # The server's own computer reads it too - its window plays it, or
             # it records it - on the one connection (the app's own session).
-            out["host"] = bool(getattr(v.channel, "joined_app", False))
+            # Never while this computer's own viewing of it is private: that
+            # it reads the channel at all is then said to nobody.
+            out["host"] = bool(getattr(v.channel, "joined_app", False)) \
+                and not self._restream().hidden(v)
             out.update(self._playing(s, dev))
         if key is not None:
             out["stream_key"] = key

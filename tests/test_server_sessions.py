@@ -287,6 +287,40 @@ def test_phone_rejoins_its_channel_after_the_player_adopted_the_same_buffer(watc
     assert _open(api, phone, body)[0] == 409
 
 
+def test_a_channel_the_window_plays_privately_is_never_said_to_be_the_server_s(watching,
+                                                                              monkeypatch):
+    """A device that may control the window is not turned away from the
+    account it plays on - and joins the window's own connection of the
+    channel it asks for. That the server's own computer reads that channel
+    is said only while its viewing is not private: status and /host hide
+    it, and so does the session ("host")."""
+    from dopeiptv.core import privacy
+    from tests.test_server_host import _device, _live, _window
+    home, api, host, prov = watching
+    phone, _dev = _device(api, ("watch", sd.CONTROL))
+    _window(host, _live("1", private=True))
+    host.app = 1
+    buf = host.pool().acquire(f"http://127.0.0.1:{prov.server_address[1]}/live/1.ts",
+                              "on-screen", "player", source="p1")
+    monkeypatch.setattr(home.restream, "_app_session", lambda pid, sid: buf if sid == "1" else None)
+    body = {"source": "p1", "stream": "1", "private": False}
+    privacy.set_private(True)
+    try:
+        privacy.playback_started("live", "1")
+        status, _, out = _open(api, phone, body)
+        assert status == 201 and out["host"] is False, out
+        assert out["channel"]["name"] == "One", "its own channel, as it asked for it"
+        client = Client(api, phone)
+        assert client.call("GET", f"/api/v1/sessions/{out['session']}")[2]["host"] is False
+        assert client.call("GET", "/api/v1/status")[2]["channels"] == [{"private": True}]
+        assert prov.connections == {"/live/1.ts": 1}
+    finally:
+        privacy.set_private(False)
+        privacy.playback_stopped()
+    # Private viewing over, and that playback: said as before.
+    assert Client(api, phone).call("GET", f"/api/v1/sessions/{out['session']}")[2]["host"] is True
+
+
 def test_repeated_phone_open_while_the_host_buffer_starts_gets_one_session(watching, monkeypatch):
     import threading
 

@@ -923,6 +923,13 @@ class Restreamer:
         with self._lock:
             return v.gone
 
+    def hidden(self, v: Viewer) -> bool:
+        """Whether *v*'s channel is named to nobody now (``_hidden``): a
+        device watches it privately, or the person's own viewing of it here
+        is private - nothing is then said of who else reads it."""
+        with self._lock:
+            return self._hidden(v.channel)
+
     def first_data(self, v: Viewer, timeout: float | None = None) -> bool:
         """Whether *v*'s channel sends its first bytes within *timeout*
         (FIRST_DATA): False as soon as its provider sent something else (a
