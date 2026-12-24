@@ -26,6 +26,7 @@ from typing import Any
 
 from . import local_art
 from .local_watch import CAP as WATCH_CAP
+from .names import film_year
 
 VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts",
               ".m2ts", ".mts", ".mpg", ".mpeg", ".wmv", ".flv", ".ogv",
@@ -63,7 +64,6 @@ _TAGS = (
 TAG = re.compile(rf"(?i)\b(19\d{{2}}|20\d{{2}}|{_TAGS})\b.*$")
 #: The same without the years, which may be the title's own.
 _RELEASE = re.compile(rf"(?i)\b({_TAGS})\b.*$")
-_YEAR = re.compile(r"\b(19\d{2}|20\d{2})\b")
 
 
 def clean_title(stem: str) -> tuple[str, str]:
@@ -71,32 +71,11 @@ def clean_title(stem: str) -> tuple[str, str]:
     kept apart so a TMDB search can use it and the list can show it."""
     tag = _RELEASE.search(stem)
     cut = tag.start() if tag else len(stem)
-    m = _year_in(stem, cut)
+    m = film_year(stem, cut)
     if m is not None:
         t = tidied(stem[:min(m.start(), cut)], years=False)
         return (t or stem, m.group(1))
     return (tidied(stem[:cut], years=False) or stem, "")
-
-
-def _year_in(stem: str, cut: int) -> re.Match[str] | None:
-    """The film's year in *stem*, whose release tags begin at *cut*: one in
-    brackets, else the last number like a year - "Blade Runner 2049 (2017)",
-    "1917.2019.1080p". One the title begins with is the title's own
-    ("2001 A Space Odyssey", "1917"), unless it is set apart ("1999 - Fight
-    Club"); one still to come is no film's yet."""
-    latest = time.localtime().tm_year + 1
-    found = [m for m in _YEAR.finditer(stem) if int(m.group(1)) <= latest]
-    for m in found:
-        if stem[:m.start()].strip(" ._-") and stem[m.start() - 1] in "([" \
-                and stem[m.end():m.end() + 1] in (")", "]"):
-            return m
-    early = [m for m in found if m.start() < cut] or found
-    if not early:
-        return None
-    last = early[-1]
-    if stem[:last.start()].strip(" ._-") not in ("", "(", "["):
-        return last
-    return last if re.match(r"[)\]]|\s+[-–]\s", stem[last.end():]) else None
 
 
 def tidied(text: str, years: bool = True) -> str:

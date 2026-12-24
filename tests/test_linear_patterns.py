@@ -121,7 +121,12 @@ def test_film_and_channel_names_clean_as_before():
     made = _made_up(['[', ']', '(', ')', '{', '}', ' ', 'a', 'B', '1999', '2020', 'x', '-', '|',
                      ':', 'EN', '1080p', 'SE'], longest=20)
     for t in TITLES + made:
-        assert PosterResolver.clean_title(t) == old_clean_title(t), t
+        # Several years, or one the title begins with: read otherwise since
+        # (tests/test_title_years.py).
+        years = re.findall(r"\b(?:19|20)\d{2}\b", t)
+        leads = re.match(r"(?:\s*[A-Za-z]{2,3}\s*[|\-:]\s*)?[ ._-]*(?:19|20)\d{2}\b", t)
+        if len(years) < 2 and not leads:
+            assert PosterResolver.clean_title(t) == old_clean_title(t), t
         assert failover.name_key(t) == old_name_key(t), t
         old = OLD_BRACKETED.sub(" ", t)
         assert popular.without_brackets(t) == old, t

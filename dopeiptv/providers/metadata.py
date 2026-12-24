@@ -25,12 +25,11 @@ from PyQt6.QtCore import QObject, QSettings, QThreadPool, QTimer
 
 from ..core import nfo, offline, privacy
 from ..core.log import log
+from ..core.names import film_year
 from ..core.workers import _ACTIVE_WORKERS, Worker, _start
 
 _BRACKETED = re.compile(r"[\[({][^\])}]*[\])}]")
-#: A bare year, in brackets or not, with the spaces round it - the spaces
-#: before it taken from where their run begins, never from inside it.
-_YEAR_LEFT = re.compile(r"(?:(?<!\s)\s++)?\(?\b(19|20)\d{2}\b\)?\s*+")
+_YEARS = re.compile(r"\b(?:19|20)\d{2}\b")
 #: A cast member's part, as long as the detail column keeps it.
 ROLE_MAX = 80
 #: A YouTube video's id as TMDB gives it: YouTube's own form, nothing else.
@@ -755,7 +754,9 @@ class PosterResolver(QObject):
     # pick, ...) so previously-cached 'no match / no poster' results are
     # dropped once and re-searched with the better logic. Entries that
     # already have a poster, and manual picks, are always kept.
-    CACHE_MATCHER_VER = 3
+    # 4: a year in a title may be the title's own - only what was looked up
+    # by the wrong one goes (_years_misread), poster or not.
+    CACHE_MATCHER_VER = 4
     PERSON_CACHE_KEY = "tmdb_person_cache"
     PERSON_ID_CACHE_KEY = "tmdb_person_id_cache"
 
@@ -817,12 +818,14 @@ class PosterResolver(QObject):
             before = len(self._cache)
             self._cache = {
                 k: v for k, v in self._cache.items()
-                if v.get("manual") or v.get("poster_url")}
+                if v.get("manual") or (
+                    (stored_ver >= 3 or v.get("poster_url"))
+                    and not self._years_misread(k.partition(":")[2]))}
             settings.setValue(self.CACHE_MATCHER_VER_KEY,
                               self.CACHE_MATCHER_VER)
             self.files.save(self.CACHE_KEY, self._cache)
             _tmdb_dbg(f"cache prune: dropped {before - len(self._cache)} "
-                      f"no-poster entries for re-match")
+                      f"entries for re-match")
         self._pending: set[str] = set()
         # Lookups that errored (timeout, 5xx, offline) this session. Kept out
         # of _cache, which is persisted: a network hiccup stored as "no
@@ -1063,19 +1066,20 @@ class PosterResolver(QObject):
         for provider titles that TMDB would otherwise reject) and
         the manual-match dialog (so the search box lands on a sane
         starting query)."""
-        t = raw or ""
-        # Extract the year first, from the raw string, so a bracketed
-        # or parenthesised year isn't collateral-damage of the
-        # bracket-suffix strip a couple of lines down.
-        year: int | None = None
-        year_m = re.search(r"\b(19|20)\d{2}\b", t)
-        if year_m:
-            try:
-                year = int(year_m.group(0))
-            except ValueError:
-                year = None
         # Leading 'EN|', 'SV - ', 'FR:' language tag
-        t = re.sub(r"^\s*[A-Za-z]{2,3}\s*[|\-:]\s*", "", t)
+        t = re.sub(r"^\s*[A-Za-z]{2,3}\s*[|\-:]\s*", "", raw or "")
+        # The film's year next, so a bracketed one isn't collateral damage
+        # of the bracket-suffix strip a couple of lines down - and taken
+        # out, "2010-2015" whole: any other year left is the title's own
+        # ("Blade Runner 2049 (2017)", "1917 (2019)", "2001 A Space
+        # Odyssey"), but one the brackets below take.
+        year: int | None = None
+        year_m = film_year(t)
+        if year_m:
+            year = int(year_m.group(1))
+            first = len(t) - len(t.lstrip(" ._-"))
+            t = re.sub(rf"\b{year}\b(?:\s{{0,3}}[-–]\s{{0,3}}(?:19|20)\d{{2}}\b)?",
+                       lambda m: m.group() if m.start() == first != year_m.start() else " ", t)
         # Remove EVERY bracketed segment anywhere in the title, not just
         # a single trailing one: '[AR-ENG]', '[MULTI]', '(1080p)',
         # '{x}'. Provider libraries often stack several, sometimes with
@@ -1091,15 +1095,20 @@ class PosterResolver(QObject):
             r"H\.?265|AAC|DTS|AC3|MULTI|VOSTFR|VOST|VF|SUB|DUAL|"
             r"REMUX|EXTENDED|UNRATED|DIRECTORS?[ .]CUT)\b.*$", "",
             t, flags=re.IGNORECASE)
-        # Strip any leftover bare year, optionally in parens, so it
-        # doesn't confuse the TMDB search string. The spaces before it
-        # are taken whole from where they begin (_YEAR_LEFT): linear on a
-        # long run of them.
-        t = _YEAR_LEFT.sub(" ", t)
         # Trim leftover punctuation / whitespace
         t = t.strip(" -_.|:;/[](){}\t\n")
         t = re.sub(r"\s+", " ", t)
         return t, year
+
+    @classmethod
+    def _years_misread(cls, title: str) -> bool:
+        """Whether *title* was looked up by the first number like a year in
+        it, and without any other, though they are the title's own."""
+        years = _YEARS.findall(title)
+        if not years:
+            return False
+        cleaned, year = cls.clean_title(title)
+        return year != int(years[0]) or _YEARS.search(cleaned) is not None
 
     def _ensure_fetch(self, title: str, kind: str, key: str) -> None:
         if key in self._pending:

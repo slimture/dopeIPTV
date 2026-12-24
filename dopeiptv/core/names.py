@@ -21,12 +21,50 @@ tells a name that carries one wherever it would be written down.
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import unquote, urlsplit
 
 #: The separators a name's parts are joined with, with a space either side.
 _JOIN = re.compile(r"\s+([·\-–—|:])\s+")
 #: Longest a title is looked at; past it, it is kept as it came.
 TEXT_MAX = 4096
+
+
+_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
+_RANGE = re.compile(r"\s{0,3}[-–]\s{0,3}\Z")
+
+
+def film_year(text: str, cut: int | None = None) -> re.Match[str] | None:
+    """Where the film's (or the series' first) year is in a title, whose
+    release tags begin at *cut*: the one in brackets, else the last number
+    like a year before the tags - "Blade Runner 2049 (2017)",
+    "1917.2019.1080p"; of "2010-2015" the first. One the title begins with is
+    the title's own ("2001 A Space Odyssey", "1917") unless it is set apart
+    ("1999 - Fight Club", "[2021] Dune"); one still to come is no film's yet.
+    None for none."""
+    latest = time.localtime().tm_year + 1
+    found: list[re.Match[str]] = []
+    end = -1
+    for m in _YEAR.finditer(text):
+        if int(m.group(1)) <= latest and not (
+                found and end == found[-1].end() and _RANGE.match(text[end:m.start()])):
+            found.append(m)
+        end = m.end()
+    first = len(text) - len(text.lstrip(" ._-"))
+    inside = next((m for m in found if m.start() > first
+                   and text[max(0, m.start() - 4):m.start()].rstrip()[-1:] in ("(", "[")), None)
+    if inside is None:
+        early = [m for m in found if cut is None or m.start() < cut] or found
+        if not early:
+            return None
+        inside = early[-1]
+        if inside.start() == first \
+                and not re.match(r"\s{1,3}[-–]\s", text[inside.end():inside.end() + 8]):
+            return None
+    # Written twice ("Dune 2021 (2021)"): the first of them, so that the
+    # title ends before both.
+    return next(m for m in found if m.group(1) == inside.group(1)
+                and (m is inside or m.start() != first))
 
 
 #: Longest a name made from an address is.
