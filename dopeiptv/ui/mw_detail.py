@@ -864,12 +864,16 @@ class _DetailMixin:
         if not self._dc_archive_days(self._dc_item):
             past = []
 
+        # The words over the picture are of what plays there: a channel only
+        # picked in the list says nothing on them.
+        plays = bool(self.player and self._playing_group == "live"
+                     and self._playing_key is not None and str(key) == str(self._playing_key))
+        if plays and not current and all_posts:
+            # A gap in the guide: what ended is not on any more.
+            self.player.set_overlay_info(self._detail_name)
         if current:
             self._current_epg = current
-            # The words over the picture are of what plays there: a channel
-            # only picked in the list says nothing on them.
-            if (self.player and self._playing_group == "live"
-                    and self._playing_key is not None and str(key) == str(self._playing_key)):
+            if plays:
                 info = (
                     f"{self._detail_name}\n"
                     f"{current['title'] or tr('detail_unknown_programme')}"

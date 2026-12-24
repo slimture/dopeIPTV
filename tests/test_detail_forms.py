@@ -529,6 +529,29 @@ assert [r._full_title for r in w.prog_list.rows] == ["Last"]
 assert at(80) is None and at(90) == "Last" and asked == []
 # The programmes used up: the provider asked once, then left alone.
 assert at(110) is None and at(111) is None and at(112) is None and asked == [ch], asked
+# The words over the picture follow: the channel's name alone in the gap.
+said = []
+class Words:
+    def set_overlay_info(self, text): said.append(text)
+    def __getattr__(self, _n): return lambda *a, **k: None
+kept, w.player = w.player, Words()
+w._playing_group, w._playing_key = "live", w._current_key
+fresh()
+assert "On now" in said[-1]
+at(20)
+assert said[-1] == w._detail_name, said[-1]
+at(50)
+assert "Next" in said[-1]
+# No guide at hand says nothing of the programme: the words stay.
+n = len(said)
+w._show_epg([], w._current_key)
+assert len(said) == n
+w._playing_group = w._playing_key = None
+fresh()
+at(20)
+assert len(said) == n, "a channel only picked says nothing over the picture"
+w.player = kept
+asked.clear()
 # What plays privately: never asked - the guide in memory has more, or nothing does.
 asked.clear()
 fresh(ask=False)
