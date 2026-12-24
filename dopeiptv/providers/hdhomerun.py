@@ -106,6 +106,14 @@ class HDHomeRunClient(BoxClient):
                 favs.append(dict(row, category="HD"))
         return favs + rows, []
 
+    @property
+    def no_guide(self) -> bool:
+        # An emulator has no key for the guide service; a device that has not
+        # answered yet may.
+        device = getattr(self, "_device", None)
+        return not self.opt_flag("cloud_guide", True) or (
+            device is not None and not device.get("DeviceAuth"))
+
     def _guide(self, progress: Callable[[int], None] | None) -> bytes:
         auth = str(getattr(self, "_device", {}).get("DeviceAuth") or "")
         if not auth or not self.opt_flag("cloud_guide", True):

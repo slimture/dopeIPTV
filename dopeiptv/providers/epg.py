@@ -1262,6 +1262,8 @@ class XmltvGuide:
             # (providers/boxes.py); a playlist's own guide URL still wins.
             data = own(self.progress_cb)
             if not data:
+                if getattr(self.client, "no_guide", False):
+                    raise NoGuideSource("a source of this kind has no guide")
                 raise RuntimeError("the box has no programme guide")
             if self.progress_cb:
                 self.progress_cb(100)
@@ -1273,8 +1275,11 @@ class XmltvGuide:
             r = self._get(url, stream=True, timeout=(20, 300))
         elif hasattr(self.client, "epg_url"):
             # An M3U/offline client with no guide URL: there is no Xtream
-            # xmltv.php endpoint to fall back to, so report "no EPG" cleanly.
-            raise RuntimeError("no EPG source for this playlist")
+            # xmltv.php endpoint to fall back to, so report "no EPG" cleanly -
+            # a failure only while its playlist, which may name one, is not in.
+            if getattr(self.client, "_loaded", True):
+                raise NoGuideSource("no EPG source for this playlist")
+            raise RuntimeError("no EPG source: the playlist is not in")
         elif getattr(self.client, "server", None) == "":
             # No provider at all (the first start's OfflineClient): there
             # is no xmltv.php to ask - "/xmltv.php" alone is no address.

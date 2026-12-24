@@ -194,6 +194,39 @@ def test_the_added_guide_sits_beside_the_sources_own():
     assert g2.has_source()
 
 
+def test_a_source_with_no_guide_of_its_own_gets_the_added_one_every_time(tmp_path):
+    """With a copy on disk "no guide" counted as a failure, so a playlist
+    without a guide address, or a tuner without a guide, got Schedules
+    Direct's once and never again."""
+    from dopeiptv.providers.client import M3UClient
+    from dopeiptv.providers.hdhomerun import HDHomeRunClient
+    from dopeiptv.providers.satip import SatIPClient
+    copy = tmp_path / "g.xml"
+    copy.write_bytes(b"yesterday's")
+    m3u = M3UClient("http://list.invalid/a.m3u")
+    m3u._ensure = lambda *a, **k: None
+    m3u._loaded = True
+    emulator = HDHomeRunClient("http://192.168.1.9")
+    emulator._device = {"DeviceID": "1"}
+    satip = SatIPClient("192.168.1.8")
+    for box in (emulator, satip):
+        box.own_guide = lambda progress=None: b""
+    for client in (m3u, emulator, satip):
+        g = epg.XmltvGuide(client, None, cache_path=str(copy), extra=lambda _p: b"<tv>added</tv>")
+        assert g._download() == b"<tv>added</tv>"
+    # A playlist not in yet may name one, a tuner with a key has one: a
+    # failure, and the copy stays.
+    m3u._loaded = False
+    tuner = HDHomeRunClient("http://192.168.1.9")
+    tuner._device = {"DeviceID": "1", "DeviceAuth": "x"}
+    tuner.own_guide = lambda progress=None: b""
+    for client in (m3u, tuner):
+        g = epg.XmltvGuide(client, None, cache_path=str(copy), extra=lambda _p: b"<tv>added</tv>")
+        with pytest.raises(RuntimeError) as e:
+            g._download()
+        assert not isinstance(e.value, epg.NoGuideSource)
+
+
 def test_the_login_is_kept_as_a_secret():
     from dopeiptv.core import backup, sync
     assert "sd_password_sha1" in backup.LOGIN_SETTINGS

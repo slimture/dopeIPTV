@@ -597,6 +597,12 @@ class BoxClient(OfflineClient):
             return b""
         return self._guide(progress)
 
+    @property
+    def no_guide(self) -> bool:
+        """Whether this kind of source never has a guide of its own - never
+        said of a box that may have one but gave none."""
+        return type(self)._guide is BoxClient._guide
+
     def xmltv(self) -> bytes:
         return self.own_guide()
 
