@@ -69,6 +69,10 @@ class CellReconnect:
         self._loaded_at = time.monotonic()
         self._well_since = None
 
+    def settled(self) -> bool:
+        """What mpv says is of the stream it was given last."""
+        return time.monotonic() - self._loaded_at >= SETTLE_S
+
     def cancel(self) -> None:
         self.gen += 1
         self._timer.stop()

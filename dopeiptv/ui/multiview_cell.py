@@ -478,7 +478,17 @@ class _MultiviewCell(QWidget):
         if wait and live:
             self._again.played = True
             return self._again.dropped()
+        self._unpause()
         return self._mpv_play(url, start)
+
+    def _unpause(self) -> None:
+        """keep-open pauses at a stream's end, and mpv keeps that (and a
+        person's pause) for the next file: something new plays."""
+        try:
+            if self.video.mpv is not None:
+                self.video.mpv.pause = False
+        except Exception:
+            pass
 
     def _mpv_play(self, url: str, start: float = 0.0) -> bool:
         """Point this cell's mpv at *url* without disturbing the cell's channel
@@ -694,7 +704,28 @@ class _MultiviewCell(QWidget):
         self._ts_candidates = []
         self._ts_cand_idx = 0
         if self._live_url:
+            self._unpause()
             self._mpv_play(self._live_url)
+
+    def _ts_ended(self, m) -> bool:
+        """An archive stretch played to its end (mpv says so here alone):
+        on with the next one from where it got to, as far behind live as
+        before - or live, when it gave next to nothing."""
+        if self._ts_seg_start is None or not self._again.settled():
+            return False
+        try:
+            if m.eof_reached is not True:
+                return False
+            played = float(m.time_pos or 0)
+        except Exception:
+            return False
+        behind = self._ts_offset_now() / 60.0
+        self._unpause()
+        if played < 10 or behind < 1:
+            self._go_live()
+        else:
+            self._go_timeshift(behind)
+        return True
 
     def _go_timeshift(self, back_min: float) -> None:
         """Load the provider archive starting *back_min* before now. Candidate
@@ -985,6 +1016,8 @@ class _MultiviewCell(QWidget):
         what's been buffered this session)."""
         m = self.video.mpv
         if m is None or self.url is None:
+            return
+        if self._ts_ended(m):
             return
         self._again.look(m)
         if self._again.waiting:
