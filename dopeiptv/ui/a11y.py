@@ -468,7 +468,7 @@ class FocusRing(QObject):
             old.removeEventFilter(self)
         panel = self._panel = self._panel_of(new)
         if panel is None and isinstance(new, QPushButton) and QApplication.mouseButtons():
-            QTimer.singleShot(0, lambda: self._hand_back(new, _old))
+            self._when_let_go(new, _old)
         self._listen(panel.window().windowHandle() if panel is not None else None)
         if panel is not None:
             # What came last in this very dialog, else in the one it was
@@ -484,11 +484,30 @@ class FocusRing(QObject):
                 new.installEventFilter(self)
         self._place()
 
+    def _when_let_go(self, button: QPushButton, was: QWidget | None) -> None:
+        """``_hand_back`` once the mouse has let *button* go and its click is
+        done - never before: Qt drops the press of a button that loses the
+        focus while it is down, and then a click does nothing at all."""
+        def let_go() -> None:
+            button.released.disconnect(let_go)
+            waiting.clear()
+            QTimer.singleShot(0, lambda: self._hand_back(button, was))
+
+        def not_pressed() -> None:
+            # The focus came to it while the mouse was busy elsewhere.
+            if waiting and not sip.isdeleted(button) and not button.isDown():
+                button.released.disconnect(let_go)
+
+        waiting = [True]
+        button.released.connect(let_go)
+        QTimer.singleShot(0, not_pressed)
+
     @staticmethod
-    def _hand_back(button: QWidget, was: QWidget | None) -> None:
+    def _hand_back(button: QPushButton, was: QWidget | None) -> None:
         """The focus a click gave *button*, back to *was* - unless the click
-        has taken it somewhere by now."""
-        if sip.isdeleted(button) or not button.hasFocus():
+        has taken it somewhere by now. Asked of the button's own window: a
+        dialog the click opened may have the keyboard already."""
+        if sip.isdeleted(button) or button.isDown() or button.window().focusWidget() is not button:
             return
         if (was is not None and not sip.isdeleted(was) and was.isVisible() and was.isEnabled()
                 and was.window() is button.window() and not isinstance(was, QPushButton)):

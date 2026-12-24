@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("PyQt6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PyQt6.QtGui import QIcon  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
@@ -307,6 +307,62 @@ def test_a_click_in_the_window_leaves_no_ring_on_the_button_and_tab_still_does(r
     press(w, Key.Key_Tab)
     QTest.qWait(20)
     assert gear.hasFocus(), "the keyboard's place stays shown"
+    w.close()
+
+
+def _mouse(w, button, kind, inside=True):
+    getattr(QTest, kind)(w.windowHandle(), Qt.MouseButton.LeftButton,
+                         pos=button.geometry().center() if inside else QPoint(1, 1))
+    QTest.qWait(40)
+
+
+def test_a_click_as_a_hand_makes_it_presses_the_button(ring):
+    """Held down a moment: the focus is handed back only once the button is let
+    go, for Qt drops the press of a button that loses the focus while it is
+    down - Settings and the bell did nothing at all in a test build."""
+    w, field, gear, bell = _window()
+    shown(w)
+    for start in (field, None):
+        for button in (gear, bell, gear):
+            if start is not None:
+                start.setFocus()
+            elif QApplication.focusWidget() is not None:
+                QApplication.focusWidget().clearFocus()
+            pressed: list = []
+            button.clicked.connect(pressed.append)
+            _mouse(w, button, "mousePress")
+            assert button.isDown() and pressed == []
+            _mouse(w, button, "mouseRelease")
+            assert pressed == [False] and not button.hasFocus()
+            assert QApplication.focusWidget() is start
+            button.clicked.disconnect()
+    # Let go beside it: no press, and no ring left either.
+    pressed = []
+    gear.clicked.connect(pressed.append)
+    _mouse(w, gear, "mousePress")
+    _mouse(w, gear, "mouseRelease", inside=False)
+    assert pressed == [] and not gear.hasFocus()
+    w.close()
+
+
+def test_a_button_that_opens_a_dialog_has_no_ring_when_it_closes(ring):
+    w, field, gear, _bell = _window()
+    shown(w)
+    field.setFocus()
+    opened: list = []
+
+    def open_it():
+        d = QDialog(w)
+        QVBoxLayout(d).addWidget(QLineEdit())
+        QTimer.singleShot(150, d.reject)
+        opened.append(d.exec())
+
+    gear.clicked.connect(open_it)
+    _mouse(w, gear, "mousePress")
+    _mouse(w, gear, "mouseRelease")
+    QTest.qWait(60)
+    assert len(opened) == 1
+    assert w.focusWidget() is not gear and not gear.hasFocus()
     w.close()
 
 
