@@ -138,7 +138,6 @@ func peersConfig(peers []peer, prefix netip.Prefix, server netip.Addr) (string, 
 		return "", errors.New("too many peers")
 	}
 	var b strings.Builder
-	b.WriteString("replace_peers=true\n")
 	seenKey := map[string]bool{}
 	seenAddr := map[netip.Addr]bool{}
 	for _, p := range peers {
@@ -322,12 +321,64 @@ func (t *tunnel) hand(c net.Conn, door string) {
 	<-done
 }
 
+// setPeers lets exactly *peers* in: those gone taken out, those new or moved
+// to another address written - and one that stays as it is not touched, for
+// replacing it would end its session and stall what it plays until its
+// WireGuard shakes hands again.
 func (t *tunnel) setPeers(peers []peer) error {
-	config, err := peersConfig(peers, t.prefix, t.addr)
+	if _, err := peersConfig(peers, t.prefix, t.addr); err != nil {
+		return err
+	}
+	now, err := t.addresses()
 	if err != nil {
 		return err
 	}
-	return t.dev.IpcSet(config)
+	var b strings.Builder
+	var changed []peer
+	for _, p := range peers {
+		if at, ok := now[p.Public]; !ok || at != p.Address {
+			changed = append(changed, p)
+		}
+		delete(now, p.Public)
+	}
+	for public := range now {
+		key, err := key32(public)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "public_key=%s\nremove=true\n", hex.EncodeToString(key))
+	}
+	config, err := peersConfig(changed, t.prefix, t.addr)
+	if err != nil {
+		return err
+	}
+	return t.dev.IpcSet(b.String() + config)
+}
+
+// addresses are the peers let in now and each one's address, from
+// wireguard-go's own ("" for one with none).
+func (t *tunnel) addresses() (map[string]string, error) {
+	text, err := t.dev.IpcGet()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	public := ""
+	for _, line := range strings.Split(text, "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		switch k {
+		case "public_key":
+			raw, err := hex.DecodeString(v)
+			if err != nil {
+				return nil, err
+			}
+			public = base64.StdEncoding.EncodeToString(raw)
+			out[public] = ""
+		case "allowed_ip":
+			out[public] = strings.TrimSuffix(v, "/32")
+		}
+	}
+	return out, nil
 }
 
 // stats are each peer's last handshake and bytes, from wireguard-go's own.
