@@ -432,6 +432,25 @@ def test_a_walk_that_finds_nothing_new_once_the_nfo_files_came_lays_nothing_out(
     assert len(laid) == n                                        # left as it is
 
 
+def test_a_film_whose_name_is_read_anew_lets_the_other_films_poster_go(tmp_path):
+    """The library's copy from before had it as "Blade Runner (2049)", with
+    that film's poster; the walk has it right."""
+    root = tmp_path / "Lib"
+    name = "Blade Runner 2049 (2017)"
+    _film(root / name, name, b"")
+    _film(root / "Heat (1995)", "Heat (1995)", b"")
+    w, _ = _window(tmp_path, _ById())
+    w._local_resolve_posters = lambda *a, **k: None
+    new = w._local_file_row(str(root / name / f"{name}.mkv"), stat=False)
+    heat = w._local_file_row(str(root / "Heat (1995)" / "Heat (1995).mkv"), stat=False)
+    old = dict(new, name="Blade Runner (2049)", _clean_title="Blade Runner", _year="2049",
+               stream_icon="http://img/other.jpg")
+    w._apply_library({}, [old, dict(heat, stream_icon="http://img/heat.jpg")], {})
+    w._apply_library({}, [new, heat], {})
+    assert {r["name"]: r["stream_icon"] for r in w.all_items if r.get("_path")} == {
+        "Blade Runner 2049 (2017)": "", "Heat (1995)": "http://img/heat.jpg"}
+
+
 def test_rows_moved_in_the_list_are_found_again(tmp_path):
     w, _ = _window(tmp_path, _ById())
     assert w._nfo_ready()

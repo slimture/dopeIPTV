@@ -776,12 +776,17 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             return
         # A row walked again keeps the picture it shows until its own is
         # found again: no flash of initials over a library walked anew.
-        icons = {(r.get("_key"), r.get("_path")): r.get("stream_icon")
+        # One its file name is read otherwise for since is another film's.
+        def seat(r: dict) -> tuple:
+            guess = r.get("_guess") or r
+            return r.get("_key"), r.get("_path"), guess.get("_clean_title"), guess.get("_year")
+
+        icons = {seat(r): r.get("stream_icon")
                  for r in (getattr(self, "all_items", None) or [])
                  if isinstance(r, dict) and r.get("_key") and r.get("stream_icon")}
         if icons:
             for r in rows:
-                key = (r.get("_key"), r.get("_path"))
+                key = seat(r)
                 if not r.get("stream_icon") and key in icons:
                     r["stream_icon"] = icons[key]
         self._render_rows(rows, "rec", tr("local_empty"))

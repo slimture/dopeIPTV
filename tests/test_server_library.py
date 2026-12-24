@@ -66,6 +66,35 @@ def test_the_walk_sorts_as_local_files_does(tmp_path):
         ("30 Rock · S1 E2 · The Aftermath", "30 Rock")
 
 
+@pytest.mark.parametrize("stem, title, year", [
+    ("Blade Runner 2049 (2017) 1080p", "Blade Runner 2049", "2017"),
+    ("Blade.Runner.2049.2017.2160p.UHD.BluRay.x265", "Blade Runner 2049", "2017"),
+    ("Blade.Runner.2049.1080p", "Blade Runner 2049", ""),
+    ("Wonder Woman 1984 (2020)", "Wonder Woman 1984", "2020"),
+    ("2001 A Space Odyssey (1968)", "2001 A Space Odyssey", "1968"),
+    ("2001.A.Space.Odyssey.1080p", "2001 A Space Odyssey", ""),
+    ("1917.2019.1080p", "1917", "2019"),
+    ("1917", "1917", ""),
+    # As before: a year that is the film's, wherever the tags stand.
+    ("Movie.Name.2019.1080p.BluRay.x265-GRP", "Movie Name", "2019"),
+    ("Dune 2021", "Dune", "2021"),
+    ("Dune [2021]", "Dune", "2021"),
+    ("Movie (1080p) (2019)", "Movie", "2019"),
+    ("Alien.Extended.1979", "Alien", "1979"),
+    ("(500) Days of Summer", "(500) Days of Summer", ""),
+])
+def test_a_year_in_a_films_title_is_the_titles_own(stem, title, year):
+    assert library.clean_title(stem) == (title, year)
+
+
+def test_a_film_named_by_a_year_alone_is_still_a_film(tmp_path):
+    (tmp_path / "Films").mkdir()
+    (tmp_path / "Films" / "2001 A Space Odyssey.mkv").write_bytes(b"x")
+    state = _walk(tmp_path)
+    assert [(r["name"], r.get("_home")) for r in state["movies"]] == [
+        ("2001 A Space Odyssey", None)]
+
+
 def _share(settings, *folders, on=True):
     settings.values[sl.K_ON] = "true" if on else "false"
     settings.values[sl.K_FOLDERS] = sl.folders_text([sl.Shared(str(p), kids)

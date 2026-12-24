@@ -55,28 +55,54 @@ SLICE_S = 4.0
 # Everything after (and including) a year/quality/codec tag is release
 # annotation, not title: "Movie.Name.2019.1080p.BluRay.x265-GRP" -> the
 # title is what comes before the first tag.
-TAG = re.compile(
-    r"(?ix)\b(19\d{2}|20\d{2}|2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray"
+_TAGS = (
+    r"2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray"
     r"|bdrip|brrip|webrip|web-dl|webdl|hdtv|dvdrip|hdr(10)?|dv|x26[45]"
     r"|h\.?26[45]|hevc|avc|aac|ac3|eac3|dts|remux|proper|repack|extended"
-    r"|unrated|swesub|multi(sub)?|nordic)\b.*$")
+    r"|unrated|swesub|multi(sub)?|nordic")
+TAG = re.compile(rf"(?i)\b(19\d{{2}}|20\d{{2}}|{_TAGS})\b.*$")
+#: The same without the years, which may be the title's own.
+_RELEASE = re.compile(rf"(?i)\b({_TAGS})\b.*$")
+_YEAR = re.compile(r"\b(19\d{2}|20\d{2})\b")
 
 
 def clean_title(stem: str) -> tuple[str, str]:
     """("Movie Name", "2019") out of a release-style file name. The year is
     kept apart so a TMDB search can use it and the list can show it."""
-    year = ""
-    m = re.search(r"\b(19\d{2}|20\d{2})\b", stem)
-    if m:
-        year = m.group(1)
-    t = tidied(stem)
-    return (t or stem, year)
+    tag = _RELEASE.search(stem)
+    cut = tag.start() if tag else len(stem)
+    m = _year_in(stem, cut)
+    if m is not None:
+        t = tidied(stem[:min(m.start(), cut)], years=False)
+        return (t or stem, m.group(1))
+    return (tidied(stem[:cut], years=False) or stem, "")
 
 
-def tidied(text: str) -> str:
-    """*text* without its release annotation, dots and underscores, or ""
-    when nothing is left of it."""
-    t = TAG.sub("", text)
+def _year_in(stem: str, cut: int) -> re.Match[str] | None:
+    """The film's year in *stem*, whose release tags begin at *cut*: one in
+    brackets, else the last number like a year - "Blade Runner 2049 (2017)",
+    "1917.2019.1080p". One the title begins with is the title's own
+    ("2001 A Space Odyssey", "1917"), unless it is set apart ("1999 - Fight
+    Club"); one still to come is no film's yet."""
+    latest = time.localtime().tm_year + 1
+    found = [m for m in _YEAR.finditer(stem) if int(m.group(1)) <= latest]
+    for m in found:
+        if stem[:m.start()].strip(" ._-") and stem[m.start() - 1] in "([" \
+                and stem[m.end():m.end() + 1] in (")", "]"):
+            return m
+    early = [m for m in found if m.start() < cut] or found
+    if not early:
+        return None
+    last = early[-1]
+    if stem[:last.start()].strip(" ._-") not in ("", "(", "["):
+        return last
+    return last if re.match(r"[)\]]|\s+[-–]\s", stem[last.end():]) else None
+
+
+def tidied(text: str, years: bool = True) -> str:
+    """*text* without its release annotation - a year too, where *years* -,
+    dots and underscores, or "" when nothing is left of it."""
+    t = (TAG if years else _RELEASE).sub("", text)
     t = re.sub(r"[._]+", " ", t)
     t = re.sub(r"\s{2,}", " ", t).strip(" -–")
     # The tag often sits inside brackets - "12 Years a Slave (2013)" cuts
