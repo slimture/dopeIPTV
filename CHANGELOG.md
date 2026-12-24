@@ -144,6 +144,8 @@ take its favorites and history away on all of them.
   keeps the order you gave it.
 - A programme that has ended is no longer shown as on now beside the video, and
   the next one appears as it begins.
+- A source at an address under dopeiptv.org, as the demo provider's, loads and
+  can be tested again; the app refused to send it its own login.
 - M3U: a channel whose name holds an unusual control character gets its own
   address again, and no false channel beside it.
 - HDHomeRun: no more missing hours in the guide.

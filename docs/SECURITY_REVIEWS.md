@@ -2456,6 +2456,10 @@ each. What was found that does not reach the picture is mended:
   worked, and the one in use is not forgotten for it. What is sent has not
   changed.
 - **The parental lock** holds in Watch later, on Home, in its list and count.
+- **The login check for dopeiptv.org (info, rule 2).** It refused a source at a
+  name under dopeiptv.org its own login, so the demo provider could not be
+  read. Such a source gets its own login and no other; dopeiptv.org itself,
+  where the services are, still gets none.
 - **The longer fuzzing (info, rule 5).** Nothing hung, crashed or grew out of
   hand. One reader was wrong: a control character in a channel's name in an M3U
   list ended the line, and the rest of the name became the channel's address.

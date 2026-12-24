@@ -400,3 +400,40 @@ def test_what_talks_to_dopeiptv_org_uses_no_other_way_out():
         src = (PKG / name).read_text(encoding="utf-8")
         for word in banned:
             assert word not in src, f"{name}: {word}"
+
+
+def test_a_source_under_dopeiptv_org_gets_its_own_login_and_no_other():
+    """The demo provider is at a name under dopeiptv.org: once saved, every
+    request the app made to it was refused for holding its own login. It may
+    hold that one; another source's, or the person's accounts', never - nor
+    may any login go to dopeiptv.org itself, or to a name no source is at."""
+    here = _playlist(id="d1", server="https://demo.dopeiptv.org", username="visitor", password="demo")
+    other = _playlist(password=SHORT)
+    site_out.learn([here, other])
+    login = "https://demo.dopeiptv.org/player_api.php?username=visitor&password=demo"
+    assert site_out.refusal(login) is None
+    assert site_out.refusal("https://DEMO.dopeiptv.org./live/visitor/demo/1.ts") is None
+    assert site_out.refusal(login + "&x=" + USER) == "its address"
+    assert site_out.refusal(login + "&x=" + SHORT) == "its address"
+    assert site_out.refusal(login, {"X-Any": USER}) == "a header"
+    assert site_out.refusal(login, body=json.dumps({"a": USER})) == "its body"
+    for url in ("https://dopeiptv.org/dl.php?u=visitor", "https://dopeiptv.org/x?p=demo",
+                "https://www.dopeiptv.org/?u=visitor", "https://a.demo.dopeiptv.org/?u=visitor"):
+        assert site_out.refusal(url) == "its address", url
+    site_out.never("RoomCode77")
+    assert site_out.refusal(login + "&r=RoomCode77") == "its address"
+    # Taken away: a name no source is at any more.
+    site_out.learn([other])
+    assert site_out.refusal(login) == "its address"
+
+
+def test_a_source_at_dopeiptv_org_itself_changes_nothing():
+    site_out.learn([_playlist(server="https://dopeiptv.org", backup_servers="")])
+    assert site_out.refusal(f"https://dopeiptv.org/dl.php?u={USER}") == "its address"
+
+
+def test_a_source_s_other_addresses_under_dopeiptv_org_count_too():
+    site_out.learn([_playlist(server="", url="https://lists.dopeiptv.org/a.m3u?token=Abcdef123",
+                              options={"backup_servers": "spare.dopeiptv.org:8443"})])
+    for host in ("lists.dopeiptv.org", "spare.dopeiptv.org:8443"):
+        assert site_out.refusal(f"https://{host}/a.m3u?token=Abcdef123") is None, host

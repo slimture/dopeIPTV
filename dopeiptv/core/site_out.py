@@ -40,6 +40,13 @@ So is the app's name (``OWN_NAMES``): a user name that is just "dopeiptv"
 stands in every address of the site, and says nothing of the person. And so
 are the fixed parts of the addresses the app asks (``OWN_PATHS``): what
 follows them, and a query, is looked through.
+
+A source of the person's own may be at a name under dopeiptv.org (the demo
+provider is). The app's services are at dopeiptv.org itself alone
+(build_check.secure), so a request to such a name that a source gives as its
+address goes to that source, and may hold that source's own login - any
+other login is refused there as everywhere else (``_own``). dopeiptv.org
+itself is never a source's.
 """
 from __future__ import annotations
 
@@ -88,6 +95,8 @@ _ADDRESS_OPTIONS = ("proxy", "backup_servers")
 _lock = threading.Lock()
 _learnt: frozenset[str] = frozenset()
 _never: set[str] = set()
+#: A name under dopeiptv.org a source is at, and the logins of the sources there.
+_own: dict[str, frozenset[str]] = {}
 _long: frozenset[str] = frozenset()
 _short_re: re.Pattern[str] | None = None
 _settings: Any = None
@@ -169,26 +178,51 @@ def logins_of(playlists: Iterable[Any]) -> set[str]:
     return {v for v in out if v and v.strip()}
 
 
-def _rebuild() -> None:
-    global _long, _short_re
+def _own_hosts(row: Mapping[str, Any]) -> set[str]:
+    """The names under dopeiptv.org the source *row* is at."""
+    opts = row.get("options")
+    given = [str(row.get(k) or "") for k in _ADDRESSES]
+    if isinstance(opts, Mapping):
+        given += str(opts.get("backup_servers") or "").splitlines()
+    out: set[str] = set()
+    for address in given:
+        address = address.strip()
+        host = _host(address if "://" in address else "//" + address) if address else None
+        if host and host not in HOSTS and any(host.endswith("." + h) for h in HOSTS):
+            out.add(host)
+    return out
+
+
+def _matchers(logins: Iterable[str]) -> tuple[frozenset[str], re.Pattern[str] | None]:
+    """What finds *logins*, as written or encoded: the long ones, and the
+    short ones' pattern."""
     values: set[str] = set()
-    for v in _learnt | _never:
+    for v in logins:
         values.add(v)
         values |= encoded_forms(v)
     values = {v for v in values if v.strip().lower() not in OWN_NAMES}
-    _long = frozenset(v for v in values if len(v) >= LONG)
+    long_ = frozenset(v for v in values if len(v) >= LONG)
     short = sorted((v for v in values if len(v) < LONG), key=len, reverse=True)
-    _short_re = (re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, short))
-                            + r")(?![A-Za-z0-9])") if short else None)
+    return long_, (re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, short))
+                              + r")(?![A-Za-z0-9])") if short else None)
+
+
+def _rebuild() -> None:
+    global _long, _short_re
+    _long, _short_re = _matchers(_learnt | _never)
 
 
 def learn(playlists: Iterable[Any], settings: Any = None) -> None:
     """The sources' logins known from now on - to this check and to the
     log's mask (core/log.register_secrets) before any client is made.
     *settings*: where the sources are kept, read again before a check."""
-    global _learnt, _settings, _seen_raw
+    global _learnt, _own, _settings, _seen_raw
     rows = [p for p in playlists or [] if isinstance(p, Mapping)]
     found = logins_of(rows)
+    own: dict[str, frozenset[str]] = {}
+    for p in rows:
+        for host in _own_hosts(p):
+            own[host] = own.get(host, frozenset()) | logins_of([p])
     for p in rows:
         # A user name with its password: the log masks the pair's HTTP
         # Basic too. Every other login alone - never a whole address,
@@ -204,6 +238,7 @@ def learn(playlists: Iterable[Any], settings: Any = None) -> None:
             except TypeError:
                 _settings = lambda s=settings: s      # noqa: E731
             _seen_raw = None
+        _own = own                      # the sources there are now, a removed one's no more
         if found - _learnt:
             _learnt = _learnt | found
             _rebuild()
@@ -328,10 +363,17 @@ def _json_values(doc: Any, out: list[str], depth: int = 0) -> None:
         out.append(str(doc))
 
 
-def _service(url: str) -> bool:
+def _host(url: str) -> str | None:
+    """*url*'s host; None for an address that does not parse."""
     try:
-        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        return (urlsplit(url).hostname or "").lower().rstrip(".")
     except ValueError:
+        return None
+
+
+def _service(url: str) -> bool:
+    host = _host(url)
+    if host is None:
         return True             # an address that does not parse: looked at, not let by
     return host in HOSTS or any(host.endswith("." + h) for h in HOSTS)
 
@@ -364,6 +406,10 @@ def refusal(url: str, headers: Mapping[str, Any] | None = None,
         return UNCHECKED
     with _lock:
         long_, short_re = _long, _short_re
+        own = _own.get(_host(url) or "")
+        others = (_learnt - own) | _never if own else None
+    if others is not None:
+        long_, short_re = _matchers(others)
     if not long_ and short_re is None:
         return None
     said = _said_in(url)
@@ -456,10 +502,10 @@ def require_settings() -> None:
 
 def forget_for_tests() -> None:
     """Tests: nothing learnt."""
-    global _learnt, _never, _settings, _seen_raw, _required
+    global _learnt, _never, _own, _settings, _seen_raw, _required
     with _lock:
         _learnt, _settings, _seen_raw, _required = frozenset(), None, None, False
-        _never = set()
+        _never, _own = set(), {}
         _sealed.clear()
         _told.clear()
         _rebuild()
