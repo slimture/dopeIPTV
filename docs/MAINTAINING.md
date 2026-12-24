@@ -63,9 +63,8 @@ python3 dopeiptv.py                       # demo channels need no account
 The quality gate - CI runs exactly this, so run it before every push:
 
 ```bash
-ruff check dopeiptv tests
-mypy
-QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py   # the suite, 4 parts at once
+python3 tools/check.py                    # lint, types, the suite twice at once, in a home of its own
+python3 tools/check.py --quick            # while working: lint, types, the tests of what changed
 python3 dopeiptv.py --self-check          # libmpv loads, the GL player builds
 ```
 

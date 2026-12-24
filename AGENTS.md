@@ -323,58 +323,28 @@ methods in `ui/channel_list.py`.
 CI (`.github/workflows/ci.yml`) runs on every push/PR - the suite in six
 jobs at once, each running four parts of it at once (`tools/test_parts.py`,
 `tests/shard.py`; "Lint + tests" the check that sums them up) - reproduce
-it locally before committing:
+it locally with one command:
 
 ```bash
-ruff check dopeiptv tests     # lint (pyflakes + bugbear + comprehensions)
-mypy                          # types - scoped to the logic modules today
-QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py   # the suite, 4 parts at once
+.venv/bin/python tools/check.py --quick   # lint, types and the tests of what changed: while working
+.venv/bin/python tools/check.py           # lint, types and the whole suite twice at once: before a push
 ```
 
-`pytest -q` runs it all in one process, as before; the parts are the same
-tests in about a third of the time on four processors.
+It gives the suite a home of its own, so nothing of the person's settings is
+touched. Each step alone: `ruff check dopeiptv tests tools`, `mypy`, and
+`QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py` (`pytest -q` runs the
+same tests in one process, about three times as long).
 
 - Prefer `print()` never; log through the shared logger:
   `from ..core.log import log` then `log.info/warning/error/debug(...)`.
   `DOPEIPTV_LOG=debug` shows debug traces; `DOPEIPTV_LOG_FILE=/path` tees
   to a rotating file.
-- `mypy` type-checks the pure-logic layer — `providers/` (client, epg,
-  epg_index, epg_texts, metadata, diagnostics, oauth_loopback, opensubtitles, dlna,
-  cast_feed, stalker, boxes, enigma2, autotimer, bouquets, tvheadend,
-  hdhomerun, vdr, dvbviewer, nextpvr, mythtv, satip, dvb, lan_scan,
-  cast_devices, radio_browser, airplay_bridge, mediaserver, jellyfin, plex,
-  kodi, mdns, simkl, listenbrainz, device_urls, demo, demo_streams, connect_check, downloaded, epg_meta, schedules_direct, podcasts, port_map), `core/` (stores, local_buffer, stream_info,
-  dvr_store/ingest/server/session/pool/record, dvr_clip, agent_fallback, updates, log, player_exec, host_libs,
-  wakelock, selfupdate, winupdate, macupdate, ed25519, update_keys,
-  build_check, gcguard, settings_files, hwdec, player_info, mem_report, contest, account_use, connections, tuners,
-  rtsp, dvb_tuner, mirrors, conn_test, health, home_net, nerd, nerd_lists,
-  channel_numbers, memory_safe, video_mode, shortcut_keys, palette_match, search_all,
-  guide_rows, every_source, genres, sport, sport_watch, channel_variants, optional_tools,
-  smart_folders, local_tips, virtual_channels, rec_conflicts, guide_match, podcasts, channel_prefs, http_login, commands, local_search,
-  local_art, local_art_cache, nfo, cache_file, local_listing, local_watch, net_shares, m3u_ids, places, cast_watch, cast_receiver, instance,
-  nerd_check, privacy, rec_extras, rec_priority, rec_retention, comskip, rec_wake, wake_timer, series_rules, series_plan, rec_claims, rec_close, standby, snap, server_autostart, power_off, start_channel,
-  series_view, film_view,
-  night_mode, deinterlace, play_speed, snapshot, sound_output, channel_volume, chapters, skip_marks, trickplay, mv_layout, refresh_rate, rec_mp4, viewing_stats, donate_rhythm, profiles, catchup,
-  series_continue, mitt, rec_view, music, lyrics, audiotags, url_rewrite, hls_cap, ts_scramble,
-  teletext, teletext_subs, ts_analysis, remote_api, exclusive_bind,
-  events, mqtt, mqtt_control, multicast, phone_remote, home_gate, expiry, phone_page, web_page, web_page_js, web_page_hls, phone_browse, qr,
-  ical, num, names, safe_json, report, review, review_ask, sync, sync_pair, chacha20poly1305, discord_rpc, together, downloads, offline,
-  backup, reset, doh, cert_pin, server_identity, tls_hello, remote_find, server_devices, server_pair, server_find, demo_folder, app_folders, server_link, server_download, server_wake, server_admin, server_relay, server_songs, server_viewer, server_watch, library, net_route, net_adapter, net_bridge, live_latency,
-  ytdlp, ytdlp_pin, whisper, media_check, usage_count, strm_export, dest_guard, disk_look, tv_input, tv_nav, tv_library, restream, hdhr, server_page, stream_address,
-  picture_files, svg_safe, _lazy_requests, pins, safe_xml, tagless, site_out,
-  source_files, source_load, category_order, drawn_art, view_size, fav_look, manifest_pick, decrypt_here, key_check, hls_rewrite, dash_rewrite, meet, wireguard, crash_note, player_said) and `services/`
-  (failover, fav_carry, search_sources, together, share, home_server, vod_serve, server_api,
-  server_events, server_mdns, server_metrics, server_xtream, server_xtream_vod, server_xtream_lib, server_subsonic, server_rec, server_sessions, server_host, server_settings, server_lineup, server_vod, server_continue, server_library, server_dlna, server_transcode, server_subtitles, guide_keeper,
-  server_recorder, cast_receiver, server_sync, meet_keeper, wg_keeper, web_player, web_asks, web_play, web_live, web_lists,
-  resume, coverart, reminders, mpris, media_session, media_macos, media_windows,
-  airplay_macos, notify, background_portal, popular), `media/open_guard.py`, `media/subtitle_text.py`,
-  `media/side_music.py`,
-  `media/video_macos.py`, `headless.py`, `terminal.py`, `ctl.py`
-  and `launcher.py`; see `[tool.mypy] files` in `pyproject.toml`. The Qt
-  UI is deliberately out of
-  scope (the `mw_*` mixins reference shared `self.<attr>` across classes,
-  which mypy reads in isolation as false `attr-defined` errors). Grow the list
-  as more non-UI modules gain type hints.
+- `mypy` type-checks the logic without a window: the modules listed under
+  `[tool.mypy] files` in `pyproject.toml` - nearly all of `core/`,
+  `providers/` and `services/`. The Qt UI is deliberately out of scope (the
+  `mw_*` mixins share `self.<attr>` across classes, which mypy reads in
+  isolation as false `attr-defined` errors). A new module without a window is
+  added there.
 - Bump the version in **both** `dopeiptv/__init__.py` and `pyproject.toml`
   on a release, and add a `<release>` at the top of
   `packaging/io.github.slimture.dopeIPTV.metainfo.xml` (software catalogs
