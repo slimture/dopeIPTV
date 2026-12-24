@@ -474,7 +474,8 @@ class Restreamer:
                  check: Callable[[str, str, str, list[str]], Busy | None] | None = None,
                  grace: float | None = None,
                  clock: Callable[[], float] = time.monotonic,
-                 account_sources: Callable[[str], set[str]] | None = None) -> None:
+                 account_sources: Callable[[str], set[str]] | None = None,
+                 before_open: Callable[[str], None] | None = None) -> None:
         # *account_sources*, *limit* and *total* run under the lock: no network or GUI waits.
         # *others*, *app_session*, *app_coming* and *check* may (the
         # window's thread, a box asked over the network) and are asked
@@ -490,6 +491,11 @@ class Restreamer:
         self._app_coming = app_coming or (lambda _s, _i: False)
         self._ingest_for = ingest_for or (lambda _s: None)
         self._check = check
+        #: Told, outside the lock, of a source a connection of the server's
+        #: own is about to be opened to (a channel no one streams yet, a
+        #: file a device reads): the host lets what gives way go first (a
+        #: download). Never in the way: what it raises is passed over.
+        self._before_open = before_open
         self.grace = self.GRACE if grace is None else grace
         self._clock = clock
         self._lock = threading.RLock()
@@ -639,6 +645,8 @@ class Restreamer:
             alive = _alive(app)
             if need_new and not alive:
                 app, alive = self._await_app(source, stream, app)
+            if need_new and not alive and not follow:
+                self._opening(source)
             checked = release = False
             refused = None
             if need_new and not alive and not follow and self._check is not None:
@@ -683,6 +691,17 @@ class Restreamer:
             # Three tries, none counted: never said as a full account.
             raise Busy(TUNERS, "its connections could not be counted")
         raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
+
+    def _opening(self, source: str) -> None:
+        """(outside the lock) ``before_open`` told of *source*; never raises."""
+        hook = self._before_open
+        if hook is None:
+            return
+        try:
+            hook(source)
+        except Exception as e:  # noqa: BLE001 - never in a stream's way
+            log.debug("restream: the host not told of a connection to come (%s)",
+                      type(e).__name__)
 
     def _await_app(self, source: str, stream: str, app: DvrSession | None
                    ) -> tuple[DvrSession | None, bool]:
@@ -1139,6 +1158,8 @@ class Restreamer:
         takes the place of - its connection is the new one's, not one
         more."""
         whole = False
+        if replacing is None:
+            self._opening(source)
         for _attempt in range(3):
             with self._lock:
                 if self._closed:

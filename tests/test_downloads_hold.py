@@ -180,3 +180,64 @@ def test_the_pills_trust_the_folders_read_and_the_file_is_looked_at_as_it_plays(
     assert w.started == [("http://192.0.2.1/movie/kund/hemligt/9001.mp4", "movie", "9001")]
     assert w.downloads.find("a1b2c3d4", "movie", "9001") is None
     assert w._dl_pills("movie", film) == ()
+
+
+# -- server mode's connections for other devices ------------------------------------------------
+
+def _serving(w: W, n: list[int]) -> None:
+    """Server mode in this window holds n[0] connections to the account."""
+    w._home = SimpleNamespace(restream=SimpleNamespace(in_use=lambda _pid: n[0]))
+
+
+def test_a_download_waits_for_a_channel_a_device_watches_through_server_mode(tmp_path):
+    """The account's one connection is server mode's, for a TV: a download
+    waits for it whether the limit is known or not - a known limit of one
+    let it run beside the channel, two connections on an account of one."""
+    w = W(tmp_path)
+    job = _job(w)
+    n = [1]
+    _serving(w, n)
+    assert w._dl_hold_reason(job) == "connection", "limit not known"
+    w.client.max_connections = 1
+    assert w._dl_hold_reason(job) == "connection", "limit known: one, and it is taken"
+    w.client.max_connections = 2
+    assert w._dl_hold_reason(job) == "", "room for both"
+    n[0] = 2
+    assert w._dl_hold_reason(job) == "connection"
+    n[0] = 0
+    w.client.max_connections = 1
+    assert w._dl_hold_reason(job) == "", "the device left: it goes on"
+
+
+def test_a_download_gives_way_before_server_mode_opens_a_channel_for_a_device(tmp_path):
+    """A device asks server mode for a channel while a download runs: the
+    download is held before that connection opens (the restream's
+    before_open), and the beat does not let it run again in the moment
+    before the channel is there."""
+    w = W(tmp_path, limit=1)
+    job = _job(w)
+    n = [0]
+    _serving(w, n)
+    w.downloads.set_holds({job.id: ""})              # the beat: it may run
+    w._dl_server_room("a1b2c3d4")
+    assert w.downloads.holds.get(job.id) == "connection"
+    assert w.downloads._next() is None, "the worker does not start it"
+    assert w._dl_hold_reason(job) == "connection", "the channel not there yet: held all the same"
+    n[0] = 1                                         # the channel is there
+    assert w._dl_hold_reason(job) == "connection"
+    n[0] = 0                                         # the device left, the moment over
+    w._dl_srv_coming = None
+    assert w._dl_hold_reason(job) == ""
+    # A known limit with room for both: it runs on beside the device's channel.
+    w.client.max_connections = 2
+    w.downloads.set_holds({job.id: ""})
+    w._dl_server_room("a1b2c3d4")
+    assert w.downloads.holds.get(job.id) == ""
+    assert w._dl_hold_reason(job) == ""
+    # The person's one more connection is theirs: never taken back for a device.
+    w.client.max_connections = 1
+    w._dl_srv_coming = None
+    w.downloads.allow(job.id)
+    w.downloads.set_holds({job.id: ""})
+    w._dl_server_room("a1b2c3d4")
+    assert w.downloads.holds.get(job.id) == ""

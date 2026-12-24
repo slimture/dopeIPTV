@@ -103,6 +103,9 @@ IDLE_TICK_MS = 30_000
 #: For this long after the window opens nothing downloads: the app's own
 #: start (the channel the player opens again) comes first.
 START_GRACE_S = 15.0
+#: How long a connection server mode is about to open for a device counts
+#: as held before it is there (``_dl_server_room``).
+SERVER_COMING_S = 3.0
 #: Why a job failed, in the person's words.
 WHY_KEYS = {dl.WHY_SOURCE: "dl_why_source", dl.WHY_ADDRESS: "dl_why_address",
             dl.WHY_SCHEME: "dl_why_address", dl.WHY_NOT_VIDEO: "dl_why_not_video",
@@ -373,9 +376,14 @@ class _DownloadsMixin:
             if uses is None:
                 uses = list(self._conn_uses()) + self._dl_player_waiting()
             listed, key = self._conn_by_account(uses, source)
-            own = connections.own_count(listed, key) + self._conn_served(source)
+            # What server mode holds for other devices is the account's too,
+            # whether its limit is known or not: a known limit of one let a
+            # download run beside a channel a device watched.
+            served = self._dl_served(source, key)
+            own = connections.own_count(listed, key) + served
             cap = self._conn_cap(key)
             if cap:
+                listed = [*listed, *[Use("server", key)] * served]
                 return self._conn_ledger().check(key, listed, 1, limit=cap) is not None
             return own > 0
         except Exception as e:      # not known: it waits, as a full account
@@ -492,6 +500,34 @@ class _DownloadsMixin:
         cur = self._dl_give_way(str(source or ""), uses)
         if cur is not None:
             log.info("downloads: %s gives way to another connection", for_log(cur.title))
+
+    def _dl_served(self, source: str, key: str) -> int:
+        """The connections server mode holds to *source*'s account (*key*)
+        for other devices - and the one it is about to open, for the moment
+        until it is there (``_dl_server_room``)."""
+        n = int(self._conn_served(source))
+        coming = self.__dict__.get("_dl_srv_coming")
+        if coming is not None and coming[0] == key and time.monotonic() < coming[2]:
+            n = max(n, coming[1])
+        return n
+
+    def _dl_server_room(self, source: str) -> None:
+        """(the window's thread) Server mode is about to open a connection
+        to *source*'s account for a device (core/restream's ``before_open``):
+        a download there gives way first, unless a known limit has room for
+        both - as it gives way to the player. The device is never kept
+        waiting for it, nor refused."""
+        if getattr(self, "downloads", None) is None:
+            return
+        _listed, key = self._conn_by_account([], source)
+        after = int(self._conn_served(source)) + 1
+        # Until the channel is there the next beat counts it all the same.
+        self._dl_srv_coming = (key, after, time.monotonic() + SERVER_COMING_S)
+        uses = [*self._conn_uses(), *[Use("server", source)] * after]
+        cur = self._dl_give_way(source, uses)
+        if cur is not None:
+            log.info("downloads: %s waits while a device watches through server mode",
+                     for_log(cur.title))
 
     def _dl_private_on(self) -> None:
         """Private viewing began: the running download stops and waits."""

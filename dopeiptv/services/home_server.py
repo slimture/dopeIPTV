@@ -863,7 +863,8 @@ class HomeServer:
                                    app_session=host.app_session,
                                    app_coming=getattr(host, "app_coming", None),
                                    ingest_for=self._ingest_for,
-                                   check=self._check, account_sources=self.account_sources)
+                                   check=self._check, account_sources=self.account_sources,
+                                   before_open=self._before_open)
         #: The films and episodes a media server's .strm files ask for
         #: (services/vod_serve.py): what the served sources' lists show.
         from .vod_serve import Catalogue
@@ -1406,6 +1407,14 @@ class HomeServer:
         What a provider says is in use is not counted (core/connections.py:
         it is too often wrong)."""
         return self.host.app_use(pid)[0]
+
+    def _before_open(self, pid: str) -> None:
+        """A connection of the server's own is about to open to *pid*: a
+        host that has something that gives way to it (the window's
+        download) lets it go first (its ``before_open``)."""
+        fn = getattr(self.host, "before_open", None)
+        if callable(fn):
+            fn(pid)
 
     def app_playing(self, pid: str) -> list[dict[str, Any]]:
         """The live channels of *pid* the app itself plays now - its window's

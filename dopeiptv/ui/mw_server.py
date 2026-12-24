@@ -118,6 +118,12 @@ class _WindowHost:
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         return self.bridge.call("app_use", {"pid": pid})
 
+    def before_open(self, pid: str) -> None:
+        """(the restream's thread, outside its lock) The server is about to
+        open a connection to *pid*'s account for a device: a download there
+        gives way first (mw_downloads' ``_dl_server_room``)."""
+        self.bridge.call("before_open", {"pid": pid})
+
     def app_playing(self, pid: str) -> list[dict]:
         """The live channel of *pid* this window's player plays, for a
         device the account's connections are full for (server_sessions'
@@ -1167,6 +1173,11 @@ class _ServerMixin:
                 return []
             return [{"stream": str(item.get("stream_id")),
                      "private": bool(privacy.playing_private() or last.get("private"))}]
+        if action == "before_open":
+            room = getattr(self, "_dl_server_room", None)
+            if callable(room):
+                room(pid)
+            return None
         if action == "app_use":
             # By account: another source on the same account counts too.
             # A title that played to its end reads nothing more of it.

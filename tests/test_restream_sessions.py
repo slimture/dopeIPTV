@@ -1317,3 +1317,30 @@ def test_box_switch_can_release_its_tuner_unless_a_viewer_joins(tmp_path, joined
         assert _open() == 1
     finally:
         _close(r, pool)
+
+
+def test_the_host_is_told_before_the_server_opens_a_connection_of_its_own(tmp_path):
+    """before_open: a channel nobody streams yet and a file a device reads -
+    never a channel joined (no connection more), never in the stream's way
+    when the host fails."""
+    r, pool, _told = _restream(tmp_path, None)
+    told: list[str] = []
+    r._before_open = told.append
+    try:
+        a = r.watch("p1", "1", URL.format(1), "192.168.1.30")
+        assert told == ["p1"] and _open() == 1, "told before the connection"
+        b = r.watch("p1", "1", URL.format(1), "192.168.1.31")
+        assert told == ["p1"], "joined: nothing opens"
+        h = r.hold("p1", "A film", "192.168.1.32", lambda: None)
+        assert told == ["p1", "p1"]
+        r.let_go_of(h)
+
+        def broken(_source):
+            raise TimeoutError("the window is busy")
+        r._before_open = broken
+        c = r.watch("p1", "2", URL.format(2), "192.168.1.33")
+        assert not c.gone and _open() == 2
+        for v in (a, b, c):
+            r.leave(v)
+    finally:
+        _close(r, pool)
