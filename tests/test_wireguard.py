@@ -15,6 +15,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -181,6 +182,29 @@ def test_the_program_takes_no_arguments_and_ends_with_its_input(program):
         p.ask({"op": "up", "private": private, "port": 80})
     p.close()
     assert not p.alive()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a script run by its first line")
+def test_an_answer_that_comes_too_late_is_not_taken_for_the_next_ones(tmp_path):
+    fake = tmp_path / "dopeiptv-wg"
+    fake.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n"
+                    "for line in sys.stdin:\n"
+                    "    op = json.loads(line)['op']\n"
+                    f"    while op == 'slow' and not os.path.exists({str(tmp_path / 'go')!r}):\n"
+                    "        time.sleep(0.01)\n"
+                    "    print(json.dumps({'op': op}), flush=True)\n")
+    fake.chmod(0o755)
+    p = wg.Wg(str(fake))
+    try:
+        assert p.ask({"op": "first"}) == {"op": "first"}
+        for _ in range(2):
+            with pytest.raises(wg.WgError, match="did not answer"):
+                p.ask({"op": "slow"}, timeout=0.05)
+        (tmp_path / "go").write_text("")
+        assert p.ask({"op": "stats"}) == {"op": "stats"}
+        assert p.ask({"op": "peers"}) == {"op": "peers"}
+    finally:
+        p.close()
 
 
 def test_the_server_runs_it_and_lets_devices_in_and_out(served, program, monkeypatch):

@@ -132,6 +132,8 @@ class Wg:
         from .player_exec import NO_WINDOW
         self._lock = threading.Lock()
         self._answers: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        #: Questions given up on whose answers are still to come.
+        self._owed = 0
         try:
             self.proc = subprocess.Popen(
                 [path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -170,12 +172,20 @@ class Wg:
                 stdin.flush()
             except (OSError, ValueError) as e:
                 raise WgError("dopeiptv-wg is not running") from e
-            try:
-                got = self._answers.get(timeout=timeout)
-            except queue.Empty:
-                raise WgError("dopeiptv-wg did not answer") from None
-            if got is None:
-                raise WgError("dopeiptv-wg ended")
+            until = time.monotonic() + timeout
+            while True:
+                try:
+                    got = self._answers.get(timeout=max(0.0, until - time.monotonic()))
+                except queue.Empty:
+                    self._owed += 1
+                    raise WgError("dopeiptv-wg did not answer") from None
+                if got is None:
+                    raise WgError("dopeiptv-wg ended")
+                if not self._owed:
+                    break
+                # It answers in the order it is asked: this is the answer of
+                # a question given up on, never this one's.
+                self._owed -= 1
             if got.get("op") == "error":
                 raise WgError(str(got.get("why") or "refused")[:200])
             return got
