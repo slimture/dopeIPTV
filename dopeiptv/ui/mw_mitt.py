@@ -468,13 +468,16 @@ def _build(snap: _Snap) -> _Data:
     for row in reversed(snap.shows):
         if row.get("series_id") is not None:
             items.append((mitt.queue_ident(row, mitt.SERIES), (mitt.SERIES, row)))
-    active = next((s for s in snap.sources if s.active), None)
+    used = next((s.pid for s in snap.sources if s.active), "")
+    there = {s.pid for s in snap.sources}
     queue = []
     for ident, (kind, row) in mitt.queue_order(items, snap.order):
         key = row.get("stream_id") if kind == mitt.FILM else row.get("series_id")
         e = mitt.Entry(kind, str(key), str(row.get("name") or row.get("title") or ""),
                        {**row, "_kind": "vod" if kind == mitt.FILM else "series", "_qid": ident},
-                       active.pid if active is not None else "")
+                       # One kept without its source, or of one gone, is
+                       # taken for the source in use's (stores._BySource).
+                       row.get("_source") if row.get("_source") in there else used)
         if allowed(e):
             queue.append(e)
     data.queue = queue
@@ -940,7 +943,10 @@ class _MittMixin:
         except Exception:
             log_titles = []
         kids_test = getattr(self, "_kids_keep", lambda _m: None)("live")
-        return _Snap(made_for, sources, radio, web, list(wl.movies), list(wl.shows),
+        # Another source's title is no kids profile's, as everywhere here.
+        movies, shows = ([r for r in rows if not kids or wl.is_here(r)]
+                         for rows in (wl.movies, wl.shows))
+        return _Snap(made_for, sources, radio, web, movies, shows,
                      mitt.parse_order(own.value(mitt.ORDER_KEY, "")), log_titles,
                      kids_test, datetime.now(),
                      self._mitt_fav_snapshot(made_for, kids_test,
@@ -1976,8 +1982,10 @@ class _MittMixin:
             self._show_toast(tr("mitt_auto_removed", title=name), 4000)
             data = self._mitt_data
             if data is not None:
-                qid = mitt.queue_ident(item, mitt.FILM if kind == "vod" else mitt.SERIES)
-                data.queue = [x for x in data.queue if x.row.get("_qid") != qid]
+                left = {mitt.queue_ident(r, k) for k, rows in (
+                    (mitt.FILM, self.watchlist.movies), (mitt.SERIES, self.watchlist.shows))
+                    for r in rows}
+                data.queue = [x for x in data.queue if x.row.get("_qid") in left]
                 if self._mitt_showing():
                     self._mitt_render()
         except Exception:
@@ -2208,7 +2216,7 @@ class _MittMixin:
             row["stream_id"] = row.get("_key")
             row["container_extension"] = row.get("container_extension") or ext
         return {k: v for k, v in row.items()
-                if k not in ("_qid", "_new", "_section", "_group", "_kind")}
+                if k not in ("_qid", "_new", "_section", "_group", "_kind", "_source")}
 
     def _mitt_title_menu(self, m: QMenu, e: mitt.Entry, section: str,
                          item: Any = None) -> None:

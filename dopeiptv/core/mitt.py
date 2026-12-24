@@ -745,12 +745,14 @@ def habit_hours(entries: Sequence[Entry], titles: Mapping[str, Mapping[str, Any]
 
 def queue_ident(row: Mapping[str, Any], kind: str) -> str:
     """A Watch later title's id in the queue's order: a film by its stream
-    id (else its TMDB id), a series by its series id."""
+    id (else its TMDB id), a series by its series id - at its source, where
+    the row says which."""
+    at = f"@{row['_source']}" if row.get("_source") else ""
     if kind == FILM:
         sid = row.get("stream_id")
-        return f"vod:{sid}" if sid is not None else f"vod:tmdb:{row.get('_tmdb_id')}"
+        return f"vod:{sid}{at}" if sid is not None else f"vod:tmdb:{row.get('_tmdb_id')}"
     sid = row.get("series_id")
-    return f"series:{sid}" if sid is not None else f"series:tmdb:{row.get('_tmdb_id')}"
+    return f"series:{sid}{at}" if sid is not None else f"series:tmdb:{row.get('_tmdb_id')}"
 
 
 def parse_order(raw: Any) -> list[str]:

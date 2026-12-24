@@ -445,6 +445,15 @@ class _ProfilesMixin:
         cache = self._passing_settings() or self._own(self._cache_settings)
         self.watched = WatchedStore(cache)
         self.watchlist = WatchlistStore(cache)
+        self.watched.place = self.watchlist.place = self._marks_place
+
+    def _marks_place(self) -> tuple[str, list[str]]:
+        """The source in use and every one there is, for the marks and
+        Watch later that go by a stream id (core/stores._BySource)."""
+        store = self.playlist_store
+        if store is None:
+            return "", []
+        return str(store.active_id or ""), [str(p.get("id")) for p in store.items]
 
     # -- switching ----------------------------------------------------------------------
 

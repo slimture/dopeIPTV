@@ -457,6 +457,7 @@ class _OnboardingMixin:
         cache = self._own(self._cache_settings)
         self.watched = WatchedStore(cache)
         self.watchlist = WatchlistStore(cache)
+        self.watched.place = self.watchlist.place = self._marks_place
         self._build_source_stores(None)
         log.info("demo: left - nothing of it kept")
 

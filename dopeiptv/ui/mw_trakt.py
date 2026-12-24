@@ -1020,9 +1020,9 @@ class _TraktMixin:
         except (TypeError, ValueError):
             sid_int = None
         if kind == "vod":
-            return self.watchlist.has_movie(tid, sid_int)
+            return self.watchlist.has_movie(tid, sid_int, item.get("_source"))
         if kind == "series":
-            return self.watchlist.has_show(tid, sid_int)
+            return self.watchlist.has_show(tid, sid_int, item.get("_source"))
         return False
 
     def _add_watchlist(self, item: dict, kind: str,
@@ -1051,10 +1051,10 @@ class _TraktMixin:
         except (TypeError, ValueError):
             sid_int = None
         if kind == "vod":
-            self.watchlist.remove_movie(tid, sid_int)
+            self.watchlist.remove_movie(tid, sid_int, item.get("_source"))
             method = "remove_movie_watchlist"
         else:
-            self.watchlist.remove_show(tid, sid_int)
+            self.watchlist.remove_show(tid, sid_int, item.get("_source"))
             method = "remove_show_watchlist"
         self._refresh_nav_status()      # Watch later's count
         if push_to_trakt and tid is not None:

@@ -10,7 +10,7 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -1174,7 +1174,29 @@ class PlaylistStore:
         self._save()
 
 
-class WatchedStore:
+class _BySource:
+    """A profile's marks and Watch later hold every source's titles, and a
+    stream id says which title only within its source: "5" is one film at
+    one provider and another at the next. *place* (the window's) says which
+    source is in use and which there are. What is kept without a source -
+    by a version up to 2.0.3 - or of one that is no longer here counts for
+    the source in use, as it always did."""
+
+    #: (the source in use's id, every source's); "" where there is none.
+    place: Callable[[], tuple[str, Collection[str]]] = staticmethod(lambda: ("", ()))
+
+    def _source_of(self, source: str | None) -> tuple[str, Collection[str]]:
+        used, there = self.place()
+        return (used if source is None else source) or "", there
+
+    def is_here(self, row: Mapping[str, Any], source: str | None = None) -> bool:
+        """Whether a kept row is *source*'s (None: the source in use's)."""
+        used, there = self._source_of(source)
+        own = row.get("_source")
+        return not own or own == used or own not in there
+
+
+class WatchedStore(_BySource):
     """Watched-history cache with two overlaid layers: what Trakt says
     (synced from the account, wiped on each sync) and what the user has
     locally toggled 'seen' inside dopeIPTV (survives sync).
@@ -1200,6 +1222,9 @@ class WatchedStore:
         self.local_series_streams: set[int] = set()
         # Provider episode-id set for the same reason.
         self.local_episode_streams: set[int] = set()
+        # Which sources each of those three's ids was marked in; one without
+        # is an older version's (_BySource).
+        self.stream_sources: dict[str, dict[int, set[str]]] = {}
         # Whole-show 'seen the series' marks keyed on the show's TMDB id,
         # plus the subset already pushed to Trakt so we never re-POST
         # (which would add duplicate watched entries for every episode).
@@ -1264,6 +1289,20 @@ class WatchedStore:
                 continue
         return out
 
+    @staticmethod
+    def _load_sources(raw: Any) -> dict[str, dict[int, set[str]]]:
+        out: dict[str, dict[int, set[str]]] = {}
+        for kind, marks in raw.items() if isinstance(raw, dict) else ():
+            for sid, sources in marks.items() if isinstance(marks, dict) else ():
+                try:
+                    key = int(sid)
+                except (ValueError, TypeError):
+                    continue
+                own = {str(x) for x in sources if x} if isinstance(sources, list) else set()
+                if own:
+                    out.setdefault(str(kind), {})[key] = own
+        return out
+
     def _load(self) -> None:
         raw = self.settings.value("trakt_watched_cache", "") or ""
         if not raw:
@@ -1289,6 +1328,7 @@ class WatchedStore:
         self.local_series_streams = _int_set(data.get("local_series_streams"))
         self.local_episode_streams = _int_set(
             data.get("local_episode_streams"))
+        self.stream_sources = self._load_sources(data.get("stream_sources"))
         self.local_shows = _int_set(data.get("local_shows"))
         self.synced_shows = _int_set(data.get("synced_shows"))
         self.local_items = _dict_list(data.get("local_items"))
@@ -1312,6 +1352,8 @@ class WatchedStore:
             "local_movie_streams": sorted(self.local_movie_streams),
             "local_series_streams": sorted(self.local_series_streams),
             "local_episode_streams": sorted(self.local_episode_streams),
+            "stream_sources": {k: {str(i): sorted(s) for i, s in m.items()}
+                               for k, m in self.stream_sources.items() if m},
             "local_shows": sorted(self.local_shows),
             "synced_shows": sorted(self.synced_shows),
             "local_items": self.local_items,
@@ -1386,7 +1428,8 @@ class WatchedStore:
         if known and isinstance(show_tmdb_id, int):
             eps = self.local_episodes.setdefault(show_tmdb_id, set())
             eps.update((int(s), int(e)) for s, e in pairs)
-        self.local_episode_streams.update(int(i) for i in stream_ids)
+        for i in stream_ids:
+            self._mark_stream("episode", self.local_episode_streams, int(i))
         if known or stream_ids:
             self._save()
 
@@ -1461,20 +1504,45 @@ class WatchedStore:
 
     # -- stream-id-based local marks (used when TMDB hasn't resolved) ---------
 
+    def _mark_stream(self, kind: str, ids: set[int], stream_id: int) -> None:
+        used, _there = self.place()
+        if used:
+            self.stream_sources.setdefault(kind, {}).setdefault(stream_id, set()).add(used)
+        ids.add(stream_id)
+
+    def _unmark_stream(self, kind: str, ids: set[int], stream_id: int) -> None:
+        used, there = self.place()
+        marks = self.stream_sources.get(kind, {})
+        # The other sources' own marks of that id stay.
+        left = {s for s in marks.get(stream_id, ()) if s != used and s in there}
+        if left:
+            marks[stream_id] = left
+            return
+        marks.pop(stream_id, None)
+        ids.discard(stream_id)
+
+    def _stream_marked(self, kind: str, ids: set[int], stream_id: int | None) -> bool:
+        if not isinstance(stream_id, int) or stream_id not in ids:
+            return False
+        own = self.stream_sources.get(kind, {}).get(stream_id)
+        if not own:
+            return True
+        used, there = self.place()
+        return used in own or not any(s in there for s in own)
+
     def mark_movie_local_by_stream(self, stream_id: int) -> None:
-        self.local_movie_streams.add(int(stream_id))
+        self._mark_stream("movie", self.local_movie_streams, int(stream_id))
         self._save()
 
     def unmark_movie_by_stream(self, stream_id: int) -> None:
-        self.local_movie_streams.discard(int(stream_id))
+        self._unmark_stream("movie", self.local_movie_streams, int(stream_id))
         self._save()
 
     def is_movie_watched_by_stream(self, stream_id: int | None) -> bool:
-        return (isinstance(stream_id, int)
-                and stream_id in self.local_movie_streams)
+        return self._stream_marked("movie", self.local_movie_streams, stream_id)
 
     def mark_series_local_by_stream(self, series_id: int) -> None:
-        self.local_series_streams.add(int(series_id))
+        self._mark_stream("series", self.local_series_streams, int(series_id))
         self._save()
 
     # -- whole-show 'seen the series' marks (tmdb-keyed, push to Trakt) --------
@@ -1500,19 +1568,18 @@ class WatchedStore:
         self._save()
 
     def unmark_series_by_stream(self, series_id: int) -> None:
-        self.local_series_streams.discard(int(series_id))
+        self._unmark_stream("series", self.local_series_streams, int(series_id))
         self._save()
 
     def is_series_watched_by_stream(self, series_id: int | None) -> bool:
-        return (isinstance(series_id, int)
-                and series_id in self.local_series_streams)
+        return self._stream_marked("series", self.local_series_streams, series_id)
 
     def mark_episode_local_by_stream(self, episode_id: int) -> None:
-        self.local_episode_streams.add(int(episode_id))
+        self._mark_stream("episode", self.local_episode_streams, int(episode_id))
         self._save()
 
     def unmark_episode_by_stream(self, episode_id: int) -> None:
-        self.local_episode_streams.discard(int(episode_id))
+        self._unmark_stream("episode", self.local_episode_streams, int(episode_id))
         self._save()
 
     def unmark_episodes_by_stream(self, episode_ids: list[int]) -> None:
@@ -1520,17 +1587,16 @@ class WatchedStore:
         series unmarked)."""
         ids = {int(i) for i in episode_ids} & self.local_episode_streams
         if ids:
-            self.local_episode_streams -= ids
+            for i in ids:
+                self._unmark_stream("episode", self.local_episode_streams, i)
             self._save()
 
     def is_episode_watched_by_stream(self, episode_id: int | None) -> bool:
-        return (isinstance(episode_id, int)
-                and episode_id in self.local_episode_streams)
+        return self._stream_marked("episode", self.local_episode_streams, episode_id)
 
     # -- local watched snapshots (the 'Watched -> Local' list) ---------------
 
-    @staticmethod
-    def _snapshot(item: dict, kind: str, tmdb_id: int | None) -> dict:
+    def _snapshot(self, item: dict, kind: str, tmdb_id: int | None) -> dict:
         snap = {
             "name": item.get("name") or item.get("title"),
             "title": item.get("title") or item.get("name"),
@@ -1542,18 +1608,18 @@ class WatchedStore:
             "category_id": item.get("category_id"),
             "_kind": kind,
             "_tmdb_id": tmdb_id,
+            "_source": item.get("_source") or self.place()[0] or None,
         }
         return {k: v for k, v in snap.items() if v is not None}
 
-    @staticmethod
-    def _same_item(a: dict, kind: str, tmdb_id: int | None,
-                   ident) -> bool:
+    def _same_item(self, a: dict, kind: str, tmdb_id: int | None,
+                   ident, source: str | None = None) -> bool:
         if a.get("_kind") != kind:
             return False
         if isinstance(tmdb_id, int) and a.get("_tmdb_id") == tmdb_id:
             return True
         id_field = "stream_id" if kind == "vod" else "series_id"
-        return ident is not None and a.get(id_field) == ident
+        return ident is not None and a.get(id_field) == ident and self.is_here(a, source)
 
     def add_local_item(self, item: dict, kind: str,
                        tmdb_id: int | None) -> None:
@@ -1563,7 +1629,7 @@ class WatchedStore:
                  else item.get("series_id"))
         self.local_items = [
             x for x in self.local_items
-            if not self._same_item(x, kind, tmdb_id, ident)]
+            if not self._same_item(x, kind, tmdb_id, ident, item.get("_source"))]
         self.local_items.insert(0, self._snapshot(item, kind, tmdb_id))
         self._save()
 
@@ -1585,6 +1651,7 @@ class WatchedStore:
         self.local_movie_streams = set()
         self.local_series_streams = set()
         self.local_episode_streams = set()
+        self.stream_sources = {}
         self.local_shows = set()
         self.synced_shows = set()
         self.local_items = []
@@ -1594,7 +1661,7 @@ class WatchedStore:
         self.settings.remove("trakt_watched_cache")
 
 
-class WatchlistStore:
+class WatchlistStore(_BySource):
     """'Watch later' list. Each entry is a full provider item dict so
     the sidebar's Watch Later category can render straight from the
     store without another vod_streams / series_list round-trip. Trakt
@@ -1656,33 +1723,31 @@ class WatchlistStore:
 
     # -- lookups ------------------------------------------------------------
 
-    @staticmethod
-    def _match(item: dict, tmdb_id: int | None,
-               stream_id: int | None) -> bool:
+    def _match(self, item: dict, tmdb_id: int | None,
+               stream_id: int | None, source: str | None = None) -> bool:
         if isinstance(tmdb_id, int) and item.get("_tmdb_id") == tmdb_id:
             return True
-        if isinstance(stream_id, int):
+        if isinstance(stream_id, int) and self.is_here(item, source):
             for key in ("stream_id", "series_id"):
                 if item.get(key) == stream_id:
                     return True
         return False
 
     def has_movie(self, tmdb_id: int | None,
-                  stream_id: int | None = None) -> bool:
+                  stream_id: int | None = None, source: str | None = None) -> bool:
         if isinstance(tmdb_id, int) and tmdb_id in self.trakt_movies:
             return True
-        return any(self._match(m, tmdb_id, stream_id) for m in self.movies)
+        return any(self._match(m, tmdb_id, stream_id, source) for m in self.movies)
 
     def has_show(self, tmdb_id: int | None,
-                 stream_id: int | None = None) -> bool:
+                 stream_id: int | None = None, source: str | None = None) -> bool:
         if isinstance(tmdb_id, int) and tmdb_id in self.trakt_shows:
             return True
-        return any(self._match(s, tmdb_id, stream_id) for s in self.shows)
+        return any(self._match(s, tmdb_id, stream_id, source) for s in self.shows)
 
     # -- add / remove ------------------------------------------------------
 
-    @staticmethod
-    def _make_entry(item: dict, tmdb_id: int | None) -> dict:
+    def _make_entry(self, item: dict, tmdb_id: int | None) -> dict:
         """Store a shallow snapshot of just the fields the delegate
         and playback code touch, so a bulky provider payload doesn't
         blow up QSettings JSON."""
@@ -1696,18 +1761,19 @@ class WatchlistStore:
             "cover": item.get("cover"),
             "category_id": item.get("category_id"),
             "_tmdb_id": tmdb_id,
+            "_source": item.get("_source") or self.place()[0] or None,
         }
         return {k: v for k, v in snap.items() if v is not None}
 
 
     def add_movie_local(self, item: dict, tmdb_id: int | None) -> None:
-        if self.has_movie(tmdb_id, item.get("stream_id")):
+        if self.has_movie(tmdb_id, item.get("stream_id"), item.get("_source")):
             return
         self.movies.insert(0, self._make_entry(item, tmdb_id))
         self._save()
 
     def add_show_local(self, item: dict, tmdb_id: int | None) -> None:
-        if self.has_show(tmdb_id, item.get("series_id")):
+        if self.has_show(tmdb_id, item.get("series_id"), item.get("_source")):
             return
         self.shows.insert(0, self._make_entry(item, tmdb_id))
         self._save()
@@ -1736,19 +1802,19 @@ class WatchlistStore:
         self._save()
 
     def remove_movie(self, tmdb_id: int | None,
-                     stream_id: int | None = None) -> None:
+                     stream_id: int | None = None, source: str | None = None) -> None:
         if isinstance(tmdb_id, int):
             self.trakt_movies.discard(tmdb_id)
         self.movies = [m for m in self.movies
-                       if not self._match(m, tmdb_id, stream_id)]
+                       if not self._match(m, tmdb_id, stream_id, source)]
         self._save()
 
     def remove_show(self, tmdb_id: int | None,
-                    stream_id: int | None = None) -> None:
+                    stream_id: int | None = None, source: str | None = None) -> None:
         if isinstance(tmdb_id, int):
             self.trakt_shows.discard(tmdb_id)
         self.shows = [s for s in self.shows
-                      if not self._match(s, tmdb_id, stream_id)]
+                      if not self._match(s, tmdb_id, stream_id, source)]
         self._save()
 
     def clear(self) -> None:

@@ -291,7 +291,7 @@ assert {g: [x["stream_id"] for x in v] for g, v in w.favs.groups.items()} == bef
 # -- the queue: moved, kept; a title watched leaves it --------------------------------------
 w._mitt_queue_nudge(keyed("queue", lambda e: e.ident == "43"), -1)
 assert [c.title for c in items("queue")][:3] == ["Queue Film A", "Queue Film C", "Queue Film B"]
-assert mitt.parse_order(own.value(mitt.ORDER_KEY))[:3] == ["vod:41", "vod:43", "vod:42"]
+assert mitt.parse_order(own.value(mitt.ORDER_KEY))[:3] == ["vod:41@pa", "vod:43@pa", "vod:42@pa"]
 w._mitt_queue_move(keyed("queue", lambda e: e.kind == "series"), 0)
 assert items("queue")[0].title == "Kustlinjen"
 w._mark_movie_watched({"stream_id": 42, "name": "Queue Film B"}, False)
@@ -300,6 +300,39 @@ assert "Queue Film B" not in [c.title for c in items("queue")]
 w._mitt_build()
 settle(lambda: "Queue Film B" not in [c.title for c in items("queue")])
 assert [c.title for c in items("queue")] == ["Kustlinjen", "Queue Film A", "Queue Film C"]
+
+# Another source's film with the same id: its own, played from its source,
+# and a film watched here takes nothing of it off the queue.
+w.watchlist.add_movie_local({"stream_id": 41, "name": "Nordic Film", "_source": "pb"}, None)
+w.watchlist.add_movie_local({"stream_id": 44, "name": "Kept Before"}, None)
+w.watchlist.movies[0].pop("_source")                 # as an older version kept it
+w._mitt_build()
+settle(lambda: "Nordic Film" in [c.title for c in items("queue")])
+n_plays, switched, on_source = len(plays), [], w._sa_on_source
+w._sa_on_source = lambda src, then, *a: switched.append(src.id)
+act("queue", keyed("queue", lambda e: e.title == "Nordic Film"))
+assert switched == ["pb"] and len(plays) == n_plays, (switched, plays[n_plays:])
+act("queue", keyed("queue", lambda e: e.title == "Kept Before"))
+assert switched == ["pb"] and str(w._last_playback["key"]) == "44"
+w._sa_on_source = on_source
+w._mark_movie_watched({"stream_id": 41, "name": "Queue Film A"}, False)
+assert w.is_movie_watched({"stream_id": 41, "name": "x"})
+assert "Nordic Film" in [c.title for c in items("queue")]
+assert "Queue Film A" not in [c.title for c in items("queue")]
+store.active_id = "pb"
+assert not w.is_movie_watched({"stream_id": 41, "name": "x"})
+assert w.is_on_watchlist({"stream_id": 41, "name": "x"}, "vod")
+rows = w._own_source_rows(w.watchlist.movies + w.watched.local_watched_items())
+assert [(r["name"], r.get("stream_id")) for r in rows if r["name"] in ("Nordic Film", "Queue Film A")] \
+    == [("Nordic Film", 41), ("Queue Film A", None)]
+store.active_id = "pa"
+kids, w._profile_kids = w._profile_kids, lambda: True
+assert [r["name"] for r in w._mitt_snapshot().movies if r["name"] in ("Nordic Film", "Kept Before")] \
+    == ["Kept Before"]
+w._profile_kids = kids
+w._mitt_queue_remove(keyed("queue", lambda e: e.title == "Nordic Film"))
+w.watchlist.remove_movie(None, 44)
+assert "Nordic Film" not in [m["name"] for m in w.watchlist.movies]
 
 # -- a locked folder, opened ----------------------------------------------------------------
 w.parental.session_unlocked = True

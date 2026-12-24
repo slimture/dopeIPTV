@@ -1,5 +1,6 @@
 """Unit tests for dopeiptv.core.stores."""
 
+import json
 from unittest.mock import MagicMock
 
 from dopeiptv.core.stores import (FavoriteStore, HistoryStore, WatchedStore,
@@ -199,6 +200,77 @@ def test_watchlist_store_local_then_trakt_push():
     wl.mark_movie_synced(111)
     wl.mark_show_synced(222)
     assert wl.pending_trakt_pushes() == ([], [])
+
+
+def test_a_stream_id_marks_a_title_at_its_own_source_only():
+    """Film 5 at one provider is another film at the next: watched or in
+    Watch later at one says nothing of the other's."""
+    s = _mock_settings()
+    used, there = ["a"], ["a", "b"]
+
+    def stores():
+        w, wl = WatchedStore(s), WatchlistStore(s)
+        w.place = wl.place = lambda: (used[0], there)
+        return w, wl
+    w, wl = stores()
+    w.mark_movie_local_by_stream(5)
+    w.mark_series_local_by_stream(6)
+    w.mark_episodes_local(None, [], [7])
+    w.add_local_item({"stream_id": 5, "name": "Dune"}, "vod", None)
+    wl.add_movie_local({"stream_id": 5, "name": "Dune"}, None)
+    wl.add_show_local({"series_id": 6, "name": "Dark"}, None)
+
+    def said(w, wl):
+        return (w.is_movie_watched_by_stream(5), w.is_series_watched_by_stream(6),
+                w.is_episode_watched_by_stream(7), wl.has_movie(None, 5), wl.has_show(None, 6))
+    assert said(*stores()) == (True,) * 5
+    used[0] = "b"
+    w, wl = stores()
+    assert said(w, wl) == (False,) * 5
+    # Its own film 5 there, and taken back again: the first one's stays.
+    w.mark_movie_local_by_stream(5)
+    w.add_local_item({"stream_id": 5, "name": "Heat"}, "vod", None)
+    wl.add_movie_local({"stream_id": 5, "name": "Heat"}, None)
+    assert [m["name"] for m in wl.movies] == ["Heat", "Dune"]
+    assert [m["name"] for m in w.local_items] == ["Heat", "Dune"]
+    w.unmark_movie_by_stream(5)
+    w.unmark_episodes_by_stream([7])
+    w.remove_local_item("vod", None, 5)
+    wl.remove_movie(None, 5)
+    wl.remove_show(None, 6)
+    assert said(*stores()) == (False,) * 5
+    used[0] = "a"
+    w, wl = stores()
+    assert w.is_movie_watched_by_stream(5) and [m["name"] for m in w.local_items] == ["Dune"]
+    assert wl.has_movie(None, 5) and wl.has_show(None, 6)
+    # That source taken out and added again: the marks are the ones there are.
+    there[:], used[0] = ["b", "c"], "c"
+    assert said(*stores()) == (True,) * 5
+
+
+def test_marks_without_a_source_count_as_before_both_ways():
+    """What a version up to 2.0.3 kept says no source: it counts wherever
+    one is; and what is kept now reads there as its own marks."""
+    s = _mock_settings()
+    old = WatchedStore(s)
+    old.mark_movie_local_by_stream(5)
+    data = json.loads(s.value("trakt_watched_cache"))
+    del data["stream_sources"]
+    s.setValue("trakt_watched_cache", json.dumps(data))
+    s.setValue("trakt_watchlist_cache", json.dumps({"movies": [{"stream_id": 5, "name": "D"}]}))
+    w, wl = WatchedStore(s), WatchlistStore(s)
+    for used in ("a", "b"):
+        w.place = wl.place = lambda used=used: (used, ["a", "b"])
+        assert w.is_movie_watched_by_stream(5) and wl.has_movie(None, 5)
+    w.mark_movie_local_by_stream(8)
+    assert json.loads(s.value("trakt_watched_cache"))["local_movie_streams"] == [5, 8]
+    w.unmark_movie_by_stream(5)
+    wl.remove_movie(None, 5)
+    assert not w.is_movie_watched_by_stream(5) and not wl.movies
+    for junk in ([1], {"movie": 3}, {"movie": {"x": ["a"], "8": "a", "9": [None]}}):
+        data = json.loads(s.value("trakt_watched_cache"))
+        s.setValue("trakt_watched_cache", json.dumps({**data, "stream_sources": junk}))
+        assert WatchedStore(s).is_movie_watched_by_stream(8)
 
 
 def test_history_store_add():

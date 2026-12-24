@@ -724,6 +724,15 @@ class _ListsMixin(_SmartFoldersMixin):
         if callable(moved):
             moved(cat)                  # on Home, the page follows the keyboard (mw_mitt)
 
+    def _own_source_rows(self, rows: list[dict]) -> list[dict]:
+        """Watch later's and the watched titles' rows for the source in use:
+        another source's carries no id of its own here - played, the same
+        id is some other film at this one."""
+        here = self.watched.is_here
+        return [r if here(r) else {**{k: v for k, v in r.items()
+                                      if k not in ("stream_id", "series_id")},
+                                   "_trakt_only": True} for r in rows]
+
     def _is_combined_view(self, category_id) -> bool:
         """The combined views that stack several kinds together: grouped under
         headers in list mode, or a flat poster wall in grid mode. They must be
@@ -866,8 +875,10 @@ class _ListsMixin(_SmartFoldersMixin):
             return
         if self.mode == "watchlist":
             self._watchlist_subcat = category_id
-            movies = [{**m, "_kind": "vod"} for m in self.watchlist.movies]
-            shows = [{**s, "_kind": "series"} for s in self.watchlist.shows]
+            movies = self._own_source_rows(
+                [{**m, "_kind": "vod"} for m in self.watchlist.movies])
+            shows = self._own_source_rows(
+                [{**s, "_kind": "series"} for s in self.watchlist.shows])
             if category_id == "movies":
                 self.all_items = movies
                 self._apply_filter()
@@ -884,7 +895,7 @@ class _ListsMixin(_SmartFoldersMixin):
             return
         if self.mode == "watched":
             self._watched_subcat = category_id
-            local = self.watched.local_watched_items()
+            local = self._own_source_rows(self.watched.local_watched_items())
             if category_id == "local":
                 items = local
             elif category_id == "trakt":
