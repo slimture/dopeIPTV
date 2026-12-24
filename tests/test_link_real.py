@@ -5,17 +5,74 @@ asked for last plays - and the provider never has two connections at once."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import time
+from pathlib import Path
 
 import pytest
 
-from tests.test_fullscreen_wayland import ROOT, desktop  # noqa: F401 - the fixture
+from tests.test_fullscreen_wayland import ROOT
+
+#: A compositor with no screen: weston, else GNOME's mutter on a session bus
+#: of its own (what a computer with GNOME has).
+WESTON = ["weston", "--backend=headless", "--renderer=gl", "--width=1280", "--height=720",
+          "--socket=wl-test", "--idle-time=0"]
+MUTTER = ["dbus-run-session", "--", "mutter", "--headless", "--wayland", "--no-x11",
+          "--virtual-monitor", "1280x720", "--wayland-display", "wl-test"]
+
+
+def compositor() -> list[str] | None:
+    if shutil.which("weston"):
+        return WESTON
+    if shutil.which("mutter") and shutil.which("dbus-run-session"):
+        return MUTTER
+    return None
+
 
 pytestmark = pytest.mark.skipif(
-    not sys.platform.startswith("linux") or not shutil.which("weston") or not shutil.which("ffmpeg"),
-    reason="weston and ffmpeg are needed")
+    not sys.platform.startswith("linux") or not compositor() or not shutil.which("ffmpeg"),
+    reason="weston (or mutter) and ffmpeg are needed")
+
+
+@pytest.fixture(scope="module")
+def desktop(tmp_path_factory):
+    """A Wayland desktop of the test's own, as tests/test_fullscreen_wayland's
+    - under mutter too. Its socket's path must fit a socket's name (108
+    bytes), so it is in a short folder of the system's temporary one."""
+    run = Path(tempfile.mkdtemp(prefix="wl-"))
+    run.chmod(0o700)
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "HOME": str(run)}
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+        env.pop(name, None)
+    log = open(run / "compositor.log", "wb")
+    # A session of its own: mutter's bus and what it starts end with it.
+    proc = subprocess.Popen(compositor(), env=env, stdout=log, stderr=log, start_new_session=True)
+    try:
+        until = time.monotonic() + 30
+        while not (run / "wl-test").exists():
+            if proc.poll() is not None or time.monotonic() > until:
+                pytest.skip("no headless compositor here: "
+                            + (run / "compositor.log").read_text(errors="replace")[-300:])
+            time.sleep(0.1)
+        yield {**env, "WAYLAND_DISPLAY": "wl-test", "QT_QPA_PLATFORM": "wayland",
+               "PYTHONPATH": str(ROOT)}
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(5)
+        log.close()
+        shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.fixture(scope="module")
