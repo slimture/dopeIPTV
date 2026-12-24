@@ -2,6 +2,7 @@
 """Fetch a binary the release build needs - only the exact bytes the repo names.
 
     python tools/build_inputs.py fetch libmpv-windows-x86_64 libmpv/mpv-2.dll
+    python tools/build_inputs.py clone vulkan-loader vulkan-loader
     python tools/build_inputs.py verify-git vulkan-loader vulkan-loader
     python tools/build_inputs.py show
 
@@ -23,7 +24,10 @@ that yields the listed bytes is used:
   zip holds the DLL (``take: zip:<member>``).
 
 ``verify-git`` checks that a source tree cloned by tag is the commit the
-repo names for that tag (a tag can be moved; a commit cannot).
+repo names for that tag (a tag can be moved; a commit cannot). ``clone``
+fetches such a tree first - again after a while when the server does not
+answer or turns it away for a moment, as GitHub does now and then (a 403 on
+a public repository) - and checks it the same way.
 
 Standard library only, plus the curl and 7z programs every runner has.
 """
@@ -38,6 +42,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +51,10 @@ PINS = os.path.join(ROOT, "packaging", "build-inputs.json")
 RUNTIME_HEAD = 4 << 20
 #: What appimagetool fills in of the runtime it prepends.
 RUNTIME_FILLED = (".digest_md5",)
+
+
+#: Seconds between the tries of a clone.
+CLONE_WAITS = (15.0, 30.0, 60.0, 120.0)
 
 
 class Refused(Exception):
@@ -224,6 +233,32 @@ def verify_git(name: str, folder: str, tag: str = "", pins: dict | None = None,
     return head
 
 
+def clone(name: str, folder: str, tag: str = "", pins: dict | None = None,
+          waits: tuple[float, ...] = CLONE_WAITS) -> str:
+    """The source tree listed as *name* cloned into *folder* at its tag
+    (*tag* where an entry lists several); the commit, checked by
+    verify_git. A clone that fails is tried again after each of *waits*
+    seconds - a commit that is not the listed one never is."""
+    pins = load() if pins is None else pins
+    entry = (pins.get("git") or {}).get(name) or {}
+    url, tag = str(entry.get("url") or ""), tag or str(entry.get("tag") or "")
+    if not url or not tag:
+        raise Refused(f"{name} {tag or '(no tag)'} is not in packaging/build-inputs.json")
+    said = ""
+    for n, wait in enumerate((*waits, None), 1):
+        shutil.rmtree(folder, ignore_errors=True)
+        proc = subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
+                               "--branch", tag, "--", url, folder], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, errors="replace", check=False)
+        if proc.returncode == 0:
+            return verify_git(name, folder, tag, pins)
+        said = (proc.stderr or "").strip()[-200:]
+        if wait is not None:
+            print(f"{name}: clone {n} failed, again in {wait:g} s: {said}", flush=True)
+            time.sleep(wait)
+    raise Refused(f"{name} {tag} could not be cloned in {len(waits) + 1} tries: {said}")
+
+
 def show(pins: dict | None = None) -> str:
     pins = load() if pins is None else pins
     lines = []
@@ -245,6 +280,10 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("fetch", help="download an input and check it is the listed bytes")
     f.add_argument("name")
     f.add_argument("dest")
+    c = sub.add_parser("clone", help="clone a source tree at its listed tag and check its commit")
+    c.add_argument("name")
+    c.add_argument("folder")
+    c.add_argument("--tag", default="")
     g = sub.add_parser("verify-git", help="check a clone is the commit listed for its tag")
     g.add_argument("name")
     g.add_argument("folder")
@@ -257,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "fetch":
             where = fetch(a.name, a.dest)
             print(f"{a.name}: {a.dest} is the listed file (sha256 {sha256_file(a.dest)}), from {where}")
+        elif a.cmd == "clone":
+            print(f"{a.name}: {a.folder} is at {clone(a.name, a.folder, a.tag)}")
         elif a.cmd == "verify-git":
             head = verify_git(a.name, a.folder, a.tag, unknown_ok=a.unknown_ok)
             print(f"{a.name}: {a.folder} is at {head}")

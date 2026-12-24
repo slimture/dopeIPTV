@@ -50,19 +50,10 @@ esac
 MACHINE=$(uname -m)
 
 say "source (packaging/build-inputs.json)"
-read -r URL TAG < <("$PY" -I - "$ROOT/packaging/build-inputs.json" <<'PY'
-import json, sys
-entry = json.load(open(sys.argv[1], encoding="utf-8"))["git"]["whisper-cpp"]
-print(entry["url"], entry["tag"])
-PY
-)
-# Python ends its line with a carriage return on Windows, which read keeps:
-# the tag was then one no repository has.
-TAG=${TAG%$'\r'}
 SRC="$WORK/whisper.cpp"
 rm -rf "$SRC" "$WORK/build" "$WORK/install"
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TAG" "$URL" "$SRC"
-"$PY" -I "$PINS" verify-git whisper-cpp "$SRC" --tag "$TAG"
+"$PY" -I "$PINS" clone whisper-cpp "$SRC"
+TAG=$(git -C "$SRC" describe --tags)
 
 # The two processor variants with SME want a newer compiler (GCC 14) than the
 # system the packages are built on for old computers' sake: left out there, and

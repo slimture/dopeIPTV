@@ -126,7 +126,11 @@ jobs:
           GOBIN: ${{ runner.temp }}/gobin
         run: |
           set -euo pipefail
-          GOFLAGS= go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          for try in 1 2 3 4; do
+            GOFLAGS= go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && break
+            [ "$try" -lt 4 ] || { echo "::error::govulncheck could not be installed"; exit 1; }
+            sleep $((try * 15))
+          done
           for os in linux darwin windows; do
             echo "== $os"
             GOOS=$os "$GOBIN/govulncheck" -format json ./... > "$RUNNER_TEMP/vuln-$os.json"
@@ -1191,11 +1195,9 @@ jobs:
           # headers on its include path ("could not build module Darwin").
           MPV_VER=$(ls "$ENVDIR"/conda-meta/ | sed -nE 's/^mpv-([0-9][0-9.]*)-.*\.json$/\1/p' | head -1)
           echo "mpv ${MPV_VER}"
-          git clone --quiet --depth 1 --branch "v${MPV_VER}" \
-            https://github.com/mpv-player/mpv.git "${RUNNER_TEMP}/mpv-src"
           # The tag's commit as packaging/build-inputs.json names it: an
           # unlisted tag, or one moved since, stops the build.
-          python3 tools/build_inputs.py verify-git mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}"
+          python3 tools/build_inputs.py clone mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}"
           cd "${RUNNER_TEMP}/mpv-src"
           # mpv's own bug, and why conda-forge's libmpv is broken too: the
           # CoreAudio outputs use cfstr_from_cstr/cfstr_get_cstr from
@@ -1237,7 +1239,11 @@ jobs:
           echo "DOPEIPTV_LIBMPV_DIR=$ENVDIR/lib" >> "$GITHUB_ENV"
           echo "DOPEIPTV_FFMPEG=$ENVDIR/bin/ffmpeg" >> "$GITHUB_ENV"
           # create-dmg is a shell script: a formula with nothing to bottle.
-          brew install create-dmg
+          for try in 1 2 3 4; do
+            brew install create-dmg && break
+            [ "$try" -lt 4 ] || { echo "::error::create-dmg could not be installed"; exit 1; }
+            sleep $((try * 15))
+          done
       - name: Python build deps
         run: |
           if [ "${{ matrix.arch }}" = x86_64 ]; then
@@ -1880,10 +1886,9 @@ jobs:
           # PC and the driver no longer matters. It is only a loader: with no
           # Vulkan driver it reports no devices, and the app renders through
           # OpenGL anyway. Apache-2.0; its notice ships beside it.
-          git clone --quiet --depth 1 --branch "${VULKAN_LOADER_TAG}" \
-            https://github.com/KhronosGroup/Vulkan-Loader vulkan-loader
-          # A tag can be moved; the commit the repository names for it cannot.
-          python tools/build_inputs.py verify-git vulkan-loader vulkan-loader --tag "${VULKAN_LOADER_TAG}"
+          # A tag can be moved; the commit the repository names for it, which
+          # the clone is checked against, cannot.
+          python tools/build_inputs.py clone vulkan-loader vulkan-loader --tag "${VULKAN_LOADER_TAG}"
           cmake -S vulkan-loader -B vulkan-loader/build -A ${{ matrix.cmake_arch }} \
             -D CMAKE_BUILD_TYPE=Release -D UPDATE_DEPS=ON -D BUILD_TESTS=OFF \
             -D BUILD_WERROR=OFF

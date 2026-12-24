@@ -415,7 +415,8 @@ Nothing a build runs or ships is "whatever is newest that day":
   keeps a libmpv build 30 days and replaces the runtime's "continuous" file
   now and then; our releases stay). The same file names the commit each
   source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
-  for the Intel Mac build).
+  for the Mac builds), and `clone` fetches it so - tried again for a few
+  minutes when GitHub turns a clone away.
 - **dopeiptv-wg** (WireGuard in the server, `packaging/wireguard/`) is
   built by release.yml's `wireguard` job from source every time: Go 1.27.5,
   Go's own toolchain module from Google's module proxy, only the bytes

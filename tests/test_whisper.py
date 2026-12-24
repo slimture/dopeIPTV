@@ -551,7 +551,7 @@ def test_the_source_is_pinned_by_its_tags_commit():
     assert pin["url"] == "https://github.com/ggml-org/whisper.cpp.git"
     assert re.fullmatch(r"v\d+\.\d+\.\d+", pin["tag"]) and re.fullmatch(r"[0-9a-f]{40}", pin["commit"])
     text = BUILD.read_text(encoding="utf-8")
-    assert "verify-git whisper-cpp" in text and '"$PINS" verify-git' in text
+    assert '"$PINS" clone whisper-cpp "$SRC"' in text      # which checks the commit
     # The Flatpak builds that very commit.
     flat = (ROOT / "packaging" / "flatpak" / "io.github.slimture.dopeIPTV.yaml").read_text(encoding="utf-8")
     block = flat.split("  - name: whisper-cpp\n", 1)[1].split("\n  - name: ", 1)[0]
@@ -580,11 +580,10 @@ def test_the_build_is_for_every_processor_and_reaches_nothing():
 
 
 def test_the_build_knows_windows_line_ends_and_older_compilers(tmp_path):
-    """Windows' packages had no whisper-cli: Python's line end stayed in the
-    tag. Linux on ARM's neither: its compiler knows no SME."""
+    """Linux on ARM's packages had no whisper-cli: its compiler knows no
+    SME. (Windows' neither: Python's line end stayed in the tag, which the
+    script no longer reads.)"""
     text = BUILD.read_text(encoding="utf-8")
-    assert "TAG=${TAG%$'\\r'}" in text
-    assert text.index("TAG=${TAG%") < text.index("git -c advice")
     assert "-T ClangCL" in text.split("  windows)", 1)[1].split(";;", 1)[0]
     drop = re.search(r"sed -i ('[^']+') ", text).group(1).strip("'")
     lines = tmp_path / "CMakeLists.txt"
