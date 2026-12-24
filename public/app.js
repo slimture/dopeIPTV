@@ -161,7 +161,7 @@
 })();
 
 /* The front page's pictures of the app: the view picked opens large on a
-   click, and the other views are fetched once the visitor reaches for the
+   click (or Enter on it), and the other views are fetched once the visitor reaches for the
    tabs, so a tab shows its picture at once. Built with DOM APIs (no inline
    handlers) so it stays inside a strict same-origin CSP. */
 (function () {
@@ -202,11 +202,14 @@
     }
     return null;
   }
+  var from = null;
   function open(im) {
     if (!im) { return; }
+    from = document.activeElement;
     // The full-size picture, not the small copy a phone was given.
     big.src = im.getAttribute("src") || im.currentSrc;
     big.alt = im.alt || "";
+    overlay.setAttribute("aria-label", big.alt);
     overlay.setAttribute("aria-hidden", "false");
     overlay.classList.add("open");
     close.focus();
@@ -214,13 +217,30 @@
   function hide() {
     overlay.classList.remove("open");
     overlay.setAttribute("aria-hidden", "true");
+    if (from && from !== document.body) { from.focus({ preventScroll: true }); }
+  }
+  // The picture is a button of its own, named by what it shows.
+  function named() {
+    var im = shown();
+    if (im) { frame.setAttribute("aria-label", im.alt); }
   }
 
   frame.classList.add("zoomable");
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "button");
+  frame.setAttribute("aria-haspopup", "dialog");
+  named();
+  views.addEventListener("change", named);
   frame.addEventListener("click", function () { open(shown()); });
+  frame.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(shown()); }
+  });
   overlay.addEventListener("click", hide);   // backdrop, image, or the × button
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && overlay.classList.contains("open")) { hide(); }
+    if (!overlay.classList.contains("open")) { return; }
+    if (e.key === "Escape") { hide(); }
+    // Its close button is all there is to reach in it.
+    if (e.key === "Tab") { e.preventDefault(); close.focus(); }
   });
 })();
 

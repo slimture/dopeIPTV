@@ -194,7 +194,22 @@ var iptvHit = (function () {
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { shut(null); }
+    if (e.key !== "Escape") { return; }
+    menus.forEach(function (d) {
+      if (!d.open) { return; }
+      // The keyboard goes back to the button: closed around what it stood
+      // on, the menu left it nowhere, at the top of the page.
+      if (d.contains(document.activeElement)) { d.querySelector("summary").focus(); }
+      d.open = false;
+    });
+  });
+
+  // Tab past the last row closes the menu, as a click beside it does - the
+  // page behind is veiled, and the keyboard went on under the veil.
+  menus.forEach(function (d) {
+    d.addEventListener("focusout", function (e) {
+      if (d.open && e.relatedTarget && !d.contains(e.relatedTarget)) { d.open = false; }
+    });
   });
 })();
 
@@ -2220,6 +2235,7 @@ var reviewWork = (function () {
     // The picture as the page shows it: the dark one in dark mode.
     img.src = (pic && (pic.currentSrc || pic.src)) || list[at].href;
     img.alt = pic ? pic.alt : "";
+    dlg.setAttribute("aria-label", img.alt);
     prev.hidden = next.hidden = list.length < 2;
   }
   for (var i = 0; i < links.length; i++) {

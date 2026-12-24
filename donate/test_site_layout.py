@@ -167,3 +167,23 @@ def test_small_text_reads_in_both_themes():
     assert _contrast(_over(ok, share, _rgb(light["--text"])), _rgb(light["--bg"])) >= 4.5
     share = int(re.search(r"var\(--proof\) (\d+)%, #000", rules[".legal .tp-ai .tp-copy-row .tp-copy"]).group(1)) / 100
     assert _contrast((255, 255, 255), _over(proof, share, (0, 0, 0))) >= 4.5
+
+
+def test_the_keyboard_never_ends_up_behind_a_menu_or_a_closed_picture():
+    # Escape in the header's menu or language picker left the keyboard at
+    # the top of the page, and Tab went on under the veil; the enlarged
+    # picture's Close button was a stop on the way with nothing to see, and
+    # the picture opened for a mouse alone.
+    nav = _read("public", "nav.js")
+    part = nav[nav.index("/* Header disclosures:"):nav.index("/* Around the tip dialog")]
+    assert 'if (d.contains(document.activeElement)) { d.querySelector("summary").focus(); }' in part
+    assert 'd.addEventListener("focusout"' in part
+    rules = dict(_rules(_css()))
+    assert "visibility: hidden" in rules[".lb-overlay"] and "visibility: visible" in rules[".lb-overlay.open"]
+    app = _read("public", "app.js")
+    part = app[app.index("/* The front page's pictures"):app.index("/* The header's disclosures")]
+    assert 'frame.setAttribute("role", "button")' in part and "frame.tabIndex = 0" in part
+    assert 'e.key === "Enter"' in part and "from.focus(" in part
+    # Every picture enlarged is named by what it shows.
+    assert 'overlay.setAttribute("aria-label", big.alt)' in part
+    assert 'dlg.setAttribute("aria-label", img.alt)' in nav

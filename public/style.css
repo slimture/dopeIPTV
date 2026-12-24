@@ -942,14 +942,14 @@ footer .foot-company bdi { white-space: nowrap; }
 /* Screenshot lightbox (opened from app.js) */
 .lb-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center;
   justify-content: center; padding: 24px; background: rgba(0,0,0,.86); cursor: zoom-out;
-  opacity: 0; pointer-events: none; transition: opacity .18s ease; }
-.lb-overlay.open { opacity: 1; pointer-events: auto; }
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .18s ease, visibility 0s .18s; }
+.lb-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .18s ease; }
 .lb-overlay img { max-width: 96vw; max-height: 92vh; width: auto; height: auto;
   border-radius: 10px; box-shadow: 0 24px 70px rgba(0,0,0,.6); }
 .lb-close { position: fixed; top: 18px; right: 22px; color: #fff; font-size: 30px;
   line-height: 1; background: none; border: 0; cursor: pointer; opacity: .8; }
 .lb-close:hover { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .lb-overlay { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .lb-overlay, .lb-overlay.open { transition: none; } }
 
 /* ---- language switcher (custom roll-down, theme-aware) ------------------- */
 /* A styled <details> instead of a native <select>: the OS pop-up button looks
