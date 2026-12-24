@@ -223,9 +223,12 @@ def install(release: dict, current_version: str,
 
 
 # Waits for the app to exit, then swaps the staged app in - putting the old
-# one back if that fails - and opens whichever is in place when asked to.
-_SWAP = ('n=0; while kill -0 "$0" 2>/dev/null; do '
-         'n=$((n+1)); [ "$n" -ge 1500 ] && exit 0; sleep 0.2; done; '
+# one back if that fails - and opens whichever is in place when asked to. A
+# restart is given five minutes; an update left for later waits for as long
+# as the app runs.
+_SWAP = ('n=0; pause=1; [ "$4" = 1 ] && pause=0.2; '
+         'while kill -0 "$0" 2>/dev/null; do '
+         'n=$((n+1)); [ "$4" = 1 ] && [ "$n" -ge 1500 ] && exit 0; sleep "$pause"; done; '
          'app="$1"; new="$2"; aside="$3"; reopen="$4"; '
          '[ -d "$new" ] || exit 1; '
          'codesign --verify --deep --strict "$new" || { rm -rf "$new"; exit 1; }; '
@@ -236,11 +239,21 @@ _SWAP = ('n=0; while kill -0 "$0" 2>/dev/null; do '
          '[ "$reopen" = 1 ] && open "$app"; exit 0')
 
 
+#: The helper that waits for the app to exit.
+_waiting: subprocess.Popen | None = None
+
+
 def _swap_after_exit(staged: Path, reopen: bool, pid: int | None = None) -> None:
+    global _waiting
     app = app_bundle()
     if app is None:
         return
-    subprocess.Popen(
+    if _waiting is not None:
+        # One left for later, and now another: two would race for the staged
+        # app, and the one that lost would not open it.
+        _waiting.terminate()
+        _waiting.wait()
+    _waiting = subprocess.Popen(
         ["/bin/sh", "-c", _SWAP, str(pid or os.getpid()), str(app), str(staged),
          str(app.parent / ASIDE), "1" if reopen else "0"],
         env=system_env(), start_new_session=True, stdin=subprocess.DEVNULL,

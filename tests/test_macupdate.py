@@ -4,6 +4,7 @@ swapped in once the app has quit."""
 from __future__ import annotations
 
 import plistlib
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -144,7 +145,14 @@ def test_the_swap_waits_for_the_app_to_quit(monkeypatch, mac_app):
         def __init__(self, argv, **kw):
             seen["argv"] = argv
 
+        def terminate(self):
+            seen["ended"] = True
+
+        def wait(self):
+            pass
+
     monkeypatch.setattr(macupdate.subprocess, "Popen", Popen)
+    monkeypatch.setattr(macupdate, "_waiting", None)
     staged = mac_app.parent / ".dopeIPTV-update.app"
     macupdate.restart_into(staged, pid=777)
     argv = seen["argv"]
@@ -154,6 +162,26 @@ def test_the_swap_waits_for_the_app_to_quit(monkeypatch, mac_app):
     assert script.index('kill -0 "$0"') < script.index('mv "$app" "$aside"')
     macupdate.on_exit(staged, pid=777)
     assert seen["argv"][-1] == "0"                      # swapped at quit, not opened
+    assert seen["ended"], "only the newest waits: two would race for the staged app"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script")
+@pytest.mark.parametrize("reopen, swapped", [("0", True), ("1", False)])
+def test_an_update_left_for_later_waits_however_long_the_app_runs(tmp_path, reopen, swapped):
+    """The app runs for 2000 of the helper's looks (over half an hour): one
+    left for later is in place once it quits - it gave up after five minutes,
+    and the next start removed it. A restart still gives up."""
+    app, staged = tmp_path / "dopeIPTV.app", tmp_path / "new.app"
+    for folder, version in ((app, "old"), (staged, "new")):
+        folder.mkdir()
+        (folder / "version").write_text(version)
+    tools = "".join((
+        "looks=0; ",
+        'kill() { looks=$((looks+1)); [ "$looks" -le 2000 ]; }; ',
+        "sleep() { :; }; codesign() { :; }; open() { :; }; "))
+    subprocess.run(["/bin/sh", "-c", tools + macupdate._SWAP, "777", str(app), str(staged),
+                    str(tmp_path / "aside.app"), reopen], check=True, timeout=60)
+    assert (app / "version").read_text() == ("new" if swapped else "old")
 
 
 def test_a_test_build_is_held_to_our_signature_not_to_notarisation(monkeypatch, mac_app, tmp_path):
