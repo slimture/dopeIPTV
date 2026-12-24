@@ -150,6 +150,24 @@ def test_nothing_is_refused_that_holds_no_login():
     assert site_out.refusal("https://provider.example/get.php?password=" + SHORT) is None
 
 
+@pytest.mark.parametrize("user", ["dopeiptv", "dopeIPTV"])
+def test_an_account_named_after_the_app_stops_none_of_the_sites_services(site, user):
+    """A natural name for an account made for the app on Jellyfin or
+    Tvheadend - and in the site's own address, so nothing was sent to it."""
+    site_out.learn([_playlist(username=user)])
+    for url in ("https://dopeiptv.org/sync/ab12", "https://dopeiptv.org/releases.json",
+                "https://dopeiptv.org/dl.php?f=dopeIPTV-2.0.4-x86_64.AppImage"):
+        assert site_out.refusal(url, {"X-dopeIPTV-Build": "official"}) is None, url
+    status = report.send_status("feedback", "the guide is late", personal=[],
+                                endpoint=site.url + "/feedback/report", timeout=5)
+    assert status == 200 and len(site.got) == 1
+    # Its password, and the two together, are a login as any.
+    url = "https://dopeiptv.org/feedback/report"
+    pair = base64.b64encode(f"{user}:{PASSWORD}".encode()).decode()
+    assert site_out.refusal(url, {}, PASSWORD.encode())
+    assert site_out.refusal(url, {"X-Auth": "Basic " + pair})
+
+
 def test_a_short_login_standing_alone_is_refused():
     site_out.learn([_playlist(password=SHORT)])
     body = json.dumps({"text": f"password {SHORT} was wrong"}).encode()

@@ -36,6 +36,8 @@ only where the person's text can be - a header's value, a query's value,
 a JSON document's values (never its keys) or a body that is no JSON - so a
 short login does not match the app's own words. The app's own headers
 (the user agent, the build's kind, the content type) are its own words.
+So is the app's name (``OWN_NAMES``): a user name that is just "dopeiptv"
+stands in every address of the site, and says nothing of the person.
 """
 from __future__ import annotations
 
@@ -58,6 +60,9 @@ HOSTS: set[str] = {SERVICE_HOST}
 #: A login this long or longer is looked for anywhere; a shorter one only
 #: as a word of its own.
 LONG = 6
+#: The app's name, in any case: no login, whoever took it as one. What it is
+#: a part of - the pair's HTTP Basic, an address with it - still is.
+OWN_NAMES = frozenset(("dopeiptv", "dopeiptv.org"))
 #: A whole address shorter than this is no secret worth the name.
 ADDRESS_LEAST = 12
 #: Headers whose values are the app's own words, never the person's.
@@ -163,6 +168,7 @@ def _rebuild() -> None:
     for v in _learnt | _never:
         values.add(v)
         values |= encoded_forms(v)
+    values = {v for v in values if v.strip().lower() not in OWN_NAMES}
     _long = frozenset(v for v in values if len(v) >= LONG)
     short = sorted((v for v in values if len(v) < LONG), key=len, reverse=True)
     _short_re = (re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, short))
