@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -404,6 +405,24 @@ def test_the_journal_keeps_one_entry_per_recording():
     assert j.items() == [] and s[rec_mp4.JOURNAL] == ""
     s[rec_mp4.JOURNAL] = "not json"
     assert j.items() == []
+
+
+def test_the_other_recorders_entry_is_never_written_over(tmp_path):
+    """The window and a `dopeiptv --server` keep one list: each wrote it as
+    it had read it, and a recording left for the next start by the other
+    was never saved as MP4."""
+    from PyQt6.QtCore import QSettings
+    path = str(tmp_path / "s.ini")
+    ours = rec_mp4.Journal(QSettings(path, QSettings.Format.IniFormat))
+    ours.add("/r/a.ts")
+    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1])\n"
+                    "from PyQt6.QtCore import QSettings\n"
+                    "from dopeiptv.core import rec_mp4\n"
+                    "s = QSettings(sys.argv[2], QSettings.Format.IniFormat)\n"
+                    "rec_mp4.Journal(s).add('/r/server.ts')",
+                    str(Path(__file__).resolve().parent.parent), path], check=True, timeout=60)
+    ours.done("/r/a.ts")
+    assert [e["ts"] for e in ours.items()] == ["/r/server.ts"]
 
 
 def test_the_journal_is_this_computers_own():

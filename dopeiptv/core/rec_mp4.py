@@ -326,7 +326,12 @@ class Journal:
         self._settings = settings
 
     def items(self) -> list[dict]:
+        # The other recorder (the window, a server) writes the same list:
+        # read as it is in the file, or its entry is written over.
+        sync = getattr(self._settings, "sync", None)
         try:
+            if callable(sync):
+                sync()
             data = json.loads(self._settings.value(JOURNAL, "") or "[]")
         except (TypeError, ValueError):
             data = []
@@ -349,3 +354,6 @@ class Journal:
 
     def _save(self, items: list[dict]) -> None:
         self._settings.setValue(JOURNAL, json.dumps(items) if items else "")
+        sync = getattr(self._settings, "sync", None)
+        if callable(sync):
+            sync()
