@@ -103,17 +103,18 @@ class _NavMixin:
         """What the nav shows, all of it already known - nothing here asks
         the network: recordings running now, episodes of followed series that
         arrived since the series was last opened, what waits under Watch
-        later (on Mine, which holds it), the downloads still to come."""
+        later (on Mine, which holds it) and may be shown, the downloads
+        still to come."""
         rec = getattr(self, "rec", None)
         followed = getattr(self, "followed", None)
-        wl = getattr(self, "watchlist", None)
+        later = (self._later_rows() if getattr(self, "watchlist", None) is not None
+                 else ((), ()))
         return {
             "rec": rec.active_count() if rec is not None else 0,
             "series": (sum(len(r.get("new") or [])
                            for r in followed.with_new())
                        if followed is not None else 0),
-            "mitt": (len(wl.movies) + len(wl.shows)
-                     if wl is not None else 0),
+            "mitt": len(later[0]) + len(later[1]),
             "dl": getattr(self, "_dl_queued_count", lambda: 0)(),
         }
 

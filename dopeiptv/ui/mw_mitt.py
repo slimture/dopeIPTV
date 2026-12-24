@@ -943,9 +943,10 @@ class _MittMixin:
         except Exception:
             log_titles = []
         kids_test = getattr(self, "_kids_keep", lambda _m: None)("live")
-        # Another source's title is no kids profile's, as everywhere here.
+        # Another source's title is no kids profile's, as everywhere here,
+        # and none of a locked category is shown.
         movies, shows = ([r for r in rows if not kids or wl.is_here(r)]
-                         for rows in (wl.movies, wl.shows))
+                         for rows in self._later_rows())
         return _Snap(made_for, sources, radio, web, movies, shows,
                      mitt.parse_order(own.value(mitt.ORDER_KEY, "")), log_titles,
                      kids_test, datetime.now(),

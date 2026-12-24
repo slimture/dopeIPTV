@@ -877,10 +877,9 @@ class _ListsMixin(_SmartFoldersMixin):
             return
         if self.mode == "watchlist":
             self._watchlist_subcat = category_id
-            movies = self._own_source_rows(
-                [{**m, "_kind": "vod"} for m in self.watchlist.movies])
-            shows = self._own_source_rows(
-                [{**s, "_kind": "series"} for s in self.watchlist.shows])
+            films, series = self._later_rows()
+            movies = self._own_source_rows([{**m, "_kind": "vod"} for m in films])
+            shows = self._own_source_rows([{**s, "_kind": "series"} for s in series])
             if category_id == "movies":
                 self.all_items = movies
                 self._apply_filter()
@@ -1420,6 +1419,33 @@ class _ListsMixin(_SmartFoldersMixin):
         if wanted:
             self._lock_learn(wanted)
         return out
+
+    def _later_rows(self) -> tuple[list[dict], list[dict]]:
+        """Watch later's films and series as they may be shown: the source
+        in use's as ``_lock_filter`` has its kept rows, another source's by
+        that source's own locked categories - one kept without its category
+        left out while its kind has a locked one."""
+        wl = self.watchlist
+        kids = getattr(self, "_profile_kids", lambda: False)()
+        unlocked = self.parental.session_unlocked and not kids
+        shut_of: dict[str, dict] = {}
+
+        def kept(rows, kind: str) -> list[dict]:
+            tagged = [{**r, "_kind": kind} for r in rows]
+            here = {id(t) for t in self._lock_filter([t for t in tagged if wl.is_here(t)])}
+            out = []
+            for r, t in zip(rows, tagged, strict=True):
+                if wl.is_here(t):
+                    ok = id(t) in here
+                else:
+                    pid = str(t["_source"])
+                    if pid not in shut_of:
+                        shut_of[pid] = self._mitt_shut(pid, unlocked)
+                    ok = not shut_of[pid] or lock_hides(t, shut_of[pid]) is False
+                if ok:
+                    out.append(r)
+            return out
+        return kept(wl.movies, "vod"), kept(wl.shows, "series")
 
     def _load_off(self) -> frozenset[str]:
         """The kinds the source in use does not load (core/source_load.py),

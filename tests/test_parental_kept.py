@@ -16,8 +16,8 @@ pytest.importorskip("PyQt6.QtWidgets")
 
 from dopeiptv.core import privacy  # noqa: E402
 from dopeiptv.core.stores import (  # noqa: E402
-    CategoryOverrides, ChannelOverrides, HistoryStore, ParentalControl, catalogue_cats,
-    kept_place, lock_hides,
+    CategoryOverrides, ChannelOverrides, HistoryStore, ParentalControl, WatchlistStore,
+    catalogue_cats, kept_place, lock_hides,
 )
 from dopeiptv.ui import mw_lists, mw_mitt  # noqa: E402
 from dopeiptv.ui.main_window import MainWindow  # noqa: E402
@@ -299,6 +299,40 @@ def test_mine_leaves_another_sources_locked_rows_out(settings):
     # Kept without its category there: left out while its kind is locked.
     assert mw_mitt._lock_keeps({"_kind": "live", "_key": 5}, {"live": frozenset({"7"})}) is False
     assert mw_mitt._lock_keeps({"_kind": "live", "_key": 5}, {"vod": frozenset({"9"})}) is True
+
+
+def test_watch_later_leaves_locked_titles_out(settings):
+    """Home's queue, the Watch later list and its count: a locked film, one
+    kept without its category and another source's by its own locks."""
+    CategoryOverrides(settings, "category_overrides_p2").update("series", "4", locked=True)
+
+    class LaterWin(Win):
+        _mitt_shut = mw_mitt._MittMixin._mitt_shut
+
+    def win(unlocked=False):
+        w = LaterWin(settings, unlocked)
+        w.watchlist = wl = WatchlistStore(settings)
+        wl.place = lambda: ("p1", ("p1", "p2"))
+        wl.movies = [{**FILM, "_source": "p1"},
+                     {"stream_id": 900, "name": "Old Adult", "_source": "p1"},
+                     {"stream_id": 1, "name": "Fine", "category_id": "1", "_source": "p1"},
+                     # Category 9 is locked at p1, not at p2.
+                     {"stream_id": 2, "name": "Next", "category_id": "9", "_source": "p2"}]
+        wl.shows = [{"series_id": 5, "name": "Shut Show", "category_id": "4", "_source": "p2"},
+                    {"series_id": 6, "name": "Unsaid Show", "_source": "p2"},
+                    {"series_id": 7, "name": "Open Show", "category_id": "3", "_source": "p2"}]
+        return w
+
+    def names(w):
+        return [[r["name"] for r in rows] for rows in w._later_rows()]
+
+    w = win()
+    assert names(w) == [["Fine", "Next"], ["Open Show"]]
+    assert w.shown_again == ["lock"]                # the catalogue told of the old one
+    assert names(w) == [["Fine", "Next"], ["Open Show"]]
+    assert "_kind" not in w._later_rows()[0][0], "the kept rows as they are"
+    assert len(w.watchlist.movies) == 4 and len(w.watchlist.shows) == 3
+    assert [len(x) for x in names(win(unlocked=True))] == [4, 3]
 
 
 class PhonePlayWin(Win):

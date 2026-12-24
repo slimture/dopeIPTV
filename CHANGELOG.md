@@ -120,6 +120,8 @@ faults.
 - A cast member TMDB does not know is said so every time, not just the first.
 - Recently added no longer shows locked titles after Lock now, and Refresh
   updates it.
+- Watch later no longer shows titles of a category locked with the parental
+  lock, neither on Home nor in its count.
 - HDHomeRun: no more missing hours in the guide.
 - Several guide addresses: one broken guide, or one in an older text format,
   no longer empties the whole guide.

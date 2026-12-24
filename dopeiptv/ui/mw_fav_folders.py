@@ -448,13 +448,14 @@ class _FavFoldersMixin:
     def _lock_followed(self) -> None:
         """What holds favourites outside the category column, which its own
         path reads again, follows the lock: Home read again - a folder its
-        page shows that is locked now left for Favorites - and Home
-        Assistant's list sent again."""
+        page shows that is locked now left for Favorites -, the count of
+        Watch later, and Home Assistant's list sent again."""
         try:
             from .mw_mitt import LOOSE
             if self._mitt_folder != LOOSE and self._mitt_locked(self._mitt_folder):
                 self._mitt_folder = LOOSE
             self._mitt_refresh()
+            self._refresh_nav_status()      # Watch later's count
             self._events_favorites()
         except Exception:
             log.exception("favourites: the lock not followed")

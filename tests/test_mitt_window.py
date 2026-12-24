@@ -341,6 +341,22 @@ w._mitt_queue_remove(keyed("queue", lambda e: e.title == "Nordic Film"))
 w.watchlist.remove_movie(None, 44)
 assert "Nordic Film" not in [m["name"] for m in w.watchlist.movies]
 
+# A film of a locked category: on Home, in the Watch later list and in the
+# count only while the lock is open; kept all the same.
+w.watchlist.add_movie_local({"stream_id": 46, "name": "Shut Film", "category_id": "77"}, None)
+w.overrides.update("vod", "77", locked=True)
+w.parental.session_unlocked = True
+w._mitt_build()
+settle(lambda: "Shut Film" in [c.title for c in items("queue")])
+count = w._nav_status()["mitt"]
+w.parental.session_unlocked = False
+w._lock_changed()
+settle(lambda: "Shut Film" not in [c.title for c in items("queue")])
+assert items("queue") and w._nav_status()["mitt"] == count - 1
+assert "Shut Film" in [m["name"] for m in w.watchlist.movies]
+w.overrides.update("vod", "77", locked=False)
+w.watchlist.remove_movie(None, 46)
+
 # -- a locked folder, opened ----------------------------------------------------------------
 w.parental.session_unlocked = True
 w._mitt_render()                                     # made for the lock shut: read again

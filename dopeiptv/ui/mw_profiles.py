@@ -373,9 +373,11 @@ class _ProfilesMixin:
         every place, list and TV mode's Home."""
         try:
             self._refresh_places(reason)
-            if reason == "lock" and getattr(self, "mode", "") == "history" \
+            if reason == "lock":
+                self._refresh_nav_status()      # Watch later's count
+            if reason == "lock" and getattr(self, "mode", "") in ("history", "watchlist") \
                     and not self._guide_page_showing():
-                self._load_items(getattr(self, "_current_cat", None))   # History read again
+                self._load_items(getattr(self, "_current_cat", None))   # read again
             elif getattr(self, "all_items", None) and not self._guide_page_showing():
                 self._apply_filter()
             tv = getattr(self, "_tv_page", None)

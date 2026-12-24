@@ -2391,8 +2391,8 @@ touched these rules:
 - **WireGuard (info).** Letting a device in or taking one out leaves the
   others' sessions alone, and an answer that comes too late is no longer
   taken for the next question's.
-- **Lists (info, rule 4).** Recently added and the downloads to come follow
-  the parental lock and hidden categories.
+- **Lists (info, rule 4).** Recently added, Watch later and the downloads to
+  come follow the parental lock; the first and the last hidden categories too.
 - **Clear recent history left two traces (low, rule 4).** Nerd's stream health
   kept each channel's name and when it played, and podcasts where they were
   left. Both go with it now, for the time chosen.
