@@ -12,6 +12,7 @@ Settings window's SettingsContext (ui/mw_settings.py).
 from __future__ import annotations
 
 import sys
+from functools import partial
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -178,6 +179,21 @@ def build_playback(ctx: SettingsContext) -> None:
                   reason=embedded_playback_reason(localized=True)
                   or tr("set_reason_unknown")))
 
+    def text(key: str, default: str) -> str:
+        return str(win.settings.value(key, default))
+    for box, key, default in (
+            (fmt_box, "stream_format", "ts"), (nextup_box, "nextup_lead_secs", "180"),
+            (seek_box, "seek_step", "10"), (buf_box, "cache_secs", "10"),
+            (rewind_box, "live_rewind_minutes", "2"), (space_box, "live_rewind_space_gb", "2")):
+        ctx.shown.add(box, partial(text, key, default), key)
+    for box, key, default in (
+            (stream_info_box, "show_stream_info", "false"), (autoplay_box, "autoplay_preview", "false"),
+            (autoplay_next_box, "autoplay_next_episode", "true"), (skip_box, "skip_intro_show", "true"),
+            (autorecon_box, "auto_reconnect_live", "true")):
+        ctx.shown.add(box, partial(is_on, key, default), key)
+    ctx.shown.add(upcoming_box, lambda: not is_on("hide_upcoming_prompt", "false"), "hide_upcoming_prompt")
+    ctx.shown.add(switch_box, lambda: source_retry.shown_on(win), source_retry.KEY)
+
     def commit_playback(put, changed: set, final: bool) -> None:
         nonlocal space_shown
         put("stream_format", fmt_box.currentData())
@@ -294,15 +310,16 @@ def build_audio(ctx: SettingsContext) -> None:
          ("4:3", "4:3"), ("2.35:1", "2.35:1"),
          ("stretch", tr("option_aspect_stretch"))],
         win.settings.value("aspect_mode", "auto"))
-    try:
-        sharpen_now = min(3.0, max(0.0, float(
-            win.settings.value("video_sharpen", 0.0) or 0.0)))
-    except (TypeError, ValueError):
-        sharpen_now = 0.0
+    def stored_sharpen() -> float:
+        try:
+            return min(3.0, max(0.0, float(
+                win.settings.value("video_sharpen", 0.0) or 0.0)))
+        except (TypeError, ValueError):
+            return 0.0
     # A slider, not four presets: with settings applied as they
     # change, the picture sharpens under it while it is dragged.
     sharpen_box = ValueSlider(
-        0.0, 3.0, sharpen_now, scale=10,
+        0.0, 3.0, stored_sharpen(), scale=10,
         text=lambda v: tr("option_off") if v == 0
         else QLocale().toString(v, "f", 1))
     sharpen_box.setAccessibleName(tr("setting_sharpen"))
@@ -384,6 +401,28 @@ def build_audio(ctx: SettingsContext) -> None:
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
                tr("nerd_adelay"), tr("setting_video_thread"), tr("nerd_card_mpv")], "player")
 
+    for box, key, default in (
+            (alang_box, "audio_lang", ""), (sub_box, "sub_mode", "auto"), (slang_box, "sub_lang", ""),
+            (slang2_box, "sub_lang2", ""), (sub_size_box, "sub_scale", "100"),
+            (sub_color_box, "sub_color", "white"), (aspect_box, "aspect_mode", "auto"),
+            (tonemap_box, "video_tonemapping", "auto")):
+        ctx.shown.add(box, partial(win.settings.value, key, default), key)
+    ctx.shown.add(hwdec_box, lambda: str(win.settings.value("hwdec_mode", "") or "no"), "hwdec_mode")
+    for box, key, default in ((sub_live_box, "sub_live", "true"),
+                              (sub_second_box, "_prepare_second_subtitle", "false"),
+                              (sub_box_box, "sub_background", "false"),
+                              (level_box, np_keys.LEVEL_KEY, "true")):
+        ctx.shown.add(box, partial(is_on, key, default), key)
+    ctx.shown.add(night_box, lambda: night_mode.enabled(win.settings), night_mode.KEY)
+    ctx.shown.add(chvol_box, lambda: channel_volume.enabled(win.settings), channel_volume.SWITCH)
+    ctx.shown.add(beside_box, lambda: beside.choice(win.settings), beside.KEY, beside.OLD_KEY)
+    ctx.shown.add(style_box, music_style, np_keys.COVER_KEY, "vis_on", "vis_style")
+    if whisper_box.count():
+        from ..core import whisper
+        ctx.shown.add(whisper_box, win._whisper_model_key, whisper.MODEL_KEY)
+    ctx.shown.add(deint_box, lambda: deinterlace.mode(win.settings.value(deinterlace.KEY)), deinterlace.KEY)
+    ctx.shown.add(sharpen_box, stored_sharpen, "video_sharpen")
+
     def commit_audio(put, changed: set, final: bool) -> None:
         put("audio_lang", alang_box.currentData())
         # Only when switched: off and never set is no setting.
@@ -424,7 +463,6 @@ def build_audio(ctx: SettingsContext) -> None:
         put("sub_background", flag(sub_box_box))
         # This computer's: written only once another model is picked.
         if whisper_box.count() and whisper_box.currentData() != win._whisper_model_key():
-            from ..core import whisper
             put(whisper.MODEL_KEY, whisper_box.currentData())
         put("aspect_mode", aspect_box.currentData())
         put("hwdec_mode", hwdec_box.currentData())
@@ -452,15 +490,17 @@ def build_guide(ctx: SettingsContext) -> None:
                             hi=win.EPG_UPCOMING_MAX,
                             value=win._epg_upcoming_count())
 
-    def delay_box(key: str) -> Stepper:
+    def stored_delay(key: str) -> int:
         try:
-            total = int(win.settings.value(key, 0))
+            return int(win.settings.value(key, 0))
         except (TypeError, ValueError):
-            total = 0
+            return 0
+
+    def delay_box(key: str) -> Stepper:
         spin = DurationSpin(tr("delay_later"), tr("delay_earlier"),
                             tr("delay_none"), tr("opt_hours"),
                             tr("opt_minutes"))
-        spin.setValue(total)
+        spin.setValue(stored_delay(key))
         # As wide as its longest text, so stepping never resizes it.
         fm = spin.fontMetrics()
         widest = max(fm.horizontalAdvance(spin.textFromValue(v))
@@ -501,6 +541,13 @@ def build_guide(ctx: SettingsContext) -> None:
            lambda: ctx.shell.follow_link("playback", section=3))
     c.link(tr("tab_recording"), f"{tr('set_card_padding')} · {tr('set_card_series')}",
            tr("set_sec_scheduling"), lambda: ctx.shell.follow_link("recording", section=2))
+
+    ctx.shown.add(epg_count_box, win._epg_upcoming_count, "epg_upcoming_count")
+    for box, key in ((replay_delay_box, "replay_delay_min"), (epg_delay_box, "epg_delay_min")):
+        ctx.shown.add(box, partial(stored_delay, key), key)
+    for toggle, key in ((now_line_box, "guide_now_line"), (only_box, "guide_only_with_epg")):
+        ctx.shown.add(toggle, partial(ctx.is_on, key, "false"), key)
+    ctx.shown.add(genre_box, lambda: genre_colours.on(win.settings), genre_colours.KEY)
 
     def commit_guide(put, changed: set, final: bool) -> None:
         # Stored once it is chosen: OK with nothing touched writes
@@ -559,9 +606,11 @@ def build_multiview(ctx: SettingsContext) -> None:
                      (6, "6  (2 × 3)"), (9, "9  (3 × 3)"),
                      ("1+3", tr("mv_layout_13")), ("1+5", tr("mv_layout_15"))):
         mv_cells_box.addItem(label, n)
-    cur_layout = mv_layout.parse(win.settings.value("mv_cells", 4))
-    mv_cells_box.setCurrentIndex(max(0, mv_cells_box.findData(
-        int(cur_layout) if cur_layout in mv_layout.GRIDS else cur_layout)))
+
+    def stored_layout() -> int | str:
+        cur = mv_layout.parse(win.settings.value("mv_cells", 4))
+        return int(cur) if cur in mv_layout.GRIDS else cur
+    mv_cells_box.setCurrentIndex(max(0, mv_cells_box.findData(stored_layout())))
     c.row(tr("mv_set_cells"), mv_cells_box)
     c = mv.card(tr("mv_sec_behavior"))
     mv_stop_box = c.toggle(tr("mv_set_stop_docked"),
@@ -592,6 +641,18 @@ def build_multiview(ctx: SettingsContext) -> None:
     mv_info_btn.clicked.connect(
         lambda: win.settings.setValue("mv_info_seen", "false"))
     c.layout_row(hbox(mv_info_btn))
+
+    ctx.shown.add(mv_titlebar_box, lambda: not is_on("mv_frameless", "true"), "mv_frameless")
+    for box, key, default in ((mv_ontop_box, "mv_on_top", "false"),
+                              (mv_geo_box, "mv_remember_geo", "true"),
+                              (mv_stop_box, "mv_stop_docked", "true"),
+                              (mv_unmute_box, "mv_new_unmuted", "true")):
+        ctx.shown.add(box, partial(is_on, key, default), key)
+    ctx.shown.add(mv_conflict_box, lambda: str(win.settings.value("mv_conflict_mode", "ask")),
+                  "mv_conflict_mode")
+    ctx.shown.add(mv_hide_spin, lambda: whole("mv_autohide_secs", 2), "mv_autohide_secs")
+    ctx.shown.add(mv_step_spin, lambda: whole("mv_seek_step_min", 5), "mv_seek_step_min")
+    ctx.shown.add(mv_cells_box, stored_layout, "mv_cells")
 
     def commit_multiview(put, changed: set, final: bool) -> None:
         put("mv_frameless",
@@ -905,6 +966,20 @@ def build_recording(ctx: SettingsContext) -> None:
     dl_box, dl_cap_mb, dl_full_box = _downloads_card(
         win, d, rec.card(tr("set_card_downloads"), section=3))
 
+    from ..core import downloads as dl
+    from ..core import rec_wake
+    for toggle, read, key in (
+            (mp4_box, rec_mp4.enabled, rec_mp4.SETTING), (keep_subs_box, rec_mp4.keep_subs, rec_mp4.SUBS_SETTING),
+            (comskip_box, comskip.enabled, comskip.SETTING), (wake_box, rec_wake.enabled, rec_wake.SETTING),
+            (dl_full_box, dl.full_speed, dl.FULL_KEY)):
+        ctx.shown.add(toggle, partial(read, win.settings), key)
+    for size, vkey, ukey in ((rec_max_box, "rec_max_value", "rec_max_unit"),
+                             (rec_total_box, "rec_total_value", "rec_total_unit")):
+        ctx.shown.add(size, partial(stored_mb, vkey, ukey), vkey, ukey)
+    ctx.shown.add(dl_box, lambda: round(dl.cap_gb(win.settings) * 1000), dl.CAP_KEY)
+    ctx.shown.add(pad_before_box, lambda: srules.padding(win.settings)[0], srules.PAD_BEFORE_KEY)
+    ctx.shown.add(pad_after_box, lambda: srules.padding(win.settings)[1], srules.PAD_AFTER_KEY)
+
     def commit_recording(put, changed: set, final: bool) -> None:
         if mp4_box.isChecked() != rec_mp4.enabled(win.settings):
             put(rec_mp4.SETTING, flag(mp4_box))
@@ -912,7 +987,6 @@ def build_recording(ctx: SettingsContext) -> None:
             put(rec_mp4.SUBS_SETTING, flag(keep_subs_box))
         if comskip_box.isChecked() != comskip.enabled(win.settings):
             put(comskip.SETTING, flag(comskip_box))
-        from ..core import rec_wake
         if wake_box.isChecked() != rec_wake.enabled(win.settings):
             put(rec_wake.SETTING, flag(wake_box))
             win.rec.wake_settle()       # set, or taken away, as it says now
@@ -930,10 +1004,9 @@ def build_recording(ctx: SettingsContext) -> None:
         if dl_full_box.isChecked() != win.downloads.full_speed():
             win.downloads.set_full_speed(dl_full_box.isChecked())
         # Written only once changed here - as built, or as last written:
-        # untouched, what is stored stays (0 the default; a paired admin
-        # may have changed it over the server's API meanwhile - shown here
-        # once Settings is opened again: this page does not follow it while
-        # open). A value Settings refused stays this page's to write.
+        # untouched, what is stored stays (0 the default), and a change a
+        # paired admin made over the server's API is shown (ctx.shown). A
+        # value Settings refused stays this page's to write.
         for skey, box in ((srules.PAD_BEFORE_KEY, pad_before_box),
                           (srules.PAD_AFTER_KEY, pad_after_box)):
             if box.value() != pads_shown[skey] and put(skey, box.value()) is not False:
@@ -983,11 +1056,13 @@ def build_casting(ctx: SettingsContext) -> None:
     # press play, so this is the one setting that decides how long a
     # pause on the TV may be. It sat under Recording, where nobody
     # casting looks.
-    try:
-        cast_pause_mb = round(float(
-            win.settings.value("cast_pause_gb", 4.5) or 4.5) * 1000)
-    except (TypeError, ValueError):
-        cast_pause_mb = 4500
+    def stored_pause() -> int:
+        try:
+            return round(float(
+                win.settings.value("cast_pause_gb", 4.5) or 4.5) * 1000)
+        except (TypeError, ValueError):
+            return 4500
+    cast_pause_mb = stored_pause()
     cast_grid = [1000, 2000, 3000, 4500, 6000, 8000, 10000, 15000,
                  20000, 30000, 50000]
     cast_spin = GridSpin(cast_grid, lambda v: size_text(v, ""),
@@ -1004,7 +1079,9 @@ def build_casting(ctx: SettingsContext) -> None:
         tr("set_cast_keep_buffer_hint"))
     win._cast_added_card(casting.card(tr("set_card_cast_added")), nerd_link)
     # This computer as a receiver (mw_cast_rx): off unless turned on.
-    cast_rx_commit = win._cast_rx_card(casting.card(tr("set_card_cast_rx")))
+    cast_rx_commit = win._cast_rx_card(casting.card(tr("set_card_cast_rx")), ctx)
+    ctx.shown.add(cast_pause_box, stored_pause, "cast_pause_gb")
+    ctx.shown.add(cast_buffer_box, lambda: is_on("cast_keep_buffer", "false"), "cast_keep_buffer")
 
     def commit_casting(put, changed: set, final: bool) -> None:
         if cast_pause_box.value() != cast_pause_mb:
@@ -1054,11 +1131,15 @@ def build_tv(ctx: SettingsContext) -> None:
               [tr("nerd_card_remote"), tr("nerd_card_hooks"), tr("nerd_card_mqtt"),
                tr("nerd_card_server")], "serve")
 
+    switches = (("tv_mode_start", tv_start_box, "false"),
+                ("tv_inputs", tv_inputs_box, "true"),
+                (REC_ASK_KEY, rec_ask_box, "true"))
+    for key, box, default in switches:
+        ctx.shown.add(box, partial(is_on, key, default), key)
+
     def commit_tv(put, changed: set, final: bool) -> None:
         # Written once switched: an untouched window stores nothing.
-        for key, box, default in (("tv_mode_start", tv_start_box, "false"),
-                                  ("tv_inputs", tv_inputs_box, "true"),
-                                  (REC_ASK_KEY, rec_ask_box, "true")):
+        for key, box, default in switches:
             if box.isChecked() != is_on(key, default):
                 put(key, flag(box))
     ctx.page_commits["tv"] = commit_tv

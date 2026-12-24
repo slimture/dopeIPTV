@@ -319,6 +319,12 @@ class ShortcutEditor(QObject):
     def text(self) -> str:
         return shortcut_keys.dump(self.overrides)
 
+    def show_stored(self, stored: str) -> None:
+        """The keys as stored now (changed elsewhere: settings sync)."""
+        self.overrides = shortcut_keys.tidy(shortcut_keys.parse(stored))
+        self._hush()
+        self._show_all()
+
     def current(self) -> dict[str, str]:
         return shortcut_keys.effective(self.overrides)
 

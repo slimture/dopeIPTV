@@ -14,6 +14,7 @@ radio's (mw_radio).
 from __future__ import annotations
 
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -237,6 +238,10 @@ def build_integrations(ctx: SettingsContext) -> None:
     # The radio directory: whether a station played is told
     # (mw_radio).
     win._build_radio_card(integrations)
+
+    for skey, field in (("os_api_key", os_key_edit), ("os_username", os_user_edit),
+                        ("os_password", os_pass_edit)):
+        ctx.shown.add(field, partial(lambda k: win.settings.value(k, "") or "", skey), skey)
 
     def commit_integrations(put, changed: set, final: bool) -> None:
         # Written only when changed: an untouched empty field is not

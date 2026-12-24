@@ -3353,6 +3353,9 @@ class ValueSlider(QWidget):
     def value(self) -> float:
         return self.slider.value() / self._scale
 
+    def setValue(self, value: float) -> None:
+        self.slider.setValue(round(value * self._scale))
+
     def setAccessibleName(self, name: str) -> None:
         super().setAccessibleName(name)
         self.slider.setAccessibleName(name)

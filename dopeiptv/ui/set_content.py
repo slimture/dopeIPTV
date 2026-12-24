@@ -12,6 +12,7 @@ open_settings' commit. *ctx* is the Settings window's SettingsContext
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -374,6 +375,8 @@ def build_mine(ctx: SettingsContext) -> None:
 
     fol_stop.clicked.connect(fol_unfollow)
 
+    ctx.shown.add(follow_notify_box, lambda: is_on("follow_notify", "true"), "follow_notify")
+
     def commit_mine(put, changed: set, final: bool) -> None:
         put("follow_notify", flag(follow_notify_box))
     ctx.page_commits["mine"] = commit_mine
@@ -513,12 +516,14 @@ def build_metadata(ctx: SettingsContext) -> None:
     _options.append(("playlist", tr("meta_src_provider")))
     # Nothing asked of TMDB at all (coverart.OFF).
     _options.append(("off", tr("meta_src_off")))
-    _default_src = win.settings.value(
-        "metadata_source",
-        "tmdb" if _bundled else
-        ("custom" if win.settings.value("tmdb_api_key", "")
-         else "playlist"))
-    meta_source_box = win._combo(_options, _default_src)
+
+    def stored_source() -> str:
+        return win.settings.value(
+            "metadata_source",
+            "tmdb" if _bundled else
+            ("custom" if win.settings.value("tmdb_api_key", "")
+             else "playlist"))
+    meta_source_box = win._combo(_options, stored_source())
     tmdb_key_edit = QLineEdit(win.settings.value("tmdb_api_key", ""))
     tmdb_key_edit.setPlaceholderText(tr("tmdb_key_placeholder"))
     tmdb_test_btn = QPushButton(tr("btn_test"))
@@ -601,6 +606,12 @@ def build_metadata(ctx: SettingsContext) -> None:
         str(win.settings.value(CAST_KEY, "photos") or "photos"))
     c.row(tr("setting_detail_cast"), cast_box, tr("setting_detail_cast_hint"),
           search="cast actors people photos names director")
+
+    ctx.shown.add(meta_source_box, stored_source, "metadata_source")
+    ctx.shown.add(tmdb_key_edit, lambda: win.settings.value("tmdb_api_key", ""), "tmdb_api_key")
+    ctx.shown.add(cast_box, lambda: str(win.settings.value(CAST_KEY, "photos") or "photos"), CAST_KEY)
+    for kind, chip in pop_chips.items():
+        ctx.shown.add(chip, partial(_places.popular_on, win.settings, kind), _places.POPULAR_KEYS[kind])
 
     def commit_metadata(put, changed: set, final: bool) -> None:
         put("metadata_source", meta_source_box.currentData())

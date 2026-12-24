@@ -14,6 +14,7 @@ through it.
 from __future__ import annotations
 
 import sys
+from functools import partial
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -31,6 +32,7 @@ from ..core.workers import (
     clear_directory, default_image_cache_dir, dir_size_bytes, run_async)
 from ..i18n import tr
 from . import message_box
+from .settings_follow import show_quietly
 from .settings_ui import (
     Chip, ChipGroups, ChoicePicker, ColorDot, FoldedPicker, IconTile, OneRowWhileRoom,
     ThemeTile, _muted, after_shown,
@@ -195,6 +197,16 @@ def build_general(ctx: SettingsContext) -> None:
         tr("common_open"), about,
         search=f"about version update updates release notes changelog "
                f"{tr('set_card_updates')} {tr('about_check_updates')}")
+
+    ctx.shown.add(start_box, lambda: _places.start_choice(win.settings), _places.START_KEY)
+    ctx.shown.add(last_channel_box, lambda: _start_channel.on(win.settings), _start_channel.KEY)
+    ctx.shown.add(ask_box, lambda: donate_rhythm.asking(win.settings), donate_rhythm.K_ASK)
+    if updates_box is not None:
+        ctx.shown.add(updates_box, lambda: is_on("check_updates", "true"), "check_updates")
+    if channel_box is not None:
+        ctx.shown.add(channel_box, win._update_channel, "update_channel")
+    if mpris_box is not None:
+        ctx.shown.add(mpris_box, lambda: is_on("mpris", "true"), "mpris")
 
     def commit_general(put, changed: set, final: bool) -> None:
         if updates_box is not None:
@@ -544,6 +556,44 @@ def build_appearance(ctx: SettingsContext) -> None:
 
     appearance.tools(ctx, look)
 
+    # The theme's own controls store and apply as they are used, so they
+    # follow quietly, and the window takes the new look once.
+    def restyled() -> None:
+        theme_card.refresh()
+        restyle_dialog()
+
+    for picker, key, default in (
+            (themes, "theme", "graphite"), (accents, "accent", "blue"),
+            (light_box, "theme_light", "light"), (corner_box, "corner_style", "rounded")):
+        ctx.shown.add(picker, partial(win.settings.value, key, default), key,
+                      show=show_quietly, after=restyled)
+    ctx.shown.add(follow_box, lambda: ctx.is_on("theme_follow_system", "false"),
+                  "theme_follow_system", show=show_quietly, after=restyled)
+    ctx.shown.add(icons, lambda: app_icon.chosen(win.settings), app_icon.SETTING, show=show_quietly)
+    ctx.shown.add(scale_box, lambda: str(win.settings.value("ui_scale", "100")), "ui_scale")
+    ctx.shown.add(density_box, lambda: win.settings.value("view_density", "medium"), "view_density")
+    ctx.shown.add(sort_box, lambda: win.settings.value("sort_order", "default"), "sort_order")
+    ctx.shown.add(cat_sort_box, lambda: category_order.order_of(
+        win.settings.value(category_order.KEY, "")), category_order.KEY)
+    for toggle, read, key in (
+            (numbers_box, channel_numbers_shown, CHANNEL_NUMBERS_KEY),
+            (flags_box, category_flags.shown_in, category_flags.SHOW_KEY),
+            (protected_box, stream_extras.shown_in, stream_extras.SHOW_KEY),
+            (just_box, _places.just_list, _places.JUST_LIST_KEY),
+            (fold_box, _places.folded, _places.FOLDED_KEY)):
+        ctx.shown.add(toggle, partial(read, win.settings), key)
+    for name, chip in row_chips.items():
+        ctx.shown.add(chip, partial(_places.row_on, win.settings, name), _places.ROWS[name].key)
+
+    def entries_out(chips: dict[str, Chip]) -> str:
+        return _places.hidden_text(p for p, ch in chips.items() if not ch.isChecked())
+
+    def show_entries(chips: dict[str, Chip], out: str) -> None:
+        for p, ch in chips.items():
+            ch.setChecked(p not in _places.hidden(win.settings))
+    ctx.shown.add(entry_chips, lambda: _places.hidden_text(_places.hidden(win.settings)),
+                  _places.HIDDEN_KEY, say=entries_out, show=show_entries)
+
     def commit_appearance(put, changed: set, final: bool) -> None:
         put("view_density", density_box.currentData())
         put("ui_scale", scale_box.currentData())
@@ -564,7 +614,7 @@ def build_appearance(ctx: SettingsContext) -> None:
         for name, chip in row_chips.items():
             if chip.isChecked() != _places.row_on(win.settings, name):
                 put(_places.ROWS[name].key, flag(chip))
-        want = _places.hidden_text(p for p, ch in entry_chips.items() if not ch.isChecked())
+        want = entries_out(entry_chips)
         if want != _places.hidden_text(_places.hidden(win.settings)):
             put(_places.HIDDEN_KEY, want)
         if fold_box.isChecked() != _places.folded(win.settings):
@@ -584,6 +634,9 @@ def build_shortcuts(ctx: SettingsContext) -> None:
     # The key rows change no control the change hookups watch: they
     # say so.
     key_editor.changed.connect(soon)
+
+    ctx.shown.add(key_editor, lambda: win.settings.value(shortcut_keys.SETTING, "") or "",
+                  shortcut_keys.SETTING, say=ShortcutEditor.text, show=ShortcutEditor.show_stored)
 
     def commit_shortcuts(put, changed: set, final: bool) -> None:
         # Written only when changed: nothing stored and nothing
@@ -744,6 +797,9 @@ def build_advanced(ctx: SettingsContext) -> None:
     reset_btn.clicked.connect(lambda: win._reset_all_settings(d))
     c = adv.card(tr("set_card_reset"))
     c.row(tr("set_reset_label"), reset_btn, tr("set_reset_hint"))
+
+    if x11_box is not None:
+        ctx.shown.add(x11_box, lambda: is_on("force_x11", "false"), "force_x11")
 
     def commit_advanced(put, changed: set, final: bool) -> None:
         if x11_box is not None:

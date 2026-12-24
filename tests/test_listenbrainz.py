@@ -396,11 +396,12 @@ def test_a_files_tags_read_off_the_windows_thread(app, monkeypatch, tmp_path):
 def test_the_card_off_by_default_and_its_commit(app):
     from PyQt6.QtWidgets import QDialog, QLineEdit
 
+    from dopeiptv.ui.settings_follow import ShownControls
     from dopeiptv.ui.settings_ui import SettingsPage, ToggleSwitch
     w, _clock = _window(app)
     page, parent = SettingsPage("integrations", "Integrations", ""), QDialog()
     page.setParent(parent)
-    ctx = SimpleNamespace(own=lambda: None, soon=None)
+    ctx = SimpleNamespace(own=lambda: None, soon=None, shown=ShownControls(w.settings))
     commit = w._build_listenbrainz_card(page, ctx)
     (switch,) = page.findChildren(ToggleSwitch)
     (field,) = page.findChildren(QLineEdit)

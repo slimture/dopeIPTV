@@ -489,6 +489,11 @@ class _SyncMixin:
         self._sync_set_status(kind, err.size)
 
     def _sync_show_applied(self, applied: sync.Applied) -> None:
+        # A Settings window open meanwhile shows what came, and so does not
+        # write what it showed before over it.
+        follow = getattr(self, "_settings_follow", None)
+        if applied.settings and callable(follow):
+            follow(applied.settings)
         store = getattr(self, "playlist_store", None)
         pid = str(getattr(store, "active_id", "") or "")
         if pid and (pid in applied.favorites or pid in applied.history):

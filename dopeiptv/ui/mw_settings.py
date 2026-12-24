@@ -71,6 +71,7 @@ from ..core.log import log
 from ..core.num import whole
 from . import a11y, about, set_content, set_services, set_system, set_watch
 from .theme import P, THEMES, apply_theme, build_style, effective_theme
+from .settings_follow import ShownControls
 from .settings_ui import Chip, SettingsPage, SettingsShell, page_icon, settings_style
 from . import message_box
 from .message_box import confirm
@@ -144,6 +145,14 @@ class SettingsContext:
     #: window's server, from a paired admin or its own note or card) - a
     #: page built shows them where the person left its controls alone.
     page_follows: dict[str, Callable[[set[str]], None]] = field(default_factory=dict)
+    #: Each everyday page's controls with the settings they stand for
+    #: (settings_follow): one left alone follows a change made elsewhere -
+    #: sync, a paired admin - instead of writing the old value back.
+    shown: ShownControls = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.shown = ShownControls(self.win.settings)
+        self.page_follows["controls"] = self.shown.follow
 
 
 #: Settings' everyday pages, in the sidebar's order: (key, title, what it
@@ -1396,7 +1405,8 @@ class _SettingsMixin:
                           nerd_tint)])
         # Whatever changed during this visit, for what only runs on close.
         visit: set[str] = set()
-        commit = partial(self._settings_commit, shell, page_commits, built_for, visit)
+        commit = partial(self._settings_commit, shell, page_commits, built_for, visit,
+                         shown=ctx.shown)
 
         def tool_changed(name: str, enabled: bool) -> None:
             # A queued guide scan can finish before the change timer fires.
@@ -1574,13 +1584,13 @@ class _SettingsMixin:
 
     def _settings_follow(self, keys: set[str]) -> None:
         """(the window's thread) *keys* changed behind an open Settings
-        window - by the window's server (a paired admin over its API, the
-        port note, the open tuner's card): the pages that follow them -
-        Nerd's server card alone - show them where the person left its
-        controls alone. Every page writes only what was changed on it, so
-        none writes back what it showed before; the others (Nerd's other
-        keys, the Recording page's padding) show such a change once
-        Settings is opened again. Nothing without a Settings window open."""
+        window - by settings sync, or the window's server (a paired admin
+        over its API, the port note, the open tuner's card): the controls
+        the person left alone show them - every everyday page's
+        (settings_follow) and Nerd's server card; Nerd's other keys show
+        such a change once Settings is opened again. Every page writes
+        only what was changed on it, so none writes back what it showed
+        before. Nothing without a Settings window open."""
         follows = self.__dict__.get("_settings_follows") or {}
         for key, follow in list(follows.items()):
             try:
@@ -1589,12 +1599,14 @@ class _SettingsMixin:
                 log.warning("settings: page %s did not follow a change: %s", key, e)
 
     def _settings_commit(self, shell: SettingsShell, page_commits: dict, built_for: str,
-                         visit: set[str], final: bool = False) -> None:
+                         visit: set[str], final: bool = False,
+                         shown: ShownControls | None = None) -> None:
         """Store what the controls of every page built say and apply it.
         Runs a moment after each change and once more on close. Writes
         only what differs from what is stored, so an untouched window
         changes nothing. *built_for*: the profile the controls were read
-        for; *visit*: whatever changed during this visit, gathered."""
+        for; *visit*: whatever changed during this visit, gathered;
+        *shown*: the controls, which follow what changed elsewhere first."""
         from ..core import profiles as _profiles
         if getattr(self, "_resetting", False):
             return            # "Reset all" cleared everything: leave it
@@ -1614,16 +1626,23 @@ class _SettingsMixin:
             if (key == _SERVER_SWITCH or key in _SERVER_AWAY) and kids_now():
                 log.info("settings: server mode's switch refused for a kids profile")
                 return False
+            if shown is not None and shown.left_alone(key):
+                return False
             cur = self.settings.value(key)
             if cur is None or str(cur) != str(value):
                 self.settings.setValue(key, value)
                 changed.add(key)
             return True
 
+        same = _profiles.active_id() == built_for
+        if shown is not None and same:
+            shown.follow()
         for pg in shell.pages:
             page_commit = page_commits.get(pg.key)
             if page_commit is not None:
                 page_commit(put, changed, final)
+        if shown is not None and same:
+            shown.written()
         if final and "general" not in page_commits and sys.platform.startswith("linux"):
             # As when General is built: the window closed with the
             # desktop entry's switch in it answers the status-row offer.

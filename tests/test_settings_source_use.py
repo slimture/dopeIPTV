@@ -17,6 +17,7 @@ from dopeiptv.core.stores import PlaylistStore  # noqa: E402
 from dopeiptv.i18n import current_language, set_language, tr  # noqa: E402
 from dopeiptv.ui import set_content, set_services  # noqa: E402
 from dopeiptv.ui.mw_settings import _SettingsSources  # noqa: E402
+from dopeiptv.ui.settings_follow import ShownControls  # noqa: E402
 from dopeiptv.ui.settings_ui import PlaylistDelegate, ReorderList, SettingsPage  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -127,7 +128,8 @@ def test_opensubtitles_account_fields_have_distinct_localized_names(settings):
     win = SimpleNamespace(settings=settings, _build_radio_card=lambda *a: None,
                           _build_listenbrainz_card=lambda *a: None)
     page = SettingsPage("integrations", "OpenSubtitles")
-    ctx = SimpleNamespace(win=win, dialog=None, pages={"integrations": page}, page_commits={})
+    ctx = SimpleNamespace(win=win, dialog=None, pages={"integrations": page}, page_commits={},
+                          shown=ShownControls(settings))
     set_services.build_integrations(ctx)
     fields = {e.placeholderText(): e for e in page.findChildren(QLineEdit)}
     user, password = fields[tr("login_username")], fields[tr("login_password")]

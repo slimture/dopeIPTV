@@ -331,6 +331,11 @@ class _ListenBrainzMixin:
         check.clicked.connect(check_token)
         field.textEdited.connect(lambda _t: say("", P["muted"]))
 
+        ctx.shown.add(box, lambda: str(win.settings.value(_lb().ON_KEY, "false")).lower() == "true",
+                      _lb().ON_KEY)
+        ctx.shown.add(field, lambda: _lb().clean_token(win.settings.value(_lb().TOKEN_KEY, "") or ""),
+                      _lb().TOKEN_KEY)
+
         def commit(put) -> None:
             on = "true" if box.isChecked() else "false"
             if on != str(win.settings.value(_lb().ON_KEY, "false")).lower():

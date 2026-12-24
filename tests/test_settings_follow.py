@@ -1,0 +1,228 @@
+"""A setting that changes behind an open Settings window stays changed.
+
+Settings sync put another computer's values in place while Settings was
+open; the page's controls still said the old ones, and the next change
+anywhere in the window - or closing it - wrote them back: over the values
+that had just come, and by the next round on every computer. Every
+everyday page's control now follows its setting while the person has not
+touched it (ui/settings_follow.py)."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+pytest.importorskip("PyQt6")
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_START = r"""
+import os, sys, tempfile
+tmp = tempfile.mkdtemp()
+from PyQt6.QtCore import QSettings, QTimer
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QComboBox, QDialog, QLineEdit
+app = QApplication([])
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
+s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
+s.setValue("check_updates", "false")
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import message_box
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_ui import SettingsShell, SizeSpin
+failed = []
+sys.excepthook = lambda t, v, tb: failed.append(repr(v)) or sys.__excepthook__(t, v, tb)
+message_box.MessageDialog.exec = lambda self: 0
+w = MainWindow(DemoClient(), s, PlaylistStore(s))
+
+
+def visit(page, step):
+    # What *step* does in the open window; closed after it as a person does.
+    def run(dialog):
+        dialog.show()
+        try:
+            step(dialog, dialog.findChild(SettingsShell))
+        except Exception as e:
+            failed.append(repr(e))
+            raise
+        finally:
+            dialog.hide()
+        return 0
+    QDialog.exec = run
+    w.open_settings(at_page=page)
+
+
+def page_of(shell, key):
+    page = next(p for p in shell.pages if p.key == key)
+    shell.ensure_built(page)
+    return page
+
+
+def settled(dialog):
+    # The window's own change timer, run now instead of a moment later.
+    app.processEvents()
+    for t in dialog.findChildren(QTimer):
+        if t.isSingleShot() and t.interval() == 350 and t.isActive():
+            t.stop()
+            t.timeout.emit()
+    app.processEvents()
+
+
+def end():
+    sys.stdout.flush()
+    os._exit(1 if failed else 0)
+"""
+
+
+def _child(body: str, tmp_path, timeout: int = 240) -> str:
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(tmp_path),
+               XDG_CONFIG_HOME=str(tmp_path / "c"), XDG_CACHE_HOME=str(tmp_path / "k"),
+               XDG_DATA_HOME=str(tmp_path / "d"), XDG_RUNTIME_DIR=str(run),
+               DOPEIPTV_NETWORK="0", DBUS_SESSION_BUS_ADDRESS="unix:path=/dev/null",
+               PYTHONPATH=os.pathsep.join([_REPO_ROOT, os.environ.get("PYTHONPATH", "")]))
+    done = subprocess.run([sys.executable, "-c", _START + body], env=env, cwd=_REPO_ROOT,
+                          capture_output=True, text=True, timeout=timeout)
+    assert done.returncode == 0, done.stdout + done.stderr[-4000:]
+    return done.stdout
+
+
+def test_values_that_come_while_settings_is_open_stay(tmp_path):
+    _child(r"""
+CAME = {"seek_step": "30", "autoplay_next_episode": "false",
+        "live_rewind_minutes": "60", "nextup_lead_secs": "60"}
+
+
+def step(dialog, shell):
+    for key, value in CAME.items():          # as sync.apply puts them there
+        s.setValue(key, value)
+
+
+visit("playback", step)
+now = {k: str(s.value(k)) for k in CAME}
+if now != CAME:
+    failed.append(f"written back: {now}")
+
+
+def both(dialog, shell):
+    # One control changed by the person, another setting come meanwhile.
+    page = page_of(shell, "playback")
+    box = next(b for b in page.findChildren(QComboBox) if b.findData("m3u8") >= 0)
+    s.setValue("seek_step", "5")
+    box.setCurrentIndex(box.findData("m3u8"))
+    settled(dialog)
+    seek = next(b for b in page.findChildren(QComboBox) if b.findData("15") >= 0
+                and b.findData("5") >= 0 and b.findData("60") < 0 and b.count() == 4)
+    if seek.currentData() != "5":
+        failed.append(f"the control still says {seek.currentData()}")
+
+
+visit("playback", both)
+if (s.value("seek_step"), s.value("stream_format")) != ("5", "m3u8"):
+    failed.append(f"{s.value('seek_step')}, {s.value('stream_format')}")
+print(failed)
+end()
+""", tmp_path)
+
+
+def test_every_everyday_control_follows_its_setting(tmp_path):
+    """Each control of each page: changed, it is written; then the old
+    value put back behind the window, it shows that and leaves it alone.
+    And whatever an everyday page stores has a control kept so."""
+    out = _child(r"""
+from dopeiptv.ui import settings_follow as sf
+
+
+def other(control):
+    if isinstance(control, dict):                    # the sidebar's entries
+        first = next(iter(control.values()))
+        first.setChecked(not first.isChecked())
+    elif isinstance(control, QAbstractButton):
+        control.setChecked(not control.isChecked())
+    elif isinstance(control, QComboBox):
+        control.setCurrentIndex((control.currentIndex() + 1) % control.count())
+    elif isinstance(control, QLineEdit):
+        control.setText("typed-in-a-test")
+        control.editingFinished.emit()
+    elif hasattr(control, "tiles"):
+        key = next(t.key for t in control.tiles if t.key != control.value())
+        control.set_value(key)
+        control.picked.emit(key)
+    elif hasattr(control, "reset_all"):
+        control.clear("stop" if "stop" in control.keys else next(iter(control.keys)))
+    else:
+        v = control.value()
+        control.setValue(v + 1)
+        if control.value() == v:
+            control.setValue(v - 1)
+
+
+
+
+stored = set()
+real_commit = MainWindow._settings_commit
+
+
+def noting(self, shell, page_commits, *args, **kw):
+    # Every key a page hands to the window's own write, page by page.
+    for page, commit in list(page_commits.items()):
+        if not hasattr(commit, "noted"):
+            def noted(put, changed, final, page=page, commit=commit):
+                def saw(key, value):
+                    stored.add((page, key))
+                    return put(key, value)
+                commit(saw, changed, final)
+            noted.noted = True
+            page_commits[page] = noted
+    real_commit(self, shell, page_commits, *args, **kw)
+
+
+MainWindow._settings_commit = noting
+# The menu entry; and Nerd's old switch, turned off with its successor.
+OWN = {"desktop_entry", "nerd_failover"}
+
+
+def step(dialog, shell):
+    from dopeiptv.ui.mw_settings import PAGES
+    for key, *_ in PAGES:
+        page_of(shell, key)
+    follow = w._settings_follows["controls"]
+    shown = follow.__self__
+    n = 0
+    for row in shown._rows:
+        before = {k: s.value(k) for k in row.keys}
+        says = row.say(row.control)
+        if isinstance(row.control, QComboBox) and row.control.count() < 2:
+            continue
+        other(row.control)
+        changed = row.say(row.control)
+        if changed == says:
+            failed.append(f"{row.keys}: not changed by the test")
+            continue
+        settled(dialog)
+        if row.read() != changed:
+            failed.append(f"{row.keys}: {changed!r} not stored, {row.read()!r} is")
+            continue
+        for k, v in before.items():                  # back, behind the window
+            s.remove(k) if v is None else s.setValue(k, v)
+        follow({k for k in before})
+        if row.say(row.control) != says:
+            failed.append(f"{row.keys}: shows {row.say(row.control)!r}, not {says!r}")
+        n += 1
+    settled(dialog)
+    print("controls", n)
+    missed = {k for page, k in stored if page not in ("nerd", "home_server")} - shown.keys() - OWN
+    if missed:
+        failed.append(f"stored without a control that follows: {sorted(missed)}")
+
+
+visit("playback", step)
+for line in failed:
+    print(line)
+end()
+""", tmp_path)
+    n = int(out.split("controls ")[1].split()[0])
+    assert n > 70, out

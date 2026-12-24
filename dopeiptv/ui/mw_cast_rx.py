@@ -198,7 +198,7 @@ class _CastRxMixin:
             self._remote_media(name)
 
     # -- Settings > Casting -------------------------------------------------------------
-    def _cast_rx_card(self, c: Any) -> Any:
+    def _cast_rx_card(self, c: Any, ctx: Any) -> Any:
         """Its rows: the switch, the name on the network, the devices always
         let in forgotten. Gives the page's commit for them."""
         from PyQt6.QtWidgets import QLineEdit, QPushButton
@@ -223,6 +223,9 @@ class _CastRxMixin:
         for row in (name_row, forget_row):
             c.shown_if(row, on.isChecked)
         on.toggled.connect(lambda _on: c.refresh())
+
+        ctx.shown.add(on, self._cast_rx_on, ON_KEY)
+        ctx.shown.add(name, lambda: cr.clean_name(self.settings.value(NAME_KEY, "")), NAME_KEY)
 
         def commit(put: Any, changed: set) -> None:
             if on.isChecked() != self._cast_rx_on():
