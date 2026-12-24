@@ -985,16 +985,15 @@ class _PhoneBrowseMixin:
         (music, else video) its play queue - as the list plays one."""
         if not path or not os.path.isfile(path):
             raise ValueError("no such file")
-        q = getattr(self, "_track_queue", []) or []
-        if not (q and getattr(self, "_queue_explicit", False)):
-            self._track_queue = [{"_path": p, "name": os.path.splitext(os.path.basename(p))[0],
-                                  "_key": p, "_kind": "local"} for p in folder or [path]]
-            self._queue_explicit = False
+        rows = [{"_path": p, "name": os.path.splitext(os.path.basename(p))[0],
+                 "_key": p, "_kind": "local"} for p in folder or [path]]
         title = os.path.splitext(os.path.basename(path))[0]
         self._start_at_once(path, "local")
         try:
-            self._start_playback(path, title, None, path, "local", record=True,
-                                 item={"name": title, "_path": path, "_key": path, "_kind": "local"})
+            with self._queue_offer(rows):
+                self._start_playback(path, title, None, path, "local", record=True,
+                                     item={"name": title, "_path": path, "_key": path,
+                                           "_kind": "local"})
         finally:
             self._sp_start_once = None
         return True

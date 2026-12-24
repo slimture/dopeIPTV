@@ -16,6 +16,7 @@ visualiser and the equaliser (``_apply_audio_visuals``, ``_vis_choose``,
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 
 from PyQt6.QtCore import Qt, QTimer
 
@@ -249,19 +250,28 @@ class _QueueMixin:
         all (browsing TV, say) the queue collapsed to the single track
         being played - so it fell silent the moment that track ended."""
         q = getattr(self, "_track_queue", []) or []
+        # Built by hand, a queue is of music: an episode goes on to the next
+        # one, not into an album played before it.
+        theirs = bool(q) and getattr(self, "_queue_explicit", False) and (
+            self._is_audio(url) or not self._local_autoadvance_ok(url))
         away = isinstance(item, dict) and server_song(item.get("_path"))
         if away:
             # A server song is queued under its name: the address it plays
             # from is the relay's, another each time.
             url = item["_path"]
         here = _place_of(q, url, getattr(self, "_track_index", -1))
-        if here < 0 and away and not (q and getattr(self, "_queue_explicit", False)):
+        offered = getattr(self, "_queue_offered", None) or []
+        if not theirs and any(t.get("_path") == url for t in offered):
+            self._track_queue, self._queue_explicit = list(offered), False
+            self._track_index = _place_of(offered, url, -1)
+            return
+        if here < 0 and away and not theirs:
             # Played with no queue of its own left (Play after Stop): a
             # queue of that one song - never a folder's listing.
             self._track_queue, self._queue_explicit = [dict(item)], False
             self._track_index = 0
             return
-        if here < 0 and q and getattr(self, "_queue_explicit", False):
+        if here < 0 and theirs:
             row = dict(item) if isinstance(item, dict) else {}
             row["_path"] = url
             row.setdefault("name", title)
@@ -292,6 +302,18 @@ class _QueueMixin:
             self._track_queue = q
             self._queue_explicit = False
         self._track_index = here
+
+    @contextmanager
+    def _queue_offer(self, rows: list):
+        """What the file about to be started plays on through (a series'
+        episodes, a folder's files): the queue once it plays in the player
+        (_place_in_queue) - not over music queued by hand unless it is an
+        episode, and nothing changed when it is not started after all."""
+        self._queue_offered = rows
+        try:
+            yield
+        finally:
+            self._queue_offered = None
 
     def _local_is_playing(self) -> bool:
         """Is a local file what the player is on right now? The queue is

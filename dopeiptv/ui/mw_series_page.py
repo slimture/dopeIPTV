@@ -1015,16 +1015,13 @@ class _SeriesPageMixin:
         path = ep.get("_path")
         if not path or not os.path.isfile(path):
             return
-        q = getattr(self, "_track_queue", []) or []
-        if not (q and getattr(self, "_queue_explicit", False)):
-            # The series plays on, episode after episode (the play queue).
-            self._track_queue = self._sp_queue(ep)
-            self._queue_explicit = False
         if at is not None:
             self._sp_start_once = (path, at)
         try:
-            self._start_playback(path, ep.get("name") or os.path.basename(path),
-                                 ep.get("stream_icon"), path, "local", record=True, item=ep)
+            # The series plays on, episode after episode (the play queue).
+            with self._queue_offer(self._sp_queue(ep)):
+                self._start_playback(path, ep.get("name") or os.path.basename(path),
+                                     ep.get("stream_icon"), path, "local", record=True, item=ep)
         finally:
             self._sp_start_once = None
 

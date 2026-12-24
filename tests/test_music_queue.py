@@ -63,6 +63,38 @@ while w._sm_step(1) and len(played) < 9:
     played.append(os.path.basename(w._sm_song_path()))
 out["twice_beside"] = played
 quiet()
+
+# An album played, then stopped; an episode of a local series: from its
+# folder's list, from its series' page, from the phone.
+eps = []
+for n in (1, 2, 3):
+    p = os.path.join(folder, f"Show S01E0{n}.mkv")
+    open(p, "wb").write(b"x")
+    eps.append({"name": f"E{n}", "_path": p, "_key": p, "_kind": "local"})
+out["series"] = {}
+for way in ("list", "page", "phone"):
+    w._mu_play([core_music.track_of(p, {"title": "t"}) for p in songs], 0)
+    player.stop_btn.click()
+    until(lambda: not player.current_url)
+    if way == "list":
+        w._local_listing_rows = lambda *_a: [dict(e) for e in eps]
+        w._start_playback(eps[0]["_path"], "E1", None, eps[0]["_path"], "local", item=dict(eps[0]))
+    elif way == "page":
+        w._sp_queue = lambda _ep: [dict(e) for e in eps]
+        w._sp_play_local(dict(eps[0]))
+    else:
+        w._pb_play_local(eps[0]["_path"], [e["_path"] for e in eps])
+    first = now()
+    w._queue_autoplay()
+    out["series"][way] = [first, now(), w._sm_on()]
+    quiet()
+# A film: the music queued by hand is not lost to it.
+w._mu_play([core_music.track_of(p, {"title": "t"}) for p in songs], 0)
+player.stop_btn.click()
+until(lambda: not player.current_url)
+w._start_playback(film, "Film", None, film, "local", item={"name": "Film", "_path": film, "_kind": "local"})
+out["film_keeps"] = [n for n in names(w._track_queue) if n.endswith(".mp3")]
+quiet()
 # more steps
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -89,3 +121,9 @@ def test_a_song_twice_in_the_queue_plays_twice_and_the_queue_ends(seen):
     order = ["one.mp3", "three.mp3", "two.mp3", "three.mp3"]
     assert seen["twice"] == {"queue": order, "played": order}
     assert seen["twice_beside"] == order
+
+
+def test_a_local_series_plays_on_after_an_album_was_played(seen):
+    assert seen["series"] == dict.fromkeys(
+        ("list", "page", "phone"), ["Show S01E01.mkv", "Show S01E02.mkv", False])
+    assert seen["film_keeps"] == ["one.mp3", "two.mp3", "three.mp3"]

@@ -1817,10 +1817,6 @@ class _MittMixin:
         title = e.title or os.path.splitext(os.path.basename(path))[0]
         item = {**{k: v for k, v in e.row.items() if not str(k).startswith("_resume")},
                 "name": title, "_path": path, "_key": path, "_kind": "local"}
-        q = getattr(self, "_track_queue", []) or []
-        if not (q and getattr(self, "_queue_explicit", False)):
-            self._track_queue = [item]
-            self._queue_explicit = False
         if how == mitt.CONTINUE:
             # A local card plays here, even when its newest position came
             # from a different playlist's store.
@@ -1831,8 +1827,9 @@ class _MittMixin:
         elif how == mitt.AGAIN:
             self._sp_start_once = (path, 0.0)
         try:
-            self._start_playback(path, title, e.row.get("stream_icon"), path, "local",
-                                 record=True, item=item)
+            with self._queue_offer([item]):
+                self._start_playback(path, title, e.row.get("stream_icon"), path, "local",
+                                     record=True, item=item)
         finally:
             self._sp_start_once = None
 
