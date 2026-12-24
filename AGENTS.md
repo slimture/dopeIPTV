@@ -382,7 +382,9 @@ same tests in one process, about three times as long).
   gives each a minute, `DOPEIPTV_FUZZ_SEED=<n>` another series of inputs.
   A new reader of outside data gets a target there, and what a fuzz run
   finds a plain test with the smallest input in `tests/test_fuzz_found.py`.
-- **No test reaches the internet** (`tests/no_internet.py`): a connection to a
+- **No test reaches the internet, nor asks a real router for anything**
+  (`tests/no_internet.py`; PCP, NAT-PMP, a UPnP search and a gateway's SOAP
+  are refused but to this computer): a connection to a
   global address is refused at once in the test process and in every program a
   test starts (`tests/netguard/sitecustomize.py`, first on their PYTHONPATH; it
   runs the next sitecustomize after it). A test that needs a server starts one

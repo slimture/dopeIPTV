@@ -212,6 +212,7 @@ def test_the_server_runs_it_and_lets_devices_in_and_out(served, program, monkeyp
     monkeypatch.setenv(wg.ENV, program)
     settings.values[wg.K_ON] = "true"
     monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
+    monkeypatch.setattr("dopeiptv.providers.port_map.RouterPort", _FakeRouter)
     api.wg_apply()
     assert api.wg is None, "never on loopback alone"
     api.set_remote(True, remote_find.master(settings))
