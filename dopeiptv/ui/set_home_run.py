@@ -27,6 +27,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from .home_tiles import BAD, OFF, OK, WAIT, StatusHead, Tile, TileRow
 from .settings_ui import FoldButton, Stepper, ToggleSwitch
+from .widgets import flash
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -676,13 +677,6 @@ def wg_chip_text(n: int) -> str:
     if n <= 0:
         return tr("srv_wg_chip_none")
     return tr("srv_wg_chip_one") if n == 1 else tr("srv_wg_chip", n=n)
-
-
-def flash(button: QPushButton, words: str) -> None:
-    """*words* on *button* a moment, its own back after."""
-    label = button.text()
-    button.setText(words)
-    QTimer.singleShot(1500, lambda: button.setText(label) if not sip.isdeleted(button) else None)
 
 
 def guide_state(win: Any) -> tuple[bool, bool, dict[str, Any] | None, bool]:

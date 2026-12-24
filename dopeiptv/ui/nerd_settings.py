@@ -35,7 +35,7 @@ from ..i18n import tr
 from ..media.players import throwaway_mpv
 from . import file_pick
 from .nerd_check_line import CheckLine
-from .widgets import mono_font
+from .widgets import flash, mono_font
 from .settings_ui import (
     Chip, ChipGroups, FlowLayout, SettingsPage, Stepper, ToggleSwitch, after_shown,
 )
@@ -1096,12 +1096,6 @@ def _build_serve(ctx: _Ctx) -> _Serve:
             share_token[0] = remote_api.new_token()     # copied before sharing is on: kept on Close
         return f"http://{(ips or ['127.0.0.1'])[0]}:{port.value()}{path}?token={share_token[0]}"
 
-    def flash(btn: QPushButton, words: str) -> None:
-        from PyQt6.QtCore import QTimer
-        label = btn.text()
-        btn.setText(words)
-        QTimer.singleShot(1500, lambda: btn.setText(label) if not sip.isdeleted(btn) else None)
-
     def copy(btn: QPushButton, text: str) -> None:
         from PyQt6.QtWidgets import QApplication
         QApplication.clipboard().setText(text)
@@ -1504,12 +1498,6 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     open_btn = QPushButton(tr("nerd_server_open"))
     copy_tuner = QPushButton(tr("nerd_server_copy_tuner"))
     copy_m3u = QPushButton(tr("nerd_server_copy_m3u"))
-
-    def flash(btn: QPushButton, words: str) -> None:
-        from PyQt6.QtCore import QTimer
-        label = btn.text()
-        btn.setText(words)
-        QTimer.singleShot(1500, lambda: btn.setText(label) if not sip.isdeleted(btn) else None)
 
     def copy(btn: QPushButton, text: str) -> None:
         from PyQt6.QtWidgets import QApplication

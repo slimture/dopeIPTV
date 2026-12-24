@@ -293,3 +293,25 @@ def test_settings_closed_while_its_pages_come_out_is_no_error(monkeypatch):
             app.processEvents()
             time.sleep(0.01)
     assert errors == [], errors
+
+
+def test_a_copy_button_pressed_twice_gets_its_own_words_back(monkeypatch):
+    """The second press read "Copied" as the button's own words, and the
+    button said so for as long as its page was open."""
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QPushButton
+
+    from dopeiptv.ui import set_home_run
+    later = []
+    monkeypatch.setattr(QTimer, "singleShot", lambda _ms, fn: later.append(fn))
+    button = QPushButton("Copy address")
+    set_home_run.flash(button, "Copied")
+    set_home_run.flash(button, "Copied")
+    assert button.text() == "Copied"
+    for fn in later:
+        fn()
+    assert button.text() == "Copy address"
+    button.setText("Open")                      # its words change: those come back
+    set_home_run.flash(button, "Copied")
+    later[-1]()
+    assert button.text() == "Open"

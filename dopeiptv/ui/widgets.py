@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal,
 )
@@ -198,6 +199,22 @@ def parts_line(parts) -> str:
     left) · dopeIPTV uses 1 of 1 connections". Empty facts left out."""
     kept = (str(p).strip() for p in parts if p is not None)
     return PARTS_SEP.join(p.replace(" ", "\u00a0") for p in kept if p)
+
+
+def flash(button: QPushButton, words: str) -> None:
+    """*words* on *button* a moment, its own back after - also when it is
+    pressed once more meanwhile."""
+    own = button.property("own_words")
+    if own is None:
+        own = button.text()
+        button.setProperty("own_words", own)
+
+    def back() -> None:
+        if not sip.isdeleted(button) and button.property("own_words") is not None:
+            button.setText(own)
+            button.setProperty("own_words", None)
+    button.setText(words)
+    QTimer.singleShot(1500, back)
 
 
 def heart_path(size: float) -> QPainterPath:
