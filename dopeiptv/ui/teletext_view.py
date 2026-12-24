@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButto
 
 from ..core import teletext as ttx
 from ..i18n import tr
+from .a11y import without_key
 from .theme import P
 
 _COLOURS = [QColor(*rgb) for rgb in ttx.PALETTE]
@@ -68,12 +69,29 @@ class TeletextPage(QWidget):
         self._cells = cells
         self._boxed_only = boxed_only
         self.update()
+        words = self.words()
+        if words != self.accessibleName():
+            self.setAccessibleName(words)
 
     def cells(self) -> list[list[ttx.Cell]]:
         return self._cells
 
+    def words(self) -> str:
+        """The page as a screen reader reads it: its rows as painted - never
+        what is still hidden, nor the top row, whose clock ticks."""
+        rows = []
+        for y, row in enumerate(self._cells[1:ttx.ROWS], 1):
+            if y > 1 and any(c.height == 2 for c in row):
+                continue                # the lower half of the row above
+            rows.append(" ".join("".join(
+                c.ch if c.mosaic < 0 and not (c.conceal and not self.reveal)
+                and (c.boxed or not self._boxed_only) else " "
+                for c in row[:ttx.COLS]).split()))
+        return "\n".join(r for r in rows if r)
+
     def set_reveal(self, on: bool) -> None:
         self.reveal = on
+        self.setAccessibleName(self.words())
         self.update()
 
     def _blink(self) -> None:
@@ -188,7 +206,8 @@ class TeletextDialog(QDialog):
         self.note.setStyleSheet(f"color:{P['text']}; font-size:15px;")
         self.settings_btn = QPushButton(tr("ttx_open_settings"), self)
         self.settings_btn.clicked.connect(self._open_settings)
-        self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # It has no key of its own: Tab goes to it while it shows.
+        self.settings_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         note_page = QWidget(self)
         nl = QVBoxLayout(note_page)
         nl.addStretch(1)
@@ -208,7 +227,9 @@ class TeletextDialog(QDialog):
         def button(text: str, tip: str, slot) -> QPushButton:
             b = QPushButton(text, bar)
             b.setToolTip(tip)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            if not any(ch.isalnum() for ch in text):
+                b.setAccessibleName(without_key(tip))
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # each has a key (keyPressEvent)
             b.clicked.connect(slot)
             return b
 
@@ -218,6 +239,7 @@ class TeletextDialog(QDialog):
         self.field.setMaxLength(3)
         self.field.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.field.setToolTip(tr("ttx_page_tip"))
+        self.field.setAccessibleName(tr("ttx_page_tip"))
         # The keys are the viewer's until the field is clicked.
         self.field.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.field.returnPressed.connect(self._field_go)
@@ -239,8 +261,10 @@ class TeletextDialog(QDialog):
         bl.addWidget(self.reveal_btn)
         bl.addSpacing(8)
         self.colour_btns: list[QPushButton] = []
-        for i, colour in enumerate((1, 2, 3, 6)):
+        for i, (colour, name) in enumerate(zip((1, 2, 3, 6), (
+                "accent_red", "accent_green", "option_sub_color_yellow", "accent_blue"), strict=True)):
             b = button("", tr("ttx_colour_tip"), lambda _c=False, n=i: self.colour_key(n))
+            b.setProperty("colour", tr(name))
             rgb = _COLOURS[colour].name()
             b.setStyleSheet(f"QPushButton {{ background:{rgb}; color:{_COLOURS[0].name()};"
                             f" min-width:44px; border-radius:4px; font-weight:600; }}")
@@ -476,6 +500,7 @@ class TeletextDialog(QDialog):
         for i, b in enumerate(self.colour_btns):
             link = page.link(i) if page is not None else None
             b.setText(ttx.page_text(link) if link is not None else "")
+            b.setAccessibleName(f"{b.property('colour')} {b.text()}".strip())
         if self._state == "no_teletext":
             self.status.setText(tr("ttx_none"))
         elif self._state == "error":

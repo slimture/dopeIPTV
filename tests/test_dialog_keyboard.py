@@ -239,3 +239,18 @@ def test_the_boxs_remote_is_worked_with_tab_and_space_and_its_keys_stay_the_boxs
     assert all(a11y.spoken_name(b) for b in w.buttons.values())
     assert w.buttons["mute"].accessibleName() == tr("box_key_mute")
     w.close()
+
+
+def test_a_teletext_page_is_read_as_words_without_what_is_hidden():
+    from dopeiptv.core import teletext as ttx
+    from dopeiptv.ui.teletext_view import TeletextPage
+    from tests import ttx_stream as g
+    dec = ttx.Decoder()
+    for p in g.page_packets(0x100, {2: "News today", 4: "Answer \x18forty-two"}) + [g.filler(1)]:
+        dec.feed_packet(p)
+    view = TeletextPage()
+    view.set_cells(ttx.render(dec.get(0x100)))
+    assert "News today" in view.accessibleName()
+    assert "Answer" in view.accessibleName() and "forty-two" not in view.accessibleName()
+    view.set_reveal(True)
+    assert "forty-two" in view.accessibleName()
