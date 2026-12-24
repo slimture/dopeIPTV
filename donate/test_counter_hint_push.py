@@ -121,6 +121,24 @@ def _load_stripe() -> str:
     return re.search(r"  function loadStripe\(\) \{\n.*?\n    return stripeLoading;\n  \}\n", js, re.S).group(0)
 
 
+def test_the_owners_note_says_what_was_given():
+    # Stripe counts forints and rupiahs in hundredths; the browser writes them
+    # without: the note said a hundred times what was given.
+    with open(os.path.join(ROOT, "public", "nav.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    note = js[js.index("(function ownerNote()"):js.index("function ago(t)")]
+    whole = [re.search(r"ZERO_DECIMAL = (/\^\(.*?\)\$/)", text).group(1) for text in (note, js[js.index(note) + len(note):])]
+    assert whole[0] == whole[1]                          # the tip dialog's own list
+    if shutil.which("node") is None:
+        return
+    fn = note[note.index("    var ZERO_DECIMAL"):]
+    out = subprocess.run(["node", "-e", fn + """
+      const plain = (t) => t.replace(/[^0-9.,]/g, "").replace(/[.,]00$/, "").replace(/[.,]/g, "");
+      console.log([[200000, "HUF"], [5000000, "IDR"], [500, "JPY"], [500, "SEK"], [2000, "EUR"]]
+        .map(([n, c]) => plain(money(n, c))).join(" "));"""], capture_output=True, text=True, timeout=30)
+    assert out.stdout.split() == ["2000", "50000", "500", "5", "20"], out.stderr
+
+
 def test_the_owners_hint_goes_before_stripe_js_comes():
     fn = _load_stripe()
     assert fn.index('document.cookie = "iptv_admin_hint=; Max-Age=0; Path=/; Secure; SameSite=Lax"') \

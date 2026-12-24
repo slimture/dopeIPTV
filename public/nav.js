@@ -315,11 +315,14 @@ var iptvHit = (function () {
     var KEY = "dn-admin-seen", note = null, timer = 0;
     function seen() { try { return +localStorage.getItem(KEY) || 0; } catch (e) { return 0; } }
     function mark(t) { try { localStorage.setItem(KEY, String(t)); } catch (e) { /* none */ } }
+    // Stripe's currencies without hundredths, as the tip dialog has them: a
+    // browser writes others (HUF, IDR) without them too, Stripe counts them.
+    var ZERO_DECIMAL = /^(bif|clp|djf|gnf|jpy|kmf|krw|mga|pyg|rwf|ugx|vnd|vuv|xaf|xof|xpf)$/;
     function money(minor, c) {
+      var major = ZERO_DECIMAL.test(String(c).toLowerCase()) ? minor : minor / 100;
       try {
-        var f = new Intl.NumberFormat(undefined, { style: "currency", currency: c });
-        return f.format(minor / Math.pow(10, f.resolvedOptions().maximumFractionDigits));
-      } catch (e) { return (minor / 100) + " " + c; }
+        return new Intl.NumberFormat(undefined, { style: "currency", currency: c }).format(major);
+      } catch (e) { return major + " " + c; }
     }
     function ago(t) {
       var s = Math.max(0, Date.now() / 1000 - t), rt;
