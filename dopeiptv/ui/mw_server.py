@@ -1184,6 +1184,11 @@ class _ServerMixin:
             uses, key = self._conn_by_account(
                 self._conn_uses(free_player=self._server_player_ended()), pid)
             own = connections.own_count(uses, key)
+            # A test reading a stream of the account (Test connection): a
+            # connection of the app's own until it has ended.
+            testing = getattr(self, "_conn_testing", None)
+            if callable(testing):
+                own += testing(key)
             return own, [u.url for u in uses if u.url and (not u.source or u.source == key)]
         if action == "save":
             from ..services import home_server as hs

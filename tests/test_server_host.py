@@ -780,6 +780,10 @@ def test_an_ended_film_holds_none_of_the_account_s_connections():
     assert w._server_do("app_use", {"pid": "p1"})[0] == 1 and asked == [False]
     _ended_film(w)
     assert w._server_do("app_use", {"pid": "p1"}) == (0, []) and asked == [False, True]
+    # A test reading a stream of the account is the app's own use meanwhile.
+    w._conn_testing = lambda key: 1 if key == "p1" else 0
+    assert w._server_do("app_use", {"pid": "p1"}) == (1, [])
+    assert w._server_do("app_use", {"pid": "p2"})[0] == 0
 
 
 def test_after_a_film_s_end_a_viewer_is_admitted_and_an_idle_start_is_taken(served):  # noqa: F811

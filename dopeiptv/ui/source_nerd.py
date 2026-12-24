@@ -466,7 +466,24 @@ class SourceNerdPanel(QWidget):
                                               now=now)
             return catchup.check_archive(url, ua, hdrs, n.proxy(opts, url), secrets=secrets,
                                          channel=str(ch.get("name") or ""))
-        return run if self._may_read(src) else _not_read
+        return self._reading(src, run)
+
+    def _reading(self, src: dict, run: Callable[[], nerd_check.Check]
+                 ) -> Callable[[], nerd_check.Check]:
+        """*run*, a Test that reads a stream of *src*, where it may
+        (``_may_read``): counted as a connection of the app's own until it
+        has ended, however it ended (mw_connections ``read_over_call``)."""
+        if not self._may_read(src):
+            return _not_read
+        from .mw_connections import read_over_call
+        over = read_over_call(self, str(src.get("id") or ""))
+
+        def job() -> nerd_check.Check:
+            try:
+                return run()
+            finally:
+                over()
+        return job
 
     def _may_read(self, src: dict) -> bool:
         """A Test that reads a stream of *src*: asked first by the window
@@ -571,7 +588,7 @@ class SourceNerdPanel(QWidget):
                 return url_rewrite.check(rules, ch["live_url"], channel=name, secrets=secrets)
             return url_rewrite.check_address(after, ch["live_url"], ua, hdrs, n.proxy(opts, after),
                                              secrets=secrets, channel=name)
-        return run if self._may_read(src) else _not_read
+        return self._reading(src, run)
 
 
 def _not_read() -> nerd_check.Check:

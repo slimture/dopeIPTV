@@ -36,6 +36,8 @@ second - the same question says so.
 
 from __future__ import annotations
 
+import time
+
 from typing import Any, Callable
 
 from ..core import connections, tuners
@@ -53,6 +55,10 @@ KIND_WORDS = {"player": "conn_k_player", "buffer": "conn_k_buffer",
 TUNER_TICK_MS = 20000
 #: The hold server mode puts on a buffer it reads (core/restream.SERVER).
 SERVER_HOLD = "server"
+#: The longest a test let read a stream is counted as a connection of the
+#: app's own for server mode when nobody says it is over (its window gone
+#: without a word): well past what a test takes (core/conn_test.py).
+TEST_READ_S = 120.0
 
 
 def may_read_stream(widget: Any, source_id: str = "") -> bool:
@@ -69,6 +75,22 @@ def may_read_stream(widget: Any, source_id: str = "") -> bool:
         parent = getattr(w, "parentWidget", None)
         w = parent() if callable(parent) else None
     return True
+
+
+def read_over_call(widget: Any, source_id: str = "") -> Callable[[], None]:
+    """From a dialog or a Settings page, on the window's thread: what to
+    call - once, from any thread - when the test that was let read a stream
+    of *source_id* (``may_read_stream``) has ended, however it ended: its
+    connection is closed, and server mode no longer counts it
+    (``_conn_test_over``)."""
+    w = widget
+    while w is not None:
+        over = getattr(w, "_conn_test_over", None)
+        if callable(over):
+            return lambda: over(source_id)
+        parent = getattr(w, "parentWidget", None)
+        w = parent() if callable(parent) else None
+    return lambda: None
 
 
 def own_connections(widget: Any, source_id: str = "") -> int:
@@ -646,6 +668,7 @@ class _ConnectionsMixin:
             own, cap, v = 1, None, None
         if v is None and (cap or not own) and not late:
             self._conn_server_room(uses, src)
+            self._conn_test_begins(src)
             return True
         parts = [tr("conn_what_test"),
                  self._conn_warning(v) if v is not None
@@ -660,7 +683,44 @@ class _ConnectionsMixin:
                  "read anyway" if go else "not read")
         if go:
             self._conn_server_room(uses, src)     # only once the person said so
+            self._conn_test_begins(src)
         return go
+
+    def _conn_test_begins(self, source: str) -> None:
+        """A test reads a stream of *source* from now: a connection of the
+        app's own to its account until it has ended, which server mode
+        counts (mw_server's ``app_use``) - it made room for the test, and a
+        device asking meanwhile would open a channel beside it. Until
+        ``_conn_test_over``, TEST_READ_S at the most."""
+        try:
+            key = self._conn_account(source)
+        except Exception as e:      # counting must never stand in the way
+            log.debug("connections: the test not noted: %s", e)
+            return
+        tests = self.__dict__.setdefault("_conn_tests", {})
+        tests.setdefault(key, []).append(time.monotonic() + TEST_READ_S)
+
+    def _conn_test_over(self, source: str = "") -> None:
+        """A test of *source* has ended (any thread: ``read_over_call``):
+        one of its account's counted no more, the oldest."""
+        tests = self.__dict__.get("_conn_tests")
+        if not tests:
+            return
+        try:
+            running = tests.get(self._conn_account(str(source or self._conn_source())))
+            if running:
+                running.pop(0)
+        except Exception as e:
+            log.debug("connections: the test's end not noted: %s", e)
+
+    def _conn_testing(self, key: str) -> int:
+        """How many tests read a stream of account *key* now."""
+        tests = self.__dict__.get("_conn_tests")
+        running = tests.get(key) if tests else None
+        if not running:
+            return 0
+        now = time.monotonic()
+        return sum(1 for until in list(running) if now < until)
 
     # -- a box's tuners (core/tuners.py) -------------------------------------------------
 

@@ -356,7 +356,7 @@ def test_a_sources_catchup_and_rewrite_tests_ask_before_their_stream(nerd_on):
     assert no.asked == ["pl1", "pl1"]
     yes = Top(True)
     p2 = SourceNerdPanel("m3u", opts, yes, source=lambda: dict(src))
-    assert p2._cu_job().__name__ == "run" and p2._rw_job().__name__ == "run"
+    assert p2._cu_job().__name__ == "job" and p2._rw_job().__name__ == "job"
 
 
 def test_the_test_window_leaves_the_stream_out_when_not_wanted(nerd_on):
@@ -458,3 +458,101 @@ def test_a_saved_set_over_the_limit_is_asked_about_once_for_all_its_cells():
     assert not w._conn_ok_multiview(2, url % 4)                    # again: asked as ever
     assert len(w.asked) == 3 and tr("conn_what_multiview") in w.asked[2]
     assert not w._conn_ok_multiview(3, url % 5) and len(w.asked) == 4
+
+
+def test_a_test_reading_a_stream_is_a_connection_server_mode_counts():
+    """Test connection reads a stream, and server mode let a device's channel
+    go for it: from before it opens until it has ended - through, failed or
+    its window closed - the app's own use says so (mw_server's app_use), or
+    the device opens a channel beside it."""
+    from dopeiptv.ui import mw_connections as mc
+    w = _window()
+    dialog = type("Dialog", (), {"parentWidget": lambda self: w})()
+    assert w._conn_testing("pl1") == 0
+    assert mc.may_read_stream(dialog, "pl1") and w._conn_testing("pl1") == 1
+    assert w._conn_testing("pl2") == 0
+    over = mc.read_over_call(dialog, "pl1")
+    assert mc.may_read_stream(dialog, "pl1") and w._conn_testing("pl1") == 2    # a second beside it
+    over()
+    assert w._conn_testing("pl1") == 1, "each ends its own"
+    mc.read_over_call(dialog, "pl1")()
+    assert w._conn_testing("pl1") == 0
+    mc.read_over_call(dialog, "pl1")()                   # said twice: nothing
+    assert w._conn_testing("pl1") == 0
+    # Nobody said it was over (its window gone without a word): a while at most.
+    assert w._conn_ok_test("pl1") and w._conn_testing("pl1") == 1
+    w._conn_tests["pl1"][0] -= mc.TEST_READ_S
+    assert w._conn_testing("pl1") == 0
+    # Asked about and cancelled: nothing is read, nothing counted.
+    playing = _window(player=_Player("http://h.example.com/live/u/p/1.ts"))
+    playing.answer = 1
+    assert not playing._conn_ok_test("pl1") and playing._conn_testing("pl1") == 0
+    playing.answer = 0
+    assert playing._conn_ok_test("pl1") and playing._conn_testing("pl1") == 1
+
+
+def test_a_test_counts_until_it_has_ended_however_it_ended(nerd_on):
+    """The window is told once that a test's read is over: as it is through,
+    as it fails, as it is stopped and as its window closes under it - and
+    never for a test that was not let read a stream."""
+    from PyQt6.QtWidgets import QWidget
+
+    from dopeiptv.core.url_rewrite import Rule, dump
+    from dopeiptv.providers.client import make_client
+    from dopeiptv.ui import conn_test_dialog as ctd
+    from dopeiptv.ui.source_nerd import SourceNerdPanel
+    from tests.test_conn_test import Xtream
+
+    class Top(QWidget):
+        def __init__(self, answer=True):
+            super().__init__()
+            self.answer, self.began, self.over = answer, 0, []
+
+        def _conn_ok_test(self, source_id):
+            self.began += self.answer
+            return self.answer
+
+        def _conn_test_over(self, source_id=""):
+            self.over.append(source_id)
+
+    srv = Xtream(rate=100_000)
+    try:
+        src = {"id": "pl1", "kind": "xtream", "server": srv.url, "username": "a", "password": "b"}
+        top = Top()
+        d = ctd.ConnTestDialog(top, src, None, make_client, speed_secs=0.3, autostart=False)
+        d.start()
+        assert top.began == 1 and top.over == [], "counted before it opens, while it reads"
+        assert _wait(lambda: d.test.finished and not d._timer.isActive())
+        assert top.over == ["pl1"]
+        d.done(0)
+        assert top.over == ["pl1"], "once"
+        # Its window closed while it reads.
+        top = Top()
+        d = ctd.ConnTestDialog(top, src, None, make_client, speed_secs=30, autostart=False)
+        d.start()
+        assert _wait(lambda: d.test.snapshot()[-1].state == "run") and top.over == []
+        d.done(0)
+        assert top.over == ["pl1"]
+        assert _wait(lambda: d.test.finished, 10) and top.over == ["pl1"]
+        # Not let read a stream: nothing of it to end.
+        top = Top(False)
+        d = ctd.ConnTestDialog(top, src, None, make_client, speed_secs=0.3, autostart=False)
+        d.start()
+        assert _wait(lambda: d.test.finished and not d._timer.isActive())
+        d.done(0)
+        assert top.began == 0 and top.over == []
+    finally:
+        srv.close()
+    # A source's own Tests, which fail here (no such server): over all the same.
+    m3u = {"id": "pl2", "kind": "m3u", "server": "http://127.0.0.1:9/list.m3u"}
+    opts = {"rewrite": dump([Rule("/live/", "/live2/")]), "catchup_template": "?utc={utc}"}
+    top = Top()
+    p = SourceNerdPanel("m3u", opts, top, source=lambda: dict(m3u))
+    for n, make in enumerate((p._cu_job, p._rw_job), 1):
+        job = make()
+        assert top.began == n and len(top.over) == n - 1
+        try:
+            job()
+        except Exception:
+            pass
+        assert top.over == ["pl2"] * n

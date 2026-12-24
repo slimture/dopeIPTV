@@ -128,6 +128,8 @@ class ConnTestDialog(QDialog):
         self._make_client = make_client
         self._speed_secs = speed_secs
         self.test: ct.ConnTest | None = None
+        #: What says the test's read of a stream is over (mw_connections), once.
+        self._over: Any = None
         card, line = _surface()
         self.setStyleSheet(
             f"QFrame#CtSurface {{ background:{card}; border:none; border-radius:12px; }}"
@@ -217,11 +219,15 @@ class ConnTestDialog(QDialog):
         self.copied.hide()
         # The stream steps take one of the account's connections: beside
         # what plays from it, the window asks first (ui/mw_connections.py).
-        from .mw_connections import may_read_stream, own_connections
+        from .mw_connections import may_read_stream, own_connections, read_over_call
         pid = str(self._source.get("id") or "")
         stream = may_read_stream(self, pid)
+        over = read_over_call(self, pid) if stream else None
         if sip.isdeleted(self):
+            if over is not None:
+                over()
             return
+        self._over = over
         self.test = ct.ConnTest(self._source, self._make_client, self._settings,
                                 speed_secs=self._speed_secs, stream=stream,
                                 own=own_connections(self, pid))
@@ -252,6 +258,7 @@ class ConnTestDialog(QDialog):
                 str(self._source.get("name") or "").strip(), mirrors.shown(t.address)) if x))
         if t.finished:
             self._timer.stop()
+            self._read_over()
             self._show_needs(t.mbps)
             self.again_btn.setEnabled(True)
             self.close_btn.setText(tr("common_close"))
@@ -278,6 +285,15 @@ class ConnTestDialog(QDialog):
         self._timer.stop()
         if self.test is not None and not self.test.finished:
             self.test.cancel()
+        self._read_over()
+
+    def _read_over(self) -> None:
+        """The test has ended - through, failed, stopped, its window closed:
+        the window told, once, so server mode no longer counts its stream
+        (ui/mw_connections.py)."""
+        over, self._over = self._over, None
+        if over is not None:
+            over()
 
     # -- what it found, as text ---------------------------------------------------------
 
