@@ -11,7 +11,8 @@ then its claim is let go and the server opens its own
 (core/recording.py's ``shutdown`` *carry*, ``let_go_carried``): never two
 connections at once for it, and a few seconds between the two parts, each
 a recording of its own that says so in its info. A recording started by
-hand ("until stopped") is never carried: nothing would end it.
+hand ("until stopped") is never carried: nothing would end it. One that
+still waits for a connection or its stream ends with the window too.
 
 **At stake** (``at_stake``) - why the window asks before it closes: a
 recording running here that is not carried (closing stops it), and one due
@@ -90,7 +91,7 @@ def at_stake(jobs: Iterable[Any], now: float, server: bool,
                 continue
             if stop is not None and stop <= now:
                 continue
-            if server and _asks(takes, j):
+            if server and stop is not None and _asks(takes, j):
                 continue                # the server records it as it comes due
             due += 1
     return Stake(running, due)

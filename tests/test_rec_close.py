@@ -291,6 +291,72 @@ def test_carried_on_through_the_list(app, tmp_path):
     server.shutdown()
 
 
+def _until_stopped(rec) -> dict:
+    """Record now, until stopped, on a full account: it waits."""
+    rec.may_open = lambda j: rec.HOLD
+    j = rec.add_job("http://a.example.com/live/u/p/1.ts", "News", time.time(), None,
+                    channel="One", extra={"source": "p1", "stream_key": "1", "by_hand": True,
+                                          "url_later": {"source": "p1", "stream_id": "1"}})
+    assert j["status"] == "scheduled" and j["_held"]
+    return j
+
+
+def test_one_until_stopped_that_waits_ends_with_the_window(app, tmp_path):
+    """Asked for now: kept on the list it began by itself at the next start,
+    days later, and nothing ended it."""
+    path, spawned = tmp_path / "s.ini", []
+    window = _manager(path, rc.WINDOW, spawned)
+    j = _until_stopped(window)
+    assert json.loads(window.settings.value("recording_jobs")) == []
+    window.shutdown()
+    assert j["status"] == "cancelled"
+    again = _manager(path, rc.WINDOW, spawned)
+    again.tick()
+    assert again.jobs == [] and spawned == []
+    again.shutdown()
+
+
+def test_an_older_apps_waiting_one_never_starts_by_itself(app, tmp_path):
+    path, spawned = tmp_path / "s.ini", []
+    s = QSettings(str(path), QSettings.Format.IniFormat)
+    job = {"id": "x", "url": "http://a.example.com/1.ts", "title": "News", "source": "p1",
+           "start": time.time() - 5 * 86400, "stop": None, "status": "scheduled"}
+    s.setValue("recording_jobs", json.dumps([job, dict(job, id="y", stop=time.time() + H)]))
+    s.sync()
+    window = _manager(path, rc.WINDOW, spawned)
+    assert [j["id"] for j in window.jobs] == ["y"]
+    window.shutdown()
+
+
+@pytest.mark.parametrize("ends", ["closes", "crashes"])
+def test_the_server_never_takes_over_one_until_stopped(app, tmp_path, ends):
+    path, spawned = tmp_path / "s.ini", []
+    window = _manager(path, rc.WINDOW, spawned)
+    j = _until_stopped(window)
+    server = _manager(path, rc.SERVER, spawned)
+    asked: list = []
+    server.address_for = lambda k: asked.append(k["id"])
+    server.tick()                       # known here by the window's claim
+    assert [k["id"] for k in server.jobs] == [j["id"]]
+    if ends == "closes":
+        window.shutdown()
+    else:
+        window.claims.let_go_all()      # its locks go with its process
+    for _ in range(3):
+        server.tick()
+    assert asked == [] and spawned == []
+    assert server.jobs[0]["status"] in ("cancelled", "failed")
+    window._shut = True
+    server.shutdown()
+
+
+def test_closing_asks_about_one_until_stopped_that_waits():
+    from dopeiptv.i18n import tr
+    w = W([_sched("d", start_in=-60, stop=None, _held=True)], server=True)
+    assert not w._rec_close_go_on(), "a server that runs does not take it"
+    assert tr("rec_close_due") in w.asked[0][1]
+
+
 def test_a_carry_s_times_are_read_as_from_outside():
     now = time.time()
     j = {"start": now - 60, "stop": now + 60, "carry": {"at": now}}

@@ -997,7 +997,8 @@ class RecordingManager(QObject):
     def _stored_jobs(self) -> list[dict]:
         """The scheduled jobs the settings hold, each with what the
         scheduler reads - a hand-edited or damaged entry would raise in
-        tick() every five seconds for the rest of the session."""
+        tick() every five seconds for the rest of the session. None without
+        a stop: _to_list."""
         try:
             data = json.loads(
                 self.settings.value("recording_jobs", "") or "[]")
@@ -1009,10 +1010,9 @@ class RecordingManager(QObject):
             if (not isinstance(j, dict)
                     or not (j.get("url") or self.address_later(j))
                     or not _a_time(j.get("start"))
-                    or not (j.get("stop") is None or _a_time(j.get("stop")))):
+                    or not _a_time(j.get("stop"))):
                 continue
-            if (j.get("status") == "scheduled"
-                    and (j.get("stop") is None or j["stop"] > now)):
+            if j.get("status") == "scheduled" and j["stop"] > now:
                 if not j.get("id"):
                     # The same every time it is read: the other recorder's
                     # merge must know it again.
@@ -1034,6 +1034,15 @@ class RecordingManager(QObject):
     def _load(self) -> None:
         self.jobs.extend(self._stored_jobs())
         self._stored = {j["id"] for j in self.jobs}
+
+    @staticmethod
+    def _to_list(j: dict) -> bool:
+        """Whether job *j*, waiting, belongs on the list the next start and
+        the other recorder read. One recorded until stopped does not: it was
+        asked for now, by hand, and waits for room or its stream only while
+        this recorder runs. Later - at the next start, days on, or in a
+        `dopeiptv --server` - it would begin unasked, and nothing end it."""
+        return j.get("status") == "scheduled" and j.get("stop") is not None
 
     @staticmethod
     def _saved(j: dict) -> dict:
@@ -1064,7 +1073,7 @@ class RecordingManager(QObject):
                 log.warning("record: the jobs not merged with the other recorder's: %s", e)
         self._save_due = False
         keep = [self._saved(j) for j in self.jobs
-                if j.get("status") == "scheduled" and not j.get("_elsewhere")]
+                if self._to_list(j) and not j.get("_elsewhere")]
         self.settings.setValue("recording_jobs", json.dumps(keep))
 
     # -- the jobs shared with the other recorder (core/rec_claims.py) --------------------------
@@ -1110,7 +1119,7 @@ class RecordingManager(QObject):
                 out.append(self._saved(j))
             # Started, finished or cancelled here: out of the list.
         for j in list(self.jobs):
-            if (j.get("status") != "scheduled" or j.get("_elsewhere")
+            if (not self._to_list(j) or j.get("_elsewhere")
                     or str(j["id"]) in t_ids):
                 continue
             if str(j["id"]) in self._stored:
@@ -1451,7 +1460,8 @@ class RecordingManager(QObject):
                 j.pop("_was_elsewhere", None)
                 j.pop("_held", None)
                 j["status"] = "scheduled"
-                if not (j.get("url") or self.address_later(j)):
+                if j.get("stop") is None or not (j.get("url") or self.address_later(j)):
+                    # Until stopped, it ends with its recorder (_to_list).
                     j["status"], j["error"] = "failed", "recorder stopped unexpectedly"
                 log.info("record: %s - %s", for_log(j.get("title")),
                          f"the {el.get('who') or 'other recorder'} let it go" if c is None
@@ -3620,6 +3630,8 @@ class RecordingManager(QObject):
         for j in self.jobs:
             if j.get("_elsewhere"):
                 continue                # the other recorder's: it goes on
+            if j["status"] == "scheduled" and not self._to_list(j):
+                j["status"], j["error"] = "cancelled", "app closed"
             if j["status"] == "recording" and j.get("recorder") is not None:
                 j["recorder"].stop()
                 j["status"] = "done"
