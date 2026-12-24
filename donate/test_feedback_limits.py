@@ -110,6 +110,25 @@ def test_a_report_the_disk_had_no_room_for_is_taken_when_it_comes_again():
     assert [r["text"] for r in _lines(d)] == ["The first.", "The second."]
 
 
+def test_a_line_a_stop_cut_short_takes_no_other_with_it():
+    # The computer stopped in the middle of a write: the next report was
+    # written on the same line, and neither could be read.
+    import reviews
+    d = _fresh()
+    assert feedback.accept(d, _body("The first."), "official")[0] == 200
+    review = {"consent": True, "stars": 5, "text": "Good."}
+    assert reviews.accept(d, review)[0] == 200
+    for name in ("feedback.jsonl", "reviews.jsonl"):
+        with open(os.path.join(d, name), "a", encoding="utf-8") as fh:
+            fh.write('{"id": "abcdef012345", "t": 17')
+    feedback._seen.clear()
+    assert feedback.accept(d, _body("The second.", reply=CODE), "official")[0] == 200
+    assert [r["text"] for r in feedback._rows(d)] == ["The first.", "The second."]
+    assert [r["reply"] for r in feedback._asking(d)] == [CODE]
+    assert reviews.accept(d, {**review, "text": "Very good."})[0] == 200
+    assert [r["text"] for r in reviews._rows(d)] == ["Good.", "Very good."]
+
+
 def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     # A request may carry four times what is kept (donate.py takes 200 000
     # bytes): it is cut first, at a line's end, with room for what the

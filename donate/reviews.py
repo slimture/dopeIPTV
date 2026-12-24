@@ -248,8 +248,7 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1,
             return 200, {"ok": True}
         if len(recent) >= DAY_MOST:
             return 429, {"error": "busy"}
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        feedback._append(path, row)
         _publish(stats_dir, public_path)
     if kept is not None:
         kept.append(row["id"])

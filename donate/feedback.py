@@ -400,10 +400,13 @@ CODE_DAYS = 120
 
 def _append(path: str, row: dict) -> None:
     """*row* as one line more at the end of *path*, or nothing at all: what
-    a full disk took of it goes again."""
+    a full disk took of it goes again. Never on the end of a line a stop of
+    the computer cut short: neither could be read."""
     line = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
-    with open(path, "ab", buffering=0) as fh:
+    with open(path, "a+b", buffering=0) as fh:
         size = os.fstat(fh.fileno()).st_size
+        if size and not _line_ends(fh, size):
+            line = b"\n" + line
         try:
             if fh.write(line) != len(line):
                 raise OSError(errno.ENOSPC, "not written whole")
