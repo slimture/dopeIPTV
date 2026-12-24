@@ -586,6 +586,49 @@ def test_hdhomerun_guide_asks_with_the_tuners_key_of_today(fake, monkeypatch):
     assert {q["DeviceAuth"] for q in asked} == {"second"}
 
 
+def test_a_channel_in_several_categories_follows_every_one_of_them():
+    """Hiding the catch-all "All channels" took every channel from All, the
+    search and the guide; a locked or an adult bouquet's were shown there."""
+    from dopeiptv.core import source_load
+    from dopeiptv.core.stores import CategoryOverrides
+    from dopeiptv.providers.client import make_client
+
+    class Kept(dict):
+        def value(self, key, default=None):
+            return self.get(key, default)
+
+        def setValue(self, key, value):
+            self[key] = value
+    source_load.forget()
+    c = make_client({"id": "box8", "kind": "tvheadend", "server": "192.168.1.9"})
+    c._take([{"key": name, "name": name, "url": f"http://192.168.1.9/{name}", "category": cat}
+             for name, cats in (("SVT1", ("All channels", "Sweden", "News")), ("Film", ("All channels", "Locked")),
+                                ("X", ("All channels", "XXX")), ("Local", ("All channels",)))
+             for cat in cats], [])
+    c._loaded = True
+    ov = CategoryOverrides(Kept(), "category_overrides_box8")
+
+    def shown():
+        rows = c.live_streams(None)
+        assert rows == c.held_live() and [r["name"] for r in rows] == ["SVT1", "Film", "X", "Local"]
+        out = ov.excluded_ids("live")
+        return {r["name"]: r["category_id"] for r in rows if r["category_id"] not in out}
+    try:
+        everything = "All channels"
+        assert shown() == {"SVT1": everything, "Film": everything, "X": "XXX", "Local": everything}
+        ov.update("live", "Locked", locked=True)
+        assert shown() == {"SVT1": everything, "X": "XXX", "Local": everything}
+        ov.update("live", everything, hidden=True)
+        assert shown() == {"SVT1": "Sweden", "X": "XXX"}
+        ov.update("live", "Sweden", hidden=True)
+        assert shown() == {"SVT1": "News", "X": "XXX"}
+        ov.update("live", "News", hidden=True)
+        assert shown() == {"X": "XXX"}
+        assert [r["name"] for r in c.live_streams("Sweden")] == ["SVT1"]
+    finally:
+        source_load.forget()
+
+
 def test_discovery_packet_round_trip():
     pkt = hdhomerun.discover_packet()
     assert pkt[:2] == b"\x00\x02" and zlib.crc32(pkt[:-4]) == struct.unpack("<I", pkt[-4:])[0]

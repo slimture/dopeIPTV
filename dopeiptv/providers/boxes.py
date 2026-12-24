@@ -271,6 +271,12 @@ class BoxClient(OfflineClient):
         self._auth: Any = None
         self._rows: list[dict] = []
         self._by_id: dict[int, dict] = {}
+        # The channels in several categories: each one's rows, as listed.
+        self._several: dict[int, list[dict]] = {}
+        # The source's hidden and its locked categories (make_client), read
+        # on any thread.
+        self.hidden_of: Callable[[str], frozenset[str] | None] | None = None
+        self.locked_of: Callable[[str], frozenset[str]] | None = None
         self._recs: list[dict] = []
         self._rec_by_id: dict[int, dict] = {}
         self._loaded = False
@@ -475,6 +481,10 @@ class BoxClient(OfflineClient):
             recs.append(row)
             rec_by_id[rid] = row
         recs.sort(key=lambda r: int(r["added"] or 0), reverse=True)
+        listed: dict[int, list[dict]] = {}
+        for row in rows:
+            listed.setdefault(row["stream_id"], []).append(row)
+        self._several = {sid: many for sid, many in listed.items() if len(many) > 1}
         self._rows, self._by_id = rows, by_id
         self._recs, self._rec_by_id = recs, rec_by_id
 
@@ -511,14 +521,33 @@ class BoxClient(OfflineClient):
         return [{"category_id": c, "category_name": c}
                 for c in dict.fromkeys(r["category_id"] for r in self._rows)]
 
+    def _each_once(self) -> list[dict]:
+        """Every channel once, under the one of its categories that decides
+        whether it is shown: a locked one or one for adults before any
+        other, a hidden one only when all are. Under its first, hiding "All
+        channels" took every channel from All, the search and the guide,
+        and a locked bouquet's were shown there."""
+        by_id = self._by_id
+        if not self._several:
+            return list(by_id.values())
+        from ..core.profiles import adult_category
+        shut = (self.locked_of("live") if self.locked_of is not None else None) or frozenset()
+        gone = (self.hidden_of("live") if self.hidden_of is not None else None) or frozenset()
+        cats = {r["category_id"] for rows in self._several.values() for r in rows}
+        weight = {c: 0 if c in shut else 1 if adult_category(c) else 3 if c in gone else 2
+                  for c in cats}
+        pick = {sid: min(rows, key=lambda r: weight[r["category_id"]])
+                for sid, rows in self._several.items()}
+        return [pick.get(sid, row) for sid, row in by_id.items()]
+
     def held_live(self) -> list[dict]:
         """A guide scan never wakes a box or refreshes its lists."""
-        return list(self._by_id.values()) if self._loaded else []
+        return self._each_once() if self._loaded else []
 
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         self._ensure()
         if category_id is None:
-            return list(self._by_id.values())
+            return self._each_once()
         return [r for r in self._rows if r["category_id"] == category_id]
 
     # A play address needs the catalogue, and with none yet (the box was

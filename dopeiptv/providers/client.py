@@ -1990,6 +1990,8 @@ def _keep_shown(client, playlist: dict) -> None:
     pid = str(playlist.get("id") or "")
     if pid and hasattr(client, "hidden_of"):
         client.hidden_of = partial(source_load.hidden, pid)
+    if pid and hasattr(client, "locked_of"):
+        client.locked_of = partial(source_load.locked, pid)
 
 
 #: Each catalogue's categories and its rows, by the calls that answer them.

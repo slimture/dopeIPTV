@@ -100,6 +100,8 @@ OVERRIDES_PREFIX = "category_overrides_"
 #: by the clients on any thread. A source not in it keeps every row.
 _HIDDEN: dict[str, dict[str, frozenset[str]]] = {}
 _HIDDEN_LOCK = threading.Lock()
+#: The same for its locked categories, hidden or not (``locked``).
+_LOCKED: dict[str, dict[str, frozenset[str]]] = {}
 #: Per source, the kinds whose category settings name NO_CATEGORY (hidden,
 #: locked, renamed, or seen: its rows were there when the window last
 #: looked); and the kinds whose whole list held rows of no category as last
@@ -119,6 +121,7 @@ def note_overrides(key: str, data: Any) -> None:
     if not pid:
         return
     out: dict[str, frozenset[str]] = {}
+    shut: dict[str, frozenset[str]] = {}
     named: set[str] = set()
     for mode in KINDS:
         given = data.get(mode) if isinstance(data, Mapping) else None
@@ -126,10 +129,13 @@ def note_overrides(key: str, data: Any) -> None:
         out[mode] = frozenset(with_none(
             str(cid) for cid, entry in entries.items()
             if isinstance(entry, Mapping) and entry.get("hidden") and not entry.get("locked")))
+        shut[mode] = frozenset(str(cid) for cid, entry in entries.items()
+                               if isinstance(entry, Mapping) and entry.get("locked"))
         if isinstance(entries.get(NO_CATEGORY), Mapping):
             named.add(mode)
     with _HIDDEN_LOCK:
         _HIDDEN[pid] = out
+        _LOCKED[pid] = shut
         _NAMED[pid] = frozenset(named)
 
 
@@ -142,10 +148,17 @@ def hidden(pid: str, mode: str) -> frozenset[str] | None:
     return None if got is None else got.get(mode, frozenset())
 
 
+def locked(pid: str, mode: str) -> frozenset[str]:
+    """The categories of *mode* source *pid* has locked, hidden or not."""
+    with _HIDDEN_LOCK:
+        return (_LOCKED.get(str(pid)) or {}).get(mode, frozenset())
+
+
 def forget() -> None:
     """Every source's hidden categories forgotten (the tests)."""
     with _HIDDEN_LOCK:
         _HIDDEN.clear()
+        _LOCKED.clear()
         _NAMED.clear()
         _SAW.clear()
 
