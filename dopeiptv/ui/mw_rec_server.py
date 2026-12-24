@@ -513,7 +513,7 @@ class RecServer:
             return False
         self._pending_jump_key = key
         self._pending_jump_cat = None
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         if self._rec_at != SERVER:
             self._rec_at = SERVER
             self.settings.setValue(LIB_KEY, SERVER)

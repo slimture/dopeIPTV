@@ -397,7 +397,7 @@ class _PodcastsMixin:
         self._podcast_gen += 1
         self.back_btn.hide()
         self._pending_jump_key = key
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         self._sync_search_hint()
         self._apply_filter()
         return True
@@ -468,7 +468,7 @@ class _PodcastsMixin:
             "feed": feed, "name": str(item.get("podcast") or ""),
             "stream_icon": str(item.get("stream_icon") or "")}
         self._pending_jump_key = str(key)
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         self._podcast_open = dict(row)
         self._radio_group = None
         self._last_cat["radio"] = PODCASTS

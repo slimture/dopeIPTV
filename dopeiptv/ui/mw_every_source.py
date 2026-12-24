@@ -636,7 +636,7 @@ class _EverySourceMixin:
             return
         self._pending_jump_key = row.get("stream_id")
         self._pending_jump_cat = row.get("category_id")
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         if getattr(self, "mode", "") != "live":
             self.switch_mode("live")       # its categories honour the jump
 

@@ -160,3 +160,16 @@ settle(lambda: 59 in client.asked, "the row stopped on", secs=5)
 idle(0.4)
 assert client.asked[-1] == 59 and len(client.asked) <= 3, client.asked
 """)
+
+
+def test_an_earlier_jump_does_not_end_a_later_one():
+    _run(r"""
+show_list("live", 200)
+w.PENDING_JUMP_MS = 600
+w._reveal_item_in_list({"stream_id": "gone", "category_id": "1"}, "live")
+idle(0.4)
+w._reveal_item_in_list({"stream_id": "later", "category_id": "1"}, "live")
+idle(0.4)                                           # past the first jump's time
+assert w._pending_jump_key == "later", w._pending_jump_key
+settle(lambda: w._pending_jump_key is None, "the later one given up in its turn", secs=5)
+""")

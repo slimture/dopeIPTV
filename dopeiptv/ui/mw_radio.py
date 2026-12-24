@@ -267,7 +267,7 @@ class _RadioMixin:
         self._radio_gen += 1
         # Back on the row that was opened, not at the top of the list.
         self._pending_jump_key = f"radiogroup:{grp[0]}:{grp[1]}"
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         self._radio_show_groups(grp[0], self._radio_gen)
 
     # -- playing -------------------------------------------------------------------------
@@ -331,7 +331,7 @@ class _RadioMixin:
         if cat is None:
             return False
         self._pending_jump_key = self._playing_key if key is None else key
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         self._radio_group = grp if grp and grp[0] == cat else None
         self._last_cat["radio"] = cat
         if self.mode != "radio":

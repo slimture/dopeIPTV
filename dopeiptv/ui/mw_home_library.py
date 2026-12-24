@@ -533,7 +533,7 @@ class _HomeLibraryMixin:
         row, its folder or its series' episodes - and picked there once its
         rows are in. False when it is no file of the library as it is
         offered now: nothing moves then."""
-        from PyQt6.QtCore import Qt, QTimer
+        from PyQt6.QtCore import Qt
         played = self._hs_lib_played
         if not played or played[0] != str(key) or self._hs_lib_row() is None:
             return False
@@ -552,7 +552,7 @@ class _HomeLibraryMixin:
         if row < 0:
             return False
         self._pending_jump_key = str(key)
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         if self.cat_list.currentRow() != row:
             self.cat_list.setCurrentRow(row)
         if self._hs_lib_at != played[1] or not self._try_select_key(key):

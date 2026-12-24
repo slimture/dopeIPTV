@@ -465,7 +465,7 @@ class _PaneFollowMixin:
             path = now.path
             if path and os.path.isfile(path):
                 self._pending_jump_key = path
-                QTimer.singleShot(8000, self._clear_pending_jump)
+                self._pending_jump_expires()
                 if self.mode != "local":
                     self.switch_mode("local")
                 self._local_reveal(path)
@@ -476,7 +476,7 @@ class _PaneFollowMixin:
         # own category so the sidebar reflects what's playing, not just "All".
         self._pending_jump_key = key
         self._pending_jump_cat = playing.get("category_id")
-        QTimer.singleShot(8000, self._clear_pending_jump)   # safety net
+        self._pending_jump_expires()   # safety net
         if self.mode != target:
             self.switch_mode(target)     # done() honours _pending_jump_cat
         elif self.cat_list.count():
@@ -500,6 +500,20 @@ class _PaneFollowMixin:
         title = str((now.item or {}).get("name") or lp.get("title") or "")
         if title:
             self._show_toast(tr("status_playing", title=title))
+
+    #: How long a jump waits for its list: a slow provider's answer still
+    #: lands inside it.
+    PENDING_JUMP_MS = 8000
+    _pending_jump_timer: QTimer | None = None
+
+    def _pending_jump_expires(self) -> None:
+        """The jump just asked for is given up once its time is out. One
+        timer, started anew: an earlier jump's never ends a later one."""
+        if self._pending_jump_timer is None:
+            self._pending_jump_timer = QTimer(self)
+            self._pending_jump_timer.setSingleShot(True)
+            self._pending_jump_timer.timeout.connect(self._clear_pending_jump)
+        self._pending_jump_timer.start(self.PENDING_JUMP_MS)
 
     def _clear_pending_jump(self) -> None:
         self._pending_jump_key = None

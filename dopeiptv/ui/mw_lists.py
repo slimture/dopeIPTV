@@ -1331,7 +1331,7 @@ class _ListsMixin(_SmartFoldersMixin):
         # Safety net only - long enough that a slow provider fetch of the
         # category's list still lands inside the window (2.5 s wasn't: the key
         # got cleared mid-load and the row was never selected).
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         if self.mode != target:
             self.switch_mode(target)   # done() honours the pending jump
             return

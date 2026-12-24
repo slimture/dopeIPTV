@@ -1654,7 +1654,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.play_live_channel(ch)
         self._pending_jump_key = self._item_key(ch)
         self._pending_jump_cat = ch.get("category_id")
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        self._pending_jump_expires()
         # Tuned from the Guide page: the page stays, beside the player, and
         # the list follows the channel underneath it.
         keep = self._guide_page_showing()
@@ -1784,7 +1784,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         sid = ctx.get("series_id")
         if sid is not None:
             self._pending_jump_key = sid
-            QTimer.singleShot(8000, self._clear_pending_jump)
+            self._pending_jump_expires()
         cur = self.cat_list.currentItem()
         cur_cat = cur.data(Qt.ItemDataRole.UserRole) if cur else None
         cat = ctx.get("category_id")
