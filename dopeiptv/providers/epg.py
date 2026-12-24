@@ -318,8 +318,10 @@ def parse_xmltv_time(s: str | None) -> datetime | None:
 
     The offset often comes without the space ("20260927200000+0200"); the
     strict format read that as no time at all, and a guide written that way
-    came out empty."""
+    came out empty. Seconds may be left out (twelve digits)."""
     s = (s or "").strip()
+    if len(s) >= 12 and s[:12].isascii() and s[:12].isdigit() and not s[12:13].isdigit():
+        s = s[:12] + "00" + s[12:]
     rest = s[14:].strip()
     try:
         dt = datetime.strptime(s[:14], "%Y%m%d%H%M%S")
@@ -564,6 +566,34 @@ def parse_xmltv(data: bytes, keep_past_days: int
     return by_id, by_name
 
 
+#: A programme the guide gave no stop, until its channel is read; and how
+#: long one runs at most where the next one is further off (the guide's
+#: lookups take no programme as longer than a day).
+_NO_STOP = -1
+_LONGEST = 86400
+
+
+def _ended(rows: list[tuple], cutoff: float) -> list[tuple]:
+    """A channel's programmes in air order, those without a stop ended by
+    the next that begins later. The last one, which nothing ends, and what
+    ended before *cutoff* are left out."""
+    out: list[tuple] = []
+    later: int | None = None        # the first start after this one's
+    ahead: int | None = None        # the start last seen
+    for row in reversed(rows):
+        if ahead is not None and ahead > row[0]:
+            later = ahead
+        ahead = row[0]
+        if row[1] == _NO_STOP:
+            if later is None:
+                continue
+            row = (row[0], min(later, row[0] + _LONGEST), *row[2:])
+        if row[1] > cutoff:
+            out.append(row)
+    out.reverse()
+    return out
+
+
 def parse_xmltv_full(data: bytes, keep_past_days: int
                      ) -> tuple[dict[str, Schedule], dict[str, str], dict[str, Facts]]:
     """XMLTV (plain or gzipped) -> (schedules by channel id, channel id by
@@ -586,6 +616,7 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
     rows: dict[str, list[tuple]] = {}
     by_name: dict[str, str] = {}
     seen: set[tuple] = set()
+    endless: set[str] = set()       # channels with a programme without a stop
     # Guides repeat the same titles and descriptions endlessly (reruns,
     # daily shows, episode blurbs); keeping one str object per unique
     # text instead of one per programme cuts the string heap by well
@@ -615,6 +646,12 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
             cid = (el.get("channel") or "").strip().lower()
             start = xmltv_moment(el.get("start"))
             stop = xmltv_moment(el.get("stop"))
+            if start is not None and not (el.get("stop") or "").strip():
+                # A stop is optional: the channel's next programme ends this
+                # one (_ended, once they are all read).
+                stop, open_ended = start + _LONGEST, True
+            else:
+                open_ended = False
             if cid and start is not None and stop is not None and stop > cutoff:
                 # Its first title and description, as findtext had them,
                 # and its facts - its children gone through once.
@@ -623,11 +660,13 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
                 dedup_key = (cid, int(start), title.lower())
                 if dedup_key not in seen:
                     seen.add(dedup_key)
+                    if open_ended:
+                        endless.add(cid)
                     desc_el = el.find("desc")
                     facts = epg_meta.from_element(el, title)
                     rows.setdefault(cid, []).append((
                         int(start),
-                        int(stop),
+                        _NO_STOP if open_ended else int(stop),
                         title,
                         pooled(((desc_el.text if desc_el is not None else "") or "").strip()),
                         fact_pool.setdefault(facts, facts),
@@ -640,6 +679,10 @@ def parse_xmltv_full(data: bytes, keep_past_days: int
     meta: dict[str, Facts] = {}
     for cid, lst in rows.items():
         lst.sort(key=lambda r: r[0])
+        if cid in endless:
+            lst = _ended(lst, cutoff)
+            if not lst:
+                continue
         by_id[cid] = (array("q", (r[0] for r in lst)),
                       array("q", (r[1] for r in lst)),
                       tuple(r[2] for r in lst),

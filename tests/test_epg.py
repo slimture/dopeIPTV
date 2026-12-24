@@ -419,3 +419,26 @@ def test_a_guide_in_its_own_form_is_parsed_without_strptime(monkeypatch):
     assert list(starts) == [int(real(a).timestamp()) for a, _b in times]
     assert list(stops) == [int(real(b).timestamp()) for _a, b in times]
     assert titles == tuple(f"T{i}" for i in range(50))
+
+
+def test_a_programme_without_a_stop_ends_as_the_next_begins():
+    """A stop is optional in XMLTV, and a time may leave its seconds out:
+    a guide written so showed nothing at all."""
+    from dopeiptv.providers.epg import parse_xmltv
+    rows = [("209901011000", None, "A"), ("209901011130", None, "B"), ("209901011130", None, "B too"),
+            ("20990101120000", "20990101123000", "C"), ("20990103120000", None, "D"),
+            ("20990109120000", None, "Last"), ("20000101100000", None, "Old")]
+    data = "<tv>" + "".join(
+        f'<programme start="{a} +0000"{f" stop={chr(34)}{b} +0000{chr(34)}" if b else ""} channel="x">'
+        f"<title>{t}</title></programme>" for a, b, t in rows) + "</tv>"
+    starts, stops, titles, _d = parse_xmltv(data.encode(), 1)[0]["x"]
+    assert dict(zip(titles, ((b - a) / 3600 for a, b in zip(starts, stops, strict=True)), strict=True)) == {
+        "A": 1.5, "B": 0.5, "B too": 0.5, "C": 0.5, "D": 24}
+
+
+def test_a_time_without_seconds():
+    from dopeiptv.providers.epg import parse_xmltv_time, xmltv_moment
+    for short, whole in (("209901011130 +0100", "20990101113000 +0100"), ("209901011130Z", "20990101113000 +0000"),
+                         ("209901011130", "20990101113000")):
+        assert parse_xmltv_time(short) == parse_xmltv_time(whole) is not None
+        assert xmltv_moment(short) == xmltv_moment(whole)
