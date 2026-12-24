@@ -25,7 +25,8 @@ OTHERS = ("TiviMate", "Smarters", "Kodi", "VLC", "xTeVe", "Threadfin", "OTT Navi
           "Perfect Player", "iPlayTV")
 #: Kodi is also somewhere the app casts to: named only where casting is.
 CASTING = ("feat_cast_p", "fl_dlna_h", "fl_dlna_p", "help_cast_dlna_a", "help_cast_dlna_q",
-           "help_fix_vlan_a", "help_more_appletv_a", "help_more_cast_a", "help_more_castback_a")
+           "help_fix_vlan_a", "help_more_appletv_a", "help_more_cast_a", "help_more_castback_a",
+           "help_cast_kodi_q", "help_cast_kodi_a", "help_cast_kodi_s", "help_cast_kind_a")
 #: "Open externally" starts mpv or vlc, so its fix names the package to install.
 EXTERNAL = ("help_fix_external_a",)
 #: A help answer's quick answer may name what its whole answer names.
