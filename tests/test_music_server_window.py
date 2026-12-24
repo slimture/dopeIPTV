@@ -307,6 +307,15 @@ w._resume_last()
 pump(5)
 out["resume"] = [Relay.made == made + 1, plays[-1][0].startswith("http://127.0.0.1:1/k"),
                  plays[-1][0].endswith(".flac"), w._last_playback["kind"]]
+q_, i_ = list(w._track_queue), w._track_index
+again_ = [r for r in q_ if r.get("_srv_song")][0]
+w._track_queue = [dict(again_), q_[-1], dict(again_), q_[-1]]
+w._play_queued(2)
+w.player.current_url = None
+w._resume_last()                # the copy that played, not the first
+out["resume_twice"] = [w._track_index, w._last_playback["key"] == again_["_path"]]
+w._track_queue = q_
+w._play_queued(i_)
 
 # The server not reached: nothing is said, what was read stays.
 w._mu_library_pick(ms.SERVER)
@@ -471,6 +480,7 @@ def test_a_queue_of_both_keeps_each_its_own(seen):
 
 
 def test_play_after_stop_makes_the_address_anew(seen):
+    assert seen["resume_twice"] == [2, True]
     assert seen["resume"] == [True, True, True, "local"]
 
 

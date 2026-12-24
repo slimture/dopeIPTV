@@ -154,7 +154,7 @@ from .mw_tv_library import _TvLibraryMixin
 from .mw_side_music import _SideMusicMixin
 from .mw_teletext import _TeletextMixin
 from .mw_lists import _UNSET, _ListsMixin
-from .mw_queue import _QueueMixin
+from .mw_queue import _place_of, _QueueMixin
 from .mw_now_playing import _NowPlayingMixin
 from .mw_music import _MusicMixin
 from .mw_build import _BuildMixin
@@ -2996,8 +2996,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # A song of the home server's music: its address is the relay's,
             # made again for each play (mw_music_server) - through the queue.
             self._track_queue = getattr(self, "_track_queue", None) or [item]
-            at = next((n for n, t in enumerate(self._track_queue)
-                       if t.get("_path") == item.get("_path")), -1)
+            at = _place_of(self._track_queue, item.get("_path"),
+                           getattr(self, "_track_index", -1))
             if at < 0:
                 self._track_queue, at = [item], 0
             self._play_queued(at)
