@@ -1,0 +1,114 @@
+"""Browsing long lists in the real window: posters shown as they come, the
+provider asked about the channel stopped on alone, the words over the
+picture kept to what plays, a name that is a number. Each test a window of
+its own in a process of its own, over a made-up source; no network."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_WINDOW = r"""
+import os, sys, time
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
+
+_tmp = os.environ["LIST_TMP"]
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import main_window as mw_mod
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+settings.setValue("check_updates", "false")
+store = PlaylistStore(settings)
+store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.invalid",
+           "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
+store.set_active("pa")
+mw_mod.launch_player = lambda *a, **k: None
+
+class Client(DemoClient):
+    def __init__(self):
+        super().__init__()
+        self.live = [{"stream_id": i, "name": f"Channel {i}", "category_id": "1", "num": i,
+                      "epg_channel_id": f"c{i}", "stream_icon": ""} for i in range(200)]
+        self.films = [{"stream_id": i, "name": f"Film {i}", "category_id": "1",
+                       "container_extension": "mkv", "stream_icon": ""} for i in range(200)]
+        self.asked = []
+    def live_categories(self): return [{"category_id": "1", "category_name": "One"}]
+    vod_categories = series_categories = live_categories
+    def live_streams(self, c=None): return list(self.live)
+    def vod_streams(self, c=None): return list(self.films)
+    def series_list(self, c=None): return []
+    def short_epg(self, sid, limit=0): self.asked.append(sid); return []
+    def epg_table(self, sid): return []
+
+def idle(secs):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+
+def settle(cond, what, secs=20):
+    end = time.monotonic() + secs
+    while not cond():
+        assert time.monotonic() < end, "timed out: " + what
+        app.processEvents()
+        time.sleep(0.005)
+
+client = Client()
+w = mw_mod.MainWindow(client, settings, store)
+w.cover.resolver = None
+w.resize(1300, 850)
+w.show()
+
+def show_list(mode, rows):
+    if w.mode != mode:
+        w.switch_mode(mode)
+    settle(lambda: w.cat_list.count() > 1, "the categories")
+    for i in range(w.cat_list.count()):
+        if w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == "1":
+            w.cat_list.setCurrentRow(i)
+    settle(lambda: w.list_model.rowCount() == rows, "the list")
+
+def pick(row):
+    w.listw.setCurrentIndex(w.list_model.index(row, 0))
+
+def done():
+    print("ALL-OK")
+    sys.stdout.flush()
+    os._exit(0)
+"""
+
+
+def _run(body: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LIST_TMP=tmp, HOME=tmp,
+                   XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp,
+                   DOPEIPTV_NETWORK="0", DBUS_SESSION_BUS_ADDRESS="unix:path=/dev/null")
+        env["PYTHONPATH"] = os.pathsep.join(
+            p for p in (env.get("PYTHONPATH"), _REPO_ROOT) if p)
+        r = subprocess.run([sys.executable, "-c", _WINDOW + body + "\ndone()\n"], env=env,
+                           cwd=_REPO_ROOT, capture_output=True, text=True, timeout=120)
+    assert "ALL-OK" in r.stdout, r.stdout + r.stderr
+
+
+def test_posters_are_shown_while_answers_keep_coming():
+    _run(r"""
+idle(1.0)
+drawn = []
+w._poster_refresh_timer.timeout.connect(lambda: drawn.append(1))
+# An answer every 20 ms, with never the 150 ms of quiet it waited for.
+end = time.monotonic() + 1.5
+while time.monotonic() < end:
+    w.cover._on_poster_ready()
+    app.processEvents()
+    time.sleep(0.02)
+assert len(drawn) >= 3, drawn
+""")

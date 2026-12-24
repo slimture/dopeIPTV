@@ -411,8 +411,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # shared settings stays small and any write to it syncs in ~1ms.
         self._cache_settings = self._open_cache_settings(settings)
         self.cover = CoverArtService(
-            self._cache_settings, self.logos,
-            lambda: self._poster_refresh_timer.start(150), preferences=settings)
+            self._cache_settings, self.logos, self._poster_refresh_soon,
+            preferences=settings)
         self._trakt_active: dict | None = None
         self._simkl_active: dict | None = None
         # The profile's accounts (Trakt; Simkl beside it, offered only when
@@ -1633,6 +1633,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         CoverArtService; exposed here because the detail panel, context
         menu and Trakt sync all reach the TMDB client through it."""
         return self.cover.resolver
+
+    def _poster_refresh_soon(self) -> None:
+        """A TMDB answer came: the list drawn again 150 ms after the first
+        of a run. Started anew by each, a steady stream of answers kept the
+        list waiting for seconds."""
+        if not self._poster_refresh_timer.isActive():
+            self._poster_refresh_timer.start(150)
 
     def _flush_poster_refresh(self) -> None:
         self.list_model.refresh_all()
