@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,7 +25,7 @@ from PyQt6.QtCore import QObject, QSettings, QThreadPool, QTimer
 
 from ..core import nfo, offline, privacy
 from ..core.log import log
-from ..core.workers import run_async
+from ..core.workers import _ACTIVE_WORKERS, Worker, _start
 
 _BRACKETED = re.compile(r"[\[({][^\])}]*[\])}]")
 #: A bare year, in brackets or not, with the spaces round it - the spaces
@@ -769,6 +770,11 @@ class PosterResolver(QObject):
     MAX_PERSON = 3000
     MAX_PERSON_ID = 6000
 
+    #: The lookups a list asked for in passing that may wait for the pool:
+    #: older ones beyond are let go, their rows long scrolled past - more
+    #: than any page shows at once.
+    MAX_QUEUED = 320
+
     @staticmethod
     def _capped(d: dict, limit: int) -> dict:
         """Trim *d* to its newest *limit* entries (keeping the tail)."""
@@ -818,6 +824,15 @@ class PosterResolver(QObject):
         # match" left that title without a poster for good.
         self._failed: set[str] = set()
         self._waiting: dict[str, list[Callable]] = {}
+        # Lookups on the pool not begun yet, the oldest first (_bump,
+        # _trim_queue); one takes itself out as it begins, on the pool's
+        # thread - hence the lock.
+        self._queued: OrderedDict[str, Worker] = OrderedDict()
+        self._queue_lock = threading.Lock()
+        self._seq = 0
+        # Those more than a list's row waits for (the column under the
+        # video, a series' page): never let go.
+        self._held: set[str] = set()
         # Titles whose backdrop was asked for this session (fill_backdrop).
         self._backdrop_asked: set[str] = set()
         self._dirty = False
@@ -881,6 +896,52 @@ class PosterResolver(QObject):
         self._flush_save()
         self.files.flush()
 
+    # -- what is on screen first ----------------------------------------------
+
+    def _next_priority(self) -> int:
+        """A priority above every ask before it: the newest first."""
+        self._seq = (self._seq + 1) & 0x3FFFFFFF
+        return self._seq
+
+    def _ask(self, fetch: Callable, done: Callable, fail: Callable) -> None:
+        """*fetch* on the pool ahead of what waits there: what the person
+        asked for last is what they look at."""
+        _start(self.pool, Worker(fetch), done, fail, self._next_priority())
+
+    def _answered(self, key: str) -> None:
+        self._pending.discard(key)
+        self._held.discard(key)
+
+    def _bump(self, key: str) -> None:
+        """*key*'s lookup, still waiting for the pool, asked for again (its
+        row painted): it goes next."""
+        with self._queue_lock:
+            w = self._queued.get(key)
+            if w is None or not self.pool.tryTake(w):
+                return
+            self._queued.move_to_end(key)
+        self.pool.start(w, self._next_priority())
+
+    def _trim_queue(self) -> None:
+        """The oldest lookups a list asked for in passing let go once more
+        than MAX_QUEUED wait. Whoever waited is told of no answer, nothing
+        kept: a row still on screen asks again as it is drawn."""
+        gone: list[tuple[str, Worker]] = []
+        with self._queue_lock:
+            over = len(self._queued) - self.MAX_QUEUED
+            if over > 0:
+                for key in [k for k in self._queued if k not in self._held][:over]:
+                    if self.pool.tryTake(self._queued[key]):
+                        gone.append((key, self._queued.pop(key)))
+        for key, w in gone:
+            _ACTIVE_WORKERS.discard(w)
+            self._answered(key)
+            for cb in self._waiting.pop(key, []):
+                try:
+                    cb({})
+                except RuntimeError:
+                    pass
+
     @staticmethod
     def _byid_key(tmdb_id: int, kind: str) -> str:
         return f"{kind}:{int(tmdb_id)}"
@@ -931,7 +992,7 @@ class PosterResolver(QObject):
                 except RuntimeError:
                     pass
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
         return None
 
     @staticmethod
@@ -980,7 +1041,7 @@ class PosterResolver(QObject):
         def fail(_msg: Any) -> None:
             callback(None)
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
         return True
 
     @staticmethod
@@ -1037,6 +1098,7 @@ class PosterResolver(QObject):
 
     def _ensure_fetch(self, title: str, kind: str, key: str) -> None:
         if key in self._pending:
+            self._bump(key)
             return
         self._pending.add(key)
         # Provider titles carry marketing noise (language prefix,
@@ -1049,6 +1111,8 @@ class PosterResolver(QObject):
         search_query = cleaned or title
 
         def fetch(t=search_query, k=kind, y=year, raw=title):
+            with self._queue_lock:
+                self._queued.pop(key, None)     # begun: neither moved up nor let go
             # Asked again on the worker, just before the request - and
             # before each one after it: a title that began to play
             # privately while this one waited in the pool, or while its
@@ -1063,7 +1127,7 @@ class PosterResolver(QObject):
             if details is _PRIVATE:
                 # Not asked, and nothing kept: the title is looked up as
                 # ever once it no longer plays privately.
-                self._pending.discard(key)
+                self._answered(key)
                 for cb in self._waiting.pop(key, []):
                     try:
                         cb({})
@@ -1074,7 +1138,7 @@ class PosterResolver(QObject):
             # can happen if the cache entry gets evicted and re-fetched.
             existing = self._cache.get(key) or {}
             if existing.get("manual"):
-                self._pending.discard(key)
+                self._answered(key)
                 self._on_resolved(key, raw)
                 return
             if details:
@@ -1085,7 +1149,7 @@ class PosterResolver(QObject):
             self._cache[key] = details or {}
             self._failed.discard(key)
             self._save()
-            self._pending.discard(key)
+            self._answered(key)
             self._on_resolved(key, raw)
 
         def fail(msg, key=key, raw=title, q=search_query):
@@ -1097,10 +1161,14 @@ class PosterResolver(QObject):
             # gets a repaint instead of freezing on the placeholder.
             _tmdb_trace("ERROR ", q, raw, f" {str(msg)[:80]}")
             self._failed.add(key)
-            self._pending.discard(key)
+            self._answered(key)
             self._on_resolved(key)
 
-        run_async(self.pool, fetch, done, fail)
+        w = Worker(fetch)
+        with self._queue_lock:
+            self._queued[key] = w
+        _start(self.pool, w, done, fail, self._next_priority())
+        self._trim_queue()
 
     def set_manual_match(self, title: str, kind: str, tmdb_id: int,
                          callback: Callable[[dict], None],
@@ -1164,7 +1232,7 @@ class PosterResolver(QObject):
             # got their notification above.
             pass
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
 
     def fill_backdrop(self, title: str, kind: str,
                       callback: Callable[[dict], None]) -> bool:
@@ -1202,7 +1270,7 @@ class PosterResolver(QObject):
             except RuntimeError:
                 pass
 
-        run_async(self.pool, fetch, done, lambda _msg: None)
+        self._ask(fetch, done, lambda _msg: None)
         return True
 
     def clear_manual_match(self, title: str, kind: str) -> None:
@@ -1228,7 +1296,8 @@ class PosterResolver(QObject):
     def get(self, title: str, kind: str,
             callback: Callable[[str | None], None]) -> str | None:
         """Poster URL only - used by the list/grid delegate."""
-        details = self.get_full(title, kind, lambda d: callback(d.get("poster_url")))
+        details = self.get_full(title, kind, lambda d: callback(d.get("poster_url")),
+                                passing=True)
         return details.get("poster_url") if details else None
 
     def tmdb_id_for(self, title: str, kind: str) -> int | None:
@@ -1259,9 +1328,10 @@ class PosterResolver(QObject):
                 or privacy.title_private(title) or offline.on())
 
     def get_full(self, title: str, kind: str,
-                 callback: Callable[[dict], None]) -> dict | None:
+                 callback: Callable[[dict], None], passing: bool = False) -> dict | None:
         """Full metadata dict (poster_url/rating/imdb_id/cast), or None
-        while the lookup is still pending."""
+        while the lookup is still pending. *passing*: a list's row, whose
+        lookup may be let go once it is scrolled past (_trim_queue)."""
         if not title:
             return None
         key = self._key(title, kind)
@@ -1280,6 +1350,8 @@ class PosterResolver(QObject):
             # while offline mode is on (core/offline.py).
             return {}
         self._waiting.setdefault(key, []).append(callback)
+        if not passing:
+            self._held.add(key)
         self._ensure_fetch(title, kind, key)
         return None
 
@@ -1324,7 +1396,7 @@ class PosterResolver(QObject):
                 except RuntimeError:
                     pass
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
         return None
 
     def resolve_person_id(
@@ -1365,7 +1437,7 @@ class PosterResolver(QObject):
                 except RuntimeError:
                     pass
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
         return None
 
     def find_people(self, query: str, callback: Callable[[list[dict] | None], None]) -> bool:
@@ -1393,5 +1465,5 @@ class PosterResolver(QObject):
             except RuntimeError:
                 pass
 
-        run_async(self.pool, fetch, done, fail)
+        self._ask(fetch, done, fail)
         return True

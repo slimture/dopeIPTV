@@ -375,8 +375,8 @@ def test_tmdb_is_not_asked_about_what_plays_privately(tmp_path):
 
     from dopeiptv.providers import metadata
     asked: list = []
-    orig = metadata.run_async
-    metadata.run_async = lambda pool, fetch, done, fail: asked.append(fetch)
+    orig = metadata._start
+    metadata._start = lambda pool, w, done, fail, first: asked.append(w.fn)
     try:
         s = QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat)
         r = metadata.PosterResolver(QThreadPool(), s, MagicMock())
@@ -396,7 +396,7 @@ def test_tmdb_is_not_asked_about_what_plays_privately(tmp_path):
         assert r.get_full("Hidden Show", "series", lambda d: None) is None
         assert len(asked) == 2
     finally:
-        metadata.run_async = orig
+        metadata._start = orig
 
 
 def test_a_lookup_queued_before_a_title_turned_private_is_not_sent(tmp_path):
@@ -409,8 +409,8 @@ def test_a_lookup_queued_before_a_title_turned_private_is_not_sent(tmp_path):
 
     from dopeiptv.providers import metadata
     queued: list = []
-    orig = metadata.run_async
-    metadata.run_async = lambda pool, fetch, done, fail: queued.append((fetch, done))
+    orig = metadata._start
+    metadata._start = lambda pool, w, done, fail, first: queued.append((w.fn, done))
     try:
         s = QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat)
         client = MagicMock()
@@ -425,7 +425,7 @@ def test_a_lookup_queued_before_a_title_turned_private_is_not_sent(tmp_path):
         assert told == [{}]
         assert "movie:late film" not in r._cache and "movie:late film" not in r._failed
     finally:
-        metadata.run_async = orig
+        metadata._start = orig
 
 
 def test_a_lookup_under_way_asks_again_before_each_further_request(monkeypatch):
