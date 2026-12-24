@@ -142,3 +142,21 @@ shown(11)
 assert w.player.said == "A film", w.player.said
 w.player = real
 """)
+
+
+def test_channels_run_through_are_not_asked_about():
+    _run(r"""
+show_list("live", 200)
+idle(0.5)
+client.asked.clear()
+pick(3)                                             # picked by itself: asked at once
+settle(lambda: client.asked == [3], "the row picked", secs=5)
+idle(0.4)
+client.asked.clear()
+for row in range(10, 60):                           # an arrow key held
+    pick(row)
+    app.processEvents()
+settle(lambda: 59 in client.asked, "the row stopped on", secs=5)
+idle(0.4)
+assert client.asked[-1] == 59 and len(client.asked) <= 3, client.asked
+""")

@@ -13,7 +13,7 @@ import time
 import weakref
 from datetime import datetime, timedelta
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu
 
@@ -647,6 +647,12 @@ class _DetailMixin:
 
         self._ensure_full_catalog(with_catalog)
 
+    #: Rows picked closer together than this are run through (an arrow key
+    #: held): only the one stopped on is asked about.
+    EPG_REST_MS = 150
+    _epg_picked_at = 0.0
+    _epg_gen = 0
+
     def _request_epg(self, it=None) -> None:
         # An explicit *it* (a live channel tuned from Home) bypasses the
         # list-selection and mode checks: the caller knows it's live, and the
@@ -673,6 +679,13 @@ class _DetailMixin:
         if ensure is not None:
             ensure()
 
+        self._epg_gen += 1
+        gen, client = self._epg_gen, self.client
+
+        def past() -> bool:
+            # Another row picked meanwhile: nothing asked for this one.
+            return gen != self._epg_gen or key != self._current_key
+
         def fetch():
             # Many providers' short_epg returns only 2-3 entries even when the
             # downloaded XMLTV guide has the full schedule. Gather every source
@@ -684,9 +697,11 @@ class _DetailMixin:
             since = time.time() - self._dc_since_today()
             sources = [lambda: self._dc_guide_rows(it, since)]
             if sid is not None:
-                sources = [lambda: self.client.short_epg(sid, 24),
-                           lambda: self.client.epg_table(sid)] + sources
+                sources = [lambda: client.short_epg(sid, 24),
+                           lambda: client.epg_table(sid)] + sources
             for src in sources:
+                if past():
+                    return None
                 try:
                     got = src()
                 except Exception:
@@ -695,9 +710,22 @@ class _DetailMixin:
                     candidates.append(got)
             return max(candidates, key=len) if candidates else []
 
-        run_async(self.pool, fetch,
-                  lambda e: self._show_epg(e, key),
-                  lambda _: self._epg_error(key))
+        def ask() -> None:
+            if not past():
+                run_async(self.pool, fetch,
+                          lambda e: None if e is None else self._show_epg(e, key),
+                          lambda _: self._epg_error(key))
+
+        # At once for a row picked by itself; while they are run through,
+        # once the person stops - two requests for every row passed kept the
+        # last one waiting for all of them.
+        now = time.monotonic()
+        run_through = now - self._epg_picked_at < self.EPG_REST_MS / 1000
+        self._epg_picked_at = now
+        if run_through:
+            QTimer.singleShot(self.EPG_REST_MS, ask)
+        else:
+            ask()
 
     @staticmethod
     def _dc_since_today() -> float:
