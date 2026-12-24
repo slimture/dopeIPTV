@@ -485,6 +485,7 @@ class _DownloadsMixin:
             return True
         uses = list(self._conn_uses(free_player=True))
         uses.append(Use("player", self._conn_source(), str(url)))
+        uses.extend(self._dl_served_uses(self._conn_source()))
         cur = self._dl_give_way("", uses)
         if cur is not None:
             log.info("downloads: %s waits while the player plays", for_log(cur.title))
@@ -497,9 +498,16 @@ class _DownloadsMixin:
         there gives way now unless a known limit has room for both."""
         uses = list(self._conn_uses())
         uses.append(Use("player", str(source or self._conn_source())))
+        uses.extend(self._dl_served_uses(str(source or self._conn_source())))
         cur = self._dl_give_way(str(source or ""), uses)
         if cur is not None:
             log.info("downloads: %s gives way to another connection", for_log(cur.title))
+
+    def _dl_served_uses(self, source: str) -> list[Use]:
+        """What server mode holds to *source*'s account for other devices, as
+        connections the app's own next one opens beside: a limit counted
+        without them had room for a download too, until the next beat."""
+        return [Use("server", source)] * int(self._conn_served(source))
 
     def _dl_served(self, source: str, key: str) -> int:
         """The connections server mode holds to *source*'s account (*key*)

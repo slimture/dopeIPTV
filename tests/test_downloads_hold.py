@@ -241,3 +241,24 @@ def test_a_download_gives_way_before_server_mode_opens_a_channel_for_a_device(tm
     w.downloads.set_holds({job.id: ""})
     w._dl_server_room("a1b2c3d4")
     assert w.downloads.holds.get(job.id) == ""
+
+
+def test_the_app_s_own_connection_counts_what_server_mode_holds_too(tmp_path):
+    """An account of two, a device watching through server mode and a
+    download beside it: the player, a multiview cell or a recording opens a
+    third connection unless the download goes first - its limit counted
+    without the device's channel had room for both until the next beat."""
+    for opens in (lambda w: w._dl_before_play(LIVE), lambda w: w._dl_make_room("a1b2c3d4")):
+        w = W(tmp_path, limit=2)
+        job = _job(w)
+        n = [1]
+        _serving(w, n)
+        w.downloads.set_holds({job.id: ""})          # the beat: room for both
+        opens(w)
+        assert w.downloads.holds.get(job.id) == "connection"
+        # No device watching: the download runs on beside the app's own.
+        n[0] = 0
+        w.downloads.set_holds({job.id: ""})
+        opens(w)
+        assert w.downloads.holds.get(job.id) == ""
+        w.downloads.cancel(job.id)
