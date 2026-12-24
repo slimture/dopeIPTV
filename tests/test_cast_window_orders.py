@@ -1,0 +1,268 @@
+"""The window's side of a cast that starts, is stopped, or never starts:
+real window, real cast window, the real hub on pretend Chromecasts
+(tests/cast_world.py). What the TV plays, what the window says it plays and
+what is kept and reported of it are the same thing."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_START = r"""
+import os, sys, tempfile, threading, time
+from types import SimpleNamespace as NS
+from PyQt6.QtCore import QSettings, QTimer
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
+from PyQt6.QtWidgets import QApplication
+app = QApplication.instance() or QApplication([])
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.providers import casting, chromecast as cc_mod
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import cast_dialog, main_window as mw, mw_cast
+from tests.cast_world import Chromecast, World
+
+s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
+w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))
+if w.player is None:
+    print("SKIP: no embedded player here")
+    sys.exit(0)
+w.show()
+
+
+def until(what, seconds=15.0):
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end, what
+        app.processEvents()
+        time.sleep(0.005)
+
+
+quick = NS(sleep=lambda n: time.sleep(n / 50), monotonic=time.monotonic, time=time.time)
+cc_mod.time = quick
+world = World()
+tvs = {n: Chromecast(world, n) for n in ("Kitchen", "Living room")}
+cc_mod._pc = lambda: NS(get_chromecasts=lambda timeout=None: (
+    [], NS(stop_discovery=lambda: None)))
+cc_mod._resolve_redirects = lambda url: (url, "video/mp4")
+cc_mod._probe_codecs = lambda url: []
+cc_mod.CastBridge.available = staticmethod(lambda: False)
+hub = casting.CastHub()
+hub.chromecast.devices = list(tvs.values())
+hub.scan = lambda: sorted(tvs)
+hub.dlna.scan = hub.kodi.scan = lambda *a: []
+w.cast = hub
+calls = []
+sent = hub.cast
+
+
+def counted(*a, **k):
+    calls.append(1)
+    try:
+        return sent(*a, **k)
+    finally:
+        calls.pop()
+
+
+hub.cast = counted
+w._choice_dialog = lambda *a, **k: 0
+w._conn_ok_cast = lambda *a, **k: True
+w._links_later = lambda *a, **k: False
+w._ask_resume = lambda at: at
+w.client.vod_url = lambda i, e=None: "http://192.0.2.9/movie/u/p/%s.mp4" % i
+w.client.live_url = lambda i, e="ts": "http://192.0.2.9/live/u/p/%s.%s" % (i, e)
+w.client.episode_url = lambda i, e=None: "http://192.0.2.9/series/u/p/%s.mp4" % i
+cast_dialog.probe_tracks = lambda url: {"duration": 7000.0}
+from dopeiptv.providers import cast_bridge
+cast_bridge.probe_tracks = lambda *a, **k: {"duration": 7000.0}
+here = []
+
+
+def play(url, title, *a, **k):
+    here.append((url, dict(world.on)))
+    w.player.current_url = url
+    return True
+
+
+w.player.play = play
+
+
+def in_window(it, act):
+    '''The cast window opened on *it*, *act* done in it, then closed.'''
+    def go():
+        d = app.activeModalWidget()
+        if d is None or not d.list.count() or (d.probe and not d.duration and not d.live):
+            QTimer.singleShot(20, go)
+            return
+        act(d)
+        QTimer.singleShot(0, d.reject)
+    QTimer.singleShot(20, go)
+    w._open_cast_dialog(it)
+
+
+def press(name):
+    def act(d):
+        d.list.setCurrentRow(next(i for i in range(d.list.count())
+                                  if d.list.item(i).text() == name))
+        d._cast()
+    return act
+
+
+def film(n):
+    return {"_kind": "movie", "stream_id": n, "name": "Film %d" % n}
+
+
+def channel(n):
+    return {"_kind": "live", "stream_id": n, "name": "Channel %d" % n}
+
+
+def hub_starting():
+    return bool(calls)
+
+
+def settled():
+    return not calls and not getattr(w, "_cast_inflight", 0) and not w._cast_zap_busy
+"""
+
+_CASES = {
+    "tv_modes_stop_and_pause_are_the_casts": r"""
+# Nothing plays here and a cast runs: a remote's Pause and Stop in TV mode
+# drive the TV, as the media keys do outside it.
+in_window(film(1), press("Kitchen"))
+until(lambda: world.on.get("Kitchen") and settled())
+asked = []
+w._cast_command = lambda name, arg, cast: asked.append(name) or True
+w.enter_tv_mode()
+until(lambda: w._tv_on)
+w._tv_action("play_pause")
+w._tv_action("stop")
+assert asked == ["playpause", "stop"], asked
+""",
+    "played_here_while_it_starts": r"""
+# Cast pressed, the window closed, a channel played here at once: it plays
+# here as it always did, and the TV is never given a stream beside it.
+tvs["Kitchen"].wait = lambda timeout=None: time.sleep(0.4)
+in_window(channel(1), press("Kitchen"))
+assert hub.active is None
+w._start_playback("http://192.0.2.9/live/u/p/2.ts", "Channel 2", None, 2, "live",
+                  item=channel(2))
+assert here == [("http://192.0.2.9/live/u/p/2.ts", {})], here
+until(settled)
+assert not world.log and hub.active is None and w._cast_device is None, world.log
+""",
+    "stopped_in_the_window_while_it_starts": r"""
+def act(d):
+    press("Kitchen")(d)
+    until(hub_starting)
+    d._stop()
+in_window(channel(1), act)
+until(settled)
+until(lambda: hub.active is None)
+assert not world.on and w._cast_device is None, world.log
+""",
+    "stop_ends_a_track_change_on_its_way": r"""
+in_window(film(1), press("Kitchen"))
+until(lambda: w._cast_device == "Kitchen" and settled())
+w._recast_with(None, None)
+until(hub_starting)
+w._end_cast("test")
+until(settled)
+until(lambda: not world.on)
+assert w._cast_device is None and hub.active is None
+""",
+    "a_window_closed_changes_nothing": r"""
+in_window(film(1), press("Kitchen"))
+until(lambda: w._cast_device == "Kitchen" and settled())
+kept = []
+w.resume = NS(record=lambda g, k, p, d, item=None: kept.append((k, item["name"])))
+w._cast_ctx["resume"] = w.resume
+running = w._cast_ctx
+w.resume.saved_position = lambda *a, **k: 0.0
+in_window(film(2), lambda d: None)
+assert w._cast_ctx is running and w._cast_ctx["title"] == "Film 1"
+hub.chromecast.last_position = 2500.0
+# The TV that stalls is sent what it was showing.
+w._cast_restart(w._cast_ctx)
+until(settled)
+assert world.on == {"Kitchen": "http://192.0.2.9/movie/u/p/1.mp4"}, world.on
+hub.chromecast.last_position = 2500.0
+w._end_cast("test")
+assert kept == [(1, "Film 1")], kept
+""",
+    "a_cast_that_never_reached_the_tv_leaves_it": r"""
+in_window(film(1), press("Kitchen"))
+until(lambda: w._cast_device == "Kitchen" and settled())
+running = w._cast_ctx
+del hub.chromecast.devices[1]                   # Living room has gone
+in_window(film(2), press("Living room"))
+until(settled)
+assert w._cast_ctx is running and w._cast_device == "Kitchen"
+assert world.on == {"Kitchen": "http://192.0.2.9/movie/u/p/1.mp4"}
+w._end_cast("test")
+until(lambda: not world.on)
+""",
+    "moved_to_another_tv": r"""
+in_window(film(1), press("Kitchen"))
+until(lambda: w._cast_device == "Kitchen" and settled())
+in_window(film(2), press("Living room"))
+until(lambda: w._cast_device == "Living room" and settled())
+assert world.on == {"Living room": "http://192.0.2.9/movie/u/p/2.mp4"} and world.most == 1
+assert w._cast_ctx["title"] == "Film 2"
+""",
+    "the_next_episode_is_the_cast_s_own": r"""
+a = [{"id": 101, "title": "A 1"}, {"id": 102, "title": "A 2"}]
+b = [{"id": 201, "title": "B 1", "_kind": "episode"}, {"id": 202, "title": "B 2"}]
+w.series_ctx = {"series_id": 1, "name": "Show A"}
+w._ep_queue_override, w._ep_index_override = a, 0
+w._start_playback("http://192.0.2.9/series/u/p/101.mp4", "A 1", None, 101, "episode", item=a[0])
+w.player.current_url = None
+w._episode_rows = lambda info, series: b
+w.client.series_info = lambda sid: {"of": sid}
+w.series_ctx = {"series_id": 2, "name": "Show B"}
+in_window(b[0], press("Kitchen"))
+w.series_ctx = None
+until(lambda: w._cast_device == "Kitchen" and settled())
+until(lambda: w._last_playback.get("ep_index", -1) == 0)
+assert w._last_playback["series_ctx"]["name"] == "Show B" and w._has_next_episode()
+hub.chromecast.state = "IDLE/FINISHED"
+w._show_cast_position()
+until(lambda: world.on == {"Kitchen": "http://192.0.2.9/series/u/p/202.mp4"})
+""",
+    "reported_where_the_tv_got_to": r"""
+told, scrobbled = [], []
+server = NS(REPORT_EVERY=0.05, report_target=lambda *a: {"kind": "movie", "id": "9"},
+            report=lambda what, t, pos, dur, **k: told.append((what, round(pos), round(dur))))
+w._ms_client = lambda: server
+w._ms_resume_at = lambda key, kind, item, local: local
+in_window(film(9), press("Kitchen"))
+until(lambda: w._cast_device == "Kitchen" and settled())
+assert told[0][0] == "start"
+hub.chromecast.last_position, hub.chromecast.position_at = 5400.0, 0.0
+until(lambda: ("progress", 5400, 7000) in told)
+w._trakt_active = {"payload": {"movie": 9}, "client": NS(
+    scrobble_stop=lambda p, percent: scrobbled.append(round(percent)))}
+assert round(w._simkl_progress()) == 77
+w._end_cast("test")
+assert told[-1] == ("stop", 5400, 7000) and w._ms_now is None, told
+until(lambda: scrobbled == [77])
+# The player's own again once the cast is over.
+w.player.progress_percent = lambda: 12.0
+assert w._simkl_progress() == 12.0
+""",
+}
+
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_window(case, tmp_path):
+    env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "c"),
+               XDG_CACHE_HOME=str(tmp_path / "k"), QT_QPA_PLATFORM="offscreen", DOPEIPTV_LOG="info",
+               PYTHONPATH=ROOT)
+    code = _START + _CASES[case] + "\nprint('CASE_OK', flush=True)\nos._exit(0)\n"
+    r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                       capture_output=True, text=True, timeout=120)
+    if "SKIP:" in r.stdout:
+        pytest.skip(r.stdout.strip())
+    assert "CASE_OK" in r.stdout, r.stdout + r.stderr[-6000:]

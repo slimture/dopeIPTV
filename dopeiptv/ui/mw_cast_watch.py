@@ -447,7 +447,7 @@ class _CastWatchMixin:
             back.setVisible(can)
             fwd.setVisible(can and behind > self.CAST_BUFFER_BEHIND_S)
             return
-        titled = on and float(getattr(self.cast, "duration", 0.0) or 0.0) > 0
+        titled = on and self._cast_length() > 0
         back.setVisible(titled)
         fwd.setVisible(titled)
 

@@ -58,7 +58,8 @@ _METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_c
             "_cast_timeshift_entries", "_open_cast_dialog", "_cast_converts",
             "_cast_keeps_buffer", "_cast_source_of", "_cast_route_from",
             "_cast_playlist", "_cast_send", "_cast_send_failed",
-            "_show_cast_position")
+            "_show_cast_position", "_cast_length", "_cast_going", "_cast_went",
+            "_cast_arrived", "_cast_window_closed", "_cast_private_again")
 
 
 class _Resume0:
@@ -94,10 +95,13 @@ def _window():
     ns.update({name: getattr(MainWindow, name)
                for name in ("ARCHIVE_LAG", "TIMESHIFT_STEPS",
                             "CAST_TIMELINE_MIN", "_cast_zap_gen",
+                            "_cast_zap_busy",
                             "CAST_BUFFER_BEHIND_S", "CAST_BUFFER_STEPS",
                             "_cast_hooked",
                             "_CAST_RESUME_KIND", "_RESUME_GROUP",
                             "_CAST_GROUP_OF")})
+    # Told of a cast's end; what they tell is in test_cast_reports.py.
+    ns["_cast_reports_end"] = lambda self: None
     cls = type("_StubWindow", (), ns)
     return cls()
 
@@ -2882,10 +2886,12 @@ def test_the_rewind_buffer_is_kept_for_a_live_cast_only_when_asked_for(monkeypat
     class Dialog:
         def __init__(self, win, url, title, *a, **k):
             seen.update(url=url, source=k.get("source"))
+            self.ctx = k["ctx"]
 
         def exec(self):
             seen["held"] = set(session.holds)
             if device[0]:
+                w._cast_ctx = self.ctx
                 w.show_cast_strip(device[0], "SVT1")
 
     monkeypatch.setattr(mwmod, "CastDialog", Dialog)

@@ -183,6 +183,15 @@ class _TraktMixin:
 
         run_async(self.pool, job, done, lambda _e: None)
 
+    def _watched_percent(self) -> float:
+        """How much of what is reported has been watched: on the TV while a
+        cast runs (mw_cast), else in the player."""
+        cast = getattr(self, "_cast_watched", None)
+        at = cast() if callable(cast) else None
+        if at is not None:
+            return max(0.0, min(100.0, at[0] / at[1] * 100)) if at[1] > 0 else 0.0
+        return self.player.progress_percent() if self.player else 0.0
+
     def _trakt_stop_current(self) -> None:
         if not self._trakt_active:
             return
@@ -190,7 +199,7 @@ class _TraktMixin:
         self._trakt_active = None
         if offline.on():
             return                      # offline mode: let go, never sent
-        progress = self.player.progress_percent() if self.player else 0.0
+        progress = self._watched_percent()
         trakt = active.get("client") or self.trakt
 
         def job(active=active, progress=progress):

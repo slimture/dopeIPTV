@@ -174,13 +174,14 @@ def test_simkl_hears_what_plays_and_never_in_private(monkeypatch):
     from dopeiptv.core import privacy
     from dopeiptv.ui import mw_simkl
     from dopeiptv.ui.mw_simkl import _SimklMixin
+    from dopeiptv.ui.mw_trakt import _TraktMixin
     _inline_threads(monkeypatch, mw_simkl)
     sent = []
     simkl = SimpleNamespace(is_connected=lambda: True,
                             scrobble_start=lambda p, g: sent.append(("start", p, g)),
                             scrobble_pause=lambda p, g: sent.append(("pause", p, g)),
                             scrobble_stop=lambda p, g: sent.append(("stop", p, g)))
-    w = type("W", (_SimklMixin,), {})()
+    w = type("W", (_SimklMixin,), {"_watched_percent": _TraktMixin._watched_percent})()
     w.simkl, w._simkl_active, w.series_ctx = simkl, None, None
     w.tmdb = SimpleNamespace(tmdb_id_for=lambda title, kind: 329865)
     w.player = SimpleNamespace(progress_percent=lambda: 85.0)

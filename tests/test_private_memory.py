@@ -443,7 +443,9 @@ def test_a_cast_on_its_way_as_private_viewing_begins_is_looked_at_once_it_is_sen
     assert 'ctx["_private_check"] = True' in on and on.index("_cast_busy()") < on.index("on_disk")
     assert 'getattr(bridge, "private_stopped", False)' in on
     send = inspect.getsource(mw_cast._CastMixin._cast_send)
-    assert 'ctx.pop("_private_check", False)' in send and "_cast_private_on" in send
+    again = inspect.getsource(mw_cast._CastMixin._cast_private_again)
+    assert "_cast_private_again(ctx)" in send
+    assert 'ctx.pop("_private_check", False)' in again and "_cast_private_on" in again
     calls = []
     ctx = {}
     bridge = SimpleNamespace(on_disk=lambda: False, private_stopped=False)

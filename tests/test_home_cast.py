@@ -190,15 +190,18 @@ def test_the_cast_window_is_opened_on_the_server_s_way(monkeypatch):
     opened = []
 
     class _Dialog:
-        def __init__(self, window, url, title, *a, **kw):
+        def __init__(self, window, url, title, *a, ctx=None, **kw):
             opened.append((url, title, kw))
+            self.window, self.ctx = window, ctx
 
         def exec(self):
+            self.window._cast_ctx = self.ctx        # Cast pressed
             return 0
 
     monkeypatch.setattr("dopeiptv.ui.cast_dialog.CastDialog", _Dialog)
     w = _W(scopes=("watch",), watch=False)
-    w._cast_device = None
+    w._cast_device, w._cast_ctx = None, {}
+    w._cast_window_closed = lambda ctx, old: None
     calls = []
     w._cast_drop_feed = lambda ending=False: calls.append("feed")
     w._cast_release_buffer = lambda ctx=None: calls.append("buffer")
@@ -226,7 +229,10 @@ def _dialog(window, ctx, live=True, as_is=False):
         _expected=lambda name: {}, _keep_in=lambda c, a, s: None,
         _set_status=said.append, _banner=lambda device, title: said.append(("banner", device)),
         _cast_done=lambda n: said.append(("done", n)),
-        _cast_failed=lambda msg: said.append(("failed", msg)))
+        _cast_failed=lambda msg: said.append(("failed", msg)),
+        ctx=ctx, _gen=-1, _ctx=lambda: ctx, _wanted=lambda gen: None)
+    d._take = lambda: CastDialog._take(d)
+    d._send = lambda work, back: CastDialog._send(d, work, back)
 
     def later(fn, done, fail=None):
         try:

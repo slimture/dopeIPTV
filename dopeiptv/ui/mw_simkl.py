@@ -93,9 +93,8 @@ class _SimklMixin:
         threading.Thread(target=job, daemon=True).start()
 
     def _simkl_progress(self) -> float:
-        p = getattr(self, "player", None)
         try:
-            return float(p.progress_percent()) if p is not None else 0.0
+            return float(self._watched_percent())       # mw_trakt: the player, or the TV
         except Exception:
             return 0.0
 

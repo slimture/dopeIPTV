@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core.workers import run_async
-from ..i18n import tr
+from ..i18n import LocalizedError, tr
 from . import a11y
 from ..providers.cast_bridge import normalise_quality, probe_tracks
 from ..providers.chromecast import ChromecastManager, cast_import_error
@@ -128,9 +128,14 @@ class CastDialog(QDialog):
                  audio_index: int = 0, start: float = 0.0,
                  tracks: dict | None = None, probe: bool = True,
                  source: str | None = None, managing: bool = False,
-                 chosen: tuple | None = None, live: bool = False) -> None:
+                 chosen: tuple | None = None, live: bool = False,
+                 ctx: dict | None = None) -> None:
         super().__init__(window)
         self.window = window
+        # What the window's cast becomes once this is sent (mw_cast's
+        # _cast_take); None: the cast that runs is changed (*managing*).
+        self.ctx = ctx
+        self._gen = -1
         self.url = url
         self.stream_title = title
         # What mpv says the channel is, when it happens to be playing here.
@@ -672,12 +677,13 @@ class CastDialog(QDialog):
             self._set_status(tr("cast_err_kodi_plain", name=name))
             return
         self._set_status(tr("cast_starting", name=name))
-        ctx = getattr(self.window, "_cast_ctx", None)
+        ctx = self._ctx()
         if isinstance(ctx, dict) and ctx.get("server") is not None:
             # A channel through the paired home server: on its connection.
             self._cast_through_server(name, kodi, ctx)
             return
 
+        back = self._take()
         # Free the provider connection BEFORE the receiver goes for the
         # stream, not after it succeeds. On a single-connection account the
         # old order could not work: the local player still held the one
@@ -696,8 +702,7 @@ class CastDialog(QDialog):
         # while the recording carries on - and play continues on the very next
         # frame. Nothing is asked of the provider at all, which is what every
         # other way of pausing a broadcast foundered on.
-        dvr = bool((getattr(self.window, "_cast_ctx", None) or {})
-                   .get("archive"))
+        dvr = bool((ctx or {}).get("archive"))
         # Leave everything the strip needs to offer another track later
         # without asking the provider again.
         # A channel watched from the rewind buffer: its pieces, for a
@@ -711,8 +716,10 @@ class CastDialog(QDialog):
         more.update(self._expected(name))
         self._keep_in(ctx, audio, subs)
         quality = self._quality_for(name)
+        gen = self._gen
 
         def work():
+            self._wanted(gen)
             drop = getattr(self.window, "_hs_cast_drop", None)
             if callable(drop):
                 drop()          # the server's cast the TV read, gone first
@@ -720,13 +727,73 @@ class CastDialog(QDialog):
                 # "Use HTTPS": that Kodi tried over https first - kept so once
                 # it answers, else nothing is sent to it.
                 self.window.cast.kodi.use_https(name)
+            self._wanted(gen)
             return self.window.cast.cast(name, self.url, self.stream_title,
                                          self.codecs, audio, subs,
                                          self.start, self.duration,
                                          settle, self.source, quality,
                                          self.height, self.fps, dvr, **more)
 
-        self._later(work, self._cast_done, self._cast_failed)
+        self._send(work, back)
+
+    # -- a cast on its way: the window counts it, and says whether it is still
+    # wanted when it answers (mw_cast's _cast_turn, _cast_went) ----------------
+
+    def _ctx(self):
+        return self.ctx if self.ctx is not None else getattr(self.window, "_cast_ctx", None)
+
+    def _take(self) -> dict | None:
+        """This window's cast is sent now. What the TV showed until then."""
+        turn = getattr(self.window, "_cast_turn", None)
+        if callable(turn):
+            self._gen = turn()
+        take = getattr(self.window, "_cast_take", None)
+        return take(self.ctx) if self.ctx is not None and callable(take) else None
+
+    def _wanted(self, gen: int) -> None:
+        if gen != getattr(self.window, "_cast_zap_gen", gen):
+            raise LocalizedError("cast_stopped")
+
+    def _send(self, work, back: dict | None) -> None:
+        win, gen = self.window, self._gen
+        going = getattr(win, "_cast_going", None)
+        touched = getattr(win.cast, "touched", None)
+        if callable(going):
+            going(True)
+
+        def over(fn, *a) -> None:
+            if callable(going):
+                going(False)
+            fn(*a)
+            again = getattr(win, "_cast_private_again", None)
+            if callable(again):
+                again(self._ctx())
+
+        def done(n) -> None:
+            went = getattr(win, "_cast_went", None)
+            if callable(went) and not went(gen):
+                if gen == self._gen:
+                    self._set_status(tr("cast_stopped"))
+                return
+            self._cast_done(n)
+            took = getattr(win, "_cast_took", None)
+            if self.ctx is not None and callable(took):
+                took(self.ctx, self.start)
+
+        def failed(msg) -> None:
+            if gen != getattr(win, "_cast_zap_gen", gen):
+                if gen == self._gen:
+                    self._set_status(msg)
+                return              # stopped, or another cast took its place
+            if (back and getattr(win, "_cast_device", None) and touched is not None
+                    and touched == win.cast.touched):
+                # Nothing reached the TV: what it showed, it shows.
+                win._cast_give_back(back)
+                self._set_status(tr("cast_failed", msg=msg))
+                return
+            self._cast_failed(msg)
+
+        self._later(work, lambda *a: over(done, *a), lambda *a: over(failed, *a))
 
     # The cast strip in the detail pane is the only thing that says a cast
     # is running once this dialog is closed - local playback has stopped,
@@ -792,6 +859,8 @@ class CastDialog(QDialog):
         titled = not self.live
 
         def opened(got) -> None:
+            back = self._take()
+            gen = self._gen
             self.window._hs_cast_took(got, titled)
             ctx["row_url"] = ctx["row_source"] = got.url
             self.url = self.source = got.url
@@ -801,6 +870,7 @@ class CastDialog(QDialog):
                 stop()
 
             def work():
+                self._wanted(gen)
                 if titled and self.duration <= 0 and not self._plays_as_is(name):
                     # A Chromecast is told a film's length (the strip moves
                     # within it): one look into the server's file.
@@ -812,12 +882,13 @@ class CastDialog(QDialog):
                     ctx["duration"] = self.duration
                 if kodi == "https":
                     self.window.cast.kodi.use_https(name)
+                self._wanted(gen)
                 return self.window.cast.cast(name, got.url, self.stream_title,
                                              self.codecs, audio, subs, self.start,
                                              self.duration, False, got.url, quality,
                                              self.height, self.fps, False, **more)
 
-            self._later(work, self._cast_done, self._cast_failed)
+            self._send(work, back)
 
         def refused(msg) -> None:
             # Nothing changed anywhere: what the TV showed, it shows.
@@ -884,6 +955,12 @@ class CastDialog(QDialog):
             show(device, title)
 
     def _stop(self) -> None:
+        if getattr(self.window, "_cast_device", None):
+            # Where the TV got to, kept and told as Stop on the card does.
+            for name in ("_save_cast_position", "_cast_reports_end"):
+                fn = getattr(self.window, name, None)
+                if callable(fn):
+                    fn()
         self._banner(None, "")
         self._later(self.window.cast.stop,
                     lambda _: self._set_status(tr("cast_stopped")),

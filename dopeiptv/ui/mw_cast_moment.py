@@ -237,13 +237,14 @@ class _CastMomentMixin:
             return None
         return feed if feed.first is not None else None
 
-    def _cast_drop_feed(self, ending: bool = False) -> None:
+    def _cast_drop_feed(self, ending: bool = False, ctx: dict | None = None) -> None:
         """The cast's context is done with its pieces. One a converter
         reads is the bridge's to close when the next stream replaces it
         (the TV plays on meanwhile); one never read, or a cast that is over
         (*ending*), is closed here - the reader stops, the rewind buffer is
         let go."""
-        ctx = getattr(self, "_cast_ctx", None) or {}
+        if ctx is None:
+            ctx = getattr(self, "_cast_ctx", None) or {}
         feed = ctx.pop("feed", None)
         if feed is not None and (ending or not feed.running()):
             threading.Thread(target=feed.close, daemon=True).start()

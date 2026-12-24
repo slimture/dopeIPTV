@@ -28,6 +28,8 @@ class _MediaServerMixin:
         return client if getattr(client, "reports_playback", False) else None
 
     def _ms_position(self) -> tuple[float, float]:
+        if (self._ms_now or {}).get("cast"):
+            return self._cast_watched() or (0.0, 0.0)      # the TV has it (mw_cast)
         player = getattr(self, "player", None)
         if player is None:
             return 0.0, 0.0
@@ -39,8 +41,9 @@ class _MediaServerMixin:
     # -- the playback path's hooks ------------------------------------------------
 
     def _ms_started(self, url: str, key: Any, kind: str, item: dict | None,
-                    start_at: float = 0.0) -> None:
-        """_start_playback: the embedded player took a stream."""
+                    start_at: float = 0.0, cast: bool = False) -> None:
+        """_start_playback: the embedded player took a stream. *cast*: a TV
+        plays it, and says where it is (mw_cast)."""
         try:
             self._ms_leave()
             client = self._ms_client()
@@ -51,7 +54,7 @@ class _MediaServerMixin:
             if target is None:
                 return
             self._ms_now = {"client": client, "target": target, "url": url, "pos": float(start_at),
-                            "dur": 0.0, "paused": False}
+                            "dur": 0.0, "paused": False, "cast": cast}
             client.report("start", target, start_at, 0.0)
             if self._ms_timer is None:
                 self._ms_timer = QTimer(self)
@@ -67,8 +70,7 @@ class _MediaServerMixin:
                 self._ms_timer.stop()
             return
         try:
-            player = getattr(self, "player", None)
-            if player is None or getattr(player, "current_url", None) != now["url"]:
+            if not self._ms_plays(now):
                 return
             pos, dur = self._ms_position()
             if pos > 0:
@@ -77,6 +79,13 @@ class _MediaServerMixin:
                 now["client"].report("progress", now["target"], now["pos"], now["dur"])
         except Exception:
             log.debug("media server: progress", exc_info=True)
+
+    def _ms_plays(self, now: dict) -> bool:
+        """What is reported still plays, here or on the TV."""
+        if now.get("cast"):
+            return bool(getattr(self, "_cast_device", None))
+        player = getattr(self, "player", None)
+        return player is not None and getattr(player, "current_url", None) == now["url"]
 
     def _ms_paused(self, paused: bool) -> None:
         """The player's paused_changed."""
@@ -95,14 +104,13 @@ class _MediaServerMixin:
     def _ms_leave(self, ended: bool = False) -> None:
         """What played has stopped: Stop, another title, the end, the app
         closing. Told once, with where it got to."""
-        now, self._ms_now = self._ms_now, None
+        now = self._ms_now
         if self._ms_timer is not None:
             self._ms_timer.stop()
         if now is None:
             return
         try:
-            player = getattr(self, "player", None)
-            if player is not None and getattr(player, "current_url", None) == now["url"]:
+            if self._ms_plays(now):
                 pos, dur = self._ms_position()
                 if pos > 0:
                     now["pos"], now["dur"] = pos, dur or now["dur"]
@@ -111,6 +119,8 @@ class _MediaServerMixin:
             now["client"].report("stop", now["target"], now["pos"], now["dur"])
         except Exception:
             log.debug("media server: stopped", exc_info=True)
+        finally:
+            self._ms_now = None
 
     def _ms_stopped(self) -> None:
         """The player's stopped."""

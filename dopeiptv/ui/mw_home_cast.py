@@ -224,12 +224,13 @@ class _HomeCastMixin:
         from .cast_dialog import CastDialog
         src = self._cast_source_of(source_id)
         title = it.get("name") or it.get("title") or "dopeIPTV"
+        old = self._cast_ctx
         if not getattr(self, "_cast_device", None):
             self._cast_drop_feed()
-        self._cast_release_buffer()
+            self._cast_release_buffer()
         # The server's address at home, no source's headers or route.
         self._cast_route_from(src, outside=True)
-        self._cast_ctx = {
+        ctx = {
             "source_id": src, "sid": it.get("stream_id"), "archive": False,
             "title": title, "group": None, "key": self._item_key(it), "item": it,
             "resume": getattr(self, "resume", None),
@@ -239,7 +240,8 @@ class _HomeCastMixin:
             "server": plan,
         }
         CastDialog(self, "", title, self._local_codecs(), self._local_audio_index(), 0.0,
-                   self._local_tracks(it), probe=False, live=True).exec()
+                   self._local_tracks(it), probe=False, live=True, ctx=ctx).exec()
+        self._cast_window_closed(ctx, old)
         return True
 
     def _hs_cast_zap(self, url: str, title: str, icon_url: Any, key: Any,

@@ -641,10 +641,12 @@ picked = ["Kitchen"]
 def dialog(win, url, title, *a, **k):
     # What the cast dialog does once a device is picked and the cast plays.
     def run():
+        win._cast_take(k["ctx"])
         win.stop_local_playback_for_cast()
         win._cast_ctx.update(url=url, source=k.get("source"))
         win.cast.cast(picked[0], url, title)
         win.show_cast_strip(picked[0], title)
+        win._cast_took(k["ctx"])
     return SimpleNamespace(exec=run)
 
 
@@ -877,7 +879,7 @@ w.client.episode_url = lambda eid, ext=None: "http://p/series/u/pw/%s.mkv" % eid
 hooks = []
 w._trakt_start_for_item = lambda kind, item: hooks.append(("trakt", kind, item.get("name")))
 w._simkl_start_for_item = lambda kind, item: hooks.append(("simkl", kind))
-w._ms_started = lambda url, key, kind, item, at=0.0: hooks.append(("ms", kind, at))
+w._ms_started = lambda url, key, kind, item, at=0.0, cast=False: hooks.append(("ms", kind, at))
 saved = {"movie:901": 1830.0}
 w.resume.saved_position = lambda key, kind: saved.get("%s:%s" % (kind, key), 0.0)
 w._ms_resume_at = lambda key, kind, item, pos: pos
@@ -1109,6 +1111,7 @@ def _two_source_caster(monkeypatch, pin_a: bool, pin_b: bool):
     class Dialog:
         def __init__(self, win, address, title, *a, **k):
             opened.append((address, KodiManager._stream_options(None)[0]))
+            win._cast_ctx = k["ctx"]            # cast from it
 
         def exec(self):
             return 0
@@ -1494,6 +1497,7 @@ def test_a_cast_is_counted_against_the_source_it_is_from(monkeypatch):
     class Dialog:
         def __init__(self, win, address, title, *a, **k):
             opened.append(address)
+            win._cast_ctx = k["ctx"]            # cast from it
 
         def exec(self):
             return 0

@@ -1115,10 +1115,11 @@ mw_series_page.launch_player = lambda *a, **k: None
 
 
 class FakeDialog:
-    def __init__(self, *a, **k):
-        pass
+    def __init__(self, win, *a, **k):
+        self.win, self.ctx = win, k["ctx"]
 
     def exec(self):
+        self.win._cast_take(self.ctx)       # a TV picked, the cast on its way
         return 0
 
 

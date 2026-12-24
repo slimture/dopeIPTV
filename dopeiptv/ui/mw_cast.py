@@ -242,9 +242,10 @@ class _CastMixin(_CastMomentMixin):
         # A channel watched from the rewind buffer, behind live: the TV
         # carries on from there, out of the buffer (held streaming while
         # the cast reads it) - the player stops before the cast starts.
+        old = self._cast_ctx
         if not getattr(self, "_cast_device", None):
             self._cast_drop_feed()
-        self._cast_release_buffer()
+            self._cast_release_buffer()
         feed = self._cast_buffer_feed(it) if live else None
         # An encrypted channel: from the buffer the app decrypts it into,
         # at live when the player is not behind - nothing else of it reaches
@@ -262,7 +263,10 @@ class _CastMixin(_CastMomentMixin):
         buffer, hold = (self._cast_keep_buffer(it, feed, source, src) if live
                         else (None, None))
         play_kind = row_kind if row_kind in ("radio", "local") else self._play_kind_for(it)
-        self._cast_ctx = {
+        # What this window would cast - not what the TV shows until it is
+        # sent (_cast_take): a cast running meanwhile keeps its own.
+        ctx = {
+            "outside": radio or server is not None or bool(it.get("_outside")),
             # Whose account the TV's connection is on (mw_connections).
             "source_id": src,
             "sid": it.get("stream_id") if live else None,
@@ -292,26 +296,158 @@ class _CastMixin(_CastMomentMixin):
             "kind": play_kind,
             "row_url": url,
             "row_source": source,
+            "play_url": url,
             "feed": feed,
             "archive_from": (datetime.fromtimestamp(feed.first_wall)
                              if feed is not None else None),
             "buffer": buffer,
             "buffer_hold": hold,
         }
+        if play_kind == "episode" and self.series_ctx:
+            # The queue the next episode comes from, as a local start keeps.
+            queue = [e for e in (self.all_items or []) if not e.get("_header")]
+            at = next((i for i, e in enumerate(queue)
+                       if e is it or self._item_key(e) == key), -1)
+            if at >= 0:
+                ctx.update(ep_queue=queue, ep_index=at)
         if server is not None:
             # Its address comes as the server casts it (mw_home_cast).
-            self._cast_ctx.update(server=server, row_url="", row_source="")
+            ctx.update(server=server, row_url="", row_source="")
             url = source = ""
         CastDialog(self, url, title, self._local_codecs(),
                    self._local_audio_index(), start,
                    self._local_tracks(it),
                    probe=(not clearkey and server is None
                           and not self._busy_elsewhere(it)), source=source,
-                   live=play_kind == "live").exec()
-        if not getattr(self, "_cast_device", None):
-            if feed is not None:
-                self._cast_drop_feed(ending=True)   # nothing was cast from it
+                   live=play_kind == "live", ctx=ctx).exec()
+        self._cast_window_closed(ctx, old)
+
+    def _cast_window_closed(self, ctx: dict, old: dict | None) -> None:
+        """The cast window for *ctx* closed. Nothing cast from it: its pieces
+        and its buffer are let go, and the cast that runs (*old*) goes on as
+        it was, on its own source's way out."""
+        if self._cast_ctx is ctx and (getattr(self, "_cast_device", None)
+                                      or getattr(self, "_cast_inflight", 0)):
+            return
+        self._cast_drop_feed(ending=True, ctx=ctx)
+        self._cast_release_buffer(ctx)
+        if self._cast_ctx is old and old and getattr(self, "_cast_device", None):
+            self._cast_route_from(str(old.get("source_id") or ""),
+                                  outside=bool(old.get("outside") or old.get("server")))
+
+    # -- a cast on its way ---------------------------------------------------------
+
+    def _cast_turn(self) -> int:
+        """A cast is sent now: its number, for ``_cast_went`` when it answers.
+        Whatever was on its way before it is no longer wanted."""
+        self._cast_zap_gen += 1
+        return self._cast_zap_gen
+
+    def _cast_went(self, gen: int) -> bool:
+        """Whether the cast sent as *gen* is still wanted when it answers. One
+        stopped meanwhile, or that something played here took the place of,
+        shows nothing - and the TV stops, unless another cast is on its way."""
+        if gen == self._cast_zap_gen:
+            return True
+        cc = getattr(self, "cast", None)
+        if (not getattr(self, "_cast_device", None) and not getattr(self, "_cast_inflight", 0)
+                and not self._cast_zap_busy and getattr(cc, "active", None) is not None):
+            threading.Thread(target=cc.stop, daemon=True).start()
+        return False
+
+    def _cast_going(self, on: bool) -> None:
+        """A cast call on its way (*on*), or back: counted, so the watchdog
+        judges nothing meanwhile (mw_cast_watch)."""
+        self._cast_inflight = max(0, getattr(self, "_cast_inflight", 0) + (1 if on else -1))
+
+    def _cast_take(self, ctx: dict) -> dict | None:
+        """The cast window's *ctx* is sent now: what the TV showed is left as
+        a zap leaves it - its point kept, its reports ended. Returns what it
+        was, for ``_cast_give_back``."""
+        old = self._cast_ctx
+        if old is ctx:
+            return None
+        if getattr(self, "_cast_device", None):
+            self._save_cast_position()
             self._cast_release_buffer()
+        self._trakt_stop_current()
+        self._simkl_stop_current()
+        self._ms_leave()
+        ctx["_going"] = True            # the TV does not show it yet
+        self._cast_ctx = ctx
+        return old
+
+    def _cast_give_back(self, old: dict) -> None:
+        """The cast window's cast never reached the TV, which still shows
+        *old*: that is what the window goes on with."""
+        self._cast_ctx = old
+        self._cast_route_from(str(old.get("source_id") or ""),
+                              outside=bool(old.get("outside") or old.get("server")))
+        self._cast_told(old, at=float(self.cast.position() or 0.0))
+
+    def _cast_took(self, ctx: dict, start: float = 0.0) -> None:
+        """The cast window's cast is on the TV: a film or an episode is what
+        was played last, so the next episode is its own, and it is reported
+        as watched, as one picked while a cast runs is (_cast_title)."""
+        if not ctx.pop("_going", False):
+            return
+        kind, key = ctx.get("kind"), ctx.get("key")
+        last = getattr(self, "_last_playback", None) or {}
+        if kind in ("movie", "episode") and key is not None \
+                and (last.get("key"), last.get("kind")) != (key, kind):
+            item = ctx.get("item") or {}
+            self._last_playback = {
+                "url": ctx.get("play_url") or "", "title": ctx.get("title") or "",
+                "icon_url": item.get("stream_icon") or item.get("cover"), "key": key,
+                "kind": kind, "item": item, "series_ctx": ctx.get("series_ctx")}
+            if kind == "episode":
+                self._last_playback["ep_queue"] = ctx.get("ep_queue") or []
+                self._last_playback["ep_index"] = ctx.get("ep_index", -1)
+                self._ep_queue_fill()
+        self._cast_told(ctx, at=start)
+
+    def _cast_told(self, ctx: dict, at: float = 0.0) -> None:
+        """The watch accounts and a media server told what the TV plays."""
+        kind, key, item = ctx.get("kind"), ctx.get("key"), ctx.get("item")
+        if kind not in ("movie", "episode", "local"):
+            return
+        saved = self.series_ctx
+        self.series_ctx = ctx.get("series_ctx") or saved
+        try:
+            self._watch_accounts_start(kind, key, item)
+            self._ms_started(ctx.get("play_url") or "", key, kind, item, at, cast=True)
+        finally:
+            self.series_ctx = saved
+
+    def _cast_arrived(self) -> bool:
+        """The TV shows what the cast's context says - not still what it
+        showed before."""
+        ctx = getattr(self, "_cast_ctx", None) or {}
+        return not (self._cast_zap_busy or ctx.get("_zap_pending") or ctx.get("_going"))
+
+    def _cast_length(self) -> float:
+        """The length of the title on the TV: what it was sent with, else what
+        the TV itself says (a DLNA TV, a Kodi: nothing is looked into before
+        those play). 0 for a channel or a station."""
+        ctx = getattr(self, "_cast_ctx", None) or {}
+        known = float(getattr(self.cast, "duration", 0.0) or 0.0)
+        if known > 0 or ctx.get("sid") is not None \
+                or ctx.get("kind") not in ("movie", "episode", "recording", "local"):
+            return known
+        length = getattr(self.cast, "length", None)
+        return float(length() or 0.0) if callable(length) else 0.0
+
+    def _cast_watched(self) -> tuple[float, float] | None:
+        """(position, length) of the title on the TV, for what is reported of
+        it; None while nothing is cast (the player's then)."""
+        if not getattr(self, "_cast_device", None):
+            return None
+        if not self._cast_arrived():
+            return 0.0, 0.0
+        try:
+            return float(self.cast.position() or 0.0), self._cast_length()
+        except Exception:
+            return 0.0, 0.0
 
     def _cast_playlist(self, source_id: str = "") -> dict | None:
         """The source (its entry) a cast's stream is from: *source_id*'s -
@@ -790,7 +926,7 @@ class _CastMixin(_CastMomentMixin):
         ctx = getattr(self, "_cast_ctx", None) or {}
         live = ctx.get("sid") is not None
         last = getattr(self, "_last_playback", None) or {}
-        dur = 0.0 if live else float(getattr(self.cast, "duration", 0.0) or 0.0)
+        dur = 0.0 if live else self._cast_length()
         pos = 0.0
         if dur > 0:
             try:
@@ -1035,7 +1171,7 @@ class _CastMixin(_CastMomentMixin):
         # Asked of this playback, as a start here is: a title that began
         # in private viewing is not told when it is sent again after it.
         self._watch_accounts_start(kind, key, item)
-        self._ms_started(url, key, kind, item, float(start or 0.0))
+        self._ms_started(url, key, kind, item, float(start or 0.0), cast=True)
         log.info("cast: %s to %s, from %d s", for_log(title), device,
                  int(start or 0))
         self._set_status(tr("cast_starting", name=device))
@@ -1135,6 +1271,8 @@ class _CastMixin(_CastMomentMixin):
                 subs = dict(subs, codec=hit.get("codec") or "",
                             lang=hit.get("lang") or "") if hit else None
                 ctx["subs"] = subs
+        if gen != self._cast_zap_gen:
+            raise LocalizedError("cast_stopped")
         self.cast.cast(device, ctx["url"], ctx.get("title") or "dopeIPTV",
                        [], audio, subs, float(ctx.get("start") or 0.0),
                        duration, settle, ctx.get("source"),
@@ -1158,11 +1296,7 @@ class _CastMixin(_CastMomentMixin):
             self._set_status(tr("cast_casting_to", name=device))
             self.show_cast_strip(device, ctx.get("title") or "")
             return
-        cc = getattr(self, "cast", None)
-        if not self._cast_device and cc is not None \
-                and getattr(cc, "active", None) is not None:
-            # Stopped while it was on its way: the TV stops as it was told.
-            threading.Thread(target=cc.stop, daemon=True).start()
+        self._cast_went(gen)            # stopped while it was on its way
 
     def _cast_zap_failed(self, msg: str) -> None:
         gen = self._cast_zap_next()
@@ -1612,25 +1746,36 @@ class _CastMixin(_CastMomentMixin):
         """*work* (a receiver's cast call) on the pool, counted as on its way
         while it runs: the watchdog judges nothing meanwhile (mw_cast_watch),
         and a stuck cast is never sent again beside it."""
-        self._cast_inflight = getattr(self, "_cast_inflight", 0) + 1
+        self._cast_going(True)
+        gen = self._cast_zap_gen
         ctx = getattr(self, "_cast_ctx", None)
         watch = getattr(self, "_cast_watch", None)
         if callable(watch):
             watch().new_stream()                # it has its time to start
 
+        def wanted():
+            if gen != self._cast_zap_gen:
+                raise LocalizedError("cast_stopped")
+            return work()
+
         def over(fn, ok, *a):
-            self._cast_inflight = max(0, getattr(self, "_cast_inflight", 1) - 1)
+            self._cast_going(False)
+            if not (self._cast_went(gen) if ok else gen == self._cast_zap_gen):
+                return              # stopped, or something else is cast now
             if ok and isinstance(ctx, dict):
                 ctx.pop("_recovering", None)      # it went: the watchdog judges it
             fn(*a)
-            # Private viewing began while it was on its way: what it started
-            # is looked at now (_cast_private_on).
-            if isinstance(ctx, dict) and ctx.pop("_private_check", False) \
-                    and not getattr(self, "_cast_inflight", 0):
-                again = getattr(self, "_cast_private_on", None)
-                if callable(again):
-                    again()
-        run_async(self.pool, work, partial(over, done, True), partial(over, failed, False))
+            self._cast_private_again(ctx)
+        run_async(self.pool, wanted, partial(over, done, True), partial(over, failed, False))
+
+    def _cast_private_again(self, ctx) -> None:
+        """Private viewing began while *ctx* was on its way: what it started
+        is looked at now (_cast_private_on)."""
+        if isinstance(ctx, dict) and ctx.pop("_private_check", False) \
+                and not getattr(self, "_cast_inflight", 0):
+            again = getattr(self, "_cast_private_on", None)
+            if callable(again):
+                again()
 
     def _cast_send_failed(self, msg: str) -> None:
         """A cast call that did not go: said - or, a stuck cast sent again,
@@ -1692,10 +1837,20 @@ class _CastMixin(_CastMomentMixin):
         remote, or playing something else now: the strip comes down, and
         the device is left alone (a stop would end what it plays now)."""
         ended = getattr(self.cast, "ended_elsewhere", None)
-        if not (self._cast_device and callable(ended) and ended()):
+        played = getattr(self.cast, "played_out", None)
+        if not self._cast_device:
+            return False
+        if callable(played) and played():
+            # Played to its end on a Kodi: an episode's next one follows
+            # (_cast_title_ended); of anything else this is the end.
+            if (self._cast_ctx or {}).get("kind") == "episode":
+                return False
+            self.cast.leave()
+        elif not (callable(ended) and ended()):
             return False
         log.info("cast: %s stopped by itself", self._cast_device)
         self._save_cast_position()
+        self._cast_reports_end()
         self.show_cast_strip(None)
         return True
 
@@ -1745,7 +1900,7 @@ class _CastMixin(_CastMomentMixin):
             # pool lets one go for space), and the menu goes with it.
             ts.setVisible(bool(self._cast_device) and self._cast_can_go_back())
         span = self._cast_timeline()
-        dur = float(getattr(self.cast, "duration", 0.0) or 0.0)
+        dur = self._cast_length()
         # A broadcast the converter is recording can be held even with no
         # catch-up behind it, and then there is no timeline to scrub - but
         # how far behind live it is still matters, and while it is paused
@@ -1837,7 +1992,7 @@ class _CastMixin(_CastMomentMixin):
             label = time.strftime("%H:%M", time.localtime(when))
             prog = self._cast_programme_at(when)
             return f"{label} · {prog}" if prog else label
-        dur = float(getattr(self.cast, "duration", 0.0) or 0.0)
+        dur = self._cast_length()
         return self._fmt_hms(frac * dur) if dur > 0 else ""
 
     def _cast_programme_at(self, when: float) -> str:
@@ -1913,7 +2068,7 @@ class _CastMixin(_CastMomentMixin):
             at = start + self.cast_bar_seek.value() / 1000 * width
             self._cast_to_moment(datetime.fromtimestamp(at))
             return
-        dur = float(getattr(self.cast, "duration", 0.0) or 0.0)
+        dur = self._cast_length()
         if dur > 0:
             self._cast_seek(self.cast_bar_seek.value() / 1000 * dur)
 
@@ -2084,7 +2239,9 @@ class _CastMixin(_CastMomentMixin):
         group, key = ctx.get("group"), ctx.get("key")
         if not group or key is None:
             return
-        pos, dur = self.cast.position(), self.cast.duration
+        if not self._cast_arrived():
+            return              # where the TV is says nothing of this one yet
+        pos, dur = self.cast.position(), self._cast_length()
         # Under a minute in, the store treats a position as "at the start" and
         # DROPS whatever was saved before. A cast that had barely begun would
         # therefore wipe the resume point the film already had - so a position
@@ -2110,7 +2267,16 @@ class _CastMixin(_CastMomentMixin):
         cc = getattr(self, "cast", None)
         if cc is not None and getattr(cc, "active", None) is not None:
             self._save_cast_position()
+        if getattr(self, "_cast_device", None):
+            self._cast_reports_end()
+        # One still on its way ends too: it would come up over whatever is
+        # asked for now, and play on with nothing here to stop it.
+        going = bool(getattr(self, "_cast_inflight", 0) or self._cast_zap_busy)
         self.show_cast_strip(None)
+        cancel = getattr(cc, "cancel", None)
+        if going and callable(cancel):
+            log.info("cast: not wanted any more while it was starting - %s", why)
+            cancel()
         if cc is None or getattr(cc, "active", None) is None:
             return
         log.info("cast: stopping - %s", why)
@@ -2125,6 +2291,12 @@ class _CastMixin(_CastMomentMixin):
                 done.set()
 
         threading.Thread(target=stop, daemon=True).start()
+
+    def _cast_reports_end(self) -> None:
+        """The watch accounts and a media server told where the TV got to."""
+        self._trakt_stop_current()
+        self._simkl_stop_current()
+        self._ms_leave()
 
     def add_kodi(self, parent, current: str | None = None) -> str | None:
         """The cast panel's "Add Kodi…": a Kodi's address and its web
