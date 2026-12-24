@@ -486,6 +486,57 @@ for place in places.PLACES:
     assert seen == ["side", "page", "detail"], (place, seen)
 
 
+# -- the menus, from the keyboard --------------------------------------------------------------
+from PyQt6.QtWidgets import QMenu
+
+
+def menu_from(view, key, mods=Qt.KeyboardModifier.NoModifier):
+    w.activateWindow()
+    view.setFocus(Qt.FocusReason.TabFocusReason)
+    pump(3)
+    got = []
+    popup, run = QMenu.popup, QMenu.exec
+    QMenu.popup = QMenu.exec = lambda m, *a: got.append([x.text() for x in m.actions()])
+    try:
+        QApplication.sendEvent(view, QKeyEvent(QEvent.Type.KeyPress, key, mods))
+        pump(2)
+    finally:
+        QMenu.popup, QMenu.exec = popup, run
+    assert len(got) == 1, (a11y.describe(view), got)
+    return got[0]
+
+
+shift = Qt.KeyboardModifier.ShiftModifier
+w._show_place("guide")
+pump(15)
+from dopeiptv.ui.epg_grid import EpgGrid
+grid = w._mid.findChild(EpgGrid)
+grid._focus = grid._selected = None
+grid.view.setFocus(Qt.FocusReason.OtherFocusReason)
+QApplication.sendEvent(grid.view, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backtab, shift))
+QApplication.sendEvent(QApplication.focusWidget(), QKeyEvent(
+    QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier))
+pump(3)
+assert grid.view.hasFocus()
+assert grid._focus is not None, "Tab into the guide picked no programme"
+assert "Unified Live" in grid.view.accessibleName(), grid.view.accessibleName()
+for key, mods in ((Qt.Key.Key_Menu, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_F10, shift)):
+    assert i18n.tr("epg_play_channel") in menu_from(grid.view, key, mods)
+w._show_place("tv")
+pump(15)
+w._rmb_selecting = True                 # chosen, never played
+w.listw.setCurrentIndex(w.list_model.index(0))
+w._rmb_selecting = False
+assert i18n.tr("btn_play") in " ".join(menu_from(w.listw, Qt.Key.Key_F10, shift))
+w._show_place("films")
+pump(15)
+films = w._mid.findChild(QWidget, "FilmCardView")
+until = time.monotonic() + 20
+while not films.model().rowCount() and time.monotonic() < until:
+    pump(3)
+films.setCurrentIndex(films.model().index(0, 0))
+assert menu_from(films, Qt.Key.Key_F10, shift)
+
 for place in places.PLACES:
     stops = tab_round(place)
     assert len(stops) >= 5, (place, stops)

@@ -131,6 +131,20 @@ class _GridView(QGraphicsView):
         super().paintEvent(e)
         self._grid._painted = True
 
+    def contextMenuEvent(self, e) -> None:
+        # The mouse's opened on the press; this is the keyboard's.
+        if e.reason() == e.Reason.Keyboard:
+            self._grid.menu_at_selected()
+        e.accept()
+
+    def focusInEvent(self, e) -> None:
+        super().focusInEvent(e)
+        # A window opening gives its first widget the focus as Tab does: only
+        # once a key moved it (as a list's ring, a11y.keyboard_ring).
+        if (e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+                and self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)):
+            self._grid.show_selected()
+
     def wheelEvent(self, e) -> None:
         # Ctrl + wheel zooms the time scale; the plain wheel scrolls.
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -146,7 +160,9 @@ class _GridView(QGraphicsView):
         # TV-style cell navigation: arrows move the selection between
         # programme blocks instead of just scrolling the view.
         k = e.key()
-        if k == Qt.Key.Key_Left:
+        if k == Qt.Key.Key_Menu:
+            self._grid.menu_at_selected()
+        elif k == Qt.Key.Key_Left:
             self._grid._nav(-1, 0)
         elif k == Qt.Key.Key_Right:
             self._grid._nav(1, 0)
@@ -2966,8 +2982,26 @@ class EpgGrid(QWidget):
         hbar.setValue(h)
         vbar.setValue(v)
 
+    def show_selected(self) -> None:
+        """Tab came into the board: a programme is picked where none was, so
+        it shows where the keyboard is and is read out."""
+        if self._focus is None and self._selected is None:
+            self._nav(0, 0)
+
+    def menu_at_selected(self) -> None:
+        """The keyboard's way to the right click's menu: the picked
+        programme's (or the board's own while there is none to pick)."""
+        self.show_selected()
+        at = self.view.viewport().rect()
+        if self._selected and self._sel_outline is not None and self._sel_outline.isVisible():
+            r = self.view.mapFromScene(self._sel_outline.sceneBoundingRect()).boundingRect()
+            at = r.intersected(at) if r.intersects(at) else at
+        self._context_for(self._selected, self.view.viewport().mapToGlobal(at.center()))
+
     def _context_at(self, scene_pos, global_pos) -> None:
-        data = self._block_at(scene_pos)
+        self._context_for(self._block_at(scene_pos), global_pos)
+
+    def _context_for(self, data, global_pos) -> None:
         m = QMenu(self)
         if not data:
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)

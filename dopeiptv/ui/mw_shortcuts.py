@@ -181,6 +181,10 @@ class _ShortcutsMixin:
         return super().focusNextPrevChild(next_)
 
     def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_F10 and event.modifiers() == Qt.KeyboardModifier.ShiftModifier:
+            event.accept()
+            a11y.open_menu(self)
+            return
         if self._number_key(event):
             event.accept()
             return

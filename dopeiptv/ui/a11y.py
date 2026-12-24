@@ -20,10 +20,10 @@ from collections.abc import Sequence
 from PyQt6.QtCore import (
     QEvent, QItemSelectionModel, QModelIndex, QObject, QPoint, QRectF, Qt, QTimer,
 )
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider,
-    QAbstractSpinBox, QComboBox, QGroupBox, QLabel, QLineEdit, QListView, QMenu,
+    QAbstractSpinBox, QApplication, QComboBox, QGroupBox, QLabel, QLineEdit, QListView, QMenu,
     QMenuBar, QPlainTextEdit, QScrollBar, QStyle, QTabBar, QTextEdit, QWidget,
 )
 
@@ -291,6 +291,22 @@ def order_tabs(window: QWidget, panes: Sequence[QWidget | None], header: type[QW
     for a, b in zip(order, order[1:], strict=False):
         QWidget.setTabOrder(a, b)
     return True
+
+
+def open_menu(window: QWidget) -> None:
+    """Shift+F10: what the Menu key does, which many keyboards do not have."""
+    w = QApplication.focusWidget()
+    if w is None or QWidget.window(w) is not window:
+        return
+    press = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Menu, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(w, press)
+    if press.isAccepted() or QApplication.activePopupWidget() is not None:
+        return
+    rect = w.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle)
+    at = (rect.toRect() if hasattr(rect, "toRect") else rect or w.rect()).center()
+    where = w.viewport() if isinstance(w, QAbstractScrollArea) else w
+    QApplication.sendEvent(where, QContextMenuEvent(
+        QContextMenuEvent.Reason.Keyboard, at, where.mapToGlobal(at)))
 
 
 def list_move(view: QListView, action, modifiers) -> QModelIndex | None:
