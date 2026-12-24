@@ -212,6 +212,45 @@ def test_a_password_is_hashed_as_asked_now_and_an_older_hash_is_made_again():
     assert auth.check_password(PASSWORD, "scrypt$40$8$1$AAAA$AAAA") is False            # nothing of ours
 
 
+def test_tries_at_once_are_no_more_than_tries_in_turn():
+    # A hash takes its time: thirty tries sent together were all let in
+    # before the first of them had failed.
+    donate, _stats = _donate()
+    auth = _admin(donate)
+    hashed, said = [], []
+    real = auth.hashlib.scrypt
+
+    def slow(*a, **k):
+        hashed.append(1)
+        time.sleep(0.05)
+        return real(*a, **k)
+
+    def one(fn, *args):
+        try:
+            fn(*args)
+        except auth.AuthError as e:
+            said.append(str(e))
+    for fn, args in ((auth.login_password, ("pontus", "a wrong password", IP)),
+                     (auth.confirm_password, ("pontus", "a wrong password", "", IP))):
+        auth._dummy_hash(auth._load()["users"])
+        hashed.clear()
+        said.clear()
+        auth._fails.clear()
+        auth.hashlib.scrypt = slow
+        try:
+            tries = [threading.Thread(target=one, args=(fn, *args)) for _ in range(30)]
+            for t in tries:
+                t.start()
+            for t in tries:
+                t.join()
+        finally:
+            auth.hashlib.scrypt = real
+        assert len(said) == 30 and len(hashed) == auth.FAIL_LIMIT, (fn.__name__, len(hashed))
+    # A right password is no failed try.
+    auth._fails.clear()
+    assert auth.login_password("pontus", PASSWORD, IP) == {"user": "pontus"} and not auth._fails
+
+
 def test_failed_tries_are_forgotten_on_time_and_never_fill_the_memory():
     donate, _stats = _donate()
     auth = _admin(donate)

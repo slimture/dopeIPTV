@@ -28,6 +28,7 @@ for, so any passkey provider works.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -550,7 +551,7 @@ def _new_epoch(but: int = 0) -> int:
 
 
 # -- guessing --------------------------------------------------------------------------
-def _failed(*keys: str) -> None:
+def _failed(*keys: str) -> float:
     now = time.time()
     with _LOCK:
         if len(_fails) >= MAX_FAIL_KEYS:
@@ -560,6 +561,7 @@ def _failed(*keys: str) -> None:
         for k in keys:
             if k:
                 _fails.setdefault(k[:100], []).append(now)
+    return now
 
 
 def forget(now: float | None = None) -> None:
@@ -607,6 +609,25 @@ def _guard(addr: str, user: str = "", known: bool = False) -> None:
     locked out by them."""
     if blocked(_at(addr), "u:" + user if user and not known else ""):
         raise AuthError("Too many tries. Wait a quarter of an hour and try again.", "held back after 10 failures")
+
+
+@contextlib.contextmanager
+def _try(addr: str, user: str, known: bool = False):
+    """One try at a password or a code: held back as _guard says, and
+    counted as failed before the work - a hash takes its time, and tries
+    sent together were all let in before the first had failed. Taken back
+    when it was right; an AuthError leaves it counted."""
+    keys = [k[:100] for k in (_at(addr), "u:" + user)]
+    with _LOCK:
+        _guard(addr, user, known)
+        at = _failed(*keys)
+    yield
+    with _LOCK:
+        for k in keys:
+            if at in _fails.get(k, ()):
+                _fails[k].remove(at)
+                if not _fails[k]:
+                    del _fails[k]
 
 
 # -- a browser that has signed in before ----------------------------------------------
@@ -703,16 +724,15 @@ def login_password(user: str, password: str, addr: str, known: str = "") -> dict
     sign-in (known_browser), if it sent one."""
     users = _load()["users"]
     user = _named(user, users)
-    _guard(addr, user, known_browser(known, user))
-    rec = users.get(user)
-    password = str(password or "")
-    # The same work for a name that does not exist: no faster "no".
-    stored = (rec or {}).get("password") or _dummy_hash(users)
-    if not check_password(password, stored) or not rec or not rec.get("password"):
-        _failed(_at(addr), "u:" + user)
-        why = ("no admin by that name" if not rec else
-               f"{user} has no password" if not rec.get("password") else f"wrong password for {user}")
-        raise AuthError("That name and password do not match.", why)
+    with _try(addr, user, known_browser(known, user)):
+        rec = users.get(user)
+        password = str(password or "")
+        # The same work for a name that does not exist: no faster "no".
+        stored = (rec or {}).get("password") or _dummy_hash(users)
+        if not check_password(password, stored) or not rec or not rec.get("password"):
+            why = ("no admin by that name" if not rec else
+                   f"{user} has no password" if not rec.get("password") else f"wrong password for {user}")
+            raise AuthError("That name and password do not match.", why)
     if _work(_how(stored) or SCRYPT) < _work(SCRYPT):
         # Hashed when hashing asked for less: made again as it is asked now,
         # with the password just shown to be right.
@@ -740,14 +760,12 @@ def login_code(ticket: str, code: str, addr: str, known: str = "") -> str:
     if not hit or hit[0] < _now():
         raise AuthError("That took too long. Sign in again.")
     user = hit[1]
-    _guard(addr, user, known_browser(known, user))
-    with _LOCK:
+    with _try(addr, user, known_browser(known, user)), _LOCK:
         data = _load()
         rec = data["users"].get(user)
         totp = (rec or {}).get("totp") or {}
         step = totp_match(totp.get("secret", ""), code, int(totp.get("last", 0))) if totp else None
         if step is None:
-            _failed(_at(addr), "u:" + user)
             raise AuthError("That code is not right. Codes change every 30 seconds.", f"wrong code for {user}")
         totp["last"] = step
         _save(data)
@@ -805,23 +823,21 @@ def confirm_password(user: str, password: str, code: str, addr: str) -> None:
     """*user*'s password asked again, and their authenticator's code when
     they have one; AuthError unless both fit. A failure counts as a failed
     sign-in does."""
-    _guard(addr, user)
-    rec = _load()["users"].get(user) or {}
-    stored = rec.get("password") or ""
-    if not stored or not check_password(str(password or ""), stored):
-        _failed(_at(addr), "u:" + user)
-        raise AuthError("That password is not right.", f"wrong password for {user} (confirming)")
-    if rec.get("totp"):
-        with _LOCK:
-            data = _load()
-            totp = (data["users"].get(user) or {}).get("totp") or {}
-            step = totp_match(totp.get("secret", ""), code, int(totp.get("last", 0))) if totp else None
-            if step is None:
-                _failed(_at(addr), "u:" + user)
-                raise AuthError("That code is not right. Codes change every 30 seconds.",
-                                f"wrong code for {user} (confirming)")
-            totp["last"] = step
-            _save(data)
+    with _try(addr, user):
+        rec = _load()["users"].get(user) or {}
+        stored = rec.get("password") or ""
+        if not stored or not check_password(str(password or ""), stored):
+            raise AuthError("That password is not right.", f"wrong password for {user} (confirming)")
+        if rec.get("totp"):
+            with _LOCK:
+                data = _load()
+                totp = (data["users"].get(user) or {}).get("totp") or {}
+                step = totp_match(totp.get("secret", ""), code, int(totp.get("last", 0))) if totp else None
+                if step is None:
+                    raise AuthError("That code is not right. Codes change every 30 seconds.",
+                                    f"wrong code for {user} (confirming)")
+                totp["last"] = step
+                _save(data)
 
 
 def _session_key_of(value: str) -> str:
