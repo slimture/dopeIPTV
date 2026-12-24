@@ -603,6 +603,18 @@ class _HomeWatchMixin:
         join = item.get("_hs_join") if isinstance(item, dict) else None
         if self._hs_local_once == (self._hsw_stamp(), url, key, kind) and not join:
             self._hs_local_once = None
+            cur = self._hsw_cur
+            if cur is not None:
+                # Played here past a server whose program is not running
+                # (the account check found it so, ``_hs_can_play_off_server``)
+                # while its channel was on the screen: that session is no
+                # more - forgotten as ``_hsw_without`` forgets it, or the
+                # player's hook would hand its dead buffer back for the same
+                # channel, and nothing would play.
+                log.info("home server: it is not running - its channel forgotten, played here")
+                self._hsw_cur = None
+                self._hs_follow_stop()
+                self._hsw_forget(cur)
             self._hsw_not_ours()
             # Played here with no way to the server: kept as a direct hold
             # it was not told of - told by the tick once it answers again.

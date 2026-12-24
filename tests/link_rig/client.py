@@ -54,7 +54,13 @@ class Client(DemoClient):
 
 
 settings = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
-w = mw.MainWindow(Client(), settings, PlaylistStore(settings))
+# A source with an account, as a provider's is: the window asks the server
+# which of its sources are on it before a play (mw_home_activity's
+# ``_hs_check_account``), and keeps the answer a minute.
+store = PlaylistStore(settings)
+store.add({"id": "p1", "name": "P", "server": "http://provider.invalid:8080",
+           "username": "u1", "password": "not-a-real-one"})
+w = mw.MainWindow(Client(), settings, store)
 w.show()
 paired = sl.pair(f"127.0.0.1:{server['port']}", server["code"], "Mac", rounds=1000)
 if SCENE == "elsewhere":
@@ -151,6 +157,14 @@ elif SCENE == "elsewhere":
     play(2)
     spin(8)
     print(json.dumps({"scene": "elsewhere", "key": w._playing_key, **ask()}), flush=True)
+elif SCENE == "late":
+    # The server's program ends when the account's answer is no longer fresh
+    # (a minute after the channel started): the reconnect asks it again first.
+    assert w._hs_accounts, "the account was asked"
+    w._hs_accounts = (w._hs_accounts[0], 0.0, *w._hs_accounts[2:])
+    home.kill()
+    home.wait()
+    said("late", 14)
 elif SCENE == "dead":
     home.kill()
     home.wait()

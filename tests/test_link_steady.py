@@ -159,6 +159,42 @@ def test_a_play_here_past_a_server_out_of_reach_is_told_once_it_answers(tmp_path
     assert _child(_UNTOLD, tmp_path_factory)
 
 
+_LATE = _PRE + r"""
+# A source with an account, its channel through the server; a minute later
+# (the account's answer no longer fresh) the server's program ends and the
+# app's reconnect asks the account first: gone - played here, never the dead
+# session handed back by the player's hook.
+w.playlist_store.add(dict(id="p1", server="http://provider.invalid", username="test"))
+import dataclasses
+paired = dataclasses.replace(paired, scopes=("watch",))     # a device that only watches
+sl.match_live_account = lambda *a: ({"p1"}, {"p1"})         # the server is on the same account
+sl.host_channel = lambda p: None                            # its own window plays nothing
+sl.activity = lambda p: sl.Status(channels=())
+reset()
+answers["open"] = [opened(1)]
+start(1); run_jobs()
+cur = w._hsw_cur
+assert cur is not None and plays[-1]["source"] and w._hs_accounts, state()
+w._hs_accounts = (w._hs_accounts[0], 0.0, *w._hs_accounts[2:])
+def gone(*a, **k):
+    e = sl.LinkError(sl.UNREACHABLE, detail=sl.UNMADE)
+    e.gone = True
+    raise e
+sl.match_live_account = sl.activity = sw.hold_direct = gone
+reset()
+w._reconnect_key = 1
+start(1); run_jobs()
+assert [p["url"] for p in plays] == [URL[1]] and not plays[0]["source"], state()
+assert not plays[0].get("refused") and w._hsw_cur is None and cur.alias in relay.forgot, state()
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+"""
+
+
+def test_the_server_ending_a_minute_into_a_channel_is_played_here(tmp_path_factory):
+    assert _child(_LATE, tmp_path_factory)
+
+
 def test_one_change_of_channel_at_a_time_and_a_server_that_is_gone(tmp_path_factory):
     assert _child(_TURNS, tmp_path_factory)
 

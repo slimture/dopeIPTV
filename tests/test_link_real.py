@@ -90,7 +90,7 @@ def clips(tmp_path_factory):
 def scenes(desktop, clips, tmp_path_factory):  # noqa: F811
     """Every run at once: each has its own provider, server and window."""
     runs = {}
-    for name in ("zap", "frozen", "dead", "elsewhere"):
+    for name in ("zap", "frozen", "dead", "late", "elsewhere"):
         home = tmp_path_factory.mktemp(name)
         runs[name] = subprocess.Popen(
             [sys.executable, str(ROOT / "tests" / "link_rig" / "client.py"), str(clips), name],
@@ -115,6 +115,7 @@ def scenes(desktop, clips, tmp_path_factory):  # noqa: F811
     ("zap", "quick", 3, "server"), ("zap", "dropped", 3, "server"),
     ("frozen", "frozen", 3, "server"),
     ("dead", "killed", 1, "client"), ("dead", "without", 3, "client"),
+    ("late", "late", 1, "client"),
 ])
 def test_the_channel_asked_for_last_plays_on_one_connection(scenes, run, scene, key, who):
     got = scenes[run].get(scene)
