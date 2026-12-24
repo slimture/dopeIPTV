@@ -2472,5 +2472,13 @@ each. What was found that does not reach the picture is mended:
 - **What the translations promised (info).** In most languages the texts about
   pairing left out that adult devices see who is watching live TV and may join.
   All 26 were read against the English and say it.
+- **What was watched, left on the disk (low, privacy).** Ending the session or
+  stopping the app from outside ended it at once, and the rewind buffer's files
+  stayed until the next start; `dopeiptv --server` left them too. Both delete
+  them before they end.
+- **Pictures for paired devices (info, rule 5).** One that failed because its
+  host was busy is fetched again after 8 seconds, three times at most before it
+  is left alone for an hour, by the same guarded path as before. What the app
+  itself refuses is never asked for again sooner.
 
 No new host, listening interface or dependency.

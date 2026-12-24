@@ -325,7 +325,7 @@ def test_a_picture_s_address_is_signed_and_runs_out(web):
     until = str(int(time.time() * 1000) + 60_000)
     sign = phone_remote.signature(key, "GET", logo, until, "picture")
     status = _call(home, "GET", f"{logo}?x={until}&s={sign}")[0]
-    assert status in (200, 404, 502), "signed: the logo's own answer"
+    assert status in (200, 404, 502, 503), "signed: the logo's own answer"
     past = str(int(time.time() * 1000) - 1000)
     sign = phone_remote.signature(key, "GET", logo, past, "picture")
     assert _call(home, "GET", f"{logo}?x={past}&s={sign}")[0] == 401
