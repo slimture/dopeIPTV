@@ -90,7 +90,7 @@ def clips(tmp_path_factory):
 def scenes(desktop, clips, tmp_path_factory):  # noqa: F811
     """Every run at once: each has its own provider, server and window."""
     runs = {}
-    for name in ("zap", "frozen", "dead"):
+    for name in ("zap", "frozen", "dead", "elsewhere"):
         home = tmp_path_factory.mktemp(name)
         runs[name] = subprocess.Popen(
             [sys.executable, str(ROOT / "tests" / "link_rig" / "client.py"), str(clips), name],
@@ -122,3 +122,13 @@ def test_the_channel_asked_for_last_plays_on_one_connection(scenes, run, scene, 
     assert got["plays"] and got["key"] == key, got
     assert got["peak"] <= 1, got["log"]
     assert got["now"] == [[who, key]], got
+
+
+def test_an_address_that_refuses_is_no_server_gone_and_opens_nothing_beside_it(scenes):
+    """The pairing's own address refuses - another device's by now - and the
+    server, alive at another address, gives no answer while another channel
+    is asked for: it still holds the first, and the window opens no
+    connection of its own beside it."""
+    got = scenes["elsewhere"].get("elsewhere")
+    assert got, scenes["elsewhere"]["err"]
+    assert got["peak"] <= 1 and got["now"] == [["server", 1]], got

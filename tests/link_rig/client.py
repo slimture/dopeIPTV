@@ -57,6 +57,16 @@ settings = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format
 w = mw.MainWindow(Client(), settings, PlaylistStore(settings))
 w.show()
 paired = sl.pair(f"127.0.0.1:{server['port']}", server["code"], "Mac", rounds=1000)
+if SCENE == "elsewhere":
+    # Its own address is another device's by now and refuses; the server
+    # answers at another of its addresses.
+    import dataclasses
+    import socket
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        other = taken.getsockname()[1]
+    paired = dataclasses.replace(paired, port=other, away=sl.Away(
+        "0" * 16 + ".dopeiptv.invalid", ((sl.HOME, "127.0.0.1", server["port"]),)))
 w._hs_paired = lambda: paired
 w._hs_served = lambda: {"p1"}
 w._hs_sources_soon = lambda force=False: None
@@ -127,6 +137,20 @@ elif SCENE == "frozen":
     spin(3)
     home.send_signal(signal.SIGCONT)
     said("frozen", 14)
+elif SCENE == "elsewhere":
+    # The way to the server gives no answer for a while (as a timeout does);
+    # the server lives and holds the channel. Another channel asked for then
+    # is not opened beside it (the question it asks is left unanswered here).
+    connect = sl._connect
+
+    def no_answer(host, port, *a, **k):
+        if port == server["port"]:
+            raise sl.LinkError(sl.UNREACHABLE)
+        return connect(host, port, *a, **k)
+    sl._connect = no_answer
+    play(2)
+    spin(8)
+    print(json.dumps({"scene": "elsewhere", "key": w._playing_key, **ask()}), flush=True)
 elif SCENE == "dead":
     home.kill()
     home.wait()

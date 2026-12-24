@@ -898,12 +898,18 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
     passed over; when none connected, the meeting point is asked (``_meet``)
     and the new ways it gave are tried too. Then the last's error raised, or
     one that says more than that nothing answered (another key, not a
-    dopeIPTV server)."""
+    dopeIPTV server). ``gone`` - its program is not running - only when the
+    home address it answered at last refused the connection, whatever the
+    other ways did: one reached by several addresses is not waited for, and
+    an address that is another device's by now (away from home, a server
+    that got another address) does not say the server has ended."""
     tried: set[_Route] = set()
     said: LinkError | None = None
     last = LinkError(UNREACHABLE)
     silent: LinkError | None = None
     gone = False
+    with _LAST_LOCK:
+        answered = _LAST.get(paired.sid)    # where it answered last, this run
     for again in (False, True):
         routes = [r for r in _routes(paired) if r not in tried]
         many = len(routes) + len(tried) > 1
@@ -914,7 +920,11 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
             except LinkError as e:
                 if e.detail not in (UNMADE, SILENT):
                     raise
-                gone = gone or e.gone
+                # Its program is not running only when the address it
+                # answered at last refuses (none yet: any at home) - another
+                # address that refuses may be another device's.
+                if e.gone and not route.away and (answered is None or route == answered):
+                    gone = True
                 if e.detail == SILENT:
                     silent = e
                 if e.code != UNREACHABLE and said is None:

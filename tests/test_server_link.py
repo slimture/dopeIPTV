@@ -570,3 +570,63 @@ def test_no_room_for_a_device_more_leaves_the_code_good(server, monkeypatch):
     assert api.pairing.live() is offer and offer.wrong == 0
     sl.revoke_self(first)
     assert sl.pair(f"127.0.0.1:{api.port}", offer.code, "x", rounds=1000).scopes == ("watch",)
+
+
+def _closed_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _no_answer(monkeypatch, *ports):
+    """Connections to *ports* get no answer in time (as a timeout does)."""
+    real = sl._connect
+
+    def connect(host, port, *a, **k):
+        if port in ports:
+            raise sl.LinkError(sl.UNREACHABLE)
+        return real(host, port, *a, **k)
+    monkeypatch.setattr(sl, "_connect", connect)
+
+
+def test_an_address_that_refuses_is_not_the_server_s_program_ended(server, monkeypatch):
+    """Away from home the pairing's own address may be another device's,
+    which refuses; the server answers elsewhere. One late answer there is
+    not "its program is not running": it may hold the channel still."""
+    api, _fake, _root = server
+    monkeypatch.setattr(sl, "_seek_moved", lambda p: None)
+    sl._forget_ways()
+    p = _paired(api)
+    elsewhere = dataclasses.replace(
+        p, port=_closed_port(), away=sl.Away("0" * 16 + ".dopeiptv.invalid",
+                                             ((sl.HOME, "127.0.0.1", api.port),)))
+    assert sl.status(elsewhere).total >= 1          # answered at its other address
+    _no_answer(monkeypatch, api.port)
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(elsewhere)
+    assert e.value.code == sl.UNREACHABLE and not e.value.gone
+
+
+def test_the_address_it_answered_at_refusing_is_its_program_ended(server, monkeypatch):
+    """... while a server whose own address refuses is gone at once, however
+    many other addresses it has that only do not answer."""
+    api, _fake, _root = server
+    monkeypatch.setattr(sl, "_seek_moved", lambda p: None)
+    sl._forget_ways()
+    other = _closed_port()
+    p = dataclasses.replace(_paired(api), away=sl.Away(
+        "0" * 16 + ".dopeiptv.invalid", ((sl.HOME, "127.0.0.1", other),)))
+    assert sl.status(p).total >= 1                  # answered at the pairing's own address
+    ended = dataclasses.replace(p, port=_closed_port())
+    with sl._LAST_LOCK:
+        sl._LAST[p.sid] = sl._Route(ended.host, ended.port)     # it listened there
+    _no_answer(monkeypatch, other)
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(ended)
+    assert e.value.code == sl.UNREACHABLE and e.value.gone
+    # Not asked yet this run: the pairing's own address refusing says so too.
+    sl._forget_ways()
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(ended)
+    assert e.value.gone
+    sl._forget_ways()
