@@ -5,6 +5,130 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Changed
+
+- The app starts a little faster and uses about 17 MB less memory: only your
+  language is read.
+- Clearer wording in six languages.
+
+### Fixed
+
+#### The window and Settings
+
+- Feedback opens at once, also with very many channels and a log file.
+- No more spinning pointer on GNOME while a window with choices is being made.
+- Settings: a value that arrives from another computer while Settings is open
+  is shown and no longer overwritten. This includes a source's login.
+- Settings: a size changed and changed back is kept, and a udpxy address or
+  picon folder typed just before Close takes effect at once.
+- Media keys and desktop controls: every volume and seek step counts, and the
+  desktop shows the right playback speed.
+- Changing language updates all the places and categories at once.
+- Opening dopeIPTV twice no longer takes remote commands away from the first
+  window.
+- Opening the page of a source with its own DNS server no longer flashes an
+  empty window.
+- A dropped connection is no longer offered as a crash report.
+- Cancel in the activity panel always works while a job is progressing.
+- Copy buttons get their own text back when pressed twice.
+- Changing the theme no longer freezes the window for seconds after Settings
+  has been opened and closed.
+- TV mode's Library shows or hides your home server's content at once when you
+  pair, unpair or change its rights.
+
+#### Casting and TV mode
+
+- A search for devices no longer cuts off a cast that is just starting.
+- TV mode: Channels, Movies and Series load when opened again if the source
+  did not answer the first time.
+
+#### Channels and the guide
+
+- Recently added no longer shows locked titles after Lock now, and Refresh
+  updates it.
+- HDHomeRun: no more missing hours in the guide.
+- Several guide addresses: one broken guide, or one in an older text format,
+  no longer empties the whole guide.
+- A guide that could not be loaded at the start is tried again by itself.
+- Guides without end times are shown.
+- Schedules Direct keeps updating for sources without a guide of their own,
+  and leaves no gaps while it prepares new days.
+- Movies and Series open with fewer downloads from your provider.
+- Playlist channels that say they have no archive are no longer offered one.
+- Boxes and media servers: hiding "All channels" no longer hides every
+  channel, and locked groups stay locked in All.
+- Enigma2: no long wait for the guide when the box is off, and large channel
+  lists load faster.
+- The guide marks scheduled recordings for every kind of source.
+
+#### Recordings and downloads
+
+- A recording started with "Record now – until stopped" that was still waiting
+  when dopeIPTV closed no longer starts by itself later.
+- Stop recording now also saves the recording as MP4 and runs what you chose
+  to happen after a recording.
+- Deleting all recordings no longer takes the one being recorded, and it can't
+  be renamed or moved until it is done.
+- A recording keeps your place when it is renamed, moved or saved as MP4, and
+  an MP4 keeps its Watched mark.
+- Changing a recording's times in the hour the clocks go back no longer moves
+  its start.
+- The server keeps recording when a channel's name holds a broken character.
+- Downloads in progress no longer show titles a kids profile or the parental
+  lock hides.
+
+#### Music, podcasts and local files
+
+- Music: a song that is in the queue twice no longer makes the queue start
+  over.
+- Local files: the next episode plays after an episode, even if you listened
+  to an album before.
+- Music: Cancel in "Play both at the same time?" leaves the queue as it was.
+- Music: artists and albums named only with signs, such as ¥$ or ÷, are shown
+  on their own and can be searched for.
+- Music: songs with several artists show them apart, and more M4A, Ogg and
+  Opus files show their title, artist and cover.
+- Music: Clear queue also works for music playing beside a video, and pressing
+  Stop on the video no longer moves you to another page.
+- Music: much faster with very large libraries.
+- Local files: films with a year in their title, such as Blade Runner 2049,
+  get the right name and poster.
+- Podcasts: long feeds show their newest episodes, and episodes with spaces in
+  their file name are no longer missing.
+
+#### The home server
+
+- The server says so when WireGuard's port is taken, instead of using another
+  one that nobody was told of.
+- Home server: pairing with another server no longer reads the previous
+  server's connection counts for a few minutes.
+- Home server: a paired app is no longer told that a channel is "the server's
+  own" while the server computer watches it privately.
+- Home server: a device that is removed stops reading a recording or a song at
+  once, not at the file's end.
+- Home server: replacing a device's token also ends what that device was
+  playing from the shared folders.
+- Home server: a conversion for a device that stopped watching is always
+  cleaned up.
+
+#### Network and updates
+
+- Mac: an update you leave for later is now installed when you quit, however
+  long the app has been running.
+- Sync, feedback and Watch together work again when a source's user name is
+  "dopeiptv".
+- The home server, its DLNA sharing and Cast to this computer are found again
+  after a network cable or dock is unplugged and put back.
+- An IPTV app that loads many pictures right after the server starts is no
+  longer locked out.
+- Adding or removing a WireGuard device no longer interrupts the others.
+- A broken or hostile channel logo can no longer hold up the loading of other
+  pictures.
+- Sync, updates and feedback also work when a source's user name happens to be
+  a word in dopeiptv.org's addresses.
+
 ## [2.0.3]
 
 ### Added
