@@ -225,6 +225,22 @@ def test_buttons_drawn_again_keep_the_keyboard(tmp_path, name):
             assert "keepFocus(box" in _function(script, fn)
 
 
+def test_the_browser_players_menu_and_lists_hand_the_keyboard_back(tmp_path):
+    _tree, script = _page("web")
+    _run(tmp_path, script, ["el", "refocus", "toRow", "closeMenu", "menu"], 'let opener = null, left = "";\n', """
+      $("menu").hidden = true;
+      const cc = make("button", $("player")); $("menuBtn"); cc.focus();
+      let picked = 0;
+      menu([["Off", () => picked++], ["Svenska", () => picked++]]);
+      eq(document.activeElement, $("menu").children[0], "in the menu");
+      $("menu").children[1].click();
+      eq(picked, 1, "picked"); eq(document.activeElement, cc, "back on what opened it");
+      for (const k of ["a", "b", "c"]) make("button", $("list")).dataset.key = k;
+      left = "b"; toRow(); eq(document.activeElement.dataset.key, "b", "on the row that was left");
+      left = "gone"; toRow(); eq(document.activeElement.dataset.key, "a", "or the first");
+    """)
+
+
 def test_a_row_shows_the_keyboard_inside_its_list():
     # The list cuts off what is drawn outside a row: its mark is drawn inside.
     css = phone_page._CSS

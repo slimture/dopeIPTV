@@ -147,7 +147,7 @@ _HTML = """<!doctype html>
 </head>
 <body>
 <header class="top">
-  <span class="brand">dopeIPTV</span>
+  <span class="brand" role="heading" aria-level="1">dopeIPTV</span>
   <span class="server" id="server"></span>
   <button class="round" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="fill" cx="5" cy="12" r="2"/><circle class="fill" cx="12" cy="12" r="2"/><circle class="fill" cx="19" cy="12" r="2"/></svg>
@@ -211,7 +211,7 @@ _HTML = """<!doctype html>
 <section id="player" class="player" hidden>
   <div class="head">
     <button class="round" id="back" type="button"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <div class="ptitle"><b id="pTitle"></b><small id="pSub" class="muted"></small></div>
+    <div class="ptitle"><b id="pTitle" role="heading" aria-level="2"></b><small id="pSub" class="muted"></small></div>
     <button class="chipbtn" id="followBtn" type="button" aria-pressed="false" hidden></button>
     <button class="round" id="ccBtn" type="button" aria-haspopup="true" aria-expanded="false" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6"/></svg>

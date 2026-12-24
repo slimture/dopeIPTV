@@ -217,6 +217,28 @@ function why(e) {
   return W.webp_failed;
 }
 
+// -- where the keyboard is ------------------------------------------------------------------
+// Buttons drawn again keep it, the menu gives it back to what opened it, and
+// a list left for the player or a series gets it back on the row it was on.
+function keepFocus(box, draw) {
+  const at = Array.from(box.querySelectorAll("button")).indexOf(document.activeElement);
+  draw();
+  const b = at < 0 ? null : box.querySelectorAll("button")[at];
+  if (b) b.focus();
+}
+let opener = null, left = "";
+function refocus() {
+  const to = opener && opener.isConnected && opener.getClientRects().length ? opener : $("menuBtn");
+  to.focus();
+}
+function toRow() {
+  const all = Array.from($("list").querySelectorAll("button"));
+  const b = all.find((x) => x.dataset.key === left) || all[0];
+  if (b) b.focus();
+}
+const keyOf = (r) => tab === "live" ? liveKey(r.source, r.stream)
+  : [r.source, r.id, r.film, r.series, r.episode].filter((x) => x !== undefined && x !== null).join("\t");
+
 // -- what shows ---------------------------------------------------------------------------
 function show(id) {
   for (const s of ["pair", "browse", "player"]) $(s).hidden = s !== id;
@@ -434,13 +456,15 @@ async function sources() {
 }
 function fileChips() {
   const box = $("chips");
-  box.textContent = "";
-  for (const [k, words] of [["films", W.nav_movies], ["series", W.nav_series], ["videos", W.webp_videos]]) {
-    const b = el("button", "", words);
-    b.type = "button"; b.setAttribute("aria-pressed", String(k === fileKind));
-    b.addEventListener("click", () => { fileKind = k; store.set("web.files", k); fileChips(); load(); });
-    box.appendChild(b);
-  }
+  keepFocus(box, () => {
+    box.textContent = "";
+    for (const [k, words] of [["films", W.nav_movies], ["series", W.nav_series], ["videos", W.webp_videos]]) {
+      const b = el("button", "", words);
+      b.type = "button"; b.setAttribute("aria-pressed", String(k === fileKind));
+      b.addEventListener("click", () => { fileKind = k; store.set("web.files", k); fileChips(); load(); });
+      box.appendChild(b);
+    }
+  });
 }
 // Films, series and files are asked for by the words typed; the channels
 // and the recordings are read whole and filtered here.
@@ -522,7 +546,8 @@ function row(r) {
   w.append(title, sub);
   const res = r.resume && resumeOf(r.resume);
   if (res) { const bar = el("span", "bar1"), fill = el("i"); fill.style.width = Math.round(100 * res / r.resume.length) + "%"; bar.appendChild(fill); w.appendChild(bar); }
-  if (tab === "live" && !view) { b.append(num); b.dataset.key = liveKey(r.source, r.stream); }
+  if (tab === "live" && !view) { b.append(num); }
+  b.dataset.key = keyOf(r);
   b.append(img, w);
   const mark = tab === "live" && !view ? liveMark(r) : null;
   if (mark) {
@@ -575,12 +600,14 @@ async function openSeries(r) {
 }
 function drawSeason() {
   const box = $("seasons");
-  box.textContent = "";
-  view.seasons.forEach((s, i) => {
-    const b = el("button", "", s.specials ? W.sp_specials : W.local_season.replace("{n}", s.number));
-    b.type = "button"; b.setAttribute("aria-pressed", String(i === view.season));
-    b.addEventListener("click", () => { view.season = i; drawSeason(); });
-    box.appendChild(b);
+  keepFocus(box, () => {
+    box.textContent = "";
+    view.seasons.forEach((s, i) => {
+      const b = el("button", "", s.specials ? W.sp_specials : W.local_season.replace("{n}", s.number));
+      b.type = "button"; b.setAttribute("aria-pressed", String(i === view.season));
+      b.addEventListener("click", () => { view.season = i; drawSeason(); });
+      box.appendChild(b);
+    });
   });
   box.hidden = view.seasons.length < 2;
   view.items = view.seasons.length ? view.seasons[view.season].episodes : [];
@@ -596,6 +623,7 @@ function up() {
 
 // -- what a pick does ------------------------------------------------------------------------
 async function picked(r) {
+  if (!view) left = keyOf(r);
   if (view && view.kind === "episodes") {
     const s = view.series, title = view.name, sub = lineOf(r), res = resumeOf(r.resume);
     const ask2 = tab === "files" ? {what: "file", id: r.id} : {what: "episode", source: s.source, series: s.series, episode: r.episode};
@@ -727,8 +755,7 @@ function back() {
   following = false;
   stopPlay();
   show("browse");
-  const first = $("list").querySelector("button");
-  if (first) first.focus();
+  if (view) $("up").focus(); else toRow();
 }
 window.addEventListener("pagehide", () => { if (CUR) { stopOne(CUR.play); CUR = null; } });
 
@@ -910,13 +937,14 @@ function subsMenu() {
 function closeMenu() { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); $("ccBtn").setAttribute("aria-expanded", "false"); }
 function menu(entries, heading) {
   const m = $("menu");
+  if (m.hidden) opener = document.activeElement;
   m.textContent = "";
   if (heading) m.appendChild(el("h3", "", heading));
   for (const [words, act, checked] of entries) {
     const b = el("button", "", words);
     b.type = "button";
     if (checked !== undefined) { b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(!!checked)); }
-    b.addEventListener("click", () => { closeMenu(); act(); });
+    b.addEventListener("click", () => { closeMenu(); refocus(); act(); });
     m.appendChild(b);
   }
   m.hidden = false;
@@ -935,13 +963,14 @@ async function viewers() {
 async function pick(p, pin) {
   if (p.pin && pin === undefined) {
     const m = $("menu");
+    if (m.hidden) opener = document.activeElement;
     m.textContent = "";
     m.appendChild(el("h3", "", p.name));
     const row = el("form", "pinRow"), input = el("input"), go = el("button", "primary", W.common_ok);
     input.type = "password"; input.inputMode = "numeric"; input.autocomplete = "off"; input.setAttribute("aria-label", W.webp_pin); input.placeholder = W.webp_pin;
     go.type = "submit";
     row.append(input, go);
-    row.addEventListener("submit", (ev) => { ev.preventDefault(); const v = input.value; input.value = ""; closeMenu(); pick(p, v); });
+    row.addEventListener("submit", (ev) => { ev.preventDefault(); const v = input.value; input.value = ""; closeMenu(); refocus(); pick(p, v); });
     m.appendChild(row);
     m.hidden = false; input.focus();
     return;
@@ -986,7 +1015,7 @@ $("osJoin").addEventListener("click", joinServer);
 $("followBtn").addEventListener("click", () => { if (following) { following = false; followSync(); } else joinServer(); });
 $("ccBtn").addEventListener("click", () => { if ($("menu").hidden) subsMenu(); else closeMenu(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) liveLook(); });
-$("up").addEventListener("click", up);
+$("up").addEventListener("click", () => { up(); toRow(); });
 $("source").addEventListener("change", () => { source = $("source").value; store.set("web.source", source); load(); });
 $("layout").addEventListener("click", () => { layout[tab] = grid() ? "rows" : "grid"; store.set("web.layout", JSON.stringify(layout)); draw(); });
 $("more").addEventListener("click", () => { if (server()) load(true); else { shown += STEP; draw(); } });
@@ -1002,11 +1031,11 @@ document.addEventListener("click", (ev) => {
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
+  if (!$("menu").hidden) { closeMenu(); refocus(); }
   else if (asking) askCancel();
   else if (!$("codeWay").hidden && !$("pair").hidden) { way("ask"); $("askGo").focus(); }
   else if (!$("player").hidden) back();
-  else if (view) up();
+  else if (view) { up(); toRow(); }
   else return;
   ev.preventDefault();
 });
