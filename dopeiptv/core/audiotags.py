@@ -2,8 +2,8 @@
 out of music files.
 
 Deliberately dependency-free and header-only: a tag lives at the start of
-the file (FLAC metadata blocks, an ID3v2 tag, an MP4 header when the file
-is written for streaming, Ogg's first pages), so a few kilobytes are read
+the file (FLAC metadata blocks, an ID3v2 tag, Ogg's first pages) or in one
+box of it (an MP4 header, stepped to over the sound), so a few kilobytes are read
 and the rest is never touched. That matters over SMB, where reading a
 whole album to label it would cost minutes. The length comes from the same
 header where it is written there (FLAC's STREAMINFO, MP4's mvhd, an MP3's
@@ -413,12 +413,39 @@ def _mp4_length(blob: bytes, info: _Info) -> None:
         info.length = _sane_length(dur / scale)
 
 
+#: How many boxes of an MP4 are stepped over to its header, and how much of
+#: the header is read.
+_BOXES_MAX = 256
+_MOOV_MAX = 8 * 1024 * 1024
+
+
+def _mp4_header(fh: BinaryIO) -> bytes:
+    """The moov box, wherever it is: first in a file written for streaming,
+    last - behind all the sound - as ffmpeg writes one. The boxes before it
+    are stepped over by their sizes, never read. b"" for none."""
+    at = 0
+    for _ in range(_BOXES_MAX):
+        fh.seek(at)
+        head = fh.read(16)
+        if len(head) < 8:
+            break
+        size, kind, start = int.from_bytes(head[:4], "big"), head[4:8], 8
+        if size == 1 and len(head) == 16:
+            size, start = int.from_bytes(head[8:16], "big"), 16
+        if kind == b"moov":
+            fh.seek(at + start)
+            return fh.read(min(size - start, _MOOV_MAX) if size > start else _MOOV_MAX)
+        if size < start or size >= 1 << 62:
+            break                            # 0: the rest of the file
+        at += size
+    return b""
+
+
 def _mp4(fh: BinaryIO, info: _Info, want_cover: bool = True) -> tuple[dict, bytes | None]:
     fh.seek(0)
     if fh.read(8)[4:8] != b"ftyp":
         return {}, None
-    fh.seek(0)
-    blob = fh.read(3 * 1024 * 1024)          # header-only: moov at the front
+    blob = _mp4_header(fh)
     _mp4_length(blob, info)
     at = blob.find(b"ilst")
     if at < 0:
@@ -430,7 +457,9 @@ def _mp4(fh: BinaryIO, info: _Info, want_cover: bool = True) -> tuple[dict, byte
 # -- Ogg (Vorbis, Opus) ------------------------------------------------------
 
 def _ogg_packets(blob: bytes, most: int = 3) -> list[bytes]:
-    """The first *most* packets of the first logical stream in *blob*."""
+    """The first *most* packets of the first logical stream in *blob*, the
+    last as far as it goes: a large picture ends the comments, and the
+    artist and title before it are whole."""
     packets: list[bytes] = []
     part = b""
     p = 0
@@ -456,10 +485,12 @@ def _ogg_packets(blob: bytes, most: int = 3) -> list[bytes]:
                     if len(packets) >= most:
                         break
                 if len(part) > 1024 * 1024:
-                    return packets
+                    return [*packets, part]
         else:
             q += sum(table)
         p = q
+    if part and len(packets) < most:
+        packets.append(part)
     return packets
 
 

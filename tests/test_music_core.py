@@ -161,6 +161,46 @@ def test_mp4_length_disc_and_lyrics(tmp_path):
     assert got.lyrics == "On my own"
 
 
+def test_an_mp4_header_behind_all_the_sound_is_found(tmp_path):
+    first = tmp_path / "first.m4a"
+    name = b"Dancing"
+    data = (16 + len(name)).to_bytes(4, "big") + b"data" + (1).to_bytes(4, "big") + bytes(4) + name
+    atom = (8 + len(data)).to_bytes(4, "big") + b"\xa9nam" + data
+    _mp4(first, duration=245, ilst=(8 + len(atom)).to_bytes(4, "big") + b"ilst" + atom)
+    raw = first.read_bytes()
+    ftyp, moov = raw[:16], raw[16:]
+    sound = 5 * 1024 * 1024
+    for n, box in enumerate(((8 + sound).to_bytes(4, "big") + b"mdat",
+                             (1).to_bytes(4, "big") + b"mdat" + (16 + sound).to_bytes(8, "big"))):
+        last = tmp_path / f"last{n}.m4a"
+        last.write_bytes(ftyp + box + bytes(sound) + moov)
+        got = audiotags.probe(str(last))
+        assert got.length == 245.0 and got.tags == {"title": "Dancing"}
+    never = tmp_path / "never.m4a"
+    never.write_bytes(ftyp + bytes(4) + b"mdat" + moov)        # to the file's end
+    assert audiotags.probe(str(never)).tags == {}
+
+
+def test_an_opus_file_s_tags_before_a_large_picture(tmp_path):
+    f = tmp_path / "s.opus"
+    fields = [b"TITLE=Hej", b"ARTIST=Robyn", b"METADATA_BLOCK_PICTURE=" + b"A" * 700_000]
+    tags = b"OpusTags" + (0).to_bytes(4, "little") + len(fields).to_bytes(4, "little")
+    for c in fields:
+        tags += len(c).to_bytes(4, "little") + c
+    head = b"OpusHead\x01\x02" + (312).to_bytes(2, "little") + (48000).to_bytes(4, "little") + bytes(3)
+    pages = [_ogg_page(7, 0, 0, [head], 2)]
+    laces = [255] * (len(tags) // 255) + [len(tags) % 255]
+    at = 0
+    for i in range(0, len(laces), 255):
+        part = laces[i:i + 255]
+        pages.append(b"OggS\x00" + bytes([1 if i else 0]) + struct.pack("<qII", 0, 7, 1 + i)
+                     + bytes(4) + bytes([len(part)]) + bytes(part) + tags[at:at + sum(part)])
+        at += sum(part)
+    f.write_bytes(b"".join(pages) + _ogg_page(7, 9999, 48000 * 9 + 312, [bytes(50)], 4))
+    got = audiotags.probe(str(f))
+    assert got.tags == {"title": "Hej", "artist": "Robyn"} and got.length == 9.0
+
+
 def test_an_opus_file_s_tags_and_length(tmp_path):
     f = tmp_path / "s.opus"
     _opus(f, 61.0)
