@@ -170,6 +170,9 @@ def alive(types=False):
 # a round - growth once, never a leak. Kept, so the table stays this size.
 import sys
 _names = [sys.intern("perf-name-%%d" %% i) for i in range(150_000)]
+# Two modules a timer loads once, each about a hundred objects: on a busy
+# computer both came in the middle of a round.
+import dopeiptv.core.review_ask, dopeiptv.core.settings_files
 tracemalloc.start()
 result = {}
 for kind, (warm, per, rounds) in PLAN.items():
