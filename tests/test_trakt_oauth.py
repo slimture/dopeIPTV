@@ -681,3 +681,85 @@ def test_a_favourites_list_that_may_be_there_is_not_made_again(monkeypatch):
     made = []
     monkeypatch.setattr(T.requests, "post", lambda *a, **k: made.append(a))
     assert _client("lists")._ensure_fav_list() is None and made == []
+
+
+class _Pages:
+    """A Trakt that hands lists out in pages of at most *most* rows."""
+
+    def __init__(self, lists, most=100):
+        self.lists, self.most, self.asked = lists, most, []
+        self.fail_at = self.grow_at = 0
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        path = url.split("api.trakt.tv", 1)[1]
+        page, limit = int(params["page"]), min(int(params["limit"]), self.most)
+        self.asked.append((path, page))
+        if page == self.fail_at:
+            return _Answer({"error": "x"}, 502)
+        if path not in self.lists:
+            return _Answer(None, 404)
+        rows = self.lists[path]
+        if page == self.grow_at:
+            rows = rows + rows[:1]
+        return _Answer(rows[(page - 1) * limit:page * limit], headers={
+            "X-Pagination-Page": str(page), "X-Pagination-Limit": str(limit),
+            "X-Pagination-Page-Count": str(-(-len(rows) // limit)),
+            "X-Pagination-Item-Count": str(len(rows))})
+
+
+def _paged(monkeypatch, name, n=230, most=100):
+    movies = [_movie(i) for i in range(1, n + 1)]
+    shows = [{"show": {"title": "S", "ids": {"tmdb": i}},
+              "seasons": [{"number": 1, "episodes": [{"number": 1}]}]} for i in range(1, n + 1)]
+    lists = [{"name": f"L{i}", "ids": {"slug": f"l{i}"}} for i in range(n)]
+    lists.append({"name": T.TraktClient.FAV_LIST_NAME, "ids": {"slug": "fav"}})
+    site = _Pages({"/sync/watched/movies": movies, "/sync/watched/shows": shows,
+                   "/sync/watchlist/movies": movies, "/sync/watchlist/shows": shows,
+                   "/sync/watchlist": movies + shows, "/users/me/lists": lists,
+                   "/users/me/lists/fav/items/movies": movies,
+                   "/users/me/lists/fav/items/shows": shows}, most)
+    monkeypatch.setattr(T.requests, "get", site.get)
+    monkeypatch.setattr(T.requests, "post", lambda *a, **k: pytest.fail("a second list"))
+    tc = _client(name)
+    return tc, site, (tc.watched_movies, tc.watched_shows, tc.watchlist_movies,
+                      tc.watchlist_shows, tc.watchlist, tc.favorite_movies, tc.favorite_shows)
+
+
+@pytest.mark.parametrize("most", [100, 40])        # a lower limit than asked for, too
+def test_every_page_of_a_list_is_read(monkeypatch, most):
+    _tc, _site, reads = _paged(monkeypatch, f"pages{most}", most=most)
+    assert [len(read()) for read in reads] == [230, 230, 230, 230, 460, 230, 230]
+
+
+def test_a_page_that_fails_never_makes_a_list_shorter(monkeypatch):
+    _tc, site, reads = _paged(monkeypatch, "page_fails")
+    assert reads[-1]()                              # the favourites list's name is known
+    for what in ("fail_at", "grow_at"):             # refused; changed while it was read
+        for page in (2, 3):
+            site.fail_at = site.grow_at = 0
+            setattr(site, what, page)
+            for read in reads:
+                with pytest.raises((RuntimeError, ValueError)):
+                    read()
+
+
+def test_pages_are_bounded_and_an_answer_without_them_is_whole(monkeypatch):
+    tc, site, _reads = _paged(monkeypatch, "bounded")
+    monkeypatch.setattr(T, "MAX_PAGES", 2)
+    with pytest.raises(ValueError):
+        tc.watched_movies()
+    assert site.asked == [("/sync/watched/movies", 1)]
+    asked = []
+    monkeypatch.setattr(T.requests, "get", lambda *a, **k: (
+        asked.append(k["params"]["page"]), _Answer([_movie(i) for i in range(300)]))[1])
+    assert len(tc.watched_movies()) == 300 and asked == [1]
+
+
+def test_a_favourites_list_deleted_there_is_empty_one_not_reached_is_not(monkeypatch):
+    tc, site, _reads = _paged(monkeypatch, "fav_gone")
+    assert len(tc.favorite_movies()) == 230
+    del site.lists["/users/me/lists/fav/items/movies"]
+    assert tc.favorite_movies() == []
+    site.fail_at = 1
+    with pytest.raises(RuntimeError):
+        tc.favorite_movies()

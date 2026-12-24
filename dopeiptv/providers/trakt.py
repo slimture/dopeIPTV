@@ -45,6 +45,12 @@ ACTIVATE_URL = "https://trakt.tv/activate"
 REFRESH_MARGIN = 600
 # After a failed refresh, wait this long before trying again.
 REFRESH_BACKOFF = 300
+#: A list is read a page at a time: this many rows asked for in each. The
+#: answer's X-Pagination-Page-Count says how many pages there are, by the
+#: limit Trakt took; without it the answer is the whole list.
+PAGE_ROWS = 100
+#: More pages than this (50,000 titles) are not read.
+MAX_PAGES = 500
 #: The sign-in and what belongs to the account (its favorites list), kept
 #: in memory by the client (KeptValues).
 TOKEN_KEYS = ("trakt_access_token", "trakt_refresh_token", "trakt_expires_at",
@@ -120,6 +126,12 @@ def _showable(entry: Any) -> bool:
     """Whether a watchlist or history row can be shown."""
     return isinstance(entry, dict) and all(
         isinstance(entry.get(k), dict | None) for k in ("movie", "show", "episode"))
+
+
+def _paging(r: Any, name: str) -> int | None:
+    """An answer's X-Pagination-*name*, None without one."""
+    raw = r.headers.get(f"X-Pagination-{name}")
+    return int(raw) if raw is not None else None
 
 
 def _oauth_error_code(r) -> str:
@@ -456,6 +468,31 @@ class TraktClient:
             raise ValueError("Trakt's answer is not a list")
         return rows
 
+    def _all_rows(self, path: str, timeout: float, may_be_gone: bool = False) -> list[Any]:
+        """Every row of a list, page after page. All of it or an error: a
+        page that fails, or a list that changed while it was read (a row
+        moved to a page read already), never makes it look shorter. *may_be_gone*: a list deleted
+        there (404) holds nothing."""
+        rows: list[Any] = []
+        size: tuple[int | None, int | None] = (None, None)
+        page = pages = 1
+        while page <= pages:
+            r = requests.get(f"{API}{path}", params={"page": page, "limit": PAGE_ROWS},
+                             headers=self._headers(), timeout=timeout)
+            if may_be_gone and page == 1 and r.status_code == 404:
+                return []
+            got = self._rows(r)
+            told = (_paging(r, "Page-Count"), _paging(r, "Item-Count"))
+            if page == 1:
+                size, pages = told, told[0] or 1
+                if pages > MAX_PAGES:
+                    raise ValueError(f"Trakt's list is too long ({pages} pages)")
+            elif told != size or not got:
+                raise ValueError("Trakt's list changed while it was read")
+            rows += got
+            page += 1
+        return rows
+
     def _each(self, what: str, rows: list[Any], take: Callable[[Any], None]) -> None:
         """*take* every row; one that is malformed (ValueError) is left out
         and counted (left_out[*what*]), the rest used."""
@@ -482,9 +519,7 @@ class TraktClient:
     # -- watchlist / history --------------------------------------------------
 
     def watchlist(self) -> list[dict]:
-        r = requests.get(f"{API}/sync/watchlist",
-                         headers=self._headers(), timeout=15)
-        return [e for e in self._rows(r) if _showable(e)]
+        return [e for e in self._all_rows("/sync/watchlist", 15) if _showable(e)]
 
     def history(self, limit: int = 50) -> list[dict]:
         r = requests.get(f"{API}/sync/history",
@@ -500,8 +535,6 @@ class TraktClient:
         TMDB via the poster-resolver, so imdb ids aren't needed. If a
         *titles* dict is passed it's filled with tmdb id -> 'Title (year)',
         so the Watched list can name rows even without a TMDB key."""
-        r = requests.get(f"{API}/sync/watched/movies",
-                         headers=self._headers(), timeout=30)
         out: list[int] = []
 
         def take(entry: Any) -> None:
@@ -511,7 +544,7 @@ class TraktClient:
             out.append(tid)
             if titles is not None and name:
                 titles[tid] = name
-        self._each("watched_movies", self._rows(r), take)
+        self._each("watched_movies", self._all_rows("/sync/watched/movies", 30), take)
         return out
 
     # -- add/remove history (mark-as-watched from the app) -------------------
@@ -604,15 +637,11 @@ class TraktClient:
 
     def watchlist_movies(self) -> list[int]:
         """TMDB ids of every movie on the user's Trakt watchlist."""
-        r = requests.get(f"{API}/sync/watchlist/movies",
-                         headers=self._headers(), timeout=30)
-        return self._ids("watchlist_movies", self._rows(r), "movie")
+        return self._ids("watchlist_movies", self._all_rows("/sync/watchlist/movies", 30), "movie")
 
     def watchlist_shows(self) -> list[int]:
         """TMDB ids of every show on the user's Trakt watchlist."""
-        r = requests.get(f"{API}/sync/watchlist/shows",
-                         headers=self._headers(), timeout=30)
-        return self._ids("watchlist_shows", self._rows(r), "show")
+        return self._ids("watchlist_shows", self._all_rows("/sync/watchlist/shows", 30), "show")
 
     # -- favorites (mirrored to a personal Trakt list) -----------------------
 
@@ -625,10 +654,8 @@ class TraktClient:
         if slug:
             return slug
         try:
-            r = requests.get(f"{API}/users/me/lists",
-                             headers=self._headers(), timeout=15)
             unread = False
-            for lst in self._rows(r):
+            for lst in self._all_rows("/users/me/lists", 15):
                 ids = lst.get("ids") if isinstance(lst, dict) else None
                 if not isinstance(ids, dict):
                     unread = True
@@ -678,15 +705,11 @@ class TraktClient:
     def _fav_list_ids(self, kind: str) -> list[int]:
         slug = self._ensure_fav_list()
         if not slug:
-            return []
+            raise ValueError("the favourites list was not found")
         endpoint = "movies" if kind == "vod" else "shows"
-        what = f"favorite_{endpoint}"
         node = "movie" if kind == "vod" else "show"
-        r = requests.get(f"{API}/users/me/lists/{slug}/items/{endpoint}",
-                         headers=self._headers(), timeout=30)
-        if r.status_code != 200:
-            return []
-        return self._ids(what, self._rows(r), node)
+        rows = self._all_rows(f"/users/me/lists/{slug}/items/{endpoint}", 30, may_be_gone=True)
+        return self._ids(f"favorite_{endpoint}", rows, node)
 
     def favorite_movies(self) -> list[int]:
         return self._fav_list_ids("vod")
@@ -702,8 +725,6 @@ class TraktClient:
         structure by default; we flatten it so the local WatchedStore can
         answer 'is S03E05 seen?' with a single set lookup. If a *titles* dict
         is passed it's filled with show tmdb id -> 'Title (year)'."""
-        r = requests.get(f"{API}/sync/watched/shows",
-                         headers=self._headers(), timeout=45)
         out: dict[int, list[list[int]]] = {}
 
         def take(entry: Any) -> None:
@@ -717,5 +738,5 @@ class TraktClient:
                 out[tid] = eps
             if not whole:
                 raise ValueError("not all of its episodes")
-        self._each("watched_shows", self._rows(r), take)
+        self._each("watched_shows", self._all_rows("/sync/watched/shows", 45), take)
         return out
