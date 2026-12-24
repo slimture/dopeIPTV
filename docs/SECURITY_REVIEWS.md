@@ -2406,3 +2406,27 @@ touched these rules:
 - **Tests (info).** None can ask a real router to open a port.
 
 No new host, listening interface or dependency, and nothing new is sent.
+
+## 24 December 2026 - playback, casting and the home server's connections
+
+The changes of the same reading that reach the picture or the sound, kept
+apart from the others and each approved by the maintainer.
+
+- **One connection (the fourth rule above all others).** Downloads, a cast
+  that is starting, Test connection and a channel played past a home server
+  that is gone are counted on the account from the moment they begin until
+  they are over. A cast that is replaced or stopped while it starts is undone
+  before anything else opens.
+- **A server taken for ended (low).** Any address that refused said the paired
+  server's program was gone, also another device's away from home. Only the
+  address the server itself answered at says so now.
+- **Private viewing (low, rule 4).** A song or a station begun privately came
+  back from beside a video as an open playback, and was named in History, the
+  statistics and the log. It keeps its mark.
+- **Protected channels (info).** The list's preview asks the same gate as an
+  ordinary play before it opens a channel.
+- **The disk (info, rule 5).** A conversion for a TV ends when nobody reads
+  it, and stops while there is still the room a recording leaves.
+
+No new host, listening interface or dependency, and nothing new is sent.
+Casting was tried against simulated receivers, not real ones.

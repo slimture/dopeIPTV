@@ -54,11 +54,49 @@ faults.
 - TV mode's Library shows or hides your home server's content at once when you
   pair, unpair or change its rights.
 
+#### Playback
+
+- A channel from a portal that drops while the portal is briefly away now comes
+  back by itself; before, it stayed blank.
+- With "Switch source if live TV stops" on, a channel that only one source has
+  is reconnected as usual when its stream fails.
+- TV mode: going back to the picture after a channel ended behind the menu
+  opens it again.
+- Two channels started at the same moment right after the app opens no longer
+  leave the wrong one playing.
+- With "play as you select" on, a protected channel says why it cannot play,
+  and one that needs its keys waits for them.
+- A recording or a cast of a channel that keeps moving between servers no
+  longer stops after some hours.
+- Multiview: a channel watched behind live no longer freezes after about half
+  an hour.
+- Multiview: a new channel in a window whose stream had ended starts playing at
+  once instead of paused.
+- TV channels made of your own videos no longer freeze the window when a
+  network share is away.
+- Test connection no longer lets another device open a channel beside it on an
+  account that allows one connection: the device waits until the test has
+  ended.
+
 #### Casting and TV mode
 
 - A search for devices no longer cuts off a cast that is just starting.
 - TV mode: Channels, Movies and Series load when opened again if the source
   did not answer the first time.
+- TV mode: the next episode plays on instead of stopping after a couple of
+  seconds.
+- TV mode: Stop and Pause on the remote control a running cast.
+- Stop works while a cast is starting, and moving to another TV stops the first
+  one.
+- Opening the cast window and closing it again leaves the running cast alone.
+- The next episode follows on the TV when you cast from the cast window, on a
+  Kodi too.
+- Trakt, Simkl and your media server get the right position from the TV.
+- If the TV is switched off, dopeIPTV lets go of the stream after a few
+  minutes, and a cast never fills the disk.
+- Starting something here while a cast is still connecting no longer puts two
+  streams on your account; it waits a few seconds at most for the TV.
+- Cast to this computer: Stop on the phone works while the video is loading.
 
 #### Channels and the guide
 
@@ -96,6 +134,9 @@ faults.
 - Enigma2: no long wait for the guide when the box is off, and large channel
   lists load faster.
 - The guide marks scheduled recordings for every kind of source.
+- Films with a year in their title, such as "Blade Runner 2049" and "1917", get
+  the right poster and are matched correctly in Trakt, Simkl and Watch
+  together.
 
 #### Recordings and downloads
 
@@ -131,6 +172,15 @@ faults.
   get the right name and poster.
 - Podcasts: long feeds show their newest episodes, and episodes with spaces in
   their file name are no longer missing.
+- Music beside a video keeps playing when you cast the video or send it to
+  multiview.
+- The next episode starts by itself again while music plays beside.
+- Music beside a video follows your sound output, night mode and equaliser.
+- A muted song waits, paused, when you start a video over it.
+- A song or station started in private viewing stays private when it comes back
+  after a video.
+- Play after Stop goes on from the right place when a home server song is in
+  the queue twice.
 
 #### The home server
 
@@ -153,6 +203,19 @@ faults.
   playing from the shared folders.
 - Home server: a conversion for a device that stopped watching is always
   cleaned up.
+- A download no longer runs beside a channel that another device watches
+  through this computer's server when the account allows only one connection.
+  It waits, and goes on by itself afterwards.
+- Web player: a film or channel no longer starts with a piece missing, or fails
+  to start, when the provider sends faster than the server gets going.
+- If the server was stopped while you watched through it and the channel played
+  on this computer instead, the server learns of that when it is back.
+- A channel goes on from this computer also when the server ends more than a
+  minute into it.
+- Away from home, another device on the network is no longer mistaken for a
+  server that has been stopped.
+- A cast that is starting is counted, so another device is not given the
+  connection the TV is about to use.
 
 #### Network and updates
 
