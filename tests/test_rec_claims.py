@@ -382,3 +382,14 @@ def test_a_claim_keeps_the_jobs_folder_by_name_and_its_rule_never_a_path(folder,
         assert rm._claim_info({"id": "j"})["folder"] == "" and "url" not in info
     finally:
         rm.shutdown()
+
+
+def test_half_an_emoji_in_a_name_is_claimed_as_any(folder):
+    """A provider's name cut in the middle of an emoji: the claim could not
+    be written, and the recorder gave up its claims for the whole run - the
+    server then recorded nothing at all."""
+    server = rc.Claims(folder, rc.SERVER)
+    assert server.take("j1", {"title": "Sport \ud83d", "channel": "One"}, rc.HELD) == (rc.TAKEN, None)
+    server.write("j1", rc.RECORDING, {"title": "Sport \ud83d", "path": "/r/a\udce5.ts"})
+    c = rc.Claims(folder, rc.WINDOW).read("j1")
+    assert c.live and c.info["title"] == "Sport ?"

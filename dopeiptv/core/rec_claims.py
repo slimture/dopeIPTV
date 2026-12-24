@@ -431,7 +431,9 @@ class Claims:
         data = {"v": 1, "job": str(job)[:64], "who": self.who, "state": state,
                 "pid": os.getpid(), "host": self.host, "started": _STARTED,
                 "info": _clean_info(info)}
-        return json.dumps(data, ensure_ascii=False).encode("utf-8")[:MAX_FILE]
+        # Half an emoji in a provider's name (a lone surrogate) is no UTF-8:
+        # a "?" there, never a claim that cannot be written.
+        return json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")[:MAX_FILE]
 
     # -- reading -------------------------------------------------------------------------------
     def _read_file(self, key: str) -> Claim | None:
