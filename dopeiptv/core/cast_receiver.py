@@ -574,7 +574,10 @@ class Renderer:
             with self._lock:
                 if self.asking:
                     raise Fault(705, "Transport is locked")
-                if self.by == who and self.now_uri == self.uri and self.snap.playing:
+                if (self.by == who and self.snap.playing
+                        and (self.now_uri == self.uri or self.owner != who)):
+                    # Another device's address, sent since, is not this one's
+                    # to play: its own cast goes on.
                     resume = self.snap.paused
                 elif self.uri and self.owner == who:
                     resume, self.asking = False, who
@@ -590,7 +593,9 @@ class Renderer:
             with self._lock:
                 if self.asking == who:
                     self.asking = ""        # the question closes (still_asking)
-                mine = bool(who) and self.by == who and self.snap.playing
+                # Its cast let in but not seen playing yet too: the window
+                # looks once a second, and an address may take longer.
+                mine = bool(who) and self.by == who
             if mine:
                 self._command("stop", None)
             return {}

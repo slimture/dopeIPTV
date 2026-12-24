@@ -106,6 +106,33 @@ def test_stop_and_pause_reach_the_player_from_its_own_cast_only():
     assert seen.commands[-1] == ("play", None) and len(seen.plays) == 1
 
 
+def test_a_stop_before_the_cast_is_seen_playing_reaches_the_player():
+    seen = Seen()
+    r = seen.renderer()
+    r.control("AVTransport", "SetAVTransportURI", {"InstanceID": "0", "CurrentURI": ADDR}, PHONE)
+    r.control("AVTransport", "Play", {"InstanceID": "0"}, PHONE)
+    r.answered(PHONE, ADDR, True)       # let in; the window has not looked yet
+    r.control("AVTransport", "Stop", {"InstanceID": "0"}, OTHER)
+    assert seen.commands == []
+    r.control("AVTransport", "Stop", {"InstanceID": "0"}, PHONE)
+    assert seen.commands == [("stop", None)]
+
+
+def test_another_devices_address_leaves_the_playing_ones_pause_and_play():
+    seen = Seen()
+    r = seen.renderer()
+    playing(r)
+    r.control("AVTransport", "Pause", {"InstanceID": "0"}, PHONE)
+    r.update(cr.Snapshot(playing=True, paused=True))
+    r.control("AVTransport", "SetAVTransportURI",
+              {"InstanceID": "0", "CurrentURI": ADDR + "?2"}, OTHER)
+    r.control("AVTransport", "Play", {"InstanceID": "0"}, PHONE)
+    assert seen.commands[-1] == ("play", None) and len(seen.plays) == 1
+    # The other's Play is still its own: the window is asked.
+    r.control("AVTransport", "Play", {"InstanceID": "0"}, OTHER)
+    assert seen.plays[-1] == (OTHER, "", ADDR + "?2")
+
+
 def test_something_else_played_ends_the_cast():
     seen = Seen()
     r = seen.renderer()
