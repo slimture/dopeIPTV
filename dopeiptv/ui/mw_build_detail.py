@@ -168,6 +168,9 @@ class _BuildDetailMixin:
             self.player.finished.connect(self._discord_finished)
             self.player.finished.connect(self._ms_finished)
             self.player.finished.connect(self._lb_end)
+            # TV mode notes what ended: after it, the note was of the next
+            # episode, which TV mode then stopped as if nothing followed.
+            self.player.finished.connect(self._tv_player_finished)
             self.player.finished.connect(self._on_player_finished)
             # After it: a direct hold told to the home server for what played
             # to its end (mw_home_watch) - the next episode asked for there

@@ -115,6 +115,9 @@ _MEDIA_NAMES = {
     _K.Key_MediaPause: "pause", _K.Key_MediaStop: "stop",
     _K.Key_MediaNext: "next", _K.Key_MediaPrevious: "previous"}
 _SAME_PRESS_S = 0.35
+#: How often it is looked whether something followed a title that ended, and
+#: how many looks a next episode that is due gets (15 s).
+FINISH_MS, FINISH_LOOKS = 2500, 5
 #: How long a typed channel number waits for its next digit.
 DIGITS_MS = 1500
 #: The info bar's time on screen.
@@ -207,6 +210,7 @@ class _TvMixin:
     _tv_lineup: list | None = None
     _tv_gen = 0
     _tv_finished_gen = -1
+    _tv_finish_looks = 0
     _tv_digits = ""
     _tv_wired = False
     _tv_leave_until = 0.0
@@ -533,8 +537,9 @@ class _TvMixin:
             return
         self._tv_wired = True
         if self.player is not None:
+            # finished is wired where the player is made (mw_build_detail),
+            # ahead of what starts the next episode.
             self.player.stopped.connect(self._tv_player_stopped)
-            self.player.finished.connect(self._tv_player_finished)
         self._center_stack.currentChanged.connect(self._tv_stack_changed)
         self._tv_digit_timer = QTimer(self)
         self._tv_digit_timer.setSingleShot(True)
@@ -812,6 +817,12 @@ class _TvMixin:
             if self._tv_has_picture():
                 self._tv_picture()
             return
+        if action in ("stop", "play", "play_pause", "pause") \
+                and not self._stoppable() and self._media_cast() is not None:
+            # Nothing plays here and a cast runs: its Stop and Pause are the
+            # TV's, as the media keys' are while TV mode is off.
+            self._remote_media({"play_pause": "playpause"}.get(action, action))
+            return
         if action == "stop" and self._stoppable():
             # Also a channel waiting for the app's reconnect: it would come
             # back over the page by itself.
@@ -1069,11 +1080,23 @@ class _TvMixin:
         if not self._tv_on or last.get("kind") == "live":
             return
         self._tv_finished_gen = self._tv_gen
-        QTimer.singleShot(2500, self._tv_after_finish)
+        # The next episode may be slow to come - the home server asked for
+        # it, its resume question on the screen - and Stop would call it off.
+        due = (last.get("kind") == "episode" and self._autoplay_next_episode()
+               and self._has_next_episode())
+        self._tv_finish_looks = FINISH_LOOKS if due else 0
+        QTimer.singleShot(FINISH_MS, self._tv_after_finish)
 
     def _tv_after_finish(self) -> None:
-        if self._tv_on and self._tv_gen == self._tv_finished_gen and self._tv_watching:
-            self._tv_stop()
+        if not (self._tv_on and self._tv_gen == self._tv_finished_gen and self._tv_watching):
+            return
+        asking = QApplication.activeModalWidget() is not None
+        if asking or self._tv_finish_looks > 0:
+            if not asking:
+                self._tv_finish_looks -= 1
+            QTimer.singleShot(FINISH_MS, self._tv_after_finish)
+            return
+        self._tv_stop()
 
     # -- the info bar --------------------------------------------------------------------------
 
