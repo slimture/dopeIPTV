@@ -2448,6 +2448,9 @@ each. What was found that does not reach the picture is mended:
   start. A stop calls off a start that waits.
 - **Private viewing (low, rule 4).** A channel played privately could ask the
   provider for its guide as a programme ended. It uses what is in memory alone.
+- **Private viewing and AirPlay (low, rule 4, macOS).** After the disk had been
+  nearly full, private viewing begun later left what was cast on the disk until
+  the cast ended. It is removed as private viewing begins.
 - **Answers from Trakt and Simkl (info, rule 5).** A malformed row is left out
   and counted, never an error that stops the whole; a list that could not be
   read whole removes nothing here and sends nothing there. Trakt's lists are

@@ -58,6 +58,11 @@ take its favorites and history away on all of them.
   too, and the guide says when a programme is being recorded or has a reminder.
 - Tab moves through the window in the order it reads. The guide's menu opens
   with the Menu key, and Shift+F10 does the same everywhere in the main window.
+- The keyboard's place shows in every window, page and dialog, Tab follows the
+  way each is read, and colored and gray text is easier to read in every theme.
+- Questions about removing or deleting something answer No to Enter.
+- The box's remote, teletext, the pairing window, the home server's page, the
+  phone remote and the browser player work by keyboard and with a screen reader.
 - Opening the page of a source with its own DNS server no longer flashes an
   empty window.
 - A dropped connection is no longer offered as a crash report.
@@ -76,6 +81,14 @@ take its favorites and history away on all of them.
   is reconnected as usual when its stream fails.
 - TV mode: going back to the picture after a channel ended behind the menu
   opens it again.
+- Your own TV channels start from a slow network disk too.
+- A title sent to the TV right after another has ended is no longer skipped or
+  stopped.
+- Browser player: a film the computer converts slower than it arrives plays to
+  its end.
+- The text over the picture no longer names a programme that has ended.
+- AirPlay from a Mac: a send replaced by a newer one is no longer called failed,
+  and nothing of a private viewing stays on the disk after it was full.
 - Two channels started at the same moment right after the app opens no longer
   leave the wrong one playing.
 - With "play as you select" on, a protected channel says why it cannot play,
