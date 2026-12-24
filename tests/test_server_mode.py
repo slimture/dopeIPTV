@@ -1730,7 +1730,7 @@ def test_an_address_the_tuner_refuses_is_said_once_with_the_way_in(server, monke
         assert e.value.code == 403
     refused = [s for s in said if "the tuner refused" in s]
     assert len(refused) == 1, said
-    assert "127.0.0.1" in refused[0] and "Nerd > Network > Other networks" in refused[0]
+    assert "127.0.0.1" in refused[0] and "Home server > Other networks (VLANs)" in refused[0]
     for i in range(hs.REFUSED_NAMES_MAX + 5):
         srv.refused_address(f"10.9.0.{i}")
     assert len(srv._refused_addresses) == hs.REFUSED_NAMES_MAX, "a flood of addresses stays small"
