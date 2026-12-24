@@ -3,11 +3,13 @@
 writing to a file nobody finds, and all of it was lost."""
 from __future__ import annotations
 
+import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from dopeiptv.core.recording import RecordingManager
 from dopeiptv.ui import mw_recording as mr
@@ -109,3 +111,26 @@ def test_done_it_is_as_any(win):
     assert _names(win) == ["Old.ts", "Other.ts"]
     win._move_recordings([_item(win, "Other.ts")], "Films")
     assert (win.folder / "Films" / "Other.ts").exists() and win.stop_asked == []
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="the time zone is the process's")
+def test_new_times_leave_the_one_not_touched_in_the_hour_that_comes_twice(qapp, monkeypatch):
+    """25 October 2026 has 02:30 twice in Sweden: a new stop time took a
+    start in the second an hour back."""
+    from PyQt6.QtWidgets import QDateTimeEdit, QDialog
+    monkeypatch.setenv("TZ", "Europe/Stockholm")
+    time.tzset()
+    try:
+        start = int(datetime(2026, 10, 25, 1, 30, tzinfo=timezone.utc).timestamp())
+
+        def later(d):
+            stop = d.findChildren(QDateTimeEdit)[1]
+            stop.setDateTime(stop.dateTime().addSecs(1800))
+            return QDialog.DialogCode.Accepted
+        monkeypatch.setattr(QDialog, "exec", later)
+        w = QWidget()
+        got = mr._RecordingMixin._ask_job_times(w, "Film", start, start + 7200)
+        assert got == (start, start + 7200 + 1800)
+    finally:
+        monkeypatch.undo()
+        time.tzset()

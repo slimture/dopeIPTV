@@ -1713,10 +1713,14 @@ class _RecordingMixin(_TimeshiftMixin):
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
         f.addRow(bb)
+        was = [(e, e.dateTime(), int(at)) for e, at in
+               ((start_edit, start), (stop_edit, stop or (start + 3600)))]
         if d.exec() != QDialog.DialogCode.Accepted:
             return None
-        start_ts = start_edit.dateTime().toSecsSinceEpoch()
-        stop_ts = stop_edit.dateTime().toSecsSinceEpoch()
+        # A time left as it was is the same moment: in the hour that comes
+        # twice as summer time ends the field alone means the first.
+        start_ts, stop_ts = (at if e.dateTime() == shown else e.dateTime().toSecsSinceEpoch()
+                             for e, shown, at in was)
         if stop_ts <= start_ts:
             message_box.warning(
                 self, tr("msg_edit_time_title"),
