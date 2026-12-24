@@ -140,7 +140,9 @@ DO = {"zap": zap, "places": place, "settings": settings, "cast": cast, "series":
 
 
 def alive(types=False):
-    wait(0.05)
+    # Past mw_detail's EPG_REST_MS: the channel stopped on is asked about, and
+    # its programmes' rows, made once, are there in every count.
+    wait(0.3)
     # A collection deletes a finished worker's signals later (deleteLater),
     # and PyQt lets go of their connected slots only then: those slots stay
     # in gc.get_objects() torn down - empty name, no module - until the next

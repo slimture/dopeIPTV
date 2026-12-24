@@ -151,7 +151,11 @@ s.setValue("nerd_server", "false")
 w._server_apply()
 assert w._home is None and getattr(p, "live_hook", None) is None
 s.setValue("nerd_server", "true")
-w._server_apply()
+w._server_apply()                           # once the one turned off has let its port go
+until = time.monotonic() + 30
+while w._home is None and time.monotonic() < until:
+    app.processEvents()
+    time.sleep(0.01)
 assert w._home is not None
 api = w._home.api
 w._server_stop(wait=True)
