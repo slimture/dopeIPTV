@@ -285,11 +285,18 @@ class _SideMusicMixin:
             if i < 0:
                 rows, i = [dict(item or {}, _path=path, name=lp.get("title") or "")], 0
         self._sm_tries = 0
+        silent = bool(getattr(self.player, "_muted", False))
         # The player's sound off first: never the song twice.
         self._sm_mute_main()
         if not self._sm_play_row(rows, i, None, start=at, carry=True):
             self._sm_lift_mute()
             return
+        if silent and self._sm is not None:
+            # The person had muted it: it waits paused beside the video,
+            # never heard by itself - its strip's Play is theirs.
+            self._sm.set_paused(True)
+            if self._sm_strip is not None:
+                self._sm_strip.set_paused(True)
         hub = self._sm_hub()
         if hub is not None:
             hub.note(tr("side_radio_note" if radio else "side_music_note"))
