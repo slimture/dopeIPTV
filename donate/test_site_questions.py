@@ -118,7 +118,7 @@ def test_the_help_page_has_your_questions_and_ask_a_question(release, lang):
     # Still stuck: Ask a question opens the footer's dialog as a question.
     stuck = page[page.index('<aside class="help-stuck">'):]
     stuck = stuck[:stuck.index("</aside>")]
-    ask = re.search(r'<a class="btn primary" href="#feedback" data-feedback data-ask>([^<]*)</a>', stuck)
+    ask = re.search(r'<a class="btn primary" href="/about/#contact" data-feedback data-ask>([^<]*)</a>', stuck)
     assert ask and html.unescape(ask.group(1)) == w["help_q_ask"]
     assert html.escape(w["help_q_note"], quote=False) in stuck
     assert 'data-feedback>' in stuck.replace("data-feedback data-ask>", "")     # Send feedback still there

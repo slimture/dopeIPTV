@@ -187,3 +187,14 @@ def test_the_keyboard_never_ends_up_behind_a_menu_or_a_closed_picture():
     # Every picture enlarged is named by what it shows.
     assert 'overlay.setAttribute("aria-label", big.alt)' in part
     assert 'dlg.setAttribute("aria-label", img.alt)' in nav
+
+
+def test_the_links_to_a_dialog_lead_somewhere_without_script():
+    # "#feedback" and "#review" are no place on any page: without nav.js
+    # the links did nothing at all.
+    for made in (_read("site", "render.jq"), _read("site", "templates", "help.html")):
+        for href in re.findall(r'<a [^>]*?href=\\?"([^"\\]*)\\?" data-(?:feedback|review)', made):
+            assert href == "/about/#contact"
+    assert '["/about/#contact", t("foot_feedback"), " data-feedback"]' in _read("site", "render.jq")
+    assert '<h2 id="contact">' in _read("site", "legal", "en", "about.html")
+    assert '["a[data-feedback]", "#feedback"], ["a[data-review]", "#review"]' in _read("public", "nav.js")

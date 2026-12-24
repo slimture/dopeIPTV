@@ -413,7 +413,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | ((if $apple then
          "          <div class=\"navmenu-foot ap-mine\"><a href=\"/apple/source/\">\(t("apple_ffmpeg_link") | h)</a></div>\n"
        else "" end)
-      + ("          <div class=\"navmenu-foot\(sx)\"><a href=\"#feedback\" data-feedback>\(t("foot_feedback") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/privacy/\">\(t("foot_privacy") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/transparency/\">\(t("foot_transparency") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/terms/\">\(t("foot_terms") | h)</a></div>\n")) as $menufoot
+      + ("          <div class=\"navmenu-foot\(sx)\"><a href=\"/about/#contact\" data-feedback>\(t("foot_feedback") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/privacy/\">\(t("foot_privacy") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/transparency/\">\(t("foot_transparency") | h)</a><span aria-hidden=\"true\">·</span><a href=\"/terms/\">\(t("foot_terms") | h)</a></div>\n")) as $menufoot
     # ...and on a phone, where the links fold into the menu, a heart of its
     # own in the header, one tap from anywhere.
     | "      <a class=\"navheart\(sx)\" href=\"/support/\" aria-label=\"\(t("support_nav") | h)\" title=\"\(t("support_nav") | h)\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg></a>\n" as $navheart
@@ -477,7 +477,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          ["https://github.com/slimture/dopeIPTV/releases", t("footer_releases")],
          ["https://github.com/slimture/dopeIPTV", "GitHub"]]; $cls)
     + foot_group(t("foot_h_contact");
-        [["#feedback", t("foot_feedback"), " data-feedback"], ["/about/", t("foot_about")]]
+        [["/about/#contact", t("foot_feedback"), " data-feedback"], ["/about/", t("foot_about")]]
         + (if $asks then [["/support/", t("support_nav")]] else [] end); $cls)
     + foot_group(t("foot_h_legal");
         [["/privacy/", t("foot_privacy")], ["/transparency/", t("foot_transparency")],
@@ -778,7 +778,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                + "</p>\n"
                + "        </li>\n"] | add)
          + "      </ul>\n" end)
-    + "      <p class=\"rv-act\"><a class=\"btn ghost\" href=\"#review\" data-review>\(t("rv_write") | h)</a></p>\n"
+    + "      <p class=\"rv-act\"><a class=\"btn ghost\" href=\"/about/#contact\" data-review>\(t("rv_write") | h)</a></p>\n"
     + "      <p class=\"rv-note\">\(t("rv_note") | h)</p>\n"
     + "      <div id=\"review-i18n\" hidden"
     + ([[["title", "rv_write"], ["intro", "rv_intro"], ["stars", "rv_stars"], ["of5", "rv_of5"], ["ph", "rv_ph"],

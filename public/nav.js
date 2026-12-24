@@ -1832,6 +1832,11 @@ var iptvAsks = (function () {
       })
       .catch(function () { fail(T.failed); });
   }
+  // Without this file these links, and Write a review, go to the contact
+  // details; with it one opened in a new tab opens its dialog there.
+  [["a[data-feedback]", "#feedback"], ["a[data-review]", "#review"]].forEach(function (kind) {
+    [].forEach.call(document.querySelectorAll(kind[0]), function (a) { a.setAttribute("href", kind[1]); });
+  });
   document.addEventListener("click", function (e) {
     var a = e.target.closest ? e.target.closest("a[data-feedback]") : null;
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }

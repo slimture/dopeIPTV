@@ -677,7 +677,7 @@ def test_ratings_without_comments_count_but_do_not_create_empty_cards(release):
     assert sv.count('<use href="#rv-star"') == 5 and 'id="rv-star"' in sv
     assert '<clipPath id="rv-fill"><rect width="120"' in sv and sv.count('class="rv-vh"') == 1
     assert "rv-list" not in sv and "rv-none" not in sv and "Kim" not in sv and "Lee" not in sv
-    assert 'href="#review" data-review' in sv
+    assert 'href="/about/#contact" data-review' in sv
     few = _section(_front(release, "sv", dict(data, n=4)))
     assert "rv-none" in few and "rv-rating" not in few and "rv-list" not in few
 
@@ -696,7 +696,7 @@ def test_with_none_shown_an_invitation_and_the_button_never_an_empty_grid(releas
         sec = _section(page)
         assert f'<p class="rv-none">{w["rv_none"]}</p>' in sec
         assert "rv-list" not in sec and "rv-card" not in sec and "rv-defs" not in sec
-        assert f'href="#review" data-review>{w["rv_write"]}</a>' in sec
+        assert f'href="/about/#contact" data-review>{w["rv_write"]}</a>' in sec
         assert 'id="review-i18n"' in sec
     sv = _section(_front(release, "sv", {"reviews": [SAMPLE["reviews"][3]], "avg": 3, "n": 1}))
     assert "rv-none" in sv and "Sehr gut." not in sv

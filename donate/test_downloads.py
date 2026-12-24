@@ -207,7 +207,7 @@ def test_the_help_page_offers_feedback_where_it_says_what_to_do_when_stuck(relea
     # its title as the button, in every language.
     src = open(os.path.join(SITE, "templates", "help.html"), encoding="utf-8").read()
     box = re.search(r'<aside class="help-stuck">(.*?)</aside>', src, re.S).group(1)
-    assert '<a class="btn ghost" href="#feedback" data-feedback>{{h:fbs_title}}</a>' in box
+    assert '<a class="btn ghost" href="/about/#contact" data-feedback>{{h:fbs_title}}</a>' in box
     import glob
     for f in glob.glob(os.path.join(SITE, "lang", "*.json")):
         assert json.load(open(f, encoding="utf-8")).get("fbs_title"), f
