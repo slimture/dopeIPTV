@@ -142,7 +142,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     ($digits | explode) as $d
     | explode | map(if . >= 48 and . <= 57 then $d[. - 48] else . end) | implode;
   def pad2: tostring | if length < 2 then "0" + . else . end;
-  def fmt_date($iso):
+  def fmt_date_in($iso; $lang):
     # A day alone ("2026-11-21", the transparency page's) is that day's start.
     (try ($iso | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") then . + "T00:00:00Z" else . end | fromdateiso8601)
      catch null) as $ts
@@ -162,6 +162,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                   | localdigits($f.date_digits)
              end] | add
       end;
+  def fmt_date($iso): fmt_date_in($iso; $lang);
   def group($sep; $size2):
     if length <= 3 then .
     else .[:-3] as $head | .[-3:] as $tail
@@ -1557,7 +1558,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          note: (if $bl == $lang then "" else
            "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
          lede: "        <p class=\"legal-lede\">\(t("tp_lede") | h)</p>\n",
-         meta: (t("tp_meta") | h | gsub("%VERSION%"; $TP.version | h) | gsub("%DATE%"; fmt_date($TP.made) | h)),
+         meta: (t("tp_meta") | h | gsub("%VERSION%"; $TP.version | h) | gsub("%DATE%"; fmt_date_in($TP.made; $bl) | h)),
          toc: $parts.toc, body: $parts.body});
 
 # -- sitemap.php ------------------------------------------------------------------

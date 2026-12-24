@@ -19,7 +19,11 @@ against the code they show (site/transparency.json, tools/transparency.py).
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -179,3 +183,36 @@ def test_every_log_on_the_server_is_named_on_the_page_and_in_the_policy():
         # The try-it list sends nobody to the admin page's sign-in.
         for box in re.findall(r'<pre class="tp-cmd"><code>(.*?)</code></pre>', part, re.S):
             assert "/admin" not in box, lang
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
+def test_the_english_page_has_its_date_in_english_in_every_other_language():
+    # The words fall back to English and the date did not: "Checked
+    # 24/12/2026" in Arabic's digits' order, scrambled between the English.
+    site = os.path.join(ROOT, "site")
+
+    def f(*p):
+        return os.path.join(site, *p)
+
+    def meta(lang, body):
+        args = ["jq", "-n", "-j", "-f", f("render.jq"), "--arg", "page", "transparency", "--arg", "lang", lang,
+                "--arg", "blang", body, "--arg", "year", "2026", "--arg", "sums", "", "--arg", "pics_v", "x",
+                "--arg", "tips", "", "--arg", "tip_url", "", "--arg", "tip_hint", "",
+                "--argjson", "avail", '["en","sv","ar"]', "--argjson", "asset_urls", "{}",
+                "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0", "--argjson", "tplangs", '["en","sv"]',
+                "--slurpfile", "site", f("i18n.json"), "--slurpfile", "helpfile", f("help.json"),
+                "--slurpfile", "featfile", f("features.json"), "--slurpfile", "fmt", f("formats.json"),
+                "--slurpfile", "legal", f("legal.json"), "--slurpfile", "en", f("lang", "en.json"),
+                "--slurpfile", "tr", f("lang", f"{lang}.json"), "--slurpfile", "rel", os.devnull,
+                "--slurpfile", "dl", os.devnull, "--slurpfile", "spots", f("spots.json"),
+                "--slurpfile", "tpfile", f("transparency.json"),
+                "--rawfile", "tpl", f("templates", "transparency.html"),
+                "--rawfile", "navtpl", f("templates", "nav.html"),
+                "--rawfile", "body", f("transparency", f"{body}.html")]
+        page = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+        return re.search(r'<p class="legal-meta">(.*?)</p>', page, re.S).group(1)
+
+    english = meta("en", "en")
+    assert re.search(r"[A-Z][a-z]{2} \d{1,2}, 20\d\d", english)
+    assert meta("ar", "en") == english
+    assert meta("sv", "sv") != english
