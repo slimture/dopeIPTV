@@ -41,6 +41,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1080,6 +1081,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if not _hls_name_ok(name):
             self.send_error(404)
             return
+        bridge.asked_at = time.monotonic()
         if not bridge.hls_ready(name):
             self.send_error(503)
             return
@@ -1124,6 +1126,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        bridge.asked_at = time.monotonic()      # a slow TV reads this long
 
     def do_GET(self) -> None:
         bridge = self.server.bridge  # type: ignore[attr-defined]
@@ -1190,6 +1193,11 @@ class CastBridge:
         #: The pieces ffmpeg reads (the archive, the rewind buffer), if any.
         self.feed: cast_feed.Feed | None = None
         self.said_subs = False
+        #: What the receiver is doing, in its own words ("PAUSED/None"); ""
+        #: when nobody says. A run nobody reads is judged by it (_unread).
+        self.receiver_state: Callable[[], str] = lambda: ""
+        # When the receiver was last served a file of the playlist's.
+        self.asked_at = 0.0
         # Whether the receiver has been handed the opening playlist yet.
         # Only that first one waits for a head start.
         self.hls_started = False
@@ -1313,6 +1321,17 @@ class CastBridge:
             with self._run_lock:
                 if self.generation != gen or self._server is None:
                     return
+                if self.hls and self._procs:
+                    if self._unread():
+                        self._stop()
+                        return
+                    if not self.private and self._disk_full():
+                        self.fatal = "the disk is nearly full"
+                        with self._lock:
+                            procs = list(self._procs)
+                        for p in procs:
+                            self.kill(p)
+                        continue
                 if not self.private:
                     if privacy.playing_private():
                         log.info("cast bridge: private viewing began - the converter's work "
@@ -1333,6 +1352,38 @@ class CastBridge:
             for p in procs:
                 self.kill(p)
             return
+
+    def _unread(self) -> bool:
+        """A playlist's converter that no receiver reads any more: a TV
+        stopped with its own remote, or unplugged, says nothing here, and the
+        converter would hold the provider's connection and fill the disk for
+        as long as the app runs. (One long response sees its reader go,
+        reader_gone.) A TV that is paused is left alone however long, and one
+        that plays gets far longer than it can play without asking."""
+        state = (self.receiver_state() or "").upper()
+        if state.startswith("PAUSED"):
+            self.asked_at = time.monotonic()    # counted from when it goes on
+            return False
+        quiet = time.monotonic() - self.asked_at
+        if quiet < (self.UNREAD_IDLE_S if state.startswith("IDLE") else self.UNREAD_S):
+            return False
+        log.info("cast bridge: nobody has read the playlist for %.0f s (receiver %s) - "
+                 "the converter stopped", quiet, state or "not known")
+        return True
+
+    def _disk_full(self) -> bool:
+        """Less free where the work is than a recording leaves (every segment
+        is kept, so the TV can go back in them): the converter stops, and the
+        TV plays what there is."""
+        from ..core.recording import DISK_FLOOR
+        try:
+            free = shutil.disk_usage(self.hls_dir or "").free
+        except OSError:
+            return False
+        if free >= DISK_FLOOR:
+            return False
+        log.warning("cast bridge: %d MB free on the disk - the converter stopped", free >> 20)
+        return True
 
     def _start(self, source: str, codecs: list[str] | None,
                audio: int, subs: int | None, sub_codec: str, start_at: float,
@@ -1373,6 +1424,7 @@ class CastBridge:
         self._refused_told = False
         self.fatal = ""          # a new run gets to fail on its own terms
         self.generation += 1
+        self.asked_at = time.monotonic()
         source = self._safe_source(source)
         if feed is None and "://" in source:
             # Its address never in ffmpeg's arguments - an alias through the
@@ -1465,6 +1517,8 @@ class CastBridge:
     # say, how long a pause may be. Not the length of the sending: what has
     # been watched is thrown away as it goes, so an evening's viewing costs
     # the same few seconds of disk as a minute of it.
+    UNREAD_IDLE_S = 60.0     # a receiver that says it stopped, and asks for nothing
+    UNREAD_S = 300.0         # one that says it plays, or says nothing
     CAP = 4_500_000_000      # about half an hour of a paused HD channel
     OPENING = 64_000         # enough to know bytes are coming out at all
     SETTLE = 0.7
