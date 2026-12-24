@@ -209,6 +209,18 @@ g._ensure_row(0)
 marked = [rb["data"]["prog"] for rb in g._rows[0][1] if rb["text"].startswith("⏺ ")]
 assert [m["start_timestamp"] for m in marked] == [p0["start_timestamp"]], marked
 assert g._has_rec_job(chans[0], p0) and not g._has_rec_job(chans[1], p0)
+# A box's, a playlist's or a portal's address does not say the channel's id:
+# the job does. And another source's channel of the same id is another one.
+span = {"status": "scheduled", "start": p0["start_timestamp"], "stop": p0["stop_timestamp"]}
+g_source, g._guide_source = g._guide_source, "here"
+for job, marks in (({"url": "http://192.168.1.9:8001/1:0:1:2", "source": "here", "stream_key": str(sid)}, True),
+                   ({"url": "", "source": "here", "stream_key": str(sid)}, True),
+                   ({"url": "", "source": "other", "stream_key": str(sid)}, False),
+                   ({"url": f"http://h/live/u/p/{sid}.ts", "source": "other"}, False),
+                   ({"url": f"http://h/live/u/p/{sid}.ts", "source": "here", "stream_key": "nope"}, False)):
+    w.rec.jobs = [*real_jobs, dict(span, **job)]
+    assert g._has_rec_job(chans[0], p0) is marks, job
+g._guide_source = g_source
 w.rec.jobs = real_jobs
 g._drop_row(0)
 g._ensure_row(0)

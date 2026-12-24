@@ -2518,7 +2518,8 @@ class EpgGrid(QWidget):
 
     def _rec_spans(self, ch: dict) -> list[tuple[float, float]]:
         """The scheduled or running recordings of this channel (matched on
-        the stream id in the job's URL), as (start, stop) - gone through once
+        the source and channel the job names, else on the stream id in its
+        address), as (start, stop) - gone through once
         per row, not once per programme: the jobs list keeps every recording
         ever made, and a row has dozens of programmes."""
         rec = getattr(self.window, "rec", None)
@@ -2526,10 +2527,17 @@ class EpgGrid(QWidget):
         if rec is None or sid is None:
             return []
         tag = f"/{sid}."
+        here = str(self._guide_source or "")
+
+        def mine(j: dict) -> bool:
+            source = str(j.get("source") or "")
+            if source and here and source != here:
+                return False
+            named = str(j.get("stream_key") or "")
+            return named == str(sid) if named else tag in (j.get("url") or "")
         return [(j.get("start", 0), j.get("stop") or float("inf"))
                 for j in getattr(rec, "jobs", [])
-                if j.get("status") in ("scheduled", "recording")
-                and tag in (j.get("url") or "")]
+                if j.get("status") in ("scheduled", "recording") and mine(j)]
 
     def _has_rec_job(self, ch: dict, p: dict) -> bool:
         """A scheduled/running recording overlapping this programme on this
