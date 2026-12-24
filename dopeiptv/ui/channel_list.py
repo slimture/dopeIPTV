@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from ..core.log import log
 from ..i18n import tr
-from .a11y import keyboard_ring
+from .a11y import keyboard_ring, list_move
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
@@ -638,6 +638,10 @@ class ChannelListView(QListView):
             e.accept()
             return
         super().mousePressEvent(e)
+
+    def moveCursor(self, action, modifiers):  # noqa: N802 - Qt's name
+        idx = list_move(self, action, modifiers)
+        return super().moveCursor(action, modifiers) if idx is None else idx
 
     def set_grid_cell(self, cell: "QSize | None") -> None:
         """Remember the delegate's base grid cell (or None for list mode) and

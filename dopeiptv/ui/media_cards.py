@@ -56,7 +56,7 @@ from ..core import view_size
 from ..core.fav_look import Look
 from ..i18n import tr
 from . import fav_icons
-from .a11y import keyboard_ring
+from .a11y import keyboard_ring, list_move
 from .qt_i18n import format_when
 from .series_cards import ImageSource
 from .theme import P, contrast, corner_radius, ink_on, tinted
@@ -1514,6 +1514,10 @@ class _PaintedView(QListView):
 
     # -- input ---------------------------------------------------------------------
 
+    def moveCursor(self, action, modifiers):  # noqa: N802 - Qt's name
+        idx = list_move(self, action, modifiers)
+        return super().moveCursor(action, modifiers) if idx is None else idx
+
     def _one_click(self) -> bool:
         if self.click_plays is None:
             return self.CLICK_DEFAULT
@@ -1986,8 +1990,7 @@ class CardView(_PaintedView):
         idx = super().moveCursor(action, modifiers)
         if not (self._headed and idx.isValid() and is_heading(self.model_.item_at(idx.row()))):
             return idx
-        A = QAbstractItemView.CursorAction
-        back = action in (A.MoveUp, A.MoveLeft, A.MovePrevious, A.MovePageUp, A.MoveHome)
+        back = idx.row() < self.currentIndex().row()
         n = self.model_.rowCount()
         for step in ((-1, 1) if back else (1, -1)):
             row = idx.row() + step

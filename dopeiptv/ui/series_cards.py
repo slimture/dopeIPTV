@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 
 from ..core import series_view as sv
 from ..i18n import tr
+from .a11y import list_move
 from .theme import P, corner_radius, tinted
 
 if TYPE_CHECKING:
@@ -643,6 +644,10 @@ class EpisodeView(QListView):
         if not idx.isValid() or not isinstance(model, EpisodeModel):
             return None
         return model.item_at(idx.row())
+
+    def moveCursor(self, action, modifiers):  # noqa: N802 - Qt's name
+        idx = list_move(self, action, modifiers)
+        return super().moveCursor(action, modifiers) if idx is None else idx
 
     def current_item(self) -> dict | None:
         return self._row(self.currentIndex())

@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import re
 
-from PyQt6.QtCore import QEvent, QItemSelectionModel, QObject, QRectF, Qt, QTimer
+from PyQt6.QtCore import (
+    QEvent, QItemSelectionModel, QModelIndex, QObject, QPoint, QRectF, Qt, QTimer,
+)
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider,
-    QAbstractSpinBox, QComboBox, QGroupBox, QLabel, QLineEdit, QMenu,
+    QAbstractSpinBox, QComboBox, QGroupBox, QLabel, QLineEdit, QListView, QMenu,
     QMenuBar, QPlainTextEdit, QScrollBar, QStyle, QTabBar, QTextEdit, QWidget,
 )
 
@@ -222,3 +224,31 @@ def unfocused(area: QAbstractScrollArea) -> QAbstractScrollArea:
     one that has the focus)."""
     area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     return area
+
+
+def list_move(view: QListView, action, modifiers) -> QModelIndex | None:
+    """Where a key goes in a list, where Qt's own answer is not what the
+    person sees: Left and Right in a grid or a row laid out right to left -
+    Qt takes them for the one before and the one after whatever the layout -,
+    and Page Up and Page Down in a list a page shows a part of, made as tall
+    as all it holds: Qt's page there is all of it. None: Qt's answer."""
+    moves = QAbstractItemView.CursorAction
+    if (action in (moves.MoveLeft, moves.MoveRight) and view.isRightToLeft()
+            and view.flow() == QListView.Flow.LeftToRight):
+        other = moves.MoveRight if action == moves.MoveLeft else moves.MoveLeft
+        return QListView.moveCursor(view, other, modifiers)
+    if action not in (moves.MovePageUp, moves.MovePageDown):
+        return None
+    model, cur = view.model(), view.currentIndex()
+    page = view.viewport().visibleRegion().boundingRect().height()
+    if model is None or not cur.isValid() or not 0 < page < view.viewport().height():
+        return None
+    n = model.rowCount()
+    at = view.visualRect(cur)
+    down = action == moves.MovePageDown
+    first, last = model.index(0, cur.column()), model.index(n - 1, cur.column())
+    step = max(at.height(), page - at.height()) * (1 if down else -1)
+    y = max(view.visualRect(first).center().y(),
+            min(view.visualRect(last).center().y(), at.center().y() + step))
+    idx = view.indexAt(QPoint(at.center().x(), y))
+    return idx if idx.isValid() else (last if down else first)

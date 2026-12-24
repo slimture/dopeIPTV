@@ -753,6 +753,8 @@ class TvGrid(QListView):
                 self.set_row(0)
                 return True
             return False
+        if self.isRightToLeft():        # the first cell of a line is its rightmost
+            direction = {"left": "right", "right": "left"}.get(direction, direction)
         new = row
         for _ in range(max(1, by)):
             nxt = tv_nav.grid_step(new, self.count(), self.columns(), direction)
