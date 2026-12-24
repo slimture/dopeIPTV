@@ -543,7 +543,7 @@ def build_appearance(ctx: SettingsContext) -> None:
                  for r in _places.ROWS.values() if r.own}
     chips_row(tr("set_rows_over_lists"), list(row_chips.values()))
     # "Posters & info": its "&" a letter on the button, not a mnemonic.
-    c.link(tr("card_popular"), tr("set_popular_link_hint"), meta.title.replace("&", "&&"),
+    c.link(tr("card_popular"), tr("set_popular_link_hint"), meta.title,
            lambda: shell.follow_link("metadata"),
            search=" ".join([tr("nav_movies"), tr("nav_series")]))
     c = look.card(tr("appearance_sidebar"), section=appearance.SIDEBAR)

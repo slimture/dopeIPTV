@@ -15,7 +15,7 @@ _CHILD = r"""
 import os, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication, QDialog, QMenu
+from PyQt6.QtWidgets import QApplication, QDialog, QMenu, QPushButton
 app = QApplication.instance() or QApplication([])
 tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
@@ -30,10 +30,12 @@ from dopeiptv.ui.settings_ui import SettingsShell
 w = MainWindow(DemoClient(), s, PlaylistStore(s))
 
 # Every page a link names is a page of Settings, under the title it shows.
-seen = {}
+seen, links = {}, []
 def pages(self):
     shell = self.findChild(SettingsShell)
     seen.update({p.key: p.title for p in shell.pages})
+    shell.show_page("appearance")
+    links.extend(b.text() for b in shell.findChildren(QPushButton, "SettingsLink"))
     return 0
 QDialog.exec = pages
 w.open_settings()
@@ -44,6 +46,10 @@ for key, title_key in mw_settings.PAGE_TITLES.items():
 assert w.settings_link_text("audio") == (
     tr("settings_title") + " › " + tr("set_page_av") + "…").replace("&", "&&")
 assert "&&" in w.settings_link_text("audio") and "&&" not in tr("set_page_av")
+
+# On a link of a page too, once: "Posters && info" stood in Appearance.
+assert any(tr("set_page_posters").replace("&", "&&") in t for t in links), links
+assert not any("&&&" in t for t in links), links
 
 # A link opens Settings on its page once the menu is gone.
 opened = []
