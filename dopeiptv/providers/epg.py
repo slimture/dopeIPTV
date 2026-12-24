@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import gzip
 import hashlib
 import io
@@ -22,6 +23,7 @@ from datetime import date, datetime
 from itertools import chain
 from pathlib import Path
 from typing import Any, Callable
+from xml.parsers import expat
 
 from ..core import app_folders, safe_xml, tagless
 from ..core.log import log
@@ -268,6 +270,29 @@ def _tv_body(data: bytes) -> bytes:
     if data[open_end - 1:open_end] == b"/":
         return b""
     return data[open_end + 1:end if end > open_end else len(data)]
+
+
+def _tv_part(data: bytes) -> bytes:
+    """A whole guide's channels and programmes (_tv_body) as UTF-8, to sit
+    under one <tv> with another's. ValueError, or the parser's own error,
+    for a guide no parser reads on its own - cut short, broken, a DTD of
+    its own: put beside a good one it made both unreadable."""
+    refuse_entities(data)
+    parser = expat.ParserCreate()
+    guide = _GuideInput(data)           # the bytes the parse will see
+    while piece := guide.read(1 << 16):
+        parser.Parse(piece, False)
+    parser.Parse(b"", True)
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\0" in data[:4]:
+        encoding = "utf-16-be" if data.startswith((b"\xfe\xff", b"\0")) else "utf-16-le"
+        data = data.decode(encoding).encode("utf-8")
+    else:
+        encoding = safe_xml.declared_encoding(data[:512]) or "utf-8"
+        if safe_xml.slow_codec(encoding):
+            raise ValueError("no guide is written in this encoding")
+        if codecs.lookup(encoding).name not in ("utf-8", "ascii"):
+            data = data.decode(encoding).encode("utf-8")
+    return _tv_body(data)
 
 
 def normalize_name(s: str | None) -> str:
@@ -1186,15 +1211,24 @@ class XmltvGuide:
             return added
         if own[:2] == b"\x1f\x8b":
             own = gunzip_gently(own)
-        if self.local_file:
-            # Check the original prolog before the merge strips it. Only
-            # convert a wide file when writing a combined UTF-8 guide.
-            refuse_entities(own)
-            if own.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\0" in own[:4]:
-                encoding = "utf-16-be" if own.startswith((b"\xfe\xff", b"\0")) else "utf-16-le"
-                own = own.decode(encoding).encode("utf-8")
-        return (b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>' + _tv_body(own) + b"\n"
-                + _tv_body(added) + b"</tv>\n")
+        # Each read by itself first: one that is broken fails as one that did
+        # not come does.
+        try:
+            own_part = _tv_part(own)
+        except Exception as e:
+            if self._has_copy() or self.local_file:
+                raise
+            log.info("EPG: the source's own guide could not be read (%s) and none is kept "
+                     "yet; the one added alone", type(e).__name__)
+            return added
+        try:
+            added_part = _tv_part(added)
+        except Exception as e:
+            log.info("EPG: the guide added to the source's could not be read (%s)",
+                     type(e).__name__)
+            return own
+        return (b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>' + own_part + b"\n"
+                + added_part + b"</tv>\n")
 
     def _has_copy(self) -> bool:
         """Whether a copy of the guide is on disk (of any age)."""
@@ -1300,8 +1334,8 @@ class XmltvGuide:
 
     def _download_many(self, urls: list[str]) -> bytes:
         """Several guides as one: each fetched (gzip or not), their
-        channels and programmes in one <tv>. One that fails is left out;
-        all failing is a failure."""
+        channels and programmes in one <tv>. One that fails, or that no
+        parser reads (_tv_part), is left out; all failing is a failure."""
         parts: list[bytes] = []
         for i, u in enumerate(urls):
             try:
@@ -1310,7 +1344,7 @@ class XmltvGuide:
                 data = read_capped(r)
                 if data[:2] == b"\x1f\x8b":
                     data = gunzip_gently(data)
-                parts.append(_tv_body(data))
+                parts.append(_tv_part(data))
             except Exception as e:
                 log.info("EPG source %d of %d failed (%s)", i + 1, len(urls), e)
             if self.progress_cb:

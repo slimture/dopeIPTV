@@ -55,6 +55,12 @@ _STOP = re.compile(r"[\"'\[\]>]|<!--|<\?")
 _DECLARED = re.compile(rb'\A(?:\xef\xbb\xbf)?\s{0,64}<\?xml\b[^>]{0,256}?\bencoding\s{0,8}=\s{0,8}(["\'])([^"\'>]{0,64})\1')
 
 
+def declared_encoding(head: bytes) -> str:
+    """The encoding *head*'s XML declaration names, "" for none."""
+    m = _DECLARED.match(head[:512])
+    return m.group(2).decode("ascii", "replace").strip() if m is not None else ""
+
+
 def declared_encoding_ok(head: bytes) -> bool:
     """Whether the encoding *head*'s XML declaration names (if it names one)
     is a text encoding a codec here reads - "rot13", "hex", "zlib" or one

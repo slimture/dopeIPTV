@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import xml.etree.ElementTree as ET
+from xml.parsers.expat import ExpatError
 
 import pytest
 
@@ -129,3 +130,61 @@ def test_control_survives_raw_cache_roundtrip_and_rebuilding_index(tmp_path, mon
     rebuilt = epg.XmltvGuide(None, cache_path=str(path))
     assert rebuilt.load_cached()
     assert rebuilt._by_id == guide._by_id and rebuilt._meta == guide._meta
+
+
+def _one(channel: str, title: str, head: str = '<?xml version="1.0" encoding="UTF-8"?>') -> str:
+    return (f'{head}<tv><channel id="{channel}"><display-name>{channel}</display-name></channel>'
+            f'<programme start="20990101100000 +0000" stop="20990101110000 +0000" channel="{channel}">'
+            f'<title>{title}</title></programme></tv>')
+
+
+@pytest.mark.parametrize("encoding", ["iso-8859-1", "windows-1252", "utf-8", "utf-16"])
+def test_guides_in_other_encodings_are_joined(encoding):
+    other = _one("b", "Kväll", f'<?xml version="1.0" encoding="{encoding}"?>').encode(encoding)
+    guides = {"http://g/a": _one("a", "Å").encode(), "http://g/b": other}
+    guide = epg.XmltvGuide(None, "http://g/a, http://g/b")
+    guide._get = lambda url, **kw: _Answer(guides[url])
+    by_id, _names = epg.parse_xmltv(guide._download(), 1)
+    assert {c: s[2] for c, s in by_id.items()} == {"a": ("Å",), "b": ("Kväll",)}
+    # Beside an added guide (Schedules Direct's) the same.
+    added = epg.XmltvGuide(None, "http://g/b", extra=lambda _p: guides["http://g/a"])
+    added._get = guide._get
+    by_id, _names = epg.parse_xmltv(added._download(), 1)
+    assert {c: s[2] for c, s in by_id.items()} == {"a": ("Å",), "b": ("Kväll",)}
+
+
+@pytest.mark.parametrize("bad", [
+    _one("b", "x")[:-30].encode(), _one("b", "a < b & c").encode(), b"<html>busy</html>",
+    ('<!DOCTYPE tv [<!ENTITY x "no">]>' + _one("b", "x", "")).encode(),
+    _one("b", "x", '<?xml version="1.0" encoding="punycode"?>').encode()])
+def test_a_guide_no_parser_reads_does_not_take_the_others_with_it(bad, tmp_path):
+    guides = {"http://g/a": _one("a", "Good").encode(), "http://g/b": bad}
+    guide = epg.XmltvGuide(None, "http://g/a, http://g/b")
+    guide._get = lambda url, **kw: _Answer(guides[url])
+    assert list(epg.parse_xmltv(guide._download(), 1)[0]) == ["a"]
+    good, broken = guides["http://g/a"], guides["http://g/b"]
+    # The added one broken: the source's own. The source's own broken: the
+    # added alone - never over a copy that is kept.
+    own = epg.XmltvGuide(None, "http://g/a", extra=lambda _p: broken)
+    own._get = guide._get
+    assert own._download() == good
+    copy = tmp_path / "g.xml"
+    added = epg.XmltvGuide(None, "http://g/b", extra=lambda _p: good, cache_path=str(copy))
+    added._get = guide._get
+    assert added._download() == good
+    copy.write_bytes(b"kept")
+    with pytest.raises((ValueError, SyntaxError, ExpatError)):
+        added._download()
+
+
+class _Answer:
+    status_code = 200
+
+    def __init__(self, body: bytes) -> None:
+        self.body, self.headers = body, {"content-length": str(len(body))}
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def iter_content(self, size: int):
+        yield self.body
