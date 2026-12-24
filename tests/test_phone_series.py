@@ -204,6 +204,7 @@ def _window(kids=False):
 
     class W(_PhoneMixin):
         _RESUMABLE = MainWindow._RESUMABLE
+        _queue_offer = MainWindow._queue_offer
         _episode_rows = staticmethod(MainWindow._episode_rows)
         _item_key = staticmethod(MainWindow._item_key)
         MEDIA_EXTS = MainWindow.MEDIA_EXTS
@@ -303,7 +304,8 @@ def _window(kids=False):
         def _start_playback(self, url, title, icon, key, kind, record=True, item=None, **kw):
             self.played.append({"url": url, "key": key, "kind": kind, "start": self._sp_start_once,
                                 "ctx": self.series_ctx, "queue": getattr(self, "_ep_queue_override", None),
-                                "index": getattr(self, "_ep_index_override", None)})
+                                "index": getattr(self, "_ep_index_override", None),
+                                "offered": getattr(self, "_queue_offered", None)})
 
         def _links_later(self, plan, again, key="play"):
             return False
@@ -580,7 +582,7 @@ def test_local_files_only_under_the_folders_the_app_knows(tmp_path):
         # A track plays with the folder's music as its queue (not the film).
         code, _h, _raw = ask(srv.port, "POST", f"/{TOKEN}/api/play_ref", {"ref": folder[2]["ref"]})
         assert code == 200 and w.played[-1]["kind"] == "local"
-        assert [os.path.basename(t["_path"]) for t in w._track_queue] == ["01 One.flac", "02 Two.flac"]
+        assert [os.path.basename(t["_path"]) for t in w.played[-1]["offered"]] == ["01 One.flac", "02 Two.flac"]
         # A folder id made up, or one for a folder outside: nothing.
         outside = w._pb()[1].put("dir", "/etc", "/etc")
         assert ask(srv.port, "GET", f"/{TOKEN}/api/browse?p=local/{outside}")[0] == 400
