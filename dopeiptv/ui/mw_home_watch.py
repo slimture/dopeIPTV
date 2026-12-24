@@ -400,6 +400,9 @@ class _HomeWatchMixin:
         nothing, or whose answer was lost, is there."""
         sl = _sl()
         if getattr(err, "code", "") != sl.UNREACHABLE:
+            if getattr(err, "status", 0):
+                # It answered, whatever it said: its program runs.
+                self._hsw_gone, self._hsw_lost_at = False, None
             return
         self._hsw_gone = bool(getattr(err, "gone", False))
         if getattr(err, "detail", "") == sl.SILENT:
@@ -433,7 +436,10 @@ class _HomeWatchMixin:
 
     def _hsw_without(self, plan: _Plan, go: Callable[[], None]) -> None:
         """The server is not running: played here at once, its session
-        forgotten - there is none any more, and nobody to tell."""
+        forgotten - there is none any more. Kept as a direct hold it was
+        not told of (``_hsw_hold_soon``): the tick tells it once the server
+        answers again, so its counts hold this computer's own connection
+        and a channel asked of it then stops this one first."""
         log.info("home server: it is not running - played here")
         cur = self._hsw_cur
         if cur is not None:
@@ -441,7 +447,7 @@ class _HomeWatchMixin:
             self._hs_follow_stop()
             self._hsw_forget(cur)
         plan.live = False
-        self._hsw_bypass = (plan.ident, True)
+        self._hsw_bypass = (plan.ident, False)
         go()
 
     def _hsw_told_gone(self, alias: str) -> None:
@@ -598,6 +604,16 @@ class _HomeWatchMixin:
         if self._hs_local_once == (self._hsw_stamp(), url, key, kind) and not join:
             self._hs_local_once = None
             self._hsw_not_ours()
+            # Played here with no way to the server: kept as a direct hold
+            # it was not told of - told by the tick once it answers again.
+            try:
+                untold = self._hsw_plan(url, key, kind, item, catchup, own_buffer, to_cast, title)
+            except Exception as e:  # noqa: BLE001 - never in the way of playback
+                log.debug("home server: a play here not kept to tell: %s", e)
+                untold = None
+            if untold is not None and getattr(self, "player", None) is not None:
+                self._hsw_hold_soon(untold)
+                QTimer.singleShot(0, self._hsw_direct_check)    # for what never played
             return False
         if (kind in ("live", "movie", "episode", "vod") and own_buffer
                 and not self._hsw_ready and self._hsw_guarded is None and self._hs_paired()
@@ -2086,6 +2102,7 @@ class _HomeWatchMixin:
 
         def done(sid: Any) -> None:
             held.telling = False
+            self._hsw_gone, self._hsw_lost_at = False, None     # its program runs
             self._hsw_sweep_later()             # the server answers again
             if replaced:
                 # Its older one ended there by this one: counts held that
@@ -2794,7 +2811,7 @@ class _HomeWatchMixin:
             if sip.isdeleted(self):
                 return
             if "counts" in out:
-                self._hsw_reach_now().note(True)
+                self._hsw_answered()
                 self._hsw_counts_in(out["counts"])
             elif out.get("down"):
                 self._hsw_reach_now().note(False)

@@ -334,7 +334,9 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     and err.detail == sl.UNMADE and self._hs_activity_allowed(p)
                     and not self._hsw_cur and not self._hs_movie_follow and not self._hs_menu_play
                     and not self._hs_wait_host and not self._hs_activity_rows
-                    and not self._hsw_direct and not self._hs_switch_pending()
+                    # One it was never told of (sid "") is nothing of its.
+                    and not (self._hsw_direct and self._hsw_direct.sid)
+                    and not self._hs_switch_pending()
                     and not self._hs_screen_busy and not self._offline())
 
     def _hs_account_sources(self, local: str) -> tuple[set, set]:

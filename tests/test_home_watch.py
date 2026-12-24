@@ -1501,6 +1501,9 @@ def unavailable(*args):
     raise sl.LinkError(sl.UNREACHABLE,detail=sl.UNMADE)
 sl.match_live_account=unavailable
 sl.activity=unavailable
+def untold(*args, **kw):       # what plays here meanwhile is not told either
+    raise sl.LinkError(sl.UNREACHABLE,detail=sl.UNMADE)
+sw.hold_direct=untold
 waits=[]
 real_wait=player.show_waiting
 player.show_waiting=lambda title, reconnect=False, pixmap=None: (

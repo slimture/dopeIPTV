@@ -29,6 +29,9 @@ def gone():
     e = sl.LinkError(sl.UNREACHABLE, detail=sl.UNMADE)
     e.gone = True
     return e
+def no_hold(*a, **k):
+    raise gone()
+told_hold, sw.hold_direct = sw.hold_direct, no_hold
 reset()
 answers["open"] = [gone()]
 start(5); run_jobs()
@@ -36,6 +39,24 @@ assert [p["url"] for p in plays] == [URL[5]] and w._hsw_cur is None and not said
 reset()
 start(6); run_jobs()
 assert plays and plays[-1]["url"] == URL[6] and not w._hsw_cur, state()
+# What plays here meanwhile is kept, untold: the server is told of it once it
+# answers again - its counts hold this computer's connection from then on -
+d = w._hsw_direct
+assert d is not None and d.sid == "" and d.key == "6" and w._hsw_timer.isActive(), state()
+sw.hold_direct = told_hold
+answers["counts"] = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 0, 1),))
+calls.clear()
+tick()
+assert ["hold", "p1", False, ""] in calls and w._hsw_direct is d and d.sid, state()
+assert not w._hsw_gone and w._hsw_lost_at is None and not w._hsw_reach_now().down()
+# - and a channel asked of it then stops this computer's own connection first.
+reset()
+answers["open"] = [opened(1)]
+start(1)
+assert len(stopped) == 1 and jobs and not plays, state()
+run_jobs()
+assert [p["key"] for p in plays] == ["live:1"] and w._hsw_cur is not None, state()
+w._hsw_moot()
 
 # Its program ends under the channel: the buffer gives up on the second
 # refusal - not beside a recording, nor with the reconnect off.
@@ -100,6 +121,42 @@ assert probed, "nothing of the server's in it"
 print("RESULT" + json.dumps(True), flush=True)
 os._exit(0)
 """
+
+
+_UNTOLD = _PRE + r"""
+# A source with an account: the account check comes first, and with no way to
+# the server the channel plays here (mw_home_activity._hs_check_account).
+w.playlist_store.add(dict(id="p1", server="http://provider.invalid", username="test"))
+def no_way(*a, **k):
+    raise sl.LinkError(sl.UNREACHABLE, detail=sl.UNMADE)
+sl.match_live_account = sl.activity = no_way
+told_hold, sw.hold_direct = sw.hold_direct, no_way
+reset()
+start(2); run_jobs()
+assert [p["url"] for p in plays] == [URL[2]] and not plays[0]["source"], state()
+d = w._hsw_direct
+assert d is not None and d.sid == "" and d.key == "2" and w._hsw_timer.isActive(), state()
+# The next channel is not kept waiting by that untold play.
+reset()
+w._hs_unmade_at = time.monotonic()
+start(3)
+assert [p["url"] for p in plays] == [URL[3]], state()
+run_jobs()
+d = w._hsw_direct
+assert d is not None and d.sid == "" and d.key == "3" and not said["toast"], state()
+# The server answers again: told by the tick.
+sw.hold_direct = told_hold
+answers["counts"] = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 0, 1),))
+calls.clear()
+tick()
+assert ["hold", "p1", False, ""] in calls and w._hsw_direct is d and d.sid, state()
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+"""
+
+
+def test_a_play_here_past_a_server_out_of_reach_is_told_once_it_answers(tmp_path_factory):
+    assert _child(_UNTOLD, tmp_path_factory)
 
 
 def test_one_change_of_channel_at_a_time_and_a_server_that_is_gone(tmp_path_factory):
