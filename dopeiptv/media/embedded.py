@@ -2209,6 +2209,19 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if why:
             log.warning("play: an address that is no stream (%s) is not opened", why)
             return False
+        # The core, started now if it was not - before anything of this
+        # stream is touched: starting it lets the event loop run, and a play
+        # that arrived there (a second key press, a remote's command) ran
+        # whole inside this one, which then went on with a rewind buffer the
+        # other had left. Whatever came meanwhile is the newer: this one
+        # gives way to it, nothing of it set or opened.
+        self._play_seq = seq = getattr(self, "_play_seq", 0) + 1
+        self.gave_way = False
+        self._core_start()
+        if self._play_seq != seq:
+            self.gave_way = True
+            log.info("play: another play began while the core started - this one gives way")
+            return True
         # A web page yt-dlp resolved (set_web_file, one-shot, taken whatever
         # this opens): its sound's own address, for a web page alone, looked
         # at as the picture's is - neither is opened when it is no stream.
@@ -2438,8 +2451,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._hide_seek_ui()
 
     def _play_core(self):
-        """The mpv core, started now if it was not - the window-thread
-        surface in the place of one that could not start."""
+        """The mpv core (play() started it first of all, _core_start)."""
+        if self.video.mpv is None:
+            raise RuntimeError("OpenGL context not ready")
+        return self.video.mpv
+
+    def _core_start(self) -> None:
+        """The mpv core started if it was not - the window-thread surface in
+        the place of one that could not start. The event loop runs here."""
         if self.video.mpv is None:
             self.video.show()
             QApplication.instance().processEvents()
@@ -2452,9 +2471,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._video_swapped = False
                 self.video.show()
                 QApplication.instance().processEvents()
-        if self.video.mpv is None:
-            raise RuntimeError("OpenGL context not ready")
-        return self.video.mpv
 
     def _play_base_options(self, m, title: str, local_buffer: bool) -> None:
         """What every stream starts with: the last web page's options ended,

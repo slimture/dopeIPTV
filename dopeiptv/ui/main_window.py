@@ -3094,8 +3094,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                      kind, "yes" if self.player else "NO", for_log(title))
             if self.player:
                 self._play_prepare(url, title, key, kind, item)
+                self._play_gave_way = False
                 self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
                                 resume_at, reconnect)
+                if self._play_gave_way is True:
+                    return          # a newer play ran inside this one (_play_open)
                 if getattr(self, "_hs_card", None) is not None:
                     self._hs_activity_sync()
             else:
@@ -3457,6 +3460,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                             buffer_key=f"{kind}:{key}" if key and kind != "virtual" else None,
                             web=kind == "web", own_buffer=own_buffer,
                             outside=outside, clock_start=kind == "virtual"):
+            if getattr(self.player, "gave_way", False) is True:
+                # Another play ran whole while the player's core started (its
+                # first start lets the event loop run): that one is what
+                # plays, and it told everybody - nothing of this one follows.
+                self._play_gave_way = True
+                return
             if getattr(self, "_home", None) is not None:
                 # The window may be covered and have no first frame yet.
                 self._server_host_poke()
