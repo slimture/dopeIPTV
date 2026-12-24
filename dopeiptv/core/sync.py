@@ -2302,11 +2302,13 @@ class State:
             self.had["sources"].update(dict.fromkeys(applied.mended, ""))
         if "favorites" in left:
             # A folder and its order follow from the titles two computers
-            # filed: put together here, they go back as they became.
+            # filed: put together here, they go back as they became. A kind
+            # only a newer version has is not here to compare.
+            kinds = {k for k, *_ in (*_FAV_KINDS, *_GLOBAL_FAV_KINDS)}
             here, there = after.values["favorites"], live(self.doc, "favorites")
             for ident in here.keys() | there.keys():
                 parts = _parts(ident)
-                if parts[2:3] in (["g"], ["o"]) and parts[0] in after.fps \
+                if parts[2:3] in (["g"], ["o"]) and parts[1] in kinds and parts[0] in after.fps \
                         and parts[0] not in applied.moved \
                         and _canon(here.get(ident)) != _canon(there.get(ident)):
                     self.had["favorites"][ident] = ""

@@ -439,3 +439,18 @@ def test_the_states_file_keeps_what_was_here(tmp_path):
     st.limit_to(("settings",))
     a.state.limit_to(("settings",))
     assert set(a.state.had) == set(a.state.known) == {"settings"}
+
+
+def test_a_folder_of_a_kind_only_a_newer_version_has_stays():
+    a, b = _joined(Slot())
+    b.playlists.add(_source("one"))
+    fp = sync.source_fp(_source("one"))
+    newer = [sync._eid(fp, "clips", "g", "Best"), sync._eid(fp, "clips", "o", "Best"),
+             sync._eid("*", "clips", "g", "Best")]
+    doc = sync.unseal(KEY, a.slot.blob)
+    doc["c"]["favorites"].update((i, {"t": 2500, "v": 1}) for i in newer)
+    a.slot.put(a.slot.version, sync.seal(KEY, doc))
+    for now in (3000, 4000, 5000, 6000):
+        (b if now % 2000 else a).round(now)
+    there = sync.unseal(KEY, a.slot.blob)["c"]["favorites"]
+    assert all("v" in there[i] for i in newer)
