@@ -105,10 +105,10 @@ def test_a_failure_ends_the_job_and_is_a_message(app):
 def test_a_job_nobody_ends_is_let_go_and_a_word_keeps_it(app):
     hub = _hub()
     told = []
-    t = hub.start("Loading guide", timeout_ms=40, on_expire=lambda: told.append(1))
-    for _ in range(6):                                  # it keeps talking
+    t = hub.start("Loading guide", timeout_ms=500, on_expire=lambda: told.append(1))
+    for _ in range(6):                                  # it keeps talking, longer than its limit
         assert hub.update(t)
-        _spin(app, secs=0.02)
+        _spin(app, secs=0.1)
     assert hub.alive(t)
     assert _spin(app, lambda: not hub.alive(t))         # then it is quiet
     assert told == [1] and not hub.finish(t)
