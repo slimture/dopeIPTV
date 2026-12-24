@@ -311,6 +311,11 @@ class _HomeLibraryMixin:
         def done(answer: tuple[str, Any]) -> None:
             self._hs_lib_loading = False
             if self._hs_paired() != paired or self._hs_lib_row() is None:
+                # Another server's answer: the one paired now, whose ask
+                # found this one under way, is asked itself.
+                self._hs_lib_asked = 0.0
+                if getattr(self, "mode", "") == "local":
+                    self._local_srv_look()
                 return
             if answer[0] != "ok":
                 if self._hs_lib_here():

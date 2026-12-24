@@ -134,6 +134,29 @@ def test_offered_once_the_server_answered_and_shares_something(monkeypatch):
     assert not Window(_paired(), kids=True)._local_srv_offered()
 
 
+def test_a_server_paired_while_the_old_one_is_asked_is_asked_itself(monkeypatch):
+    """Paired anew while the last server's library was on its way: the new
+    one's ask found one under way and was dropped, and the old answer was
+    thrown away - nothing asked the new server for LOOK_S, nor before Local
+    files was shown again."""
+    jobs: list = []
+    monkeypatch.setattr(hl, "run_async", lambda _pool, work, done, _f: jobs.append((work, done)))
+    asked: list = []
+    monkeypatch.setattr(sl, "library", lambda p: (asked.append(p.sid), (True, [FILM], [], []))[1])
+    w = Window(_paired())
+    w._local_srv_look()
+    assert len(jobs) == 1
+    new = _paired()
+    new.sid = "e" * 32
+    w.paired = new
+    w._local_srv_paired_changed()
+    while jobs:
+        work, done = jobs.pop(0)
+        done(work())
+    assert asked == ["f" * 32, "e" * 32] and w._local_srv_offered()
+    assert w._hs_lib_got[0] == new.sid
+
+
 def test_the_library_shown_last_comes_back_and_gives_way_when_nothing_is_shared(monkeypatch):
     w = Window(_paired())
     w._local_srv_look()
