@@ -281,6 +281,25 @@ def test_the_bridge_serves_the_playlist_under_its_token(fake_ffmpeg):
     b.stop()                                          # twice is fine
 
 
+def test_a_nearly_full_disk_stops_the_conversion_not_the_serving(fake_ffmpeg, monkeypatch):
+    fake_ffmpeg(4, "live")
+    free = [10 << 40]
+    monkeypatch.setattr(ab.shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=free[0]))
+    monkeypatch.setattr(ab, "WATCH_EVERY", 0.05)
+    b = ab.AirPlayBridge()
+    b.exe = sys.executable
+    url = b.start(ab.plan("", "http://p/movie/u/pw/1.mkv", ["mpeg2video"], live=False))
+    try:
+        assert b.wait_ready(10)
+        proc = b._proc
+        assert proc.poll() is None
+        free[0] = 1 << 20
+        proc.wait(timeout=20)
+        assert _get(url)[0] == 200          # what there is still plays
+    finally:
+        b.stop()
+
+
 def test_only_the_receiver_that_asked_first_is_served(monkeypatch):
     # The playlist's address is the run's token; a device that learnt it
     # (another TV, a phone on the network) is refused all the same.

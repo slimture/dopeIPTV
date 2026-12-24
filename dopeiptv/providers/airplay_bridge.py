@@ -763,8 +763,10 @@ class AirPlayBridge:
         it started (core/privacy) ends a run whose segments are on the disk
         at once - sent again, it is converted in memory or not at all; a
         private run's segments kept within their room (private_cap), past
-        which ffmpeg stops."""
+        which ffmpeg stops - as it does with less free on the disk than a
+        recording leaves (a film's every segment is kept)."""
         from ..core import privacy
+        from ..core.recording import DISK_FLOOR
         while True:
             privacy.wait_change(WATCH_EVERY)     # at once as it begins
             with self._run_lock:
@@ -778,12 +780,20 @@ class AirPlayBridge:
                         self.error = "private viewing began"
                         self._stop()
                         return
+                    try:
+                        free = shutil.disk_usage(self.folder or "").free
+                    except OSError:
+                        continue
+                    if free >= DISK_FLOOR:
+                        continue
+                    log.warning("airplay bridge: %d MB free on the disk - ffmpeg stopped", free >> 20)
+                    self.error = "the disk is nearly full"
+                elif folder_bytes(self.folder) <= self._private_cap:
                     continue
-                if folder_bytes(self.folder) <= self._private_cap:
-                    continue
-                log.warning("airplay bridge: a private cast's segments reached their room in "
-                            "memory (%d MB) - ffmpeg stopped", self._private_cap >> 20)
-                self.error = "no more room in memory for a private cast"
+                else:
+                    log.warning("airplay bridge: a private cast's segments reached their room in "
+                                "memory (%d MB) - ffmpeg stopped", self._private_cap >> 20)
+                    self.error = "no more room in memory for a private cast"
                 proc = self._proc
             if proc is not None and proc.poll() is None:
                 for step, grace in ((proc.terminate, 1.0), (proc.kill, 0.5)):
