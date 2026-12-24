@@ -667,7 +667,7 @@
     "fl_recplace_h": "Recordings",
     "fl_recplace_p": "What records now and next, then every recording with a frame, its length and size.",
     "fl_mp4_h": "Recordings as MP4",
-    "fl_mp4_p": "A finished recording copied into an MP4 that plays anywhere, nothing re-encoded.",
+    "fl_mp4_p": "A finished recording copied into an MP4, nothing re-encoded.",
     "fl_seriesrec_h": "Series recordings",
     "fl_seriesrec_p": "Every airing of a programme recorded or reminded, and never twice.",
     "fl_recrules_h": "Which recording wins",

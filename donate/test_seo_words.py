@@ -164,3 +164,10 @@ def test_a_device_let_in_by_its_address_is_not_given_a_key_in_the_words():
     assert "key" not in _words("en")["sp_safe_p"]
     assert "nyckel" not in _words("sv")["sp_safe_p"]
     assert "Schlüssel" not in _words("de")["sp_safe_p"]
+
+
+def test_an_mp4_copy_is_not_promised_to_play_anywhere():
+    # Nothing is re-encoded, so the player must know the recording's formats.
+    assert "anywhere" not in _words("en")["fl_mp4_p"]
+    assert "överallt" not in _words("sv")["fl_mp4_p"]
+    assert "überall" not in _words("de")["fl_mp4_p"]

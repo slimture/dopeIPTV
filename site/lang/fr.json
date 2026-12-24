@@ -655,7 +655,7 @@
     "fl_recplace_h": "Enregistrements",
     "fl_recplace_p": "Ce qui s'enregistre maintenant et ensuite, puis chaque enregistrement avec une image, sa durée et sa taille.",
     "fl_mp4_h": "Enregistrements en MP4",
-    "fl_mp4_p": "Un enregistrement terminé copié dans un MP4 lisible partout, sans réencodage.",
+    "fl_mp4_p": "Un enregistrement terminé copié dans un MP4, sans réencodage.",
     "fl_seriesrec_h": "Enregistrement de séries",
     "fl_seriesrec_p": "Chaque diffusion d'une émission enregistrée ou rappelée, et jamais deux fois.",
     "fl_recrules_h": "Quel enregistrement l'emporte",

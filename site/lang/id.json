@@ -655,7 +655,7 @@
     "fl_recplace_h": "Rekaman",
     "fl_recplace_p": "Yang direkam sekarang dan berikutnya, lalu setiap rekaman dengan cuplikan, durasi, dan ukuran.",
     "fl_mp4_h": "Rekaman sebagai MP4",
-    "fl_mp4_p": "Rekaman yang selesai disalin ke MP4 yang bisa diputar di mana saja, tanpa encode ulang.",
+    "fl_mp4_p": "Rekaman yang selesai disalin ke MP4, tanpa encode ulang.",
     "fl_seriesrec_h": "Rekaman serial",
     "fl_seriesrec_p": "Setiap penayangan acara direkam atau diingatkan, dan tidak pernah dua kali.",
     "fl_recrules_h": "Rekaman mana yang didahulukan",
