@@ -166,7 +166,10 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   signed checksum list - and runs nothing of the builds' either; what it
   signs is what they made, so a build tool that changed its own output
   still gets that output signed (docs/SECURITY.md says so). One failing format never blocks the others: what did
-  not build is not attached, the run is red. A .dmg rebuilt for a release
+  not build is not attached, the run is red - and the release is not
+  signed, so no copy installs it and the site does not move to it, until
+  every build has succeeded, WireGuard's (`dopeiptv-wg`) too: re-run the
+  failed jobs. A test build goes on without what failed. A .dmg rebuilt for a release
   (`replace_macos_dmg`) is checked in its own job - the tag's version,
   signed - and replaced by the publish job once that job passed. The **experimental leg** may fail without failing the run: the
   Intel Mac. The Flatpak is not one any more: it is built, installed and

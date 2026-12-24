@@ -2516,9 +2516,12 @@ jobs:
   # official build. Each architecture is built and started on a machine of
   # its own and handed on as a file; only docker-publish may push.
   docker:
-    needs: linux-bundle
+    needs: [linux-bundle, wireguard]
     name: Docker image (${{ matrix.arch }})
-    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    # A test build's also without the wireguard job (a skipped or failed job
+    # anywhere before this one would skip it: hence !cancelled()); a
+    # release's never without WireGuard.
+    if: ${{ !cancelled() && needs.linux-bundle.result == 'success' && (needs.wireguard.result == 'success' || (inputs.nightly_version || '') != '') && (inputs.replace_macos_dmg || '') == '' }}
     permissions:
       contents: read       # builds and tests; pushes nothing
     strategy:
@@ -2659,9 +2662,12 @@ jobs:
   # checked and started on a machine of its own and handed on as a file; it
   # is never attached to a release. Only snap-store may upload it.
   snap:
-    needs: linux-bundle
+    needs: [linux-bundle, wireguard]
     name: Snap (${{ matrix.arch }})
-    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    # A test build's also without the wireguard job (a skipped or failed job
+    # anywhere before this one would skip it: hence !cancelled()); a
+    # release's never without WireGuard.
+    if: ${{ !cancelled() && needs.linux-bundle.result == 'success' && (needs.wireguard.result == 'success' || (inputs.nightly_version || '') != '') && (inputs.replace_macos_dmg || '') == '' }}
     permissions:
       contents: read       # packs and tests; uploads nothing
     strategy:
@@ -2936,9 +2942,18 @@ jobs:
       - name: Audit
         run: python tools/audit_deps.py
 
+  # A release is signed whole or not at all: every build, WireGuard's too,
+  # has to have succeeded (the Intel Mac alone may be missing). What did
+  # build is attached meanwhile; run the failed jobs again.
   checksums:
-    needs: [publish, audit]
-    if: ${{ !cancelled() && needs.audit.result == 'success' && needs.publish.result == 'success' && (startsWith(github.ref, 'refs/tags/') || (inputs.replace_macos_dmg || '') != '') }}
+    needs: [publish, audit, wireguard, python-dist, linux-bundle, macos-dmg, windows-zip, flatpak]
+    if: >-
+      ${{ !cancelled() && needs.audit.result == 'success' && needs.publish.result == 'success'
+      && ((inputs.replace_macos_dmg || '') != ''
+      || (startsWith(github.ref, 'refs/tags/')
+      && needs.wireguard.result == 'success' && needs.python-dist.result == 'success'
+      && needs.linux-bundle.result == 'success' && needs.macos-dmg.result == 'success'
+      && needs.windows-zip.result == 'success' && needs.flatpak.result == 'success')) }}
     runs-on: ubuntu-24.04
     environment: release-signing
     permissions:

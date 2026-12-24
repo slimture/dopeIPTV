@@ -74,7 +74,7 @@ def test_no_job_that_builds_may_write_to_the_release():
         handoff = jobs[job].split("- name: Tested packages for the release or nightly", 1)[1]
         assert "inputs.nightly_version != ''" in handoff.split("uses:", 1)[0]
         assert "name: " + artifact in handoff
-    assert "needs: [publish, audit]" in jobs["checksums"]
+    assert "needs: [publish, audit, " in jobs["checksums"]
     assert "needs.publish.result == 'success'" in jobs["checksums"]
 
 
@@ -230,8 +230,9 @@ def test_a_macos_rebuild_replaces_only_the_dmg_of_the_same_app():
     # wireguard job (built without WireGuard when it failed).
     after_wg = ("    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && "
                 "(inputs.replace_macos_dmg || '') == '' }}\n")
-    # With the Docker image's and the Snap's.
-    assert RELEASE.count(skip) == 4 and RELEASE.count(after_wg) == 2
+    assert RELEASE.count(skip) == 2 and RELEASE.count(after_wg) == 2
+    for job in ("docker", "snap", "docker-publish", "snap-store"):
+        assert not _runs(job, replace="v1.2.3"), job
     assert 'git diff --quiet "$TAG" HEAD -- dopeiptv requirements.txt' in RELEASE
     # The .dmg checked in its own job, put on the release by the publish
     # job alone once the macOS job passed, and the checksum list signed
@@ -276,6 +277,62 @@ def _jobs(text: str) -> dict[str, str]:
         elif name is not None:
             out[name] += line + "\n"
     return out
+
+
+BUILDS = ("python-dist", "linux-bundle", "macos-dmg", "windows-zip", "flatpak")
+
+
+def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: str = "",
+          ref: str = "refs/tags/v1.2.3") -> bool:
+    """Whether *job* of release.yml runs once *failed* did not succeed and
+    the rest did: its own if:, read as GitHub reads it - without a status
+    function in it a job is skipped when anything before it, however far,
+    did not succeed."""
+    jobs = _jobs(RELEASE)
+
+    def needs(name: str) -> list[str]:
+        m = re.search(r"^    needs: (.+)$", jobs[name], re.M)
+        return re.findall(r"[\w-]+", m.group(1)) if m else []
+
+    def before(name: str) -> set[str]:
+        return {n for d in needs(name) for n in {d, *before(d)}}
+    ends = {n: "failure" if n in failed else "success" for n in jobs}
+    head = jobs[job].split("    runs-on:", 1)[0].split("    permissions:", 1)[0]
+    said = re.search(r"^    if: (?:>-)?\s*\$\{\{(.+?)\}\}$", head, re.M | re.S).group(1)
+    named = set(re.findall(r"needs\.([\w-]+)", said))
+    assert named <= set(needs(job)), named        # another job's result reads as empty
+    if "cancelled()" not in said and any(ends[n] != "success" for n in before(job)):
+        return False
+    for was, now in ((r"needs\.([\w-]+)\.result", r"ends['\1']"), (r"startsWith\((.+?), ('.+?')\)", r"\1.startswith(\2)"),
+                     (r"inputs\.nightly_version", "nightly"), (r"inputs\.replace_macos_dmg", "replace"),
+                     (r"github\.ref", "ref"), (r"github\.run_attempt", "'1'"),
+                     (r"github\.event_name", "'push'"),
+                     (r"!cancelled\(\)", "True"), ("&&", " and "), (r"\|\|", " or "), (r"\s+", " ")):
+        said = re.sub(was, now, said)
+    return bool(eval(said.strip(), {}, {"ends": ends, "nightly": nightly, "replace": replace, "ref": ref}))
+
+
+def test_a_test_build_without_wireguard_still_has_its_docker_image_and_snap():
+    # The packages are built without WireGuard when its job failed, and the
+    # image and the snap are made of them: both were skipped, because a job
+    # with no status function in its if: needs everything before it.
+    testing = {"nightly": "1.2.3.45", "ref": "refs/heads/testing"}
+    for job in ("docker", "docker-publish", "snap", "snap-store"):
+        assert _runs(job, **testing), job
+        assert _runs(job, ("wireguard",), **testing), job
+    for job in ("docker", "snap"):
+        assert not _runs(job, ("linux-bundle",), **testing), job
+
+
+def test_a_release_is_never_signed_with_something_missing():
+    assert _runs("checksums") and _runs("docker") and _runs("snap")
+    for gone in (*BUILDS, "wireguard", "audit", "publish"):
+        assert not _runs("checksums", (gone,)), gone
+    # Neither :latest nor the store's stable channel without WireGuard.
+    assert not _runs("docker", ("wireguard",)) and not _runs("snap", ("wireguard",))
+    # A rebuilt .dmg on a release that was signed before.
+    assert _runs("checksums", ("wireguard",), replace="v1.2.3", ref="refs/heads/main")
+    assert not _runs("checksums", ref="refs/heads/testing")
 
 
 def test_the_apple_secrets_reach_the_macos_job_alone_in_its_own_environment():

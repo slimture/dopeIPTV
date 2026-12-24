@@ -50,7 +50,7 @@ def test_only_the_publish_job_may_push_and_only_its_own_package():
     build = _job(wf, "docker")
     assert re.search(r"permissions:\n\s+contents: read", build)
     assert "packages:" not in build and "docker push" not in build and "docker login" not in build
-    assert "needs: linux-bundle" in build, "made of this run's own .deb"
+    assert "needs: [linux-bundle, wireguard]" in build, "made of this run's own .deb"
     publish = _job(wf, "docker-publish")
     perms = re.search(r"permissions:\n((?:\s{6}\S.*\n)+)", publish)
     assert perms
