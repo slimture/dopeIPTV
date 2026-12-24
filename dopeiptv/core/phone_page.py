@@ -236,12 +236,12 @@ _HTML = """<!doctype html>
   </header>
   <div class="pmenu" id="pmenu" role="menu" hidden></div>
   <div class="banner" id="banner" role="status" hidden></div>
-  <section class="now" id="now" aria-live="polite">
+  <section class="now" id="now">
     <div class="logo" id="nowLogo"><span id="nowInitials"></span><img id="nowImg" alt="" hidden></div>
     <div class="nowText">
       <div class="nowLabel" id="nowLabel" hidden></div>
-      <div class="nowTitle" id="nowTitle"></div>
-      <div class="nowProg"><span class="chip" id="nowPaused" hidden></span><span id="nowProg"></span></div>
+      <div class="nowTitle" id="nowTitle" aria-live="polite"></div>
+      <div class="nowProg" aria-live="polite"><span class="chip" id="nowPaused" hidden></span><span id="nowProg"></span></div>
       <div class="seekbar" id="nowBarWrap" hidden><div class="bar"><i id="nowBar"></i></div><span class="knob" id="nowKnob"></span><span class="seekTip" id="seekTip" hidden></span></div>
       <div class="nowTimes" id="nowTimes"><span id="nowStart"></span><span class="skips" id="skips" hidden><button class="skip" id="skipBack"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.6 8.6A7.6 7.6 0 1 1 4.4 12.5"/><path d="M5.3 3.9v4.9h4.9"/></svg><b></b></button><button class="skip" id="skipFwd"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.4 8.6A7.6 7.6 0 1 0 19.6 12.5"/><path d="M18.7 3.9v4.9h-4.9"/></svg><b></b></button></span><span id="nowEnd"></span><button class="liveBtn" id="liveBtn" hidden><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><circle class="fill" cx="12" cy="12" r="5"/></svg><svg class="toLive flip" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M4.5 6v12l8-6zM12.5 6v12l8-6z"/></svg><span></span></button></div>
       <div class="next" id="nowNext"></div>
@@ -926,6 +926,22 @@ async function getList(path) {
   return data;
 }
 
+// Words set only when they are others: a screen reader reads out what is
+// written again where it is told to listen (aria-live).
+function words(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
+
+// -- Where the keyboard is: buttons drawn again keep it, and what opens over or
+// in place of a list hands it back. Never a scroll of its own.
+function focusOn(el) {
+  if (el && el.isConnected && el.getClientRects().length) { el.focus({preventScroll: true}); return true; }
+  return false;
+}
+function keepFocus(box, draw) {
+  const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
+  draw();
+  if (at >= 0) focusOn(box.querySelectorAll("button")[at]);
+}
+
 // The hidden attribute itself: an SVG element has no .hidden property.
 function hide(el, on) { el.toggleAttribute("hidden", !!on); }
 function banner(text) { const b = $("banner"); b.textContent = text || ""; hide(b, !text); }
@@ -1196,9 +1212,9 @@ function show(s) {
   const ch = s.channel || null, ep = !stopped && s.episode || null;
   // An episode: its series, and "S2 E5 · Title" under it.
   const title = stopped ? W.nothing : s.private ? W.private : (ch ? ch.name : ep && ep.series ? ep.series : s.title) || "";
-  $("nowTitle").textContent = title;
-  $("nowPaused").textContent = W.paused; hide($("nowPaused"), s.state !== "paused");
-  $("nowProg").textContent = stopped ? "" : (s.now ? programmeText(s.now) : ep ? ep.label : (ch ? "" : s.programme || ""));
+  words("nowTitle", title);
+  words("nowPaused", W.paused); hide($("nowPaused"), s.state !== "paused");
+  words("nowProg", stopped ? "" : (s.now ? programmeText(s.now) : ep ? ep.label : (ch ? "" : s.programme || "")));
   $("now").classList.toggle("ep", !!ep || !!(s.now && s.now.facts));
   $("nowNext").textContent = !stopped && s.next ? W.next + " " + at(s.next.start) + " · " + programmeText(s.next) : "";
   $("nowNext").classList.toggle("facts", !!(s.next && s.next.facts));

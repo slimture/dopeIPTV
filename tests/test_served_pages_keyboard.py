@@ -72,6 +72,15 @@ def test_every_field_has_a_name(name):
             assert of in tree.ids()
 
 
+def test_nothing_that_ticks_is_read_out():
+    tree, _script = _page("phone")
+    for _tag, a, inside in tree.all:
+        if a.get("id") in ("nowStart", "nowEnd", "nowBar", "liveBtn", "recLive", "sleepLive", "recText"):
+            assert not [x for _t, x in inside if x.get("aria-live")], a["id"]
+    live = {a["id"] for _t, a, _in in tree.all if a.get("aria-live") and "id" in a}
+    assert "nowTitle" in live, "a change of channel is"
+
+
 # -- the scripts --------------------------------------------------------------------------
 
 _DOM = r"""
