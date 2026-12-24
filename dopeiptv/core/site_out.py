@@ -37,7 +37,9 @@ a JSON document's values (never its keys) or a body that is no JSON - so a
 short login does not match the app's own words. The app's own headers
 (the user agent, the build's kind, the content type) are its own words.
 So is the app's name (``OWN_NAMES``): a user name that is just "dopeiptv"
-stands in every address of the site, and says nothing of the person.
+stands in every address of the site, and says nothing of the person. And so
+are the fixed parts of the addresses the app asks (``OWN_PATHS``): what
+follows them, and a query, is looked through.
 """
 from __future__ import annotations
 
@@ -49,7 +51,7 @@ import time
 import weakref
 from collections.abc import Iterable, Mapping
 from typing import Any
-from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit, urlunsplit
 
 from .log import basic_forms, encoded_forms, log, register_secrets
 from . import safe_json
@@ -63,6 +65,11 @@ LONG = 6
 #: The app's name, in any case: no login, whoever took it as one. What it is
 #: a part of - the pair's HTTP Basic, an address with it - still is.
 OWN_NAMES = frozenset(("dopeiptv", "dopeiptv.org"))
+#: The addresses the app asks of the site, as its modules write them: one that
+#: ends in "/" goes on with a slot or a room.
+OWN_PATHS = ("/releases.json", "/nightly.json", "/dl.php", "/sync/", "/sync/pair/", "/together/",
+             "/meet/", "/meet/whoami", "/meet/check", "/feedback/report", "/feedback/replies",
+             "/reviews/send")
 #: A whole address shorter than this is no secret worth the name.
 ADDRESS_LEAST = 12
 #: Headers whose values are the app's own words, never the person's.
@@ -329,6 +336,24 @@ def _service(url: str) -> bool:
     return host in HOSTS or any(host.endswith("." + h) for h in HOSTS)
 
 
+def _said_in(url: str) -> str:
+    """*url* without its fixed parts - the site's own host and one of
+    OWN_PATHS: what of it a login could be in."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return url
+    if host not in HOSTS:
+        return url
+    user, at, where = parts.netloc.rpartition("@")
+    path = parts.path
+    fixed = max((p for p in OWN_PATHS if path == p or (p.endswith("/") and path.startswith(p))),
+                key=len, default="")
+    return urlunsplit(("", "", user + at + where[len(host):] + " " + path[len(fixed):],
+                       parts.query, parts.fragment))
+
+
 def refusal(url: str, headers: Mapping[str, Any] | None = None,
             body: bytes | str | None = None) -> str | None:
     """Why the request to *url* may not be sent - the part of it that holds
@@ -341,7 +366,8 @@ def refusal(url: str, headers: Mapping[str, Any] | None = None,
         long_, short_re = _long, _short_re
     if not long_ and short_re is None:
         return None
-    anywhere: list[tuple[str, str]] = [("its address", unquote(url)), ("its address", url)]
+    said = _said_in(url)
+    anywhere: list[tuple[str, str]] = [("its address", unquote(said)), ("its address", said)]
     worded: list[tuple[str, str]] = []
     try:
         query = urlsplit(url).query

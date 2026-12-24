@@ -168,6 +168,39 @@ def test_an_account_named_after_the_app_stops_none_of_the_sites_services(site, u
     assert site_out.refusal(url, {"X-Auth": "Basic " + pair})
 
 
+@pytest.mark.parametrize("user", ["releases", "together", "feedback", "reviews", "whoami"])
+def test_a_login_that_is_a_fixed_part_of_the_sites_addresses_stops_nothing(user):
+    site_out.learn([_playlist(username=user)])
+    for path in site_out.OWN_PATHS:
+        url = "https://dopeiptv.org" + path + ("ab12cd" if path.endswith("/") else "")
+        assert site_out.refusal(url) is None, url
+    # In what follows the fixed part, a query, or an address the app has not.
+    for url in (f"https://dopeiptv.org/sync/{user}", f"https://dopeiptv.org/releases.json?u={user}",
+                f"https://dopeiptv.org/other/{user}", f"https://{user}@dopeiptv.org/releases.json",
+                f"https://dopeiptv.org/releases.json/{user}", f"https://{user}.dopeiptv.org/sync/ab",
+                f"https://dopeiptv.org/sync/ab#{user}",
+                f"https://dopeiptv.org/sync/%{ord(user[0]):x}{user[1:]}"):
+        assert site_out.refusal(url), url
+
+
+def test_every_address_the_app_asks_of_the_site_is_known():
+    """OWN_PATHS holds what the modules write - and nothing else."""
+    from dopeiptv.core import review, sync_pair
+    asked = {m.removeprefix("https://dopeiptv.org") for m in (
+        sync.ENDPOINT, sync_pair.ENDPOINT, together.ENDPOINT, report.ENDPOINT, report.REPLIES,
+        review.ENDPOINT)} | {"/meet/"}
+    src = (PKG / "core" / "meet.py").read_text()
+    assert 'ENDPOINT = "https://dopeiptv.org/meet/"' in src     # conftest.py points it elsewhere
+    for word in ("whoami", "check"):
+        assert f'_Site("{word}"' in src
+        asked.add("/meet/" + word)
+    src = (PKG / "core" / "updates.py").read_text()
+    for word in ("releases.json", "nightly.json", "dl.php"):
+        assert word in src
+        asked.add("/" + word)
+    assert asked == set(site_out.OWN_PATHS)
+
+
 def test_a_short_login_standing_alone_is_refused():
     site_out.learn([_playlist(password=SHORT)])
     body = json.dumps({"text": f"password {SHORT} was wrong"}).encode()
