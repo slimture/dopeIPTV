@@ -488,3 +488,37 @@ def test_headless_on_the_window_s_port_says_so_and_changes_nothing(tmp_path):
     assert "dopeIPTV's own server has it - the app's window" in r.stderr, r.stderr[-3000:]
     m = re.search(r"port (\d+) is free: start with --port (\d+)", r.stderr)
     assert m and m.group(1) == m.group(2) and int(m.group(1)) > holder.port, r.stderr[-3000:]
+
+
+def test_off_then_on_waits_for_the_port_without_holding_the_window(app, tmp_path, monkeypatch):
+    """Turned off and on again while the old server is still closing: the
+    start neither blocks the window's thread nor finds its own port taken
+    and offers another - it starts on the same port once that one is free."""
+    probe = socket.socket()
+    probe.bind(("0.0.0.0", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    w = _window(tmp_path, port)
+    slow = threading.Event()
+    real = hs.HomeServer.stop
+
+    def stop(self) -> None:
+        slow.wait(10)                   # its devices' streams take a while to end
+        real(self)
+    try:
+        assert w._server_apply()["running"]
+        monkeypatch.setattr(hs.HomeServer, "stop", stop)
+        w._server_apply(False)
+        began = time.monotonic()
+        st = w._server_apply(True)
+        assert time.monotonic() - began < 1.0, "never a wait on the window's thread"
+        assert not st["running"] and not st["taken"] and not st["error"] and w._home is None
+        assert not _pump_until(lambda: w._home is not None or w.told, 0.6), "not while it closes"
+        slow.set()
+        assert _pump_until(lambda: w._home is not None), "started once the port was free"
+        assert w._home.port == port and w._server_state()["running"] and not w.told
+        assert w._home_taken == 0 and w.settings.value("nerd_server_port") == str(port)
+    finally:
+        slow.set()
+        monkeypatch.setattr(hs.HomeServer, "stop", real)
+        w._server_stop(wait=True)

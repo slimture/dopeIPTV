@@ -47,6 +47,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
 
 from ..core import connections
@@ -58,6 +59,10 @@ from .mw_remote import _Bridge, _Job
 
 #: Seconds of history a server-only buffer keeps in the player's pool.
 SERVER_KEEP_S = 120.0
+#: A start that finds the server turned off before it still closing looks
+#: again this often, for this long at most; then it starts all the same.
+START_LOOK_MS = 150
+START_WAIT_S = 20.0
 #: How near a title's end a paired device's seek may land the window's player.
 HOST_SEEK_END_S = 5.0
 
@@ -302,6 +307,8 @@ class _ServerMixin:
     _home_offer: int = 0
     _home_timer: Any = None
     _home_stopping: threading.Thread | None = None
+    #: Since when (time.monotonic) a start waits for that one's port (0: none).
+    _home_start_since: float = 0.0
     #: Until when (time.monotonic) a browser that asks for the page is asked
     #: about at once: the person pressed Open in the browser (0: not now).
     _page_armed: float = 0.0
@@ -345,11 +352,44 @@ class _ServerMixin:
             self._server_settings_followed({hs.K_OPEN})
         return self._server_state()
 
+    def _server_start_later(self) -> None:
+        """The server started once the one turned off before it has let its
+        port go (``_server_start_look``, every START_LOOK_MS)."""
+        if self._home_start_since:
+            return                      # a look is on its way
+        import time
+        self._home_start_since = time.monotonic()
+        self._home_error, self._home_taken = "", 0      # said as starting meanwhile
+        QTimer.singleShot(START_LOOK_MS, self._server_start_look)
+
+    def _server_start_look(self) -> None:
+        import time
+        since, self._home_start_since = self._home_start_since, 0.0
+        if sip.isdeleted(self) or self._home is not None or not server_wanted(self.settings):
+            return                      # started meanwhile, or turned off again
+        stopping = self._home_stopping
+        if stopping is not None and stopping.is_alive():
+            if time.monotonic() - since < START_WAIT_S:
+                self._home_start_since = since
+                QTimer.singleShot(START_LOOK_MS, self._server_start_look)
+                return
+            # Still closing after all that: started all the same - a port
+            # still held is said, with the next one free.
+            log.warning("server: the one turned off is still closing - started beside it")
+            self._home_stopping = None
+        self._server_apply()
+
     def _server_start(self) -> None:
         from ..services.home_server import HomeServer, read_config
-        stopping, self._home_stopping = self._home_stopping, None
-        if stopping is not None:
-            stopping.join(3.0)          # turned off a moment ago: its port free first
+        stopping = self._home_stopping
+        if stopping is not None and stopping.is_alive():
+            # Turned off a moment ago and still closing - its devices'
+            # streams, its API, its listener: its port is not free yet, and
+            # a start now would find it taken and offer another. Looked at
+            # again in a moment, never waited for on the window's thread.
+            self._server_start_later()
+            return
+        self._home_stopping = None
         p = getattr(self, "player", None)
         if self._home_bridge is None:
             self._home_bridge = _ServerBridge(self._server_do)
