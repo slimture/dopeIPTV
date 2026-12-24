@@ -10,7 +10,6 @@ import os
 import shutil
 import stat
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -26,10 +25,9 @@ from .connections import StreamReader
 from .disk_look import DiskLook
 from .log import log
 from .num import number
-from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
+from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme, bundled_or_system,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
-                          find_player_executable, find_program, handed_privately, mac_program,
-                          private_file)
+                          find_player_executable, handed_privately, private_file)
 from .privacy import for_log
 from .rec_extras import not_a_device
 
@@ -229,24 +227,6 @@ def ffmpeg_major(exe: str) -> int | None:
         major = None
     _ffmpeg_majors[exe] = major
     return major
-
-
-def _bundled_ffmpeg() -> str | None:
-    """Path to an ffmpeg shipped inside a frozen (PyInstaller/AppImage) build.
-
-    The spec bundles the ffmpeg binary next to the executable so recording
-    works without a system install; it is not on PATH, so look for it here
-    before falling back to shutil.which().
-    """
-    if not getattr(sys, "frozen", False):
-        return None
-    exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(sys.executable)
-    for cand in (os.path.join(base, exe),
-                 os.path.join(os.path.dirname(sys.executable), exe)):
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand
-    return None
 
 
 def free_path(path: str, current: str | None = None) -> str:
@@ -981,8 +961,8 @@ class RecordingManager(QObject):
         in Contents/Frameworks), else the system's on the PATH - and on a
         Mac Homebrew's or MacPorts' where the PATH has none, only one no
         account but this user, root or the admin group may have put there
-        (player_exec.mac_program)."""
-        return _bundled_ffmpeg() or find_program("ffmpeg") or mac_program("ffmpeg")
+        (player_exec.bundled_or_system: the same for whatever converts)."""
+        return bundled_or_system("ffmpeg")
 
     @staticmethod
     def recorder() -> tuple[str | None, str | None]:

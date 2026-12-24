@@ -327,6 +327,27 @@ def mac_program(name: str, folders: tuple[str, ...] | None = None,
     return None
 
 
+def bundled_program(name: str) -> str | None:
+    """*name* as a packaged build ships it, beside its own program - not on
+    the PATH; None when this is no packaged build or it has none."""
+    if not getattr(sys, "frozen", False):
+        return None
+    exe = name + ".exe" if sys.platform == "win32" else name
+    beside = os.path.dirname(sys.executable)
+    for folder in (getattr(sys, "_MEIPASS", None) or beside, beside):
+        path = os.path.join(folder, exe)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def bundled_or_system(name: str) -> str | None:
+    """Which *name* (ffmpeg, ffprobe) the app runs, wherever it runs it: the
+    one a packaged build ships, else the PATH's (find_program), else on a Mac
+    Homebrew's or MacPorts' (mac_program)."""
+    return bundled_program(name) or find_program(name) or mac_program(name)
+
+
 def find_player_executable(player: str) -> str | None:
     """Locate the mpv or vlc binary, or None if it isn't installed."""
     if player == "mpv":

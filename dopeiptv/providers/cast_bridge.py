@@ -47,7 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from ..core import net_bridge
 from ..core.log import log
-from ..core.player_exec import NO_WINDOW, ffmpeg_protocols
+from ..core.player_exec import NO_WINDOW, bundled_or_system, ffmpeg_protocols
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from . import cast_feed
 
@@ -133,37 +133,6 @@ def _fatal_error(line: str) -> bool:
 
 _hw_encoder: str | None = None
 _ffmpeg: str | None | bool = False       # False = not looked for yet
-
-
-def _ffmpeg_candidates() -> list[str]:
-    """Every ffmpeg on this machine worth considering, best guess first.
-
-    The one shipped inside a frozen build comes first because it is the one
-    the app was tested with, then whatever PATH says, then the places package
-    managers actually put things - a Homebrew ffmpeg is invisible to a bundle
-    launched from Finder, whose PATH is the bare system one.
-    """
-    found: list[str] = []
-    for cand in (_bundled(), shutil.which("ffmpeg"),
-                 "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg",
-                 "/opt/local/bin/ffmpeg", "/usr/bin/ffmpeg",
-                 "/snap/bin/ffmpeg", "/var/lib/flatpak/exports/bin/ffmpeg"):
-        if cand and cand not in found and os.access(cand, os.X_OK):
-            found.append(cand)
-    return found
-
-
-def _bundled() -> str | None:
-    """An ffmpeg shipped inside a frozen build, which is not on PATH."""
-    if not getattr(sys, "frozen", False):
-        return None
-    exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(sys.executable)
-    for cand in (os.path.join(base, exe),
-                 os.path.join(os.path.dirname(sys.executable), exe)):
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand
-    return None
 
 
 def video_encoder() -> str:
@@ -266,7 +235,8 @@ def folder_bytes(folder: str | None) -> int:
 def ffmpeg_path() -> str | None:
     """Which ffmpeg to run, or None when there is none.
 
-    The first one found, in the order candidates are looked for. There used
+    The recorder's (player_exec.bundled_or_system): the build's own, else
+    the system's, looked for only where nobody else could have put it. There used
     to be a preference for a build with libass, because a text subtitle had
     to be drawn into the picture and only libass could do it - that is gone.
     A text subtitle now travels beside the picture as WebVTT, which any
@@ -277,8 +247,7 @@ def ffmpeg_path() -> str | None:
     global _ffmpeg
     if _ffmpeg is not False:
         return _ffmpeg                   # type: ignore[return-value]
-    found = _ffmpeg_candidates()
-    _ffmpeg = found[0] if found else None
+    _ffmpeg = bundled_or_system("ffmpeg")
     if _ffmpeg is None:
         log.info("cast bridge: no ffmpeg found - streams the receiver "
                  "refuses cannot be converted")
@@ -296,7 +265,7 @@ def _ffprobe_path() -> str:
                             else "ffprobe")
         if os.access(cand, os.X_OK):
             return cand
-    return shutil.which("ffprobe") or ""
+    return bundled_or_system("ffprobe") or ""
 
 
 def lan_address() -> str:

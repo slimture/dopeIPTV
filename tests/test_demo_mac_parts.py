@@ -16,7 +16,7 @@ import tempfile
 import pytest
 
 from dopeiptv import headless
-from dopeiptv.core import demo_folder, player_exec, recording
+from dopeiptv.core import demo_folder, player_exec
 from dopeiptv.core.recording import RecordingManager
 
 
@@ -146,7 +146,7 @@ def test_the_app_s_own_ffmpeg_first_then_the_path_then_homebrew_s(tmp_path, monk
     monkeypatch.setattr(sys, "platform", "linux")
     os.chmod(tmp_path / "brew", 0o755)
     assert RecordingManager.ffmpeg() is None, "never looked for there on Linux"
-    assert recording._bundled_ffmpeg() is None
+    assert player_exec.bundled_program("ffmpeg") is None
 
 
 def test_the_demo_s_first_lines_say_what_a_mac_asks_and_what_is_missing():
