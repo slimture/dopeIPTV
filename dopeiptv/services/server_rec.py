@@ -747,6 +747,21 @@ def _no_kids(dev: Any) -> None:
         raise _api_error(403, "kids", "not for a kids device")
 
 
+def _still_yours(h: Any, dev: Any) -> Callable[[], bool]:
+    """Whether the device reading a recording may still read it: its token
+    not revoked or replaced, still one that watches and no kids device - a
+    recording of hours ends with the pairing, as the library's files do."""
+    api = h.api
+    token, who = str(getattr(h, "_token_now", "") or ""), str(h.client_address[0])
+
+    def alive() -> bool:
+        if not api.holds(dev, token, who):
+            return False
+        now = dev if getattr(dev, "local", False) else api.store.get(dev.id)
+        return now is not None and bool(now.may("watch")) and not now.kids
+    return alive
+
+
 def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
     """The routes of recordings, jobs and rules for handler *h*: whether
     *route* was one of them (answered, or an ApiError raised)."""
@@ -779,7 +794,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             if item is None or not Seen(api, dev).recording(item):
                 raise _api_error(404, "not_found", "no such recording")
             with api.home.media_traffic.reading(h, dev, "recording"):
-                serve_file(h, item, head=method == "HEAD")
+                serve_file(h, item, head=method == "HEAD", alive=_still_yours(h, dev))
             return True
         h._only(method, "DELETE")
         h._need(dev, "admin")

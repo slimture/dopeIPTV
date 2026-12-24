@@ -545,3 +545,46 @@ def test_try_another_is_optional_and_only_for_new_episodes(rec):
     assert client.call("POST", path, dict(body, try_another=True))[2]["try_another"]
     all_episodes = client.call("POST", path, dict(body, new_only=False))[2]
     assert all_episodes["id"] == legacy["id"] and "try_another" not in all_episodes
+
+
+def test_a_recording_s_read_ends_once_the_device_is_revoked(rec, tmp_path, monkeypatch):
+    """A recording of hours is one answer: a device revoked while it reads
+    kept reading to the file's end. It ends with the pairing, as a library
+    file's read does."""
+    import http.client
+
+    from dopeiptv.core import server_identity
+    _home, api, _fake, _p = rec
+    monkeypatch.setattr(sr, "ALIVE_S", 0.0)          # looked at with every piece
+    size = 256 * 1024 * 1024
+    big = tmp_path / "recordings" / "big.ts"
+    with open(big, "wb") as fh:
+        fh.truncate(size)
+    t = time.time() - 3600
+    os.utime(big, (t, t))
+    token, did = _pair(api, "watch")
+    rid = Client(api, token).call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    ctx = server_identity.client_context(api.identity.cert_pem)
+    conn = http.client.HTTPSConnection("127.0.0.1", api.port, timeout=10, context=ctx)
+    conn.connect = lambda: setattr(conn, "sock", ctx.wrap_socket(
+        socket.create_connection(("127.0.0.1", api.port), 10),
+        server_hostname=server_identity.server_name(api.sid)))
+    got = 0
+    try:
+        conn.request("GET", f"/api/v1/recordings/{rid}/file",
+                     headers={"Authorization": f"Bearer {token}"})
+        r = conn.getresponse()
+        assert r.status == 200 and int(r.getheader("Content-Length")) == size
+        got += len(r.read(64 * 1024))
+        api.store.revoke(did)
+        while True:
+            try:
+                chunk = r.read(256 * 1024)
+            except (http.client.IncompleteRead, OSError):
+                break
+            if not chunk:
+                break
+            got += len(chunk)
+    finally:
+        conn.close()
+    assert got < 64 * 1024 * 1024, "the read ended with the pairing, not at the file's end"

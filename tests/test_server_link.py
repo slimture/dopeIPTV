@@ -301,9 +301,9 @@ def test_the_relay_hands_on_no_header_of_the_client_s(server, monkeypatch):
     reached = []
     serve = sr.serve_file
 
-    def watch(h, item, head):
+    def watch(h, item, head, **more):
         reached.append({k.lower(): v for k, v in h.headers.items()})
-        return serve(h, item, head)
+        return serve(h, item, head, **more)
     monkeypatch.setattr(sr, "serve_file", watch)
     relay = Relay(p)
     try:
