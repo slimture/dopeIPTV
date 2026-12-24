@@ -198,6 +198,24 @@ def test_a_code_taken_is_said_and_never_ended_afterwards(app):
     assert api.pairing.ended == 0
 
 
+def test_a_code_is_read_out_with_close_and_enter_does_not_end_it(app):
+    from PyQt6.QtTest import QTest
+
+    from dopeiptv.ui.home_connect import PairDialog
+    api = _Api()
+    d = PairDialog(None, lambda: api, None)
+    d.show()
+    d.activateWindow()
+    assert QTest.qWaitForWindowActive(d)
+    d.go_btn.click()
+    assert d.focusWidget() is d.cancel_btn and not d.end_btn.autoDefault()
+    assert d.cancel_btn.accessibleDescription() == d.code.text() != ""
+    api.pairing.now = None                  # a device took it
+    d._tick()
+    assert d.cancel_btn.accessibleDescription() == i18n.tr("srv_pair_done")
+    d.reject()
+
+
 def test_change_channel_is_separate_for_record_and_included_for_admin(app):
     from dopeiptv.ui.home_connect import PairDialog
     api = _Api()

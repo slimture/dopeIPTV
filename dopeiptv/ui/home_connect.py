@@ -316,6 +316,7 @@ class PairDialog(_Window):
         self.body.addWidget(self.shown)
         # -- buttons
         self.end_btn = QPushButton(tr("srv_pair_end"))
+        self.end_btn.setAutoDefault(False)      # Enter never ends a code just made
         self.end_btn.clicked.connect(self._end)
         self.cancel_btn = QPushButton(tr("common_cancel"))
         self.cancel_btn.clicked.connect(self.reject)
@@ -361,6 +362,10 @@ class PairDialog(_Window):
         self.go_btn.setEnabled(api is not None and not self._busy)
         self.end_btn.setVisible(not choosing and self._live())
         self.cancel_btn.setText(tr("common_cancel") if choosing else tr("common_close"))
+        # Read out with the button the focus is on: the code, then how it went.
+        said = "" if choosing else self.code.text() or self.done_line.text()
+        if said != self.cancel_btn.accessibleDescription():
+            self.cancel_btn.setAccessibleDescription(said)
         self.fit()
 
     def _live(self) -> bool:
@@ -406,6 +411,8 @@ class PairDialog(_Window):
         self.done_line.setVisible(False)
         self._tick()
         self._sync()
+        # The button that made it is gone: on Close, not on End it.
+        self.cancel_btn.setFocus()
 
     def _fail(self) -> None:
         if sip.isdeleted(self):
