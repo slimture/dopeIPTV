@@ -116,19 +116,24 @@ w._hsw_reach_now().note(False)
 w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 0, 3),))
 w._hsw_stale = {"p1": time.monotonic()}
 w._hsw_direct = hw._Direct("s_" + "d" * 20, "p1", time.monotonic(), "9001")
+# (two external players that still play, an older one beside the newest)
+w._hsw_ext = hw._Direct("s_" + "e" * 20, "p1", time.monotonic(), "9002")
+w._hsw_ext_others = [hw._Direct("s_" + "f" * 20, "p2", time.monotonic(), "9003")]
 new = dataclasses.replace(paired, device="d_" + "1" * 16, token="dpt1_y")
 w._hs_paired = lambda: new
 w._hs_set(new)
 r["fresh"] = [w._hs_unmade_at, w._hsw_lost_at, w._hsw_gone, w._hsw_said_here,
               w._hs_account_tries, w._hsw_reach_now().down(), w._hs_unmade_fresh()]
 r["counts"] = [w._hsw_counts is None, w._hsw_stale is None, w._hsw_direct.sid]
-w._hsw_direct = None
+r["external"] = [w._hsw_ext.sid, w._hsw_ext_others[0].sid, w._hsw_ext_held("p2")]
+w._hsw_direct = w._hsw_ext = w._hsw_ext_others = None
 """ + _END, tmp_path_factory)
     assert r["asked"] >= 1 and r["timer"]
     assert r["learnt"] == 1, "once a minute, not with every poll"
     assert r["dead"] == [False, 0, 0, True] and r["follow"] == [False, 0]
     assert r["fresh"] == [None, None, False, False, 0, False, False]
     assert r["counts"] == [True, True, ""], "the old server's counts never read as the new one's"
+    assert r["external"] == ["", "", 0], "nor is a player told to the old one held at the new one"
 
 
 def test_a_server_found_at_a_new_address_keeps_it(tmp_path_factory):

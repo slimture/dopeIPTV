@@ -423,7 +423,7 @@ class _HomeWatchMixin:
         # told there is not known here: told anew by the tick.
         self._hsw_counts = self._hsw_stale = None
         self._hsw_counts_tried = -1e9
-        for d in (self._hsw_direct, self._hsw_ext):
+        for d in (self._hsw_direct, self._hsw_ext, *(self._hsw_ext_others or [])):
             if d is not None and not d.file:
                 d.sid = ""
 
