@@ -93,14 +93,24 @@ def guide_keys_of(rows: Any) -> frozenset[tuple[str, str]]:
     return frozenset(out)
 
 
+#: What a row is called: always text (json_object).
+_WORDS = ("name", "title", "category_name")
+
+
 def json_object(pairs: list[tuple[str, Any]]) -> dict:
     """object_pairs_hook for the big lists. json.loads() is one C call that
     holds the interpreter (the GIL) to the end: a 30 MB movie list stopped
     the window, and the player's frames with it, for a third of a second.
     A Python call per object lets the window in between objects (6 ms at
     most), for a fifth more parse time. Keys stay shared between rows, as
-    with a plain json.loads()."""
-    return dict(pairs)
+    with a plain json.loads(). A name some panels send as a number (the film
+    "1917") is text from here on: one such row stopped the filter and the
+    A-Z order of its whole list."""
+    row = dict(pairs)
+    for key in _WORDS:
+        if isinstance(row.get(key), (int, float)):
+            row[key] = str(row[key])
+    return row
 
 
 class Rows(list):

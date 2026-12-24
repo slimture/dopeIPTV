@@ -77,6 +77,18 @@ def test_provider_answers_go_through_the_hook(tmp_path, monkeypatch):
     assert len(calls) == len(ROWS)
 
 
+def test_a_name_sent_as_a_number_is_text(tmp_path):
+    """The film "1917" sent as 1917: .lower() on it stopped the filter and
+    the A-Z order of the whole list - from the panel and from the disk."""
+    body = b'[{"stream_id": 1, "num": 5, "name": 1917}, {"stream_id": 2, "name": "B"}]'
+    c, _ = _client(tmp_path, body)
+    rows = c.vod_streams()
+    assert [r["name"] for r in rows] == ["1917", "B"]
+    assert rows[0]["num"] == 5 and rows[0]["stream_id"] == 1        # ids and numbers as sent
+    again, _ = _client(tmp_path, None)                              # the panel down: the copy
+    assert [r["name"] for r in again.vod_streams()] == ["1917", "B"]
+
+
 def test_a_list_is_kept_as_the_provider_sent_it(tmp_path):
     body = (b'[ {"stream_id": 1, "name": "Kanal \xc3\x85"},\n'
             b'  {"stream_id": 2,"name":"B"} ]')
