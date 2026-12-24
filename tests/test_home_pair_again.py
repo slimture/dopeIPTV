@@ -239,3 +239,36 @@ r["order"], r["kept"] = order, w._hs_paired().device
         assert r[f] == ["", True], f"{f}: the code was used"
     assert r["kept"] == "d_" + "2" * 16 and r["took"] < 5, "the old server is not waited for"
     assert r["order"] == [["d_" + "0" * 16, True]], "kept first, the old one taken away after"
+
+
+def test_tv_mode_s_library_follows_the_pairing_while_it_shows(tmp_path_factory):
+    """Its tab for the server came and went only as the Library was opened
+    again (ui/tv_library.LibraryScreen.server_changed, called by nobody)."""
+    r = _child(_PRE + r"""
+import dataclasses
+from dopeiptv.core import tv_library as tl
+paired = dataclasses.replace(paired, host="192.168.1.20", token="dpt1_" + "A" * 43)
+w.__dict__.pop("_hs_paired", None)
+w._hs_set(None)
+w._tvl_rows = lambda where, cat, opened, done: done([], "")
+from dopeiptv.ui.tv_mode import TvPage
+page = w._tv_page = TvPage(w)
+scr = page.screen("library")
+page.show_screen("library", focus=False)
+r["none"] = [scr.libs_row.isHidden(), scr.where == tl.HERE]
+w._hs_set(paired)
+r["paired"] = scr.libs_row.isHidden()
+scr.lib_tiles[1].click()
+r["there"] = scr.where == tl.SERVER
+# Made a child's device there, then this computer's own again.
+w._hs_keep_learnt(dataclasses.replace(paired, scopes=("watch",), kids=True))
+r["no_right"] = [scr.libs_row.isHidden(), scr.where == tl.HERE]
+w._hs_keep_learnt(dataclasses.replace(paired, scopes=("watch",)))
+r["right"] = scr.libs_row.isHidden()
+scr.lib_tiles[1].click()
+w._hs_set(None)
+r["gone"] = [scr.libs_row.isHidden(), scr.where == tl.HERE, scr.cats.count() > 0]
+""" + _END, tmp_path_factory)
+    assert r["none"] == [True, True] and r["paired"] is False and r["there"]
+    assert r["no_right"] == [True, True] and r["right"] is False
+    assert r["gone"] == [True, True, True]

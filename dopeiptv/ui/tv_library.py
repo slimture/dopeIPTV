@@ -293,9 +293,17 @@ class LibraryScreen(TvScreen):
         return None                 # the red key's favourite is a channel's
 
     def server_changed(self) -> None:
-        """The server's library came, went or changed: the tabs again, and
-        its categories when it shows."""
+        """The paired server came, went, changed or may do something else
+        here (mw_tv_library's _tvl_server_changed): the tabs again, and its
+        library read anew where it shows - nothing kept open of the server
+        before."""
         before = self.where
         self._sync_libs()
-        if before != self.where or (self.where == tl.SERVER and self.opened is None):
-            self._load_categories(max(0, self.cats.row()))
+        if before == self.where != tl.SERVER:
+            return                      # this computer's own is what shows
+        if self.page.current != self.key:
+            self._entered, self.opened = False, None    # read as it is next opened
+            return
+        self._load_categories(max(0, self.cats.row()))
+        if self.page.focus_widget() not in (*self.focusables(), *self.page.tabs):
+            self.page.set_focus(self.first_focus())

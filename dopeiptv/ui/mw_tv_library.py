@@ -14,6 +14,7 @@ import os
 import time
 from typing import Any, Callable
 
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
 from ..core.log import log
@@ -72,6 +73,16 @@ class _TvLibraryMixin:
     def _tvl_server(self) -> str:
         """The server's library's words while it may be had, else ""."""
         return tr("hs_title") if self._tvl_paired() is not None else ""
+
+    def _tvl_server_changed(self) -> None:
+        """Another server paired, none any more, or other rights there
+        (mw_home_server): TV mode's Library told, if it was ever opened."""
+        page = getattr(self, "_tv_page", None)
+        if page is None or sip.isdeleted(page):
+            return
+        screen = page.screens.get("library")
+        if screen is not None:
+            screen.server_changed()
 
     def _tvl_categories(self, where: str) -> list[str]:
         if where == _tl().SERVER and self._tvl_paired() is None:

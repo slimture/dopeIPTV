@@ -183,6 +183,33 @@ def test_the_server_s_tab_only_while_it_may_be_had():
     assert scr.where == tl.HERE and scr.libs_row.isHidden()
 
 
+def test_another_server_never_keeps_what_was_open_of_the_one_before():
+    win = _ScreenWin(server="Home server")
+    win.answers[(tl.SERVER, tl.SERIES, None)] = [{"name": "Coast", "_open": True}]
+    win.answers[(tl.SERVER, tl.SERIES, "Coast")] = [{"name": "S1 E1"}]
+    page, scr = _screen(win)
+    scr.lib_tiles[1].click()
+    scr.cats.set_row([c["_cat"] for c in scr.cats.items()].index(tl.SERIES))
+    scr.load_items()
+    scr.open_folder(scr.rows[0])
+    assert scr.opened is not None and page.focus_widget() is scr.plain
+    scr.server_changed()
+    assert scr.opened is None and [r["name"] for r in scr.rows] == ["Coast"]
+    assert page.focus_widget() in scr.focusables(), "the remote is never left nowhere"
+    # Not on show: nothing asked of the server until it is opened.
+    page.current = "home"
+    asked = len(win.asked)
+    scr.server_changed()
+    assert len(win.asked) == asked
+    page.show_screen("library", focus=False)
+    assert len(win.asked) > asked and scr.where == tl.SERVER
+    # This computer's own library is left as it is.
+    scr.lib_tiles[0].click()
+    asked = len(win.asked)
+    scr.server_changed()
+    assert len(win.asked) == asked
+
+
 def test_a_series_opens_and_back_goes_up():
     win = _ScreenWin()
     win.answers[(tl.HERE, tl.SERIES, None)] = [{"name": "Coast", "_open": True}]

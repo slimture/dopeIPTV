@@ -161,6 +161,14 @@ def _try(fn: Callable[[], Any]) -> Callable[[], tuple[str, Any]]:
     return run
 
 
+def _tell_tv_library(win: Any) -> None:
+    """TV mode's Library has the server's as long as this computer may."""
+    try:
+        getattr(win, "_tvl_server_changed", lambda: None)()
+    except Exception as e:  # noqa: BLE001 - its tabs as they were
+        log.debug("home server: TV mode's Library not drawn again: %s", e)
+
+
 class _HsShown(QObject):
     """Calls *on_show* and *on_hide* as the widget it watches is shown and
     hidden (the Home server page's status: asked only while it is seen)."""
@@ -243,6 +251,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             self._local_srv_paired_changed()    # Local files' (mw_home_library)
         except Exception as e:  # noqa: BLE001 - the list as it was
             log.debug("home server: Recordings not drawn again: %s", e)
+        _tell_tv_library(self)
 
     def _hs_keep_learnt(self, learnt: sl_types.Paired | None) -> None:
         """What the server said of reaching it from away, of what this
@@ -322,6 +331,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                 self._load_categories()
         except Exception as e:  # noqa: BLE001 - drawn again at the next look
             log.debug("home server: not drawn again for the new rights: %s", e)
+        _tell_tv_library(self)
 
     def _hs_kids_here(self) -> bool:
         kids = getattr(self, "_profile_kids", None)
