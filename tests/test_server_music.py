@@ -406,3 +406,41 @@ def test_music_away_uses_the_same_pinned_server_and_supports_ranges(songs, monke
         assert reply.status == 206 and reply.read() == bytes([1]) * 6
     finally:
         conn.close()
+
+
+def test_a_song_s_read_ends_once_the_device_is_revoked(songs, monkeypatch):
+    """An audiobook of hours is one answer: it ends with the pairing, as a
+    library file's read does."""
+    import http.client
+
+    from dopeiptv.services import server_rec
+    api, c, _settings, folder = songs
+    monkeypatch.setattr(server_rec, "ALIVE_S", 0.0)      # looked at with every piece
+    size = 256 * 1024 * 1024
+    with open(folder / "04 Long.flac", "wb") as fh:
+        fh.write(b"fLaC" + bytes(128))
+        fh.truncate(size)
+    _walked(api, lambda s: s.music is not None and len(s.music.files) == 4)
+    rows = c.call("GET", ROOT + "tracks")[2]["items"]
+    iid = next(r["id"] for r in rows if "Long" in r["title"])
+    did = api.store.by_token(c.token).id
+    conn = base._Conn(api.port, c.ctx, c.name)
+    got = 0
+    try:
+        conn.request("GET", f"{ROOT}tracks/{iid}/file",
+                     headers={"Authorization": "Bearer " + c.token})
+        r = conn.getresponse()
+        assert r.status == 200 and int(r.getheader("Content-Length")) == size
+        got += len(r.read(64 * 1024))
+        api.store.revoke(did)
+        while True:
+            try:
+                chunk = r.read(256 * 1024)
+            except (http.client.IncompleteRead, OSError):
+                break
+            if not chunk:
+                break
+            got += len(chunk)
+    finally:
+        conn.close()
+    assert got < 64 * 1024 * 1024, "the read ended with the pairing, not at the song's end"

@@ -145,6 +145,27 @@ def _item(snap: sl.Snapshot, iid: str) -> sl.Item:
     return it
 
 
+def _still_yours(h: Any, dev: Any, iid: str) -> Any:
+    """Whether the device reading song *iid* may still read it: its token
+    not revoked or replaced, music still shared and the song still one it
+    sees - as a library file's read (server_library.still_yours)."""
+    api = h.api
+    token, who = str(getattr(h, "_token_now", "") or ""), str(h.client_address[0])
+
+    def alive() -> bool:
+        if not api.holds(dev, token, who):
+            return False
+        now = dev if getattr(dev, "local", False) else api.store.get(dev.id)
+        if now is None:
+            return False
+        try:
+            item(api, now, iid)
+        except Exception:  # noqa: BLE001 - not its to read any more
+            return False
+        return True
+    return alive
+
+
 def _lists(ids: sl.LibIds, index: Index, pid: str,
            data: dict[str, list[str]]) -> tuple[dict[str, Row], dict[str, list[str]]]:
     rows: dict[str, Row] = {}
@@ -369,7 +390,7 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
         elif bits[2] == "file":
             h._only(method, "GET", "HEAD")
             with h.api.home.media_traffic.reading(h, dev, "library"):
-                sl.serve(h, it, method == "HEAD")
+                sl.serve(h, it, method == "HEAD", alive=_still_yours(h, dev, it.iid))
         elif bits[2] == "cover":
             from . import server_lineup
             h._only(method, "GET", "HEAD")

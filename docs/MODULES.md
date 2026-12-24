@@ -618,7 +618,7 @@ map and the one-way import rule.
 | `media/transport.py` | Centred playback controls. Only arrange existing widgets and actions. |
 | `providers/album_art.py` | Missing Music covers from Apple's search. `lookup` asks by a track's own tags alone, never by file names; `search` - Local files' shelves - by an artist and an album both, from a track's tags or a folder named "Artist - Album" (ui/mw_local_library.py). Either way: never while offline mode is on or a playback is private (`allowed`), the album whose artist and title are those very words, its picture on Apple's own host. |
 | `services/server_art.py` | Artwork for a paired device's library. Only an authorised film, show or song can lead here. Never use a client's search words, file name or URL. The desktop cache is read only, and only a re-encoded picture leaves the server. |
-| `services/server_music.py` | Opt-in Music on the paired server (server-api.md §20). Use the shared folder walk, scoped ids and existing file/HLS delivery. No player control, IPTV session or viewing history. |
+| `services/server_music.py` | Opt-in Music on the paired server (server-api.md §20). Use the shared folder walk, scoped ids and existing file/HLS delivery. No player control, IPTV session or viewing history.; a song's file read ended once its device is revoked, its token replaced or the song no longer its to read (`_still_yours`) |
 | `services/server_virtual.py` | Opt-in looping channels on the paired API. Only the server chooses a file. |
 | `services/source_switch.py` | Choose one alternative for a live retry from already loaded channels. |
 | `ui/guide_filter.py` | Find programmes in the open guide without reading other sources or tuning. |
