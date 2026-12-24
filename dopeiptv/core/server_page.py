@@ -197,14 +197,14 @@ _HTML = """<!doctype html>
             <div class="seg" id="pairSeg" role="radiogroup"></div>
             <select id="pairScope" autocomplete="off" hidden><option value="watch" id="oWatch" selected></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
           <div class="row"><div class="what"><b id="lPairKids"></b><small id="lPairNoKids" hidden></small></div>
-            <label class="check"><input type="checkbox" id="pairKids"></label></div>
+            <label class="check"><input type="checkbox" id="pairKids" aria-labelledby="lPairKids" aria-describedby="lPairNoKids"></label></div>
           <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
-            <select id="pairProfile"></select></div>
+            <select id="pairProfile" aria-labelledby="lPairProfile"></select></div>
           <div class="row" id="pairControlRow"><div class="what"><b id="lPairControl"></b><small id="lPairControlHint"></small></div>
-            <label class="check"><input type="checkbox" id="pairControl" checked autocomplete="off"></label></div>
+            <label class="check"><input type="checkbox" id="pairControl" checked autocomplete="off" aria-labelledby="lPairControl" aria-describedby="lPairControlHint"></label></div>
           <div class="row" id="pairAwayRow" hidden><div class="what"><b id="lPairAway"></b><small id="lPairAwayHint"></small></div>
-            <label class="check"><input type="checkbox" id="pairAway"></label></div>
-          <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives" class="lines"></small></div>
+            <label class="check"><input type="checkbox" id="pairAway" aria-labelledby="lPairAway" aria-describedby="lPairAwayHint"></label></div>
+          <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" role="status" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives" class="lines"></small></div>
             <button class="btn" id="pairEnd"></button></div>
           <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
           <div class="row" id="pairWebRow" hidden><small id="pairWeb"></small></div>
@@ -260,11 +260,11 @@ _HTML = """<!doctype html>
         <div class="row"><div class="what"><b id="lLoginName"></b></div>
           <input type="text" id="loginName" maxlength="64" autocomplete="off"></div>
         <div class="row"><div class="what"><b id="lLoginKind"></b></div>
-          <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option><option value="subsonic" id="oSubsonic"></option></select></div>
+          <select id="loginKind" aria-labelledby="lLoginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option><option value="subsonic" id="oSubsonic"></option></select></div>
         <div class="row" id="loginKidsRow"><div class="what"><b id="lLoginKids"></b><small id="lLoginNoKids" hidden></small></div>
-          <label class="check"><input type="checkbox" id="loginKids"></label></div>
+          <label class="check"><input type="checkbox" id="loginKids" aria-labelledby="lLoginKids" aria-describedby="lLoginNoKids"></label></div>
         <div class="row" id="loginProfileRow" hidden><div class="what"><b id="lLoginProfile"></b></div>
-          <select id="loginProfile"></select></div>
+          <select id="loginProfile" aria-labelledby="lLoginProfile"></select></div>
         <div class="row end"><button class="btn primary" id="loginNew"></button></div>
         <div class="row col" id="loginMade" hidden><small id="lLoginOnce"></small><code class="block" id="cLoginMade" dir="ltr"></code></div>
       </details>
@@ -277,22 +277,22 @@ _HTML = """<!doctype html>
         <input type="text" id="srvName" maxlength="40" autocomplete="off" spellcheck="false"
                placeholder="dopeIPTV" aria-labelledby="lName" aria-describedby="lNameHint"></div>
       <div class="row"><div class="what"><b id="lPort"></b><small id="lPortHint"></small></div>
-        <input type="number" id="port" min="1024" max="65535" inputmode="numeric"></div>
+        <input type="number" id="port" aria-labelledby="lPort" aria-describedby="lPortHint" min="1024" max="65535" inputmode="numeric"></div>
       <div class="row"><div class="what"><b id="lTuners"></b><small id="lTunersHint"></small></div>
-        <input type="number" id="tuners" min="0" max="64" inputmode="numeric"></div>
+        <input type="number" id="tuners" aria-labelledby="lTuners" aria-describedby="lTunersHint" min="0" max="64" inputmode="numeric"></div>
       <div class="row col"><div class="what"><b id="lSources"></b><small id="lSourcesHint"></small></div>
         <div id="sources"></div></div>
       <div class="row"><div class="what"><b id="lAdult"></b><small id="lAdultHint"></small></div>
-        <label class="check"><input type="checkbox" id="adult"></label></div>
+        <label class="check"><input type="checkbox" id="adult" aria-labelledby="lAdult" aria-describedby="lAdultHint"></label></div>
       <div class="row"><div class="what"><b id="lXtream"></b><small id="lXtreamHint"></small></div>
-        <label class="check"><input type="checkbox" id="xtream"></label></div>
+        <label class="check"><input type="checkbox" id="xtream" aria-labelledby="lXtream" aria-describedby="lXtreamHint"></label></div>
       <div class="row"><div class="what"><b id="lWeb"></b><small id="lWebHint"></small></div>
-        <label class="check"><input type="checkbox" id="web"></label></div>
+        <label class="check"><input type="checkbox" id="web" aria-labelledby="lWeb" aria-describedby="lWebHint"></label></div>
       <div class="row"><div class="what"><b id="lMetrics"></b><small id="lMetricsHint"></small></div>
-        <label class="check"><input type="checkbox" id="metrics"></label></div>
-      <div class="row end"><span class="note" id="savedNote" hidden></span><button class="btn primary" id="save"></button></div>
+        <label class="check"><input type="checkbox" id="metrics" aria-labelledby="lMetrics" aria-describedby="lMetricsHint"></label></div>
+      <div class="row end"><span class="note" id="savedNote" role="status" hidden></span><button class="btn primary" id="save"></button></div>
       <div class="row"><div class="what"><b id="lStrm"></b><small id="lStrmHint"></small></div>
-        <span class="note" id="strmNote" hidden></span><button class="btn" id="strmForget"></button></div>
+        <span class="note" id="strmNote" role="status" hidden></span><button class="btn" id="strmForget"></button></div>
     </div>
   </section>
   <section><h2 id="hStart"></h2>
@@ -764,6 +764,18 @@ function segmented(select, holder) {
   }
   segSync(select, holder);
 }
+function segKeys(holder) {
+  // The arrows go from one choice to the next, as in any row of radio buttons.
+  holder.addEventListener("keydown", (e) => {
+    const rtl = document.documentElement.dir === "rtl", all = [...holder.children].filter((b) => !b.disabled);
+    const by = {ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1, ArrowDown: 1, ArrowUp: -1}[e.key];
+    const at = all.indexOf(e.target);
+    if (!by || at < 0) return;
+    e.preventDefault();
+    const to = all[(at + by + all.length) % all.length];
+    to.click(); to.focus();
+  });
+}
 function segSync(select, holder) {
   for (const b of holder.children) {
     b.setAttribute("aria-checked", b.dataset.value === select.value ? "true" : "false");
@@ -1049,7 +1061,7 @@ function drawPair() {
     api("api/pair").then(showPair).catch(() => {}).finally(() => { pairLooking = false; });
   }
   if (pair.qr && $("pairQr").getAttribute("src") !== pair.qr) $("pairQr").src = pair.qr;
-  $("pairCode").textContent = pair.code;
+  if ($("pairCode").textContent !== pair.code) $("pairCode").textContent = pair.code;
   // What a device that pairs with it may - said with the code, whatever the
   // choice above says now.
   const may = {watch: W.srv_pair_watch, record: W.srv_pair_record, admin: W.srv_pair_admin}[pair.scope];
@@ -1107,6 +1119,7 @@ function showLogins(st) {
       : W.srv_login_xtream;
     w.appendChild(el("small", "", [kind, usedWords(d.seen)].join(" · ")));
     const b = el("button", "btn", W.srv_login_revoke);
+    b.setAttribute("aria-label", W.srv_login_revoke + ": " + d.name);
     b.addEventListener("click", async () => {
       if (!confirm(fill(W.srv_login_revoke_ask, {name: d.name}))) return;
       try { $("loginMade").hidden = true; showLogins(await api("api/logins", {revoke: d.id})); }
@@ -1261,6 +1274,7 @@ function init() {
   $("save").textContent = W.common_save; $("usage").textContent = W.common_loading;
   for (const b of document.querySelectorAll("[data-copy]")) {
     b.textContent = W.problem_copy;
+    b.setAttribute("aria-describedby", b.dataset.copy);
     b.addEventListener("click", async () => {
       const text = $(b.dataset.copy).textContent;
       try { await navigator.clipboard.writeText(text); }
@@ -1279,7 +1293,7 @@ function init() {
   $("lPairAway").textContent = W.srv_pair_away;
   $("lPairControl").textContent = W.srv_pair_control;
   $("lPairControlHint").textContent = W.srv_pair_control_hint;
-  segmented($("pairScope"), $("pairSeg"));
+  segmented($("pairScope"), $("pairSeg")); segKeys($("pairSeg"));
   $("pairSeg").setAttribute("aria-label", W.srv_pair_scope);
   $("hAddr").textContent = W.srv_connect;
   $("lApp").textContent = W.srv_app; $("lAppSub").textContent = ["TV", W.nav_movies, W.nav_series].join(" · ");
@@ -1291,7 +1305,7 @@ function init() {
   $("lJellyHint").textContent = W.srv_jellyfin_hint; $("lGuideIf").textContent = W.srv_addr_guide_if;
   $("lIptvLink").textContent = W.srv_iptv_link;
   $("oHome").textContent = W.srv_at_home; $("oAway").textContent = W.srv_iptv_away;
-  segmented($("iptvWhere"), $("iptvSeg"));
+  segmented($("iptvWhere"), $("iptvSeg")); segKeys($("iptvSeg"));
   $("iptvSeg").setAttribute("aria-label", W.srv_iptv);
   $("iptvWhere").addEventListener("change", () => { iptvForget(); iptvSync(); });
   $("lIptvName").textContent = W.playlist_name; $("iptvName").setAttribute("aria-label", W.playlist_name);
