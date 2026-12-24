@@ -108,3 +108,14 @@ if __name__ == "__main__":
         fn()
         print("ok", name)
     print(f"{len(tests)} passed")
+
+
+def test_the_contact_details_know_the_form_can_be_answered():
+    # The form has had "I'd like an answer" a while; the page still said
+    # that nothing sent with it could be answered.
+    for lang, gone, tick in (("sv", "kan inte svara", "Jag vill ha svar"),
+                             ("en", "cannot answer", "I’d like an answer")):
+        with open(os.path.join(ROOT, "site", "legal", lang, "about.html"),
+                  encoding="utf-8") as f:
+            text = f.read()
+        assert gone not in text and tick in text
