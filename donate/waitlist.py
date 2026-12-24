@@ -38,6 +38,7 @@ the form is posted, and the tests use made-up ones.
 from __future__ import annotations
 
 import calendar
+import glob
 import hashlib
 import html
 import json
@@ -168,8 +169,18 @@ class WaitList:
                            and isinstance(e.get("email"), str) and isinstance(e.get("id"), str)]
         return data
 
+    def _sweep(self) -> None:
+        """What a write the computer stopped in the middle of left beside
+        the list - every address on it - deleted. Under the lock."""
+        for left in glob.glob(glob.escape(self.path) + ".new.*"):
+            try:
+                os.unlink(left)
+            except OSError:
+                pass
+
     def _write(self, data: dict) -> None:
         os.makedirs(self.folder, mode=0o700, exist_ok=True)
+        self._sweep()
         tmp = self.path + ".new." + secrets.token_hex(4)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
@@ -202,6 +213,7 @@ class WaitList:
     def closed(self, now: float, in_store: bool) -> bool:
         """Sign-ups are closed once the app is in the App Store."""
         with self._lock:
+            self._sweep()
             data = self._read()
             if self._settle(data, now, in_store):
                 self._write(data)

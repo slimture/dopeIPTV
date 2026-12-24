@@ -50,6 +50,19 @@ def _raw(w: waitlist.WaitList) -> dict:
         return json.load(fh)
 
 
+def test_a_write_a_stop_cut_short_leaves_no_copy_of_the_list():
+    # The computer stopped in the middle of a write: the new file, with every
+    # address on the list, stayed beside it for good.
+    w = _list()
+    code, _new = w.add("anna@example.org", ["iphone"], "en", "", 1000.0)
+    left = w.path + ".new.0123abcd"
+    shutil.copy(w.path, left)
+    assert w.leave(code, 1001.0) and not os.path.exists(left)
+    shutil.copy(w.path, left)
+    assert w.closed(1002.0, False) is False            # looked at every hour, whoever asks
+    assert os.listdir(w.folder) == [waitlist.FILE]
+
+
 # -- what is typed -------------------------------------------------------------
 
 def test_an_address_is_checked_by_its_form():
