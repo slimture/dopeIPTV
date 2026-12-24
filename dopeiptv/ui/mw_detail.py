@@ -830,7 +830,10 @@ class _DetailMixin:
 
         if current:
             self._current_epg = current
-            if self.player:
+            # The words over the picture are of what plays there: a channel
+            # only picked in the list says nothing on them.
+            if (self.player and self._playing_group == "live"
+                    and self._playing_key is not None and str(key) == str(self._playing_key)):
                 info = (
                     f"{self._detail_name}\n"
                     f"{current['title'] or tr('detail_unknown_programme')}"

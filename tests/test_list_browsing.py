@@ -112,3 +112,33 @@ while time.monotonic() < end:
     time.sleep(0.02)
 assert len(drawn) >= 3, drawn
 """)
+
+
+def test_the_words_over_the_picture_are_of_what_plays():
+    _run(r"""
+show_list("live", 200)
+now = time.time()
+client.short_epg = lambda sid, limit=0: [
+    {"title": f"On {sid}", "description": "", "_plain": True, "start_timestamp": now - 600,
+     "stop_timestamp": now + 1800}]
+
+class Player:
+    said = "Channel 0"
+    def set_overlay_info(self, text): self.said = text
+    def __getattr__(self, name): return lambda *a, **k: None
+
+real, w.player = w.player, Player()
+w._playing_key, w._playing_group = 0, "live"
+def shown(row):
+    pick(row)
+    settle(lambda: w._current_epg and w._current_epg["title"] == f"On {row}", "its programme")
+shown(7)
+assert w.player.said == "Channel 0", w.player.said
+w._playing_key = 9                                  # the one picked is what plays
+shown(9)
+assert w.player.said.startswith("Channel 9") and "On 9" in w.player.said, w.player.said
+w._playing_key, w._playing_group, w.player.said = 11, "vod", "A film"     # a film of that id
+shown(11)
+assert w.player.said == "A film", w.player.said
+w.player = real
+""")
