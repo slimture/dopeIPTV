@@ -103,6 +103,8 @@ def test_a_frame_and_length_found_once(tmp_path):
     assert again == got and len(runs) == 2
     # No ffmpeg: nothing found, nothing run.
     assert rv.probe("", thumbs, "/r/b.ts", run) == rv.Probe() and len(runs) == 2
+    # A name that is not UTF-8 is one as any (it had no frame, no length).
+    assert rv.probe("ffmpeg", thumbs, "/r/a\udce5.ts", run).length == 2700.0
 
 
 def test_a_recording_keeps_its_channel_and_start(tmp_path):

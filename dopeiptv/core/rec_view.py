@@ -136,7 +136,7 @@ def length_of(probed: float = 0.0, played: float = 0.0, job: dict | None = None)
 def frame_path(thumbs_dir: str, path: str) -> str:
     """Where a recording's frame is kept: Local files' name for the same
     file, so one grabbed there serves here too."""
-    return os.path.join(thumbs_dir, hashlib.sha1(path.encode("utf-8")).hexdigest() + ".jpg")
+    return os.path.join(thumbs_dir, hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest() + ".jpg")
 
 
 def length_path(thumbs_dir: str, path: str) -> str:
