@@ -61,7 +61,6 @@ PORTS = {"enigma2": 80, "tvheadend": 9981, "hdhomerun": 80, "jellyfin": 8096, "p
 #: What can be cast to, and where each listens: Kodi's web server, a
 #: Chromecast's setup page (DLNA answers on UDP 1900).
 CAST_PORTS = {"kodi": 8080, "chromecast": 8008}
-CAST_KINDS = ("chromecast", "dlna", "kodi")
 CONNECT = 0.35
 READ = 2.5
 #: The most connections a sweep has in flight at once.

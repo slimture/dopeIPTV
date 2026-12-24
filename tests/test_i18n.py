@@ -1,5 +1,6 @@
 """Smoke tests for the i18n translation module."""
 
+import ast
 import pathlib
 import re
 import shutil
@@ -14,13 +15,41 @@ def test_every_tr_key_used_in_code_is_defined():
     anywhere in the package must have an entry in _STRINGS."""
     pkg = pathlib.Path(i18n.__file__).parent
     used = set()
-    for path in pkg.glob("*.py"):
-        for m in re.finditer(r'tr\(\s*"([a-z0-9_]+)"', path.read_text(encoding="utf-8")):
+    for path in pkg.rglob("*.py"):
+        for m in re.finditer(r'tr\(\s*"([a-z0-9_]+)"\s*[,)]', path.read_text(encoding="utf-8")):
             used.add(m.group(1))
     # Illustrative keys in the module docstring, not real usage.
     used -= {"your_key", "some_key"}
     missing = sorted(k for k in used if k not in i18n._STRINGS)
     assert not missing, f"tr() keys used but not defined: {missing}"
+
+
+def test_every_string_is_named_somewhere():
+    """A string nothing shows any more goes, with its 26 translations. Named:
+    a word of any string in the app (tr("..."), a table of keys, a page's own
+    script), or one built from parts - f"sort_{by}", "count_" + kind."""
+    words, built = set(), []
+    for path in pathlib.Path(i18n.__file__).parent.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        own = set()
+        if path.name == "i18n.py":
+            own = {id(k) for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.JoinedStr):
+                parts = [v.value if isinstance(v, ast.Constant) else "" for v in n.values]
+                if re.fullmatch(r"[a-z0-9_]{3,}", "".join(parts)):
+                    built.append("".join(re.escape(x) or r"\w+" for x in parts))
+            elif isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                left, right = (getattr(x, "value", None) for x in (n.left, n.right))
+                if isinstance(left, str) and re.fullmatch(r"[a-z0-9_]+_", left):
+                    built.append(re.escape(left) + r"\w+")
+                if isinstance(right, str) and re.fullmatch(r"_[a-z0-9_]+", right):
+                    built.append(r"\w+" + re.escape(right))
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in own:
+                words.update(re.findall(r"\w+", n.value))
+    made = re.compile("|".join(sorted(set(built))))
+    unused = [k for k in i18n._STRINGS if k not in words and not made.fullmatch(k)]
+    assert not unused, f"strings nothing shows: {unused}"
 
 
 def test_every_key_has_english_source_and_no_stray_langs():

@@ -103,10 +103,6 @@ class Failed(Exception):
         self.code, self.message = code, message
 
 
-def is_subsonic(path: str) -> bool:
-    return path.startswith(PREFIX)
-
-
 def read_params(text: str) -> dict[str, str]:
     """A query (and a form body after it) as read here: at most FIELDS
     fields, each name once - the first -, a name cut to 32 characters and

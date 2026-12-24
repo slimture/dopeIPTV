@@ -96,7 +96,6 @@ def test_a_guides_facts_reach_its_entries_and_only_where_it_says_them():
     assert "subtitle" not in later
     assert (later["season"], later["episode"], later["repeat"]) == (3, 7, True)
     assert "categories" not in later and "new" not in later
-    assert g.facts_of({"epg_channel_id": "c1"}, later["start_timestamp"])["episode"] == 7
     assert series_rules.episode_key(now) == "2:5" and series_rules.episode_key(later) == "3:7"
     # A guide that says none: its entries exactly as before.
     plain = epg.parse_xmltv_full(_guide(), 7)

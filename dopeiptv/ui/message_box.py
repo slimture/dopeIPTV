@@ -427,9 +427,6 @@ class MessageDialog(QDialog):
     def default_index(self) -> int:
         return self._default
 
-    def escape_index(self) -> int | None:
-        return self._escape
-
     def chosen(self) -> int | None:
         return self._chosen
 

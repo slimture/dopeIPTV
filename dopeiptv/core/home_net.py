@@ -495,11 +495,6 @@ def trusted(net: Network) -> bool:
                     for lan in LAN_NETS))
 
 
-def _network(address: str, prefix: int | str) -> Network | None:
-    got = _interface(address, prefix)
-    return got.network if got is not None else None
-
-
 def _interface(address: str, prefix: int | str) -> Interface | None:
     text = (address or "").split("%", 1)[0]
     try:

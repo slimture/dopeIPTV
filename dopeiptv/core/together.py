@@ -611,11 +611,6 @@ class Clock:
         """This computer's monotonic seconds, as now_ms() takes them."""
         return self._mono()
 
-    def uncertainty(self) -> float:
-        """Half the best round trip: how far off the clock may be (s)."""
-        with self._lock:
-            return min(self._samples)[0] / 2.0 if self._samples else 1.0
-
     def now_ms(self, mono: float | None = None) -> int:
         at = self._mono() if mono is None else mono
         return int(round((at + self.offset()) * 1000.0))

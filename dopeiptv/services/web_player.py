@@ -92,8 +92,6 @@ MEDIA_RATE, MEDIA_BURST, MEDIA_TOTAL_RATE, MEDIA_TOTAL_BURST = 30.0, 240, 300.0,
 PAIR_RATE, PAIR_BURST = 0.2, 6
 #: Seconds an answer may take to be written.
 ANSWER_S = 60.0
-#: The pages of a list read at once, at most.
-PAGES_MAX = 20
 
 _DEVICE_ID = r"d_[0-9a-f]{16}"
 #: A time in ms as a picture's address says it: ASCII digits alone ("¹" is

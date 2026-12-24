@@ -391,11 +391,9 @@ class _StrmMixin:
         pid = str(pl["id"])
         keep_of = self._strm_keep(pid)
         holder: dict[str, Any] = {}
-        self._strm_stopped = False
         self._strm_closing = False
 
         def stop() -> None:
-            self._strm_stopped = True
             if "export" in holder:
                 holder["export"].cancel()
             else:

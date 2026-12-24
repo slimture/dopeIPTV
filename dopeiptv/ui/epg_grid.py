@@ -2539,12 +2539,6 @@ class EpgGrid(QWidget):
                 for j in getattr(rec, "jobs", [])
                 if j.get("status") in ("scheduled", "recording") and mine(j)]
 
-    def _has_rec_job(self, ch: dict, p: dict) -> bool:
-        """A scheduled/running recording overlapping this programme on this
-        channel."""
-        return any(start < p["stop_timestamp"] and stop > p["start_timestamp"]
-                   for start, stop in self._rec_spans(ch))
-
     def _mark_now(self) -> None:
         """Re-mark which card is on air (and dim the ones that just ended),
         so the highlight rolls onto the next programme when one finishes;

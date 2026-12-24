@@ -34,7 +34,6 @@ class _PersonMixin:
     _pp_token = 0
     _pp_back: Any = None
     _pp_matches: list = []
-    _pp_name = ""
 
     # -- where it is ---------------------------------------------------------------
 
@@ -75,7 +74,6 @@ class _PersonMixin:
         page = self._ensure_person_page()
         self._pp_token += 1
         token = self._pp_token
-        self._pp_name = name
         self._pp_matches = []
         size = getattr(self, "_poster_size_now", None)
         if callable(size):

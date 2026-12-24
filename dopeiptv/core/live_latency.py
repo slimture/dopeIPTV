@@ -35,7 +35,6 @@ OPTIONS: list[tuple[str, str]] = [
     ("demuxer-lavf-analyzeduration", "0.5"), ("demuxer-lavf-probesize", "500000"),
     ("video-latency-hacks", "yes"),
 ]
-LAVF = (("fflags", "+nobuffer"), ("live_start_index", "-1"))
 #: Set by the player for every stream before these (play()): never put back here.
 PER_STREAM = frozenset({"cache-secs"})
 

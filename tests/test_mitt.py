@@ -741,3 +741,28 @@ def test_a_folders_order_is_a_profiles_own_backed_up_and_not_synced(tmp_path):
     doc = backup.collect({"main": s}, "1.6.2")
     kept = doc["stores"]["main"][f"profiles/me/{mitt.FOLDER_ORDER_KEY}"]
     assert mitt.parse_folder_orders(kept) == {"Sport": ["pb|live:77", "pa|live:3"]}
+
+
+def test_a_tiles_guide_is_asked_only_as_it_paints_and_kept_for_the_minute(app, monkeypatch):
+    from dopeiptv.ui import mitt_page
+    from dopeiptv.ui.media_cards import ChannelRow, NowNext
+    at = time.time()
+    monkeypatch.setattr(mitt_page.time, "time", lambda: at)    # no minute turns meanwhile
+    calls = []
+
+    def guide(row):
+        calls.append(row.key)
+        return NowNext("Show", at - 60, at + 600)
+
+    view = mitt_page.TileView(None)
+    view.guide = guide
+    view.set_items([ChannelRow(key=f"c{i}", name=f"Ch {i}") for i in range(2000)])
+    view.resize(700, 500)
+    view.show()
+    app.processEvents()
+    view.grab()
+    assert 0 < len(set(calls)) < 60
+    n = len(calls)
+    view.grab()
+    assert len(calls) == n
+    view.close()

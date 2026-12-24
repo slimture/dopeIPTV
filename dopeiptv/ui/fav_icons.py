@@ -2,9 +2,9 @@
 the app's drawn icons painted from their shapes in any colour and size, an
 emoji as text, and the folder's accent as the theme has it.
 
-``paint_icon(p, rect, look, ink)`` paints into a box; ``icon_pixmap`` and
-``icon_of`` make one for a list's row or a button (cached by what is drawn,
-size and pixel ratio); ``accent_hex`` is a folder's colour in this theme -
+``paint_icon(p, rect, look, ink)`` paints into a box; ``icon_pixmap``
+makes one for a list's row or a button (cached by what is drawn, size and
+pixel ratio); ``accent_hex`` is a folder's colour in this theme -
 "" for none; ``badge_colours`` the tile and ink of a folder's badge."""
 
 from __future__ import annotations
@@ -139,12 +139,6 @@ def icon_pixmap(look: Look, size: int, ink: str, dpr: float = 1.0) -> QPixmap | 
         return None
     colour = accent_hex(look) or ink
     return _pixmap(look.icon, colour, int(size), float(dpr))
-
-
-def icon_of(look: Look, size: int, ink: str, dpr: float = 1.0) -> QIcon:
-    """*look*'s icon for a list's row or a button (an empty icon for none)."""
-    pm = icon_pixmap(look, size, ink, dpr)
-    return QIcon(pm) if pm is not None else QIcon()
 
 
 @lru_cache(maxsize=64)

@@ -142,7 +142,6 @@ def test_the_clock_trusts_the_shortest_round_trip():
     assert abs(clock.offset() - (5003.05 - 101.05)) < 1e-6
     mono[0] = 200.0
     assert abs(clock.now_ms() - (200.0 + 5003.05 - 101.05) * 1000) < 1
-    assert abs(clock.uncertainty() - 0.05) < 1e-9
     clock.sample(103.0, 0, 103.1)                # no time given: ignored
     assert abs(clock.offset() - (5003.05 - 101.05)) < 1e-6
 

@@ -469,7 +469,6 @@ def test_a_local_playlist_is_judged_by_the_addresses_it_names(tmp_path, no_looku
     assert no_lookup == []
     offline.set_mode(offline.OFF)
     assert offline.stream_refusal(web) == ""
-    assert offline.file_refusal(web) == ""
 
 
 def test_a_refusal_is_said_once_per_host(caplog):

@@ -144,9 +144,7 @@ def test_its_words_are_plain_one_line_and_cut():
     assert nfo.clean_line(5) == "" and nfo.clean_plot(None) == ""
 
 
-def test_a_film_and_an_episodes_words_from_it():
-    assert nfo.film_name(nfo.parse(MOVIE)) == ("The Matrix (1999)", "The Matrix", "1999")
-    assert nfo.film_name(nfo.Nfo(kind=nfo.MOVIE, tmdb=1)) == ("", "", "")
+def test_an_episodes_words_from_it():
     ep = nfo.parse(EPISODE)
     assert nfo.episode_name(ep, "Rock", 3, 4) == "30 Rock · S1 E1 · Pilot"
     assert nfo.episode_name(nfo.Nfo(kind=nfo.EPISODE, title="X"), "Rock", 3, 4) == "Rock · S3 E4 · X"

@@ -61,9 +61,6 @@ TRANSCODE_STEPS: dict[str, tuple[int, int, int]] = {
 # Images whose stream server reads the options as one query ("?a=1&b=2");
 # the others' take each behind its own "?" - as OpenWebif writes them.
 _AMP_DISTROS = ("openpli", "satdreamgr", "openvision")
-# What a picture from the box is asked as: both (no mode), the picture
-# alone, the menus alone.
-GRAB_MODES = ("all", "video", "osd")
 # The remote's keys (Linux input codes, as OpenWebif's remotes send them).
 KEYS: dict[str, int] = {
     "power": 116, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8,

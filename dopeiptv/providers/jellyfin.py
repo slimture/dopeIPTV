@@ -44,7 +44,6 @@ from ..core import safe_json, skip_marks, trickplay
 DEFAULT_PORT = 8096
 DISCOVERY_PORT = 7359
 QUESTIONS = {"jellyfin": b"who is JellyfinServer?", "emby": b"who is EmbyServer?"}
-FLAVORS = ("jellyfin", "emby")
 NAMES = {"jellyfin": "Jellyfin", "emby": "Emby"}
 PAGE = 500
 MAX_ITEMS = 50_000

@@ -1059,9 +1059,6 @@ class Downloads:
             self._rescan = True
         self._wake.set()
 
-    def cap_bytes(self) -> int:
-        return self._cap
-
     def set_cap_gb(self, gb: float) -> None:
         self.settings.setValue(CAP_KEY, f"{max(0.0, float(gb)):g}")
         self._cap = int(cap_gb(self.settings) * GB)

@@ -1773,21 +1773,6 @@ class XmltvGuide:
         # "+1" channel on the guide of the one it repeats) has them moved.
         return shifted(sched, shift_of(item)), facts
 
-    def facts_of(self, item: dict, start: float) -> dict:
-        """What the guide says of *item*'s programme that starts at
-        *start* (its categories, episode, marks: epg_meta.entry_fields) -
-        {} for none, or a guide not in memory."""
-        if not self._loaded:
-            return {}
-        sched, facts = self._found(item)
-        if not sched or not facts:
-            return {}
-        starts = sched[0]
-        j = bisect_left(starts, start)
-        if j < len(starts) and starts[j] == start:
-            return epg_meta.entry_fields(facts[j])
-        return {}
-
     @staticmethod
     def _entry(sched: tuple, i: int, facts: Facts | None = None) -> dict:
         starts, stops, titles, descs = sched

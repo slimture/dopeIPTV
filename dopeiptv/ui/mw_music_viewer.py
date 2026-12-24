@@ -82,7 +82,6 @@ class MusicViewer:
     _mu_who_gen = 0
     _mu_who_at = 0.0
     _mu_who_error = ""
-    _mu_viewers: Any = None
     _mu_book: Any = None
     _mu_book_at = 0.0
     _mu_book_busy = False
@@ -107,7 +106,6 @@ class MusicViewer:
         self._mu_who_gen += 1
         self._mu_who_at = 0.0
         self._mu_who_error = ""
-        self._mu_viewers = None
         self._mu_book = None
         self._mu_book_at = 0.0
         self.__dict__.pop("_mu_book_ops", None)
@@ -188,7 +186,6 @@ class MusicViewer:
                 self._mu_who_error = str(have)
                 log.info("music: who this computer is on the server was not read (%s)", have)
             else:
-                self._mu_viewers = have
                 if who is None:
                     self._mu_who_state = ASK
                 else:
@@ -309,7 +306,6 @@ class MusicViewer:
                 from .mw_home_server import error_words
                 self._show_toast(error_words(str(value)))
                 return
-            self._mu_viewers = value
             if not value.items:
                 self._show_toast(tr("hs_err_other"))
                 return

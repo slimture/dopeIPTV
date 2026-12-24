@@ -2398,11 +2398,6 @@ def fit_to_rows(lst: QListWidget, most: int = 6) -> None:
     fit()
 
 
-def expanding(w: QWidget) -> QWidget:
-    w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-    return w
-
-
 class FlowLayout(QLayout):
     """Lays its items out in rows, wrapping to the next row when one is
     full - so a set of tiles fits a narrow window as well as a wide one."""

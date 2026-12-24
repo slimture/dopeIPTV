@@ -6,9 +6,6 @@ look everywhere (flat, rounded, no borders, the palette ``P`` only):
 * ``CardView``: titles as 2:3 posters or 16:9 cards in a grid, or as rows of
   a list (``set_layout``: "poster", "wide", "list") - a title, one muted
   line, the pills and how far it got;
-* ``ChannelView``: channels as rows - number, logo, name, what is on with its
-  time and a bar, "Then ..." next; compact or airy; the one playing marked
-  with the accent's bar;
 * ``CardRow``: a heading over a sideways row of small cards (Continue,
   Popular right now) - picture, title, a line, progress, a rank; its
   heading's right click offers "Hide this row" (``set_hide_key``);
@@ -66,7 +63,7 @@ from .theme import P, contrast, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
 __all__ = [
-    "Card", "CardModel", "CardRow", "CardStrip", "CardView", "ChannelRow", "ChannelView",
+    "Card", "CardModel", "CardRow", "CardStrip", "CardView", "ChannelRow",
     "GridMetrics", "NowNext", "PageHeader", "Pictures", "PlacePage", "Segmented",
     "card_parts", "channel_parts", "grid_metrics", "paint_pill", "pill_size", "pill_text",
     "strip_parts",
@@ -625,7 +622,7 @@ class NowNext:
 
 @dataclass(slots=True)
 class ChannelRow:
-    """A channel in a ``ChannelView``: *number* as shown (the user's own or
+    """A channel in Home's rows (``mitt_page``): *number* as shown (the user's own or
     the source's), *logo* its address, *now* what is on (or None - the
     view's ``guide`` may give it as the row is painted), *pills* as a
     card's; *data* the page's own row."""
@@ -1951,202 +1948,6 @@ class CardView(_PaintedView):
                 self._reflow_timer.start()
 
 
-# -- channels ----------------------------------------------------------------------
-
-class ChannelDelegate(CutTitles, QStyledItemDelegate):
-    """A channel's row: its number, its logo, its name (and Playing under
-    it), what is on - the time it began, the title, a bar of how far - and
-    "Then ..." under it (airy) or in a column at the end (compact)."""
-
-    def __init__(self, view: "ChannelView") -> None:
-        super().__init__(view)
-        self._view = view
-
-    def sizeHint(self, option, index) -> QSize:
-        return QSize(1, self._view.row_height())   # as wide as the view, by Qt
-
-    def paint(self, p: QPainter, option, index) -> None:
-        v = self._view
-        row = v.model_.item_at(index.row())
-        if row is None:
-            return
-        rtl = option.direction == Qt.LayoutDirection.RightToLeft
-        rect = option.rect
-        playing = bool(row.key) and row.key == v.playing_key
-        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        begin_paint(p)
-        paint_row_surface(p, rect, index.row(), v.model_.rowCount(), rtl, playing, hover,
-                          selected)
-        parts = channel_parts(rect, v.density, rtl)
-        align = _aligned(rtl)
-        small = px_font(SMALL_PX)
-        sfm = QFontMetrics(small)
-        if row.number:
-            p.setFont(small)
-            p.setPen(colour("muted"))
-            num_align = (Qt.AlignmentFlag.AlignLeft if rtl else Qt.AlignmentFlag.AlignRight) \
-                | Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignAbsolute
-            p.drawText(parts["num"], int(num_align),
-                       sfm.elidedText(row.number, Qt.TextElideMode.ElideLeft,
-                                      parts["num"].width()))
-        pm = v.images.get(row.logo) if row.logo else None
-        paint_picture(p, parts["logo"], pm, v.pictures, corner_radius(8),
-                      initials_of(row.name, 3), fit=True)
-        name_f = px_font(TITLE_PX, BOLD)
-        nfm = QFontMetrics(name_f)
-        pills = card_pills(Card(pills=row.pills), playing)
-        ph = pill_height()
-        name_r = parts["name"]
-        block = nfm.height() + (4 + ph if pills else 0)
-        y = name_r.y() + (name_r.height() - block) // 2
-        p.setFont(name_f)
-        p.setPen(playing_ink() if playing else colour("text"))
-        shown = nfm.elidedText(row.name, Qt.TextElideMode.ElideRight, name_r.width())
-        p.drawText(QRect(name_r.x(), y, name_r.width(), nfm.height()), int(align), shown)
-        self.note_cut(index, row.name, shown)
-        if pills:
-            paint_pills(p, pills, QRect(name_r.x(), y + nfm.height() + 4, name_r.width(), ph),
-                        rtl)
-        nn = v.now_next(row)
-        self._paint_now(p, parts["now"], nn, rtl, view_size.two_line(v.density))
-        nxt = parts["next"]
-        if nxt.isValid() and nn is not None:
-            text = then_text(nn)
-            if text:
-                p.setFont(small)
-                p.setPen(colour("muted"))
-                p.drawText(nxt, int(align), sfm.elidedText(text, Qt.TextElideMode.ElideRight,
-                                                           nxt.width()))
-        p.restore()
-
-    def _paint_now(self, p: QPainter, r: QRect, nn: NowNext | None, rtl: bool,
-                   airy: bool) -> None:
-        if nn is None or not nn.title:
-            return
-        small = px_font(SMALL_PX)
-        title_f = px_font(TITLE_PX, QFont.Weight.Medium)
-        sfm, tfm = QFontMetrics(small), QFontMetrics(title_f)
-        then = then_text(nn) if airy else ""
-        frac = nn.fraction()
-        line_h = max(sfm.height(), tfm.height())
-        block = line_h + (4 + 3 if frac is not None else 0) + (4 + sfm.height() if then else 0)
-        y = r.y() + (r.height() - block) // 2
-        when = clock(nn.start)
-        when_w = sfm.horizontalAdvance(when) + 8 if when else 0
-        line = QRect(r.x(), y, r.width(), line_h)
-        if when:
-            p.setFont(small)
-            p.setPen(colour("muted"))
-            wr = QRect(line.right() - when_w + 1, y, when_w, line_h) if rtl \
-                else QRect(line.x(), y, when_w, line_h)
-            p.drawText(wr, int(_aligned(rtl)), when)
-        tr_ = QRect(line.x(), y, line.width() - when_w, line_h) if rtl \
-            else QRect(line.x() + when_w, y, line.width() - when_w, line_h)
-        p.setFont(title_f)
-        p.setPen(colour("text2"))
-        p.drawText(tr_, int(_aligned(rtl)), tfm.elidedText(
-            nn.title, Qt.TextElideMode.ElideRight, max(10, tr_.width())))
-        y += line_h
-        if frac is not None:
-            w = min(360, r.width())
-            x = r.right() - w + 1 if rtl else r.x()
-            paint_bar(p, QRectF(x, y + 4, w, 3), frac, rtl)
-            y += 7
-        if then:
-            p.setFont(small)
-            p.setPen(colour("muted"))
-            p.drawText(QRect(r.x(), y + 4, r.width(), sfm.height()), int(_aligned(rtl)),
-                       sfm.elidedText(then, Qt.TextElideMode.ElideRight, r.width()))
-
-
-class ChannelView(_PaintedView):
-    """Channels as rows, compact or airy (``set_density``). Feed it
-    ``ChannelRow``s; what is on comes with each row (``now``) or from
-    ``guide`` - a callable asked as a row is painted, its answer kept per
-    channel for the minute. One click picks a row; a double click or Enter
-    plays (``activated``) - unless ``click_plays`` says one click does."""
-
-    CLICK_DEFAULT = False
-    OBJECT_NAME = "MediaChannelView"
-    #: How often what is on is looked at again and its bar moved.
-    TICK_MS = 30_000
-
-    def __init__(self, loader=None, density: str = "compact", parent=None) -> None:
-        self.density = "compact"
-        #: A row's now and next, asked only for rows that paint.
-        self.guide: Callable[[ChannelRow], NowNext | None] | None = None
-        self._guide_kept: dict[str, tuple[int, NowNext | None]] = {}
-        super().__init__(loader, parent)
-        self.setItemDelegate(ChannelDelegate(self))
-        self.setAccessibleName(tr("card_channels_a11y"))
-        self.model_.nownext = self.now_next
-        self._tick = QTimer(self)
-        self._tick.setInterval(self.TICK_MS)
-        self._tick.timeout.connect(self.tick)
-        self.set_density(density)
-
-    def set_density(self, density: str) -> None:
-        self.density = density if density in CHANNEL_DENSITY else "compact"
-        self._relayout()
-
-    def row_height(self) -> int:
-        return CHANNEL_DENSITY[self.density][0]
-
-    def now_next(self, row: ChannelRow) -> NowNext | None:
-        if row.now is not None or self.guide is None:
-            return row.now
-        minute = int(time.time() // 60)
-        kept = self._guide_kept.get(row.key)
-        if kept is not None and kept[0] == minute:
-            return kept[1]
-        try:
-            nn = self.guide(row)
-        except Exception:
-            nn = None
-        if len(self._guide_kept) > 4000:
-            self._guide_kept.clear()
-        self._guide_kept[row.key] = (minute, nn)
-        return nn
-
-    def set_items(self, items: Iterable) -> None:
-        self._guide_kept.clear()
-        super().set_items(items)
-
-    def tick(self) -> None:
-        """What is on looked at again for the rows on screen, their bars
-        moved (the guide's answers are kept for the minute)."""
-        if not sip.isdeleted(self):
-            self.viewport().update()
-
-    def content_height(self) -> int:
-        return self.model_.rowCount() * self.row_height() + 2
-
-    def rows_on_screen(self, margin: int = 0) -> range:
-        n = self.model_.rowCount()
-        if not n:
-            return range(0)
-        top, bottom = self.shown_span()
-        off = self.verticalOffset() if self._host is None else 0
-        h = self.row_height()
-        a = max(0, (top + off) // h - margin * 4)
-        b = min(n - 1, (bottom + off) // h + margin * 4)
-        return range(a, b + 1) if b >= a and bottom + off >= 0 else range(0)
-
-    def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)
-        self._ahead = None
-        self._ask_ahead()
-
-    def showEvent(self, e) -> None:
-        super().showEvent(e)
-        self._tick.start()
-
-    def hideEvent(self, e) -> None:
-        super().hideEvent(e)
-        self._tick.stop()
-
-
 # -- the sideways rows ---------------------------------------------------------------
 
 class StripDelegate(CutTitles, QStyledItemDelegate):
@@ -3270,7 +3071,7 @@ class _Body(QWidget):
 
 class PlacePage(QWidget):
     """A place's one form: the header, its rows (Continue, Popular right
-    now, ...), then the content - a ``CardView``, a ``ChannelView`` or any
+    now, ...), then the content - a ``CardView`` or any
     widget. The header stays where it is, with the rows that go with it
     (``add_fixed_row``: a narrow pane's controls, a search field), so Back,
     the filter and the switches are at hand however far the page is

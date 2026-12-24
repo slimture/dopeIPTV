@@ -52,7 +52,7 @@ stream's address with every address written inside it - mpv's ytdl://,
 lavf://, edl://, FFmpeg's concat: - each by its host as its readers take it
 (``_written``); and a file on this computer that is a playlist or a
 stream's manifest - by its name or its first bytes - by the addresses it
-names (``file_refusal``: read at most ``LIST_MAX``, never a pipe waited on;
+names (``_list_refusal``: read at most ``LIST_MAX``, never a pipe waited on;
 one longer than that, one that names another such list here or spells an
 address in XML's character references is refused, as it cannot be judged).
 """
@@ -437,7 +437,7 @@ def stream_refusal(url: str) -> str:
     ytdl://, lavf://, edl://...: the module's docstring); an address with
     none (a socket listening here) is this computer's, a file too - unless
     it is a playlist or a manifest that names the internet
-    (``file_refusal``)."""
+    (``_list_refusal``)."""
     if _mode == OFF:
         return ""
     return _judged_stream(url, True)
@@ -566,16 +566,6 @@ _LIST_ADDRESSES = 50_000
 #: A list's marks between its words, for the names it lists.
 _APART = str.maketrans(dict.fromkeys("\"'<>=,|()", " "))
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-
-
-def file_refusal(path: str) -> str:
-    """Why the file at *path* may not be played now - "" when it may:
-    always while offline mode is off; while it is on, a playlist or a
-    stream's manifest that names an address the guard refuses (the
-    module's docstring). Never raises."""
-    if _mode == OFF:
-        return ""
-    return _list_refusal(path)
 
 
 def _text_of(data: bytes) -> str:

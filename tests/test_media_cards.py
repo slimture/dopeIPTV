@@ -320,24 +320,30 @@ def test_enter_click_and_menu_key_said_as_signals(app):
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
     assert got[-1].key == "k3"                       # a card plays on one click
     view.close()
-    ch = mc.ChannelView(None)
-    ch.set_items([mc.ChannelRow(key=f"c{i}", name=f"Ch {i}", number=str(i + 1))
-                  for i in range(5)])
-    ch.resize(600, 400)
-    ch.show()
+
+
+def test_one_click_picks_where_the_place_says_so_and_two_play(app):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from dopeiptv.ui import media_cards as mc
+    view = mc.CardView(None, "list")
+    view.set_items(_cards(5, image=False))
+    view.click_plays = lambda: False
+    view.resize(600, 400)
+    view.show()
     _spin(app)
     picked = []
-    ch.activated.connect(picked.append)
-    r = ch.visualRect(ch.model_.index(1, 0))
-    QTest.mouseClick(ch.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
-    assert picked == []                              # a channel: one click picks it
-    QTest.mouseDClick(ch.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
-    assert picked and picked[-1].key == "c1"
-    ch.click_plays = lambda: True                    # "Auto-play preview on selection"
-    QTest.mouseClick(ch.viewport(), Qt.MouseButton.LeftButton,
-                     pos=ch.visualRect(ch.model_.index(2, 0)).center())
-    assert picked[-1].key == "c2"
-    ch.close()
+    view.activated.connect(picked.append)
+    r = view.visualRect(view.model_.index(1, 0))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
+    assert picked == []                              # one click picks it
+    QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
+    assert picked and picked[-1].key == "k1"
+    view.click_plays = lambda: True                  # "Auto-play preview on selection"
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=view.visualRect(view.model_.index(2, 0)).center())
+    assert picked[-1].key == "k2"
+    view.close()
 
 
 def test_playing_marked_and_layout_switched(app):
@@ -376,28 +382,6 @@ def test_pictures_asked_only_for_what_the_page_shows(app):
     assert "img599" in loader.asked
     assert "img300" not in loader.asked             # never on screen
     page.close()
-
-
-def test_channel_guide_asked_only_for_rows_that_paint(app):
-    from dopeiptv.ui import media_cards as mc
-    calls = []
-
-    def guide(row):
-        calls.append(row.key)
-        return mc.NowNext("Show", time.time() - 60, time.time() + 600)
-
-    view = mc.ChannelView(None, "airy")
-    view.guide = guide
-    view.set_items([mc.ChannelRow(key=f"c{i}", name=f"Ch {i}") for i in range(5000)])
-    view.resize(700, 500)
-    view.show()
-    _spin(app)
-    view.grab()
-    assert 0 < len(set(calls)) < 40
-    n = len(calls)
-    view.grab()
-    assert len(calls) == n                          # kept for the minute
-    view.close()
 
 
 def test_card_row_hidden_while_empty_and_arrows_for_more(app):

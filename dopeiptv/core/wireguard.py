@@ -49,7 +49,6 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from .log import log
 
 K_ON = "nerd_server_wg"
 K_KEY = "nerd_server_wg_key"
@@ -479,10 +478,6 @@ def read_door_line(line: bytes, secret: str, net: ipaddress.IPv4Network | None) 
 def new_secret() -> str:
     """The run's door secret: 128 bits, hex."""
     return secrets.token_hex(16)
-
-
-def log_said(what: str) -> None:
-    log.info("server: WireGuard %s", what)
 
 
 def since(t: int | float | None, now: float | None = None) -> float | None:

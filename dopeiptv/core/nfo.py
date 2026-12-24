@@ -456,16 +456,6 @@ def _parse_urls(data: bytes) -> Nfo | None:
 
 # -- a row's words ------------------------------------------------------------------
 
-def film_name(info: Nfo) -> tuple[str, str, str]:
-    """(the name a film's card shows, the title TMDB is asked by, its year)
-    from *info*; ("", "", "") when it names no title."""
-    title = info.title or info.original_title
-    if not title:
-        return "", "", ""
-    year = str(info.year) if info.year is not None else ""
-    return (f"{title} ({year})" if year else title), title, year
-
-
 def episode_name(info: Nfo, show: str, season: int | None, number: int | None,
                  title: str = "") -> str:
     """"Show · S1 E2 · Title" for an episode: the NFO's show, season, number

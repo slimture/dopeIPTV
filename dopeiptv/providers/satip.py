@@ -81,7 +81,6 @@ from . import device_urls, dlna
 from .boxes import USER_AGENT, BoxClient, clean_text, parse_xml
 
 ST = "urn:ses-com:device:SatIPServer:1"
-SATIP_NS = "urn:ses-com:satip"
 RTSP_PORT = 554
 HTTP_PORT = 8875
 SSDP_PORT = 1900

@@ -327,9 +327,8 @@ def layout(self):
     assert tr("tv_mode") in card_titles("tv") and tr("phone_title") in card_titles("tv")
     assert tr("set_card_backup") in card_titles("privacy")
     assert tr("set_card_privacy") in card_titles("privacy")
-    for gone in (tr("tv_mode"), tr("set_card_backup"), tr("set_card_privacy"), tr("set_card_system")):
+    for gone in (tr("tv_mode"), tr("set_card_backup"), tr("set_card_privacy")):
         assert gone not in card_titles("general"), gone
-    assert tr("set_card_system") not in card_titles("advanced")
     assert tr("set_card_caches") not in card_titles("local")
     assert "OpenSubtitles.com" in card_titles("integrations")
     assert "OpenSubtitles.com" not in card_titles("audio")

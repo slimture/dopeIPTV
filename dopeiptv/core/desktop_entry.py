@@ -340,10 +340,6 @@ def _ours() -> str | None:
     return text if MARK in text else None
 
 
-def is_ours() -> bool:
-    return _ours() is not None
-
-
 def _write(text: str) -> bool:
     """Our entry replaced by *text* in one step: a shell reading it never
     sees half of one. The new copy a file made for it alone - a name no one

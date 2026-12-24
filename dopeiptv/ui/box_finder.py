@@ -67,13 +67,6 @@ def add_media_kinds(combo) -> None:
         combo.addItem(tr(KIND_LABELS[kind]), kind)
 
 
-def retranslate_box_kinds(combo) -> None:
-    for kind in (*BOX_KINDS, TUNER_KIND, *MEDIA_KINDS):
-        i = combo.findData(kind)
-        if i >= 0:
-            combo.setItemText(i, tr(KIND_LABELS[kind]))
-
-
 def nothing_found_text() -> str:
     """What "Find on my network" says when nothing answered: type the
     address, and why a home network split in parts (VLANs) may hide a box -

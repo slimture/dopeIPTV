@@ -34,10 +34,7 @@ from .mw_local_nfo import _LocalNfoMixin, from_cache_row, nfo_map
 
 # The file-name helpers are core/library.py's; importable from here too.
 _TAG = library.TAG
-_EP = library.EP
-_SEASON_DIR = library.SEASON_DIR
 clean_title = library.clean_title
-_tidied = library.tidied
 episode_info = library.episode_info
 episode_title = library.episode_title
 episode_words = library.episode_words
