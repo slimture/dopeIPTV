@@ -1358,14 +1358,15 @@ class PosterResolver(QObject):
     def get_person_credits(
             self, person_id, callback: Callable[[list[str]], None]
     ) -> list[str] | None:
-        """Titles a person has appeared in (movies + TV), cached by id."""
+        """Titles a person has appeared in (movies + TV), cached by id.
+        None while they are asked for - only then is *callback* called."""
         if not person_id:
-            return None
+            return []
         key = str(person_id)
         if key in self._person_cache:
             return self._person_cache[key]
         if offline.on():
-            return None
+            return []
         self._person_waiting.setdefault(key, []).append(callback)
         if key in self._person_pending:
             return None
@@ -1403,12 +1404,14 @@ class PosterResolver(QObject):
             self, name: str, callback: Callable[[int | None], None]
     ) -> int | str | None:
         """Resolve a person's name to a TMDB id (cached), for cast names
-        that came from the provider's plain-text list rather than TMDB."""
+        that came from the provider's plain-text list rather than TMDB. 0
+        for one TMDB is known not to have; None while it is asked - only
+        then is *callback* called."""
         if not name:
-            return None
+            return 0
         key = f"name:{name.strip().lower()}"
         if key in self._person_id_cache:
-            return self._person_id_cache[key]
+            return self._person_id_cache[key] or 0
         self._person_id_waiting.setdefault(key, []).append(callback)
         if key in self._person_id_pending:
             return None

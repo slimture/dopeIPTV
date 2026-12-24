@@ -114,3 +114,20 @@ def test_a_persons_page_does_not_wait_for_the_lists_posters(app, resolver):
     _settle(app, lambda: not resolver._pending)
     assert got == [["A Film"]]
     assert resolver.client.asked[1] == "person 7"
+
+
+def test_a_person_tmdb_does_not_have_is_said_every_time(app, resolver):
+    """None means "being asked, wait for the callback" - the cast member's
+    page waited for ever on the second click."""
+    resolver.client.search_person = lambda name: None
+    resolver.client.go.set()
+    told = []
+    assert resolver.resolve_person_id("Nils Nilsson", told.append) is None
+    _settle(app, lambda: told == [None])
+    assert resolver.resolve_person_id("Nils Nilsson", told.append) == 0
+
+
+def test_a_persons_titles_offline_are_none_not_awaited(app, resolver, monkeypatch):
+    from dopeiptv.core import offline
+    monkeypatch.setattr(offline, "on", lambda: True)
+    assert resolver.get_person_credits(7, lambda _t: None) == []
