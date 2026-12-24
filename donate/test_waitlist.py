@@ -601,6 +601,9 @@ def test_the_removal_link_asks_first_and_answers_the_same_for_any_code():
         assert s2 == 200 and json.load(open(path))["entries"] == []
         assert _block(gone) == _block(gone_dud)
         # A link that is not whole says so, whoever asks.
+        # A link a mail program has added its own marks to still opens.
+        s, _, marked = _call(srv, "GET", "/apple/leave?c=" + code + "&lang=en&utm_source=a&utm_medium=b&utm_campaign=c")
+        assert s == 200 and code in marked
         s, _, bad = _call(srv, "GET", "/apple/leave?c=abc&lang=sv")
         assert waitlist._h(waitlist.words(root, "sv")["wl_leave_bad_h"]) in bad
         # From another site: refused.

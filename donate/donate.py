@@ -2514,7 +2514,10 @@ class Handler(BaseHTTPRequestHandler):
         site = _site_root()
         public = os.path.join(site, "public")
         if asked:
-            query = urllib.parse.parse_qs(self.path.partition("?")[2], max_num_fields=4)
+            try:                                # a mail program may add marks of its own
+                query = urllib.parse.parse_qs(self.path.partition("?")[2], max_num_fields=50)
+            except ValueError:
+                query = {}
             code = (query.get("c") or [""])[0]
             lang = waitlist.pick_lang(site, (query.get("lang") or [""])[0], self.headers.get("X-Site-Lang"))
         else:
