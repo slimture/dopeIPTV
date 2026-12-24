@@ -1825,7 +1825,7 @@ class _CastMixin(_CastMomentMixin):
                 or not self._cast_device
                 or not str(getattr(self.cast, "state", "")
                            ).startswith("IDLE/FINISHED")
-                or getattr(self, "_cast_zap_busy", False)):
+                or not self._cast_arrived()):
             return False
         ctx["_ended"] = True
         log.info("cast: the episode played to its end on %s",
@@ -1863,7 +1863,7 @@ class _CastMixin(_CastMomentMixin):
         the device is left alone (a stop would end what it plays now)."""
         ended = getattr(self.cast, "ended_elsewhere", None)
         played = getattr(self.cast, "played_out", None)
-        if not self._cast_device:
+        if not self._cast_device or not self._cast_arrived():
             return False
         if callable(played) and played():
             # Played to its end on a Kodi: an episode's next one follows

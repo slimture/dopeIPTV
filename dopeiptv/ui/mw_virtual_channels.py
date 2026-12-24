@@ -5,6 +5,7 @@ import math
 import random
 import threading
 import time
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -157,6 +158,7 @@ class _VirtualChannelsMixin(VirtualServer):
 
         def answered() -> None:
             if ours():
+                self._virtual_said = (key, monotonic())
                 self._virtual_go_on(uid, ended)
 
         def gave_up() -> None:
@@ -164,7 +166,13 @@ class _VirtualChannelsMixin(VirtualServer):
                 self._virtual_say(tr("virtual_missing", time=clock(slot.end)))
                 self._virtual_stop_ended(ended)
 
-        there = self._virtual_disk.look(answered, (slot.video, tuple(roots), frozenset(busy)))
+        key = (slot.video, tuple(roots), frozenset(busy))
+        said, self._virtual_said = getattr(self, "_virtual_said", None), None
+        if said is not None and said[0] == key and monotonic() - said[1] < 5:
+            # What a slow disk answered a moment ago, which this was waiting for.
+            self._virtual_said = said
+            return bool(self._virtual_disk.known())
+        there = self._virtual_disk.look(answered, key)
         if not self._virtual_disk.waiting:
             return bool(there)
         self._virtual_joining = ticket

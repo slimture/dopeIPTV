@@ -2352,6 +2352,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._loop_arm("live", it)
         if self.player.play(url, title, local_buffer=True,
                             buffer_key=f"live:{self._item_key(it)}"):
+            if getattr(self.player, "gave_way", False) is True:
+                return      # a newer play ran inside this one's core start
             self.wake.acquire(wake_reason(title))
             self._health_begin(self._item_key(it), title, it, "live", False)
             self._events_started(self._item_key(it), title, it, "live", False)

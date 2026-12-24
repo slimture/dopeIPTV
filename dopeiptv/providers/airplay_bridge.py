@@ -784,7 +784,7 @@ class AirPlayBridge:
                         free = shutil.disk_usage(self.folder or "").free
                     except OSError:
                         continue
-                    if free >= DISK_FLOOR:
+                    if free >= DISK_FLOOR or self._proc is None or self._proc.poll() is not None:
                         continue
                     log.warning("airplay bridge: %d MB free on the disk - ffmpeg stopped", free >> 20)
                     self.error = "the disk is nearly full"
@@ -803,7 +803,8 @@ class AirPlayBridge:
                         break
                     except Exception:
                         continue
-            return
+            if self.private:
+                return      # one on the disk is watched on: private viewing may begin
 
     def admits(self, addr: str) -> bool:
         """Whether *addr* may be served this run: this computer's own player

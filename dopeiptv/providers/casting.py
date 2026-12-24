@@ -24,7 +24,7 @@ from ..core.log import log
 from ..i18n import LocalizedError
 from . import cast_devices
 from .cast_feed import is_loopback
-from .cast_turn import CastTurn
+from .cast_turn import CastStopped, CastTurn
 from .chromecast import ChromecastManager, _host_of
 from .dlna import DlnaManager
 from .dlna import host_of as dlna_host_of
@@ -403,7 +403,13 @@ class CastHub:
         person picks it knowingly, with its address in sight (the cast
         window), or not at all."""
         with self.turn.take(lambda: self._current.bridge.stop()):
-            return self._cast(device_name, url, title, args, kwargs)
+            try:
+                took = self._cast(device_name, url, title, args, kwargs)
+            except Exception as e:
+                if self.turn.stopped() and not isinstance(e, CastStopped):
+                    raise CastStopped() from e
+                raise
+            return took
 
     def _cast(self, device_name: str, url: str, title: str,
               args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:

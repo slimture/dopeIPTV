@@ -468,7 +468,7 @@ class _CastMomentMixin:
         the last one stopped.
         """
         ctx = self._cast_ctx or {}
-        if not ctx.get("archive_from") or not self._cast_device:
+        if not ctx.get("archive_from") or not self._cast_device or not self._cast_arrived():
             return
         if getattr(self, "_cast_paused_at", None) is not None:
             return                      # paused on purpose, not run out
