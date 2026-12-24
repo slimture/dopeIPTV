@@ -556,8 +556,12 @@ class _DownloadsMixin:
         if what == "done":
             if job.id == self._dl_notice_job:
                 self._dl_done_ids.add(job.id)       # its notice ends as done
+            if not self._dl_jobs_seen([job]):
+                return
             self._show_toast(tr("dl_done", title=job.title), 4000)
             return
+        if not self._dl_jobs_seen([job]):
+            return                      # its row in the place says it to who may see it
         hub_of(self).post(tr("dl_failed", title=job.title, why=self._dl_why(job)),
                           level="error", key=f"download-failed:{job.id}",
                           action=self._dl_open_place, action_label=tr("dl_show"))
@@ -566,6 +570,7 @@ class _DownloadsMixin:
         """The running download as a job in the notices: its words and its
         progress, Cancel, a click opens the place - or the rest before the
         next, with Start now."""
+        jobs = self._dl_jobs_seen(jobs)
         cur = next((j for j in jobs if j.state == dl.RUNNING), None)
         if cur is None:
             # Resting before the next: said, with Start now.
@@ -1453,21 +1458,25 @@ class _DownloadsMixin:
     def _dl_visible(self) -> list[dl.Item]:
         """The downloads this profile may see now: a kids profile the source
         in use's that its lists show; none of a locked category."""
-        kids = bool(getattr(self, "_profile_kids", lambda: False)())
-        active = self._dl_active()
         shut: dict = {}
-        out = []
-        for item in self.downloads.items():
-            if kids:
-                if item.source != active:
-                    continue
-                row = dl.as_row(item)
-                if not self._dl_allowed(item.kind, row, row.get("_series_ctx")):
-                    continue
-            if self._dl_locked(item, shut):
-                continue
-            out.append(item)
-        return out
+        return [i for i in self.downloads.items() if self._dl_may_see(i, shut)]
+
+    def _dl_may_see(self, item: dl.Item, shut: dict) -> bool:
+        if bool(getattr(self, "_profile_kids", lambda: False)()):
+            if item.source != self._dl_active():
+                return False
+            row = dl.as_row(item)
+            if not self._dl_allowed(item.kind, row, row.get("_series_ctx")):
+                return False
+        return not self._dl_locked(item, shut)
+
+    def _dl_jobs_seen(self, jobs: list[dl.Job]) -> list[dl.Job]:
+        """*jobs* still to come as _dl_visible has the downloaded: a title
+        this profile may not see is not named while it downloads either."""
+        shut: dict = {}
+        return [j for j in jobs if self._dl_may_see(
+            dl.Item("", 0, {**j.meta, "kind": j.kind, "source": j.source,
+                            "stream_id": j.stream_id, "title": j.title}), shut)]
 
     @staticmethod
     def _dl_series_key(item: dl.Item) -> str:
@@ -1580,7 +1589,7 @@ class _DownloadsMixin:
         if page is None or sip.isdeleted(page):
             return
         cards = []
-        for j in self.downloads.jobs():
+        for j in self._dl_jobs_seen(self.downloads.jobs()):
             pills: tuple = (("fail", ""),) if j.state == dl.FAILED else ()
             cards.append(Card(key="job:" + j.id, title=j.title, line=self._dl_state_text(j),
                               image=j.poster or j.series_poster,

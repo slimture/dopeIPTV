@@ -340,7 +340,19 @@ out["kids"] = {"adult": w._dl_allowed("movie", adult), "family": w._dl_allowed("
 m = QMenu()
 w._dl_item_menu(m, adult, "vod")
 out["kids"]["menu"] = [a.text() for a in m.actions() if a.text()]
+def coming(title, sid, cat):
+    return dl.Job(id=sid, kind="movie", source="a1b2c3d4", stream_id=sid, key=sid, title=title,
+                  meta={"category_id": cat}, state=dl.RUNNING)
+to_come = [coming("Vuxen", "9200", "18"), coming("Hemma 2", "9201", "3")]
+out["kids"]["coming"] = [j.title for j in w._dl_jobs_seen(to_come)]
+w._dl_notice_sync(to_come[:1])
+pump(5)
+out["kids"]["named"] = [e.text for e in hub.jobs() if "Vuxen" in e.text]
 w._profile_kids = lambda: False
+w._dl_notice_sync(to_come[:1])
+pump(5)
+out["named_to_others"] = [e.text for e in hub.jobs() if "Vuxen" in e.text] != []
+w._dl_notice_sync([])
 # -- a locked category's download hidden while the lock is shut ---------------------
 w.overrides.data.setdefault("vod", {})["3"] = {"locked": True}
 out["locked"] = sorted(i.title for i in w._dl_visible())
@@ -439,6 +451,9 @@ def test_a_kids_profile_downloads_only_what_its_lists_show(seen):
     assert kids["adult"] is False and kids["family"] is True and kids["queued_adult"] == 0
     assert "Download" not in kids["menu"] and "Delete download" not in kids["menu"]
     assert kids["visible"] == ["Hemma", "Huset · S1 E2 · Piloten"]
+    # Nor is one it may not see named while it downloads: not in the
+    # place's Downloading, not in the sidebar's notice.
+    assert kids["coming"] == ["Hemma 2"] and kids["named"] == [] and seen["named_to_others"]
 
 
 def test_a_locked_categorys_download_is_hidden_while_the_lock_is_shut(seen):
