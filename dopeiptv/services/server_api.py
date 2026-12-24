@@ -2534,8 +2534,8 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         log.warning("server: its API is off - its key cannot be had (%s); the tuner and the "
                     "page go on", e)
     except OSError as e:
-        log.warning("server: its API cannot listen on port %s (%s); the tuner and the page go on",
-                    port if port is not None else "its port", e)
+        log.warning("server: its API cannot listen on its port%s (%s); the tuner and the page go on",
+                    f" {port}" if port is not None else "", e)
     return None
 
 
