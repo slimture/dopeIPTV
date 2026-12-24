@@ -69,8 +69,11 @@ TOTAL_S = 1.8
 #: above is what keeps a library chain out - 670, as Python 3.14 and 3.15
 #: import more of their own than 3.12 and 3.13 (635 in all on 3.13 and 648
 #: on 3.15 with those 411; 645 was too tight for 3.15 from 410 on).
-MODULES = 670
-OWN_MODULES = 430
+#: Both 6 higher as the longest files were split, the same code in four files
+#: more (providers/links, ui/page_header, ui/settings_icons, settings_inputs:
+#: 433 of its own), about a millisecond in all.
+MODULES = 676
+OWN_MODULES = 436
 
 _CHILD = r"""
 import os, sys, time

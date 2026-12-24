@@ -36,6 +36,7 @@ dopeiptv/
   providers/           Data sources (the network / provider edge)
     __init__.py        The providers layer (no code)
     client.py          XtreamClient, OfflineClient/M3UClient
+    links.py           A pasted link or message read into a source's fields
     downloaded.py      DownloadedClient - a source's lists as offline mode shows
                        them: its downloads from their sidecars, nothing asked
     demo.py            DemoClient - the demo: its channels, guide made here,
@@ -446,6 +447,8 @@ dopeiptv/
     settings_ui.py     Settings building blocks: sidebar shell (groups, a
                        group's pages shown only while it is on), pages,
                        cards, rows, link rows, switches, the playlist delegate
+    settings_icons.py  The pages' icons, drawn
+    settings_inputs.py Number fields: stepper, time offset, size, slider
     qt_i18n.py         Qt's own strings (standard buttons, calendars) and
                        QLocale-formatted dates in the app's language
     source_page.py     A source's own page in Settings: Connection, Network,
@@ -638,8 +641,9 @@ dopeiptv/
     series_place.py    The Series place itself: header and filter, the rows, the
                        grid whose cards are filled only as they paint
     media_cards.py     The cards every place shares: pills, poster/wide/list cards,
-                       channel rows, the sideways Continue row, the page header
-                       and the shared page form (PlacePage)
+                       channel rows, the sideways Continue row and the shared
+                       page form (PlacePage)
+    page_header.py     A place's header: title, sort, size, filter, switch
     tv_place.py        The TV place's rows (painted by channel_list's delegate),
                        Recently watched and the header over the list
     mw_place_tv.py     The TV place in the window (_place_tv_show)

@@ -118,6 +118,7 @@ files = [
     "dopeiptv/services/server_music.py",
     "dopeiptv/services/source_switch.py",
     "dopeiptv/providers/client.py",
+    "dopeiptv/providers/links.py",
     "dopeiptv/providers/epg.py",
     "dopeiptv/providers/schedules_direct.py",
     "dopeiptv/providers/podcasts.py",

@@ -27,7 +27,7 @@ from PyQt6.QtCore import QSize  # noqa: E402
 from PyQt6.QtGui import QPixmap  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget  # noqa: E402
 
-from dopeiptv.ui import settings_ui  # noqa: E402
+from dopeiptv.ui import settings_icons  # noqa: E402
 from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -93,13 +93,13 @@ def test_a_page_not_on_show_is_not_laid_out():
 
 def test_page_icons_are_drawn_once(monkeypatch):
     drawn = []
-    real = settings_ui._draw_own_icon
+    real = settings_icons._draw_own_icon
 
     def draw(kind, s, colour):
         drawn.append((kind, s, colour))
         return real(kind, s, colour)
-    monkeypatch.setattr(settings_ui, "_draw_own_icon", draw)
-    monkeypatch.setattr(settings_ui, "_OWN_ICONS", {})
+    monkeypatch.setattr(settings_icons, "_draw_own_icon", draw)
+    monkeypatch.setattr(settings_icons, "_OWN_ICONS", {})
     for _ in range(3):
         icon = page_icon("palette", _blank, tint="#123456")
         assert not icon.isNull()
