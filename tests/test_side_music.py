@@ -455,11 +455,21 @@ side_now = side()
 FakeSide.idle = property(lambda self: getattr(self, "_gone", False) or not self.url)
 side_now._gone = True
 side_now.play = dropping
+
+
+def tried(times):       # until it was opened *times* more: a busy computer takes longer
+    for _ in range(500):
+        if len(side_now.plays) - n >= times:
+            break
+        QTest.qWait(10)
+    QTest.qWait(40)                 # and no oftener than that
+
+
 w._sm_ended()
-QTest.qWait(40)
+tried(1)
 out["radio_again"] = {"tried": len(side_now.plays) - n, "on": w._sm_on()}
 w._sm_ended()
-QTest.qWait(40)
+tried(2)
 w._sm_ended()
 QTest.qWait(40)
 state("radio_given_up")
