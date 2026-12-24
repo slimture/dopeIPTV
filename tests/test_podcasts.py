@@ -65,6 +65,18 @@ def test_the_feed_parsed_bounded_and_kept_off_home():
     assert "Loopback" not in [e.title for e in home.episodes]           # never this computer
 
 
+def test_a_long_feed_written_oldest_first_keeps_its_newest_episodes(monkeypatch):
+    monkeypatch.setattr(pc, "EPISODES_MAX", 3)
+    items = "".join(
+        f'<item><title>E{n}</title><pubDate>Mon, {n:02d} Jan 2024 10:00:00 GMT</pubDate>'
+        f'<enclosure url="https://cdn.example/{n}.mp3" type="audio/mpeg"/></item>'
+        for n in range(1, 10))
+    feed = pc.parse_feed(
+        f"<rss><channel><title>Show</title>{items}</channel></rss>".encode(),
+        "https://show.example/rss")
+    assert [e.title for e in feed.episodes] == ["E9", "E8", "E7"]
+
+
 def test_a_feed_with_a_dtd_or_no_channel_is_refused():
     bomb = (b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>'
             b"<rss><channel><title>&b;</title></channel></rss>")

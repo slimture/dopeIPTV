@@ -306,7 +306,10 @@ def parse_feed(data: bytes, url: str, home_ok: bool = False) -> Feed:
     image = allowed(_image_of(channel, url), True)
     episodes: list[Episode] = []
     seen: set[str] = set()
-    for item in channel.iter("item"):
+    # The newest first before the cut: some feeds are written oldest first.
+    dated = sorted(((_date(_child_text(i, "pubDate")), i) for i in channel.iter("item")),
+                   key=lambda d: -d[0])
+    for published, item in dated:
         if len(episodes) >= EPISODES_MAX:
             break
         enc = item.find("enclosure")
@@ -324,13 +327,12 @@ def parse_feed(data: bytes, url: str, home_ok: bool = False) -> Feed:
             key=key,
             title=text(_child_text(item, "title")) or text(media.rsplit("/", 1)[-1]),
             url=media,
-            published=_date(_child_text(item, "pubDate")),
+            published=published,
             duration=duration_of(_child_text(item, _ITUNES + "duration")),
             desc=plain(_child_text(item, _ITUNES + "summary", "description")),
             image=allowed(_image_of(item, url), True),
             size=num.whole(enc.get("length"), 0, lo=0, hi=1 << 40),
             kind=text(enc.get("type"), 40)))
-    episodes.sort(key=lambda e: -e.published)
     return Feed(url, title, text(_child_text(channel, _ITUNES + "author")),
                 plain(_child_text(channel, "description", _ITUNES + "summary")),
                 image, address(_child_text(channel, "link"), url), tuple(episodes))
