@@ -36,7 +36,7 @@ OUT = ROOT / "tests" / "upgrade"
 #: The releases whose settings today's app must start on: the last of each
 #: line, and those around a change of how settings are kept (profiles in
 #: 1.6.0, the PIN's PBKDF2 in 1.6.11).
-RELEASES = ("v1.2.18", "v1.4.5", "v1.5.0", "v1.6.0", "v1.6.5", "v1.6.8", "v1.6.11", "v1.6.12", "v1.7.0", "v1.7.1", "v1.7.2", "v1.7.3", "v2.0.0", "v2.0.2")
+RELEASES = ("v1.2.18", "v1.4.5", "v1.5.0", "v1.6.0", "v1.6.5", "v1.6.8", "v1.6.11", "v1.6.12", "v1.7.0", "v1.7.1", "v1.7.2", "v1.7.3", "v2.0.0", "v2.0.2", "v2.0.3")
 
 #: What the release is told, and the test then looks for.
 EXPECT = {
@@ -117,7 +117,8 @@ w.show()
 pump(1.5)
 row = None
 try:
-    row = dict(w.client.live_streams(None)[0])
+    # Not the window's: 2.0.3 has by now gone over to the active source's.
+    row = dict(DemoClient().live_streams(None)[0])
 except Exception as e:
     made["failed"]["demo_row"] = repr(e)
 if row is not None:
