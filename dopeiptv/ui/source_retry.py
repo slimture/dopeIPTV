@@ -3,6 +3,13 @@
 The lookup is local. Nothing is played to test availability. Only the GUI
 thread can detach the old player or start the replacement. Failed proof
 of release is terminal: no speculative probe, second candidate or retry.
+
+An attempt that let go of nothing - no other source has the channel, or
+nothing could be captured - leaves the channel its ordinary recovery, as
+with the switch off: why it does not play is found out and said, and one
+that played is tried again for as long as it is left on. Where the other
+account is in use, or something began here meanwhile, only the player's own
+slow reconnect goes on: no request is made beside another stream.
 """
 from __future__ import annotations
 
@@ -85,6 +92,20 @@ def _dropped(win: Any) -> None:
     win._show_stream_error(tr("status_stream_dropped"))
 
 
+def _ordinary(win: Any, lp: dict) -> None:
+    """The end of the reconnects as it is with the switch off (main_window.
+    _playback_error's last step): the reason looked for and said, then
+    _keep_trying. Nothing of another source plays or was let go."""
+    url = lp.get("url")
+    if not url:
+        _dropped(win)
+        return
+    win._set_status(tr("status_checking_stream"), emphasis=True)
+    if getattr(win, "_player_fs", False) and win.player:
+        win.player.set_overlay_info(tr("status_checking_stream"))
+    win._diagnose_stream_failure(url)
+
+
 def try_once(win: Any, *, eof: bool) -> bool:
     """True when this takes over from the normal end-of-retry path."""
     if owns_recovery(win):
@@ -109,11 +130,18 @@ def try_once(win: Any, *, eof: bool) -> bool:
         win._source_retry = None
         log.debug("automatic source switch unavailable (%s)", type(exc).__name__)
     # For a normal EOF, ordinary slow recovery on the SAME source still
-    # applies. On error do not chain a less strict Nerd lookup or a probe.
+    # applies.
     if eof:
         return False
-    _dropped(win)
-    return True
+    if lp.get("key") == getattr(win, "_source_switched_to", None):
+        # The channel it switched to failed too: never back and forth, and
+        # no probe of the other source's stream.
+        _dropped(win)
+        return True
+    # Nothing was let go and nothing of another source plays: the diagnosis
+    # is the caller's next step (it does not chain Nerd's less strict lookup
+    # while this switch is on).
+    return False
 
 
 class _Attempt:
@@ -142,13 +170,17 @@ class _Attempt:
             return False
         return True
 
-    def failed(self, _error=None) -> None:
+    def failed(self, _error=None, *, busy: bool = False) -> None:
+        """*busy*: the other account is in use, or something began here
+        meanwhile - no request of the app's own is made beside it."""
         if self.current():
             self.win._source_retry = None
-            if self.eof and not self.started_release:
+            if self.started_release:
+                _dropped(self.win)
+            elif self.eof or busy:
                 self.win._arm_slow_reconnect()
             else:
-                _dropped(self.win)
+                _ordinary(self.win, self.lp)
 
     def valid(self) -> bool:
         if not self.current():
@@ -161,7 +193,7 @@ class _Attempt:
                 return True
         except Exception as exc:
             log.debug("automatic source check unavailable (%s)", type(exc).__name__)
-        self.failed()
+        self.failed(busy=True)
         return False
 
     def found(self, target: source_switch.Candidate | None) -> None:
@@ -173,7 +205,7 @@ class _Attempt:
         # Preserve normal EOF recovery on the original channel when the
         # destination is already reserved. This never authorises playback.
         if not source_capacity.available(self.win, target.plan.source.id, preflight=True):
-            self.failed()
+            self.failed(busy=True)
             return
         self.target = target
         self.started_release = True

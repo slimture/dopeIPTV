@@ -224,3 +224,51 @@ def test_unrelated_sessions_keep_their_ordinary_recovery(host, skip):
         host._multiview_win = NS()
     assert not retry.applies(host) and not retry.try_once(host, eof=False)
     assert not host.jobs and not host.address.called
+
+
+def _only_in_a(w):
+    """The other source has no channel 42."""
+    store = ss.Sources(make_client=create, guide_path=forbidden, open_guide=forbidden)
+    a, b = load(store, "a", channel(42)), load(store, "b", channel(77, "Other"))
+    w._sa_store = lambda: store
+    w._sa_plans = lambda: [a, b]
+    w.playlist_store = NS(playlists=lambda: [a.playlist, b.playlist], active_id="a",
+                          active=lambda: a.playlist)
+    core = w.player.video.mpv
+    core.eof_reached, core.path, core.idle_active = False, None, True
+    w.player.current_url = None
+    w._diagnose_stream_failure = Mock()
+    return w
+
+
+def test_no_other_source_leaves_an_error_its_ordinary_recovery(host):
+    w = _only_in_a(host)
+    w._playback_error("loading failed")
+    w.advance()
+    w._diagnose_stream_failure.assert_called_once_with("https://a.invalid/42")
+    assert not retry.pending(w) and not retry.owns_recovery(w)
+    assert not w._show_stream_error.called and not w.player.video.mpv.calls
+    # ...and the slow reconnect the diagnosis arms is not turned away.
+    w._retry_last_stream()
+    w.play_live_channel.assert_called_once()
+
+
+def test_a_busy_destination_after_an_error_only_reconnects_slowly(host):
+    w = host
+    w.rec.jobs = [{"status": "scheduled", "source": "b", "_asking": True}]
+    core = w.player.video.mpv
+    core.eof_reached, core.path, core.idle_active = False, None, True
+    w._playback_error("loading failed")         # the diagnosis is forbidden here
+    w.advance()
+    w._arm_slow_reconnect.assert_called_once()
+    assert not retry.owns_recovery(w) and not w.address.called and not core.calls
+
+
+def test_nothing_captured_after_an_error_goes_on_to_the_diagnosis(host):
+    w = host
+    w._diagnose_stream_failure = Mock()
+    core = w.player.video.mpv
+    core.eof_reached, core.path, core.idle_active = False, "old", False    # not provably ended
+    w._playback_error("loading failed")
+    assert not w.jobs and not retry.owns_recovery(w)
+    w._diagnose_stream_failure.assert_called_once()

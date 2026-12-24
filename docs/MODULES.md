@@ -647,7 +647,7 @@ map and the one-way import rule.
 | `ui/settings_appearance.py` | Appearance sections and per-profile tool visibility. Built on first use. |
 | `ui/source_capacity.py` | Local account check before and after releasing the live player. |
 | `ui/source_release.py` | Verify that a failed live play has let go before trying another source. |
-| `ui/source_retry.py` | One optional cross-source retry after live TV has definitively ended. |
+| `ui/source_retry.py` | One optional cross-source retry after live TV has definitively ended. An attempt that let go of nothing leaves the channel its ordinary recovery (the diagnosis and `_keep_trying`; only the slow reconnect where the other account is in use); one that stopped the old stream and then failed is terminal. |
 
 ## The window's mixins
 
