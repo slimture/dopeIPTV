@@ -423,6 +423,13 @@ def test_macos_now_playing_shows_what_plays(qapp, monkeypatch, tmp_path):
     host.snap = dict(_VOD, position=300.0)                  # a seek
     svc.refresh()
     assert center.info["now.ElapsedPlaybackTime"] == 300.0
+    # Another speed, told at once: the system moves the bar on at it.
+    host.snap = dict(_VOD, status="Playing", position=300.0)
+    svc.refresh()
+    host.snap = dict(host.snap, rate=1.5)
+    svc.refresh()
+    assert center.info["now.PlaybackRate"] == 1.5
+    assert center.info["now.DefaultPlaybackRate"] == 1.0
 
     host.snap = dict(_VOD, track="local:a.mp3", title="Jail", artist="Ye",
                      album="Donda", audio=True, status="Playing")

@@ -125,7 +125,7 @@ class NowPlayingSession(PolledSession):
               what: set[str]) -> None:
         if what & {"caps", "status"}:
             self._enable(new)
-        if what & {"meta", "status", "position"}:
+        if what & {"meta", "status", "position", "rate"}:
             self._publish(new)
 
     # -- what the system is told -------------------------------------------------
@@ -182,12 +182,12 @@ class NowPlayingSession(PolledSession):
         put("MPNowPlayingInfoPropertyExcludeFromSuggestions",
             number.numberWithBool_(True))
         put("MPNowPlayingInfoPropertyPlaybackRate",
-            number.numberWithDouble_(1.0 if playing else 0.0))
+            number.numberWithDouble_(s["rate"] if playing else 0.0))
         put("MPNowPlayingInfoPropertyDefaultPlaybackRate",
             number.numberWithDouble_(1.0))
         if s["length"] > 0:
             # The system moves the position on from here at the rate above;
-            # it is told again on a pause, a play and a seek.
+            # it is told again on a pause, a play, a seek and another speed.
             put("MPMediaItemPropertyPlaybackDuration",
                 number.numberWithDouble_(s["length"]))
             put("MPNowPlayingInfoPropertyElapsedPlaybackTime",

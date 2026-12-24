@@ -125,15 +125,17 @@ def _build_adaptors(service: MprisService) -> None:
 
         @pyqtProperty(float)
         def Rate(self) -> float:
-            return 1.0
+            return service.snap["rate"]
 
         @pyqtProperty(float)
         def MinimumRate(self) -> float:
-            return 1.0
+            # Read only: the app's own speeds, chosen in its menu. The range
+            # is what holds the rate in force.
+            return min(1.0, service.snap["rate"])
 
         @pyqtProperty(float)
         def MaximumRate(self) -> float:
-            return 1.0
+            return max(1.0, service.snap["rate"])
 
         @pyqtProperty(bool)
         def Shuffle(self) -> bool:
@@ -369,6 +371,10 @@ class MprisService(QObject):
                           ("volume", "Volume")):
             if new[key] != old[key]:
                 changed[prop] = new[key]
+        if new["rate"] != old["rate"]:
+            # The desktop moves its progress bar on at this rate.
+            changed.update(Rate=new["rate"], MinimumRate=min(1.0, new["rate"]),
+                           MaximumRate=max(1.0, new["rate"]))
         self.snap = new
         if meta_changed:
             changed["Metadata"] = self.metadata()
@@ -386,7 +392,7 @@ class MprisService(QObject):
         self._pos_seen = (pos, now)
         if new_track or new["status"] == "Stopped" or not new["can_seek"]:
             return
-        expected = last_pos + (now - last_at
+        expected = last_pos + ((now - last_at) * old["rate"]
                                if old["status"] == "Playing" else 0.0)
         if abs(pos - expected) > 2.0 and self.player_adaptor is not None:
             try:

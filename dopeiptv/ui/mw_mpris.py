@@ -282,6 +282,7 @@ class _MprisMixin:
             "volume": p.vol.value() / 100.0,
             "live": kind == "live",
             "audio": audio,
+            "rate": p.speed() if hasattr(p, "speed") else 1.0,
         }
 
     def _media_art(self, url) -> str:

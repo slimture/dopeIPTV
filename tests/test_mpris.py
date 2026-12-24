@@ -317,6 +317,58 @@ def test_window_reports_what_is_playing():
     assert w.mpris_snapshot()["status"] == "Stopped"
 
 
+def test_the_desktop_is_told_the_playback_speed():
+    # At double speed the desktop was told 1.0, and its progress bar went on
+    # at normal speed until the next pause.
+    from PyQt6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    w, _ = _window("movie")
+    assert w.mpris_snapshot()["rate"] == 1.0        # a player with no speeds
+    w.player.speed = lambda: 2.0
+    host = _Host()
+    svc = mpris.MprisService(host)
+    svc._bus = object()
+    sent = []
+    svc._send_changed = lambda changed: sent.append(changed)
+    host.snap = dict(w.mpris_snapshot(), rate=1.0)
+    svc.refresh()
+    assert "Rate" not in sent[-1]
+    host.snap = w.mpris_snapshot()
+    svc.refresh()
+    assert sent[-1] == {"Rate": 2.0, "MinimumRate": 1.0, "MaximumRate": 2.0}
+    host.snap = dict(host.snap, rate=0.5)
+    svc.refresh()
+    assert sent[-1] == {"Rate": 0.5, "MinimumRate": 0.5, "MaximumRate": 1.0}
+    assert mpris._clean({"rate": float("inf")})["rate"] == mpris._clean({"rate": "x"})["rate"] == 1.0
+
+
+def test_double_speed_is_no_seek(monkeypatch):
+    from PyQt6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    now = [100.0]
+    monkeypatch.setattr(mpris.time, "monotonic", lambda: now[0])
+    svc = mpris.MprisService(_Host())
+    svc._bus = object()
+    svc._send_changed = lambda changed: None
+    seeked = []
+
+    class Adaptor:
+        class Seeked:
+            emit = staticmethod(seeked.append)
+    svc.player_adaptor = Adaptor()
+    base = {"status": "Playing", "track": "vod:1", "title": "T", "length": 600.0,
+            "can_seek": True, "rate": 2.0}
+    for at in (0.0, 5.0, 10.0):                     # a busy moment between two looks
+        now[0] = 100.0 + at
+        svc.host.snap = dict(base, position=at * 2)
+        svc.refresh()
+    assert seeked == []
+    now[0] += 1.0
+    svc.host.snap = dict(base, position=300.0)
+    svc.refresh()
+    assert seeked == [300_000_000]
+
+
 def test_every_step_of_a_volume_or_a_seek_is_taken():
     # The guard against one press arriving twice (the key and MPRIS) held
     # for these too: a wheel turned over the desktop's volume left it at the

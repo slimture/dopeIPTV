@@ -77,7 +77,8 @@ class MediaHost(Protocol):
         """status ("Playing"/"Paused"/"Stopped"), track (any id that changes
         per title), title, artist, album, art (URL), length and position (s),
         can_seek, can_next, can_prev, volume (0-1), live (a channel as it
-        airs), audio (music rather than a picture)."""
+        airs), audio (music rather than a picture), rate (how fast it plays,
+        1 for normal)."""
 
     def mpris_position(self) -> float:
         """Seconds into what is playing, read now."""
@@ -95,6 +96,7 @@ def clean_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError):
             return 0.0
     status = snap.get("status")
+    rate = num("rate")
     return {
         "status": status if status in ("Playing", "Paused") else "Stopped",
         "track": str(snap.get("track") or ""),
@@ -110,11 +112,13 @@ def clean_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
         "volume": min(1.0, num("volume")),
         "live": bool(snap.get("live")),
         "audio": bool(snap.get("audio")),
+        "rate": rate if 0.1 <= rate <= 10.0 else 1.0,
     }
 
 
 def changes(old: dict[str, Any], new: dict[str, Any]) -> set[str]:
-    """What differs between two clean snapshots: "meta", "status", "caps"."""
+    """What differs between two clean snapshots: "meta", "status", "caps",
+    "rate"."""
     what: set[str] = set()
     if any(new[k] != old[k] for k in _META):
         what.add("meta")
@@ -122,6 +126,8 @@ def changes(old: dict[str, Any], new: dict[str, Any]) -> set[str]:
         what.add("status")
     if any(new[k] != old[k] for k in _CAPS):
         what.add("caps")
+    if new["rate"] != old["rate"]:
+        what.add("rate")
     return what
 
 
@@ -341,7 +347,8 @@ class PolledSession(QObject):
     def _show(self, new: dict[str, Any], old: dict[str, Any],
               what: set[str]) -> None:
         """Tell the system; *what* names what changed ("meta", "status",
-        "caps", "position" for a seek) and is empty on a plain poll."""
+        "caps", "rate", "position" for a seek) and is empty on a plain
+        poll."""
 
     # -- life ------------------------------------------------------------------
 
@@ -451,6 +458,6 @@ class PolledSession(QObject):
         self._pos_seen = (pos, now)
         if new_track or new["status"] == "Stopped" or not new["can_seek"]:
             return False
-        expected = last_pos + (now - last_at
+        expected = last_pos + ((now - last_at) * old["rate"]
                                if old["status"] == "Playing" else 0.0)
         return abs(pos - expected) > SEEK_JUMP_S
