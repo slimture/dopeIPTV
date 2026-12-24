@@ -287,10 +287,21 @@ class HeadlessHost:
         """The app's dark and light colours for the web player's page."""
         return palettes()
 
+    #: How long the buffers' files are waited for as the server ends.
+    FILES_WAIT_S = 6.0
+
     def close(self) -> None:
+        """The buffers let go, and their files gone before the process ends
+        with the threads that delete them: up to POOL_BYTES of what was
+        watched lay on the disk until the next start otherwise."""
+        import time
         pool, self._pool = self._pool, None
         if pool is not None:
+            sessions = pool.sessions
             pool.close_all(wait=3.0)
+            until = time.monotonic() + self.FILES_WAIT_S
+            for s in sessions:
+                s.join(until - time.monotonic())
 
 
 def dvr_base() -> Path:

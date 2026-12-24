@@ -1769,6 +1769,35 @@ def test_dopeiptv_server_s_pool_keeps_a_private_session_in_memory(tmp_path, monk
         pool.close_all(wait=1.0)
 
 
+def test_dopeiptv_server_s_buffer_files_are_gone_before_it_ends(tmp_path, monkeypatch):
+    """The threads that delete them end with the process: what was watched
+    lay on the disk until the next start."""
+    import time
+
+    from dopeiptv import headless
+
+    class Closing:
+        gone = False
+
+        def join(self, timeout):
+            assert 0 < timeout <= headless.HeadlessHost.FILES_WAIT_S
+            time.sleep(0.05)
+            self.gone = True
+
+    class Pool:
+        def __init__(self):
+            self.sessions = [Closing(), Closing()]
+
+        def close_all(self, wait):
+            self.sessions = []      # as the pool: forgotten once told to close
+
+    host = headless.HeadlessHost(None)
+    pool = host._pool = Pool()
+    sessions = list(pool.sessions)
+    host.close()
+    assert [s.gone for s in sessions] == [True, True]
+
+
 # -- the review's server findings ---------------------------------------------------------------
 
 def test_the_counts_say_the_server_s_own_connections_as_a_session_does(watching):
