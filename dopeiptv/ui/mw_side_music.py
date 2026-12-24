@@ -367,7 +367,7 @@ class _SideMusicMixin:
         if callable(away):
             away()
         self._sm_end(lift=True)
-        _wq, wi = self._sm_queue_holding(path)
+        _wq, wi = self._sm_queue_holding(path, index)
         if wi < 0:
             self._track_queue, wi = rows, index
         p = self.player
@@ -419,11 +419,16 @@ class _SideMusicMixin:
                 "stream_icon": icon or "", "_kind": "radio", "_key": key}
 
     # -- the queue ---------------------------------------------------------------------------
-    def _sm_queue_holding(self, path: Any) -> tuple[list, int]:
+    def _sm_queue_holding(self, path: Any, near: int = -1) -> tuple[list, int]:
+        """The window's queue and where *path* is in it, -1 for not there. A
+        song may be in it more than once: *near* when it is there, else
+        the place the queue is at, else the first."""
         q = list(getattr(self, "_track_queue", []) or [])
-        at = next((n for n, r in enumerate(q)
-                   if isinstance(r, dict) and r.get("_path") == path), -1)
-        return q, at
+        held = [n for n, r in enumerate(q) if isinstance(r, dict) and r.get("_path") == path]
+        for n in (near, getattr(self, "_track_index", -1)):
+            if n in held:
+                return q, n
+        return q, held[0] if held else -1
 
     def _sm_rows_for(self, url: str, title: str, item) -> tuple[list, int]:
         """The music's queue for a song taken here: the window's where it
@@ -506,7 +511,7 @@ class _SideMusicMixin:
             return True
         if server_song(row.get("_path")):
             self._hs_hold_relay()
-        wq, wi = self._sm_queue_holding(row.get("_path"))
+        wq, wi = self._sm_queue_holding(row.get("_path"), at)
         if wi >= 0:
             self._track_index = wi
         self._sm_show(row)

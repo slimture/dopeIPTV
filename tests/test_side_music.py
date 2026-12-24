@@ -635,7 +635,7 @@ def test_opening_the_side_song_never_moves_the_player_s_queue_index():
         _track_index=7, _track_queue=[{"_path": "/m/a.mp3"}, {"_path": "/m/b.mp3"}],
         _sm_station=lambda: False, _sm_song_path=lambda: "/m/b.mp3", _kids_never_places=lambda: set(),
         _mu_jump=lambda path, queue_at=None: jumps.append((path, queue_at)))
-    fake._sm_queue_holding = lambda path: _SideMusicMixin._sm_queue_holding(fake, path)
+    fake._sm_queue_holding = lambda path, near=-1: _SideMusicMixin._sm_queue_holding(fake, path)
     _SideMusicMixin._sm_open(fake)
     assert jumps == [("/m/b.mp3", 1)] and fake._track_index == 7
     fake._sm_song_path = lambda: None

@@ -45,6 +45,15 @@ def _no(*_a) -> bool:
     return False
 
 
+def _place_of(q: list, path, at: int) -> int:
+    """Where *path* is in the queue *q*: *at* when it is there - a song may
+    be in the queue more than once, and the first of them started the queue
+    over from there, for ever -, else the first; -1 for none."""
+    if 0 <= at < len(q) and q[at].get("_path") == path:
+        return at
+    return next((n for n, t in enumerate(q) if t.get("_path") == path), -1)
+
+
 class _QueueMixin:
 
     def _add_dropped_playlist(self, found) -> None:
@@ -245,8 +254,7 @@ class _QueueMixin:
             # A server song is queued under its name: the address it plays
             # from is the relay's, another each time.
             url = item["_path"]
-        here = next((n for n, t in enumerate(q)
-                     if t.get("_path") == url), -1)
+        here = _place_of(q, url, getattr(self, "_track_index", -1))
         if here < 0 and away and not (q and getattr(self, "_queue_explicit", False)):
             # Played with no queue of its own left (Play after Stop): a
             # queue of that one song - never a folder's listing.
