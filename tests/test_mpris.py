@@ -317,6 +317,23 @@ def test_window_reports_what_is_playing():
     assert w.mpris_snapshot()["status"] == "Stopped"
 
 
+def test_every_step_of_a_volume_or_a_seek_is_taken():
+    # The guard against one press arriving twice (the key and MPRIS) held
+    # for these too: a wheel turned over the desktop's volume left it at the
+    # first step, and a position dragged to stopped short.
+    w, calls = _window("movie")
+    for level in range(10, 90, 10):
+        w.mpris_command("volume", level / 100)
+    assert calls == [("vol", v) for v in range(10, 90, 10)]
+    calls.clear()
+    for step in (10.0, 10.0, -5.0):
+        w.mpris_command("seek", step)
+    for at in (60.0, 90.0, 120.0):
+        w.mpris_command("set_position", at)
+    assert calls == [("rel", 10.0), ("rel", 10.0), ("rel", -5.0),
+                     ("abs", 60.0), ("abs", 90.0), ("abs", 120.0)]
+
+
 def test_window_does_what_the_desktop_asks(monkeypatch):
     import time
 

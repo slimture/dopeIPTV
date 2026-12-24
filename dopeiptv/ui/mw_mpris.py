@@ -23,6 +23,10 @@ from ..core.log import log
 
 # The same action from the key and from MPRIS inside this window counts once.
 _SAME_PRESS_S = 0.35
+# Never these: they say where to go, come from the desktop alone and many a
+# second - a slider dragged, a wheel turned -, and the last one is the one
+# meant.
+_EVERY_ONE = ("volume", "seek", "set_position")
 # Off Linux, the system's session starts a moment after the window: importing
 # its bridge (PyObjC, PyWinRT) is no reason to keep the first paint waiting.
 _JOIN_LATER_MS = 1000
@@ -323,7 +327,7 @@ class _MprisMixin:
         now = time.monotonic()
         pressed = self.__dict__.setdefault("_media_pressed", {})
         key = self._media_press_key(name)
-        if now - pressed.get(key, 0.0) < _SAME_PRESS_S:
+        if name not in _EVERY_ONE and now - pressed.get(key, 0.0) < _SAME_PRESS_S:
             return
         pressed[key] = now
         p = self.player
