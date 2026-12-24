@@ -155,6 +155,10 @@ while time.monotonic() < end and len(asked) < 4:
     QTest.qWait(30)
 QTest.qWait(500)
 assert len(asked) == 4, asked
+# A theme picked within its minute restyles every widget there is: the
+# closed window goes first.
+w._apply_theme_now()
+assert kept() == [] and w._settings_kept == [], len(kept())
 assert not errors, errors
 print("CLOSED_OK", flush=True)
 """

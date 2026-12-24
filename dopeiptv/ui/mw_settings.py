@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QLocale, QObject, Qt, QTimer
+from PyQt6.QtCore import QCoreApplication, QEvent, QLocale, QObject, Qt, QTimer
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox,
     QApplication,
@@ -636,6 +636,9 @@ class _SettingsMixin:
 
     def _apply_theme_now(self) -> None:
         apply_theme(self.settings)
+        # A theme restyles every widget there is: a Settings window closed
+        # and kept a while longer goes first (_settings_closed).
+        self._settings_let_go()
         QApplication.instance().setStyleSheet(build_style())
         if hasattr(self, "_apply_nav_icons"):
             self._apply_nav_icons()   # re-tint the sidebar icons to the new theme
@@ -1749,8 +1752,21 @@ class _SettingsMixin:
         finds it there (each such answer also checks its row is still
         there). Never deleted, every window stayed behind: some 2300
         widgets each, all restyled at every theme change, which took
-        seconds more with every Settings opened in a session."""
+        seconds more with every Settings opened in a session - so a theme
+        applied within that minute lets it go at once."""
+        self._settings_kept = [k for k in self._settings_kept if not sip.isdeleted(k)] + [d]
         QTimer.singleShot(self.SETTINGS_KEEP_MS, d.deleteLater)
+
+    #: The Settings windows closed and, but for the last, maybe deleted since.
+    _settings_kept: list[QDialog] = []
+
+    def _settings_let_go(self) -> None:
+        """The closed Settings windows deleted now, not after their minute."""
+        kept, self._settings_kept = self._settings_kept, []
+        for d in kept:
+            if not sip.isdeleted(d):
+                d.deleteLater()
+                QCoreApplication.sendPostedEvents(d, QEvent.Type.DeferredDelete)
 
     #: A GitHub release's body for About's notes (ui/about.py).
     _format_release_notes = staticmethod(about.format_release_notes)
