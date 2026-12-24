@@ -263,7 +263,7 @@ def listing(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, kind: str, q: dict[str
     if order not in SORTS[kind] and not (mode == "playlist" and not order):
         raise ApiError(422, "invalid", "unknown music order")
     if order in ("name", "name_desc"):
-        rows.sort(key=lambda r: music.sort_key(r.get("name", r.get("title", ""))),
+        rows.sort(key=lambda r: music.sort_key(str(r.get("name", r.get("title", "")))),
                   reverse=order == "name_desc")
     elif order in ("newest", "oldest"):
         rows.sort(key=lambda r: (not r["year"], -r["year"] if order == "newest" else r["year"]))

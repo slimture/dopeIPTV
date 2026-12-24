@@ -63,7 +63,7 @@ def search(artist: str, album: str, timeout: float = 3) -> str:
 
 
 def _search(artist: str, album: str, timeout: float = 3) -> str:
-    query = {"term": artist + " " + album, "entity": "album", "limit": 5}
+    query: dict[str, str | int] = {"term": artist + " " + album, "entity": "album", "limit": 5}
     with requests.get("https://itunes.apple.com/search", params=query, timeout=timeout,
                       stream=True, allow_redirects=False) as response:
         if response.status_code != 200:

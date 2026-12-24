@@ -16,7 +16,7 @@ import time
 import uuid
 from collections.abc import Set as AbstractSet
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
@@ -691,7 +691,7 @@ class RecordingManager(QObject):
         #: docked player's, a multiview cell's, a cast's: a series rule's
         #: retention leaves them, and their parts, alone. None: no player.
         self.playing: Callable[[], Any] | None = None
-        self._address_in.connect(self._address_came,
+        self._address_in.connect(self._address_came,  # type: ignore[call-arg]
                                  Qt.ConnectionType.QueuedConnection)
         # Recordings saved as MP4 (rec_mp4): the .ts files being copied now,
         # and whether the app is closing (a remux due then waits for the
@@ -706,15 +706,15 @@ class RecordingManager(QObject):
         self._shut = False
         #: The carried jobs whose claims wait for let_go_carried().
         self._carried: list[str] = []
-        self._remuxed.connect(self._remux_done, Qt.ConnectionType.QueuedConnection)
-        self._retained.connect(self._retained_in, Qt.ConnectionType.QueuedConnection)
+        self._remuxed.connect(self._remux_done, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
+        self._retained.connect(self._retained_in, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
         # The wake before the next recording (core/rec_wake.py), moved a
         # moment after the jobs change - never a timer while nothing does.
         self._wake_timer: QTimer | None = None
         self._wake_busy = False
         self._wake_again = False
         self._wake_last_why = ""
-        self._woke.connect(self._wake_done, Qt.ConnectionType.QueuedConnection)
+        self._woke.connect(self._wake_done, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
         self.jobs_changed.connect(self._wake_soon)
         if claims is not None:
             self._share_start()
@@ -1600,9 +1600,9 @@ class RecordingManager(QObject):
                 or job.get("sport_extend") is not True
                 or not any(item is job for item in self.jobs)):
             return False
-        start, stop = job.get("start"), job.get("stop")
-        old = job.get("prog_stop")
-        original = job.get("sport_original_stop", old)
+        start, stop = cast(float, job.get("start")), cast(float, job.get("stop"))
+        old = cast(float, job.get("prog_stop"))
+        original = cast(float, job.get("sport_original_stop", old))
         if not all(_a_time(t) for t in (start, stop, old, original, new_prog_stop)):
             return False
         if not (time.time() < start < original <= old < new_prog_stop <= original + 7200

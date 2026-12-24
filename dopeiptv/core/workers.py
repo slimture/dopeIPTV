@@ -439,11 +439,11 @@ def _start(pool: QThreadPool, w: Worker, on_done: Callable,
     """run_async's work: *w*'s callbacks wired and *w* started on *pool*
     at *priority* (the higher, the sooner)."""
     ct = Qt.ConnectionType.QueuedConnection
-    w.signals.done.connect(on_done, ct)
+    w.signals.done.connect(on_done, ct)  # type: ignore[call-arg]
     if on_fail:
-        w.signals.fail.connect(on_fail, ct)
+        w.signals.fail.connect(on_fail, ct)  # type: ignore[call-arg]
     _ACTIVE_WORKERS.add(w)
-    w.signals.finished.connect(
+    w.signals.finished.connect(  # type: ignore[call-arg]
         lambda: _ACTIVE_WORKERS.discard(w), ct)
     if priority:
         pool.start(w, priority)
@@ -461,11 +461,11 @@ class _GuiCalls(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self.call.connect(self._run, Qt.ConnectionType.QueuedConnection)
+        self.call.connect(self._run, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
 
     @pyqtSlot(object)
-    def _run(self, job: object) -> None:
-        fn, args = job  # type: ignore[misc]
+    def _run(self, job: Any) -> None:
+        fn, args = job
         try:
             fn(*args)
         except Exception as e:

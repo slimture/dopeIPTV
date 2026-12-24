@@ -49,7 +49,7 @@ def apply_widget_surface_format(widget) -> None:
 _opengl_dll = None
 try:
     _opengl_dll = ctypes.cdll.LoadLibrary(
-        ctypes.util.find_library("OpenGL"))
+        ctypes.util.find_library("OpenGL"))  # type: ignore[arg-type,unused-ignore]
 except Exception:
     pass
 

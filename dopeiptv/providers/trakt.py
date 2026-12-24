@@ -354,7 +354,7 @@ class TraktClient:
 
     def find_movie(self, title: str) -> dict | None:
         r = requests.get(f"{API}/search/movie",
-                         params={"query": title, "limit": 1},
+                         params={"query": title, "limit": "1"},
                          headers=self._headers(), timeout=10)
         r.raise_for_status()
         results = r.json() or []
@@ -368,7 +368,7 @@ class TraktClient:
         endpoint only needs {"episode": {...}}, it infers the show.
         """
         r = requests.get(f"{API}/search/show",
-                         params={"query": show_title, "limit": 1},
+                         params={"query": show_title, "limit": "1"},
                          headers=self._headers(), timeout=10)
         r.raise_for_status()
         results = r.json() or []

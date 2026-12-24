@@ -117,7 +117,7 @@ def launch_choice(env: dict[str, str] | None = None) -> tuple[str | None, str]:
     AppImage) or "default"."""
     if not sys.platform.startswith("linux") or _in_flatpak():
         return None, "default"
-    env = os.environ if env is None else env
+    env = dict(os.environ) if env is None else env
     # The snap's own entry, which snapd installs (core/snap.py).
     if snap.in_snap(env):
         return snap.desktop_id(env), "snap"
@@ -162,7 +162,7 @@ def entry_for_files(files, env: dict[str, str] | None = None) -> str | None:
     applications folder first, then the system's, each in name order. Ours
     (dopeiptv.desktop) found first, or none at all: None - the window keeps
     "dopeiptv". Bounded: ENTRIES_MAX entries, ENTRY_MAX bytes of each."""
-    env = os.environ if env is None else env
+    env = dict(os.environ) if env is None else env
     wanted = []
     for f in files:
         if f and os.path.isabs(f):

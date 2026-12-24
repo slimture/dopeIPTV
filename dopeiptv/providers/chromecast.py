@@ -342,7 +342,7 @@ class _CastWatch:
         if self.manager is not None and self.manager.stale(status):
             return                      # still the replaced stream talking
         bridge = getattr(self.manager, "bridge", None)
-        if not getattr(bridge, "hls", False) or bridge.subs is None:
+        if bridge is None or not getattr(bridge, "hls", False) or bridge.subs is None:
             self._subs_done = True
             return
         tracks = getattr(status, "subtitle_tracks", None) or []

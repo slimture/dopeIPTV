@@ -44,6 +44,7 @@ import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from typing import Any
 from ..core import net_bridge
 from ..core.log import log
 from ..core.player_exec import NO_WINDOW, ffmpeg_protocols
@@ -734,7 +735,7 @@ class _Spool:
         self.init = b""
         self._sniff: bytes | None = b""
         self.full = False       # the cap was reached; nothing more is kept
-        self._w: object | None = None
+        self._w: Any = None
         self._wrote = 0
         self._at: dict[int, int] = {}       # reader id -> piece it is on
         self.oldest = 0                     # the first piece still on disk
@@ -760,8 +761,8 @@ class _Spool:
                 if self._w is None or self._wrote >= self.PIECE:
                     self._roll()
                 room = self.PIECE - self._wrote
-                self._w.write(data[:room])          # type: ignore[union-attr]
-                self._w.flush()                     # type: ignore[union-attr]
+                self._w.write(data[:room])
+                self._w.flush()
                 self._wrote += len(data[:room])
                 self.total += len(data[:room])
                 data = data[room:]
@@ -778,7 +779,7 @@ class _Spool:
 
     def _roll(self) -> None:
         if self._w is not None:
-            self._w.close()                         # type: ignore[union-attr]
+            self._w.close()
             self.index += 1
         self._w = open(self._path(self.index), "wb")
         self._wrote = 0
@@ -812,7 +813,7 @@ class _Spool:
         with self._lock:
             if self._w is not None:
                 try:
-                    self._w.close()                 # type: ignore[union-attr]
+                    self._w.close()
                 except OSError:
                     pass
                 self._w = None
@@ -824,7 +825,7 @@ class _SpoolReader:
     def __init__(self, spool: _Spool) -> None:
         self.spool = spool
         self.i = spool.first_kept()
-        self._f: object | None = None
+        self._f: Any = None
         # Coming in part way through means coming in without the opening the
         # decoder needs, and in the middle of a fragment. Hand over the
         # opening, then skip to where the next fragment starts.
@@ -847,7 +848,7 @@ class _SpoolReader:
                 if not os.path.exists(path):
                     return b""
                 self._f = open(path, "rb")
-            chunk = self._f.read(n)                 # type: ignore[union-attr]
+            chunk = self._f.read(n)
             if chunk:
                 if self._align:
                     cut = chunk.find(b"moof")
@@ -859,7 +860,7 @@ class _SpoolReader:
             # otherwise this is simply the write head, and more is coming.
             if not self.spool.complete(self.i):
                 return b""
-            self._f.close()                         # type: ignore[union-attr]
+            self._f.close()
             self._f, self.i = None, self.i + 1
             with self.spool._lock:
                 self.spool._at[id(self)] = self.i
@@ -867,7 +868,7 @@ class _SpoolReader:
     def close(self) -> None:
         if self._f is not None:
             try:
-                self._f.close()                     # type: ignore[union-attr]
+                self._f.close()
             except OSError:
                 pass
             self._f = None
@@ -1057,7 +1058,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         """Whether the request comes from the receiver the cast went to:
         anyone else on the network who saw the address on its way (plain
         http) gets nothing of the stream, nor a converter of its own."""
-        bridge = self.server.bridge
+        bridge = self.server.bridge  # type: ignore[attr-defined]
         if bridge.admits(_peer(self.client_address[0]), self.path):
             return True
         bridge.refused_peer(self.client_address[0])
@@ -1076,7 +1077,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         if not self._from_receiver():
             return
-        if not _same(self.path, self.server.bridge.path):
+        if not _same(self.path, self.server.bridge.path):  # type: ignore[attr-defined]
             self.send_error(404)
             return
         self._headers()
@@ -1097,7 +1098,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         without one, which looks exactly like a stream that simply has no
         subtitles.
         """
-        bridge = self.server.bridge
+        bridge = self.server.bridge  # type: ignore[attr-defined]
         # The query string is not part of the name: a receiver that appends
         # one should still get its file rather than a 404.
         name = self.path[len(bridge.prefix or ""):].split("?", 1)[0]
@@ -1156,7 +1157,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             pass
 
     def do_GET(self) -> None:
-        bridge = self.server.bridge
+        bridge = self.server.bridge  # type: ignore[attr-defined]
         if not self._from_receiver():
             return
         if bridge.hls and _under(self.path, bridge.prefix):
@@ -1674,7 +1675,7 @@ class CastBridge:
         """
         try:
             while True:
-                chunk = proc.stdout.read(65536)
+                chunk = proc.stdout.read(65536)  # type: ignore[union-attr]
                 if not chunk:
                     break
                 if not spool.write(chunk):
@@ -1870,7 +1871,7 @@ class CastBridge:
             noisy = 0
 
         try:
-            for raw in iter(proc.stderr.readline, b""):
+            for raw in iter(proc.stderr.readline, b""):  # type: ignore[union-attr]
                 line = raw.decode("utf-8", "replace").strip()
                 if not line:
                     continue

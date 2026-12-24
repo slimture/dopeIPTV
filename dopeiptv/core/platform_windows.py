@@ -53,7 +53,7 @@ def find_libmpv() -> None:
     if d is None:
         return
     try:
-        os.add_dll_directory(d)          # Python 3.8+
+        os.add_dll_directory(d)  # type: ignore[attr-defined,unused-ignore]         # Python 3.8+
     except (OSError, AttributeError):
         pass
     os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
@@ -117,7 +117,7 @@ class WakeLockWindows:
     def acquire(self, reason: str = "Playing video") -> None:
         import ctypes
         try:
-            ctypes.windll.kernel32.SetThreadExecutionState(
+            ctypes.windll.kernel32.SetThreadExecutionState(  # type: ignore[attr-defined,unused-ignore]
                 self.ES_CONTINUOUS | self.ES_SYSTEM_REQUIRED
                 | self.ES_DISPLAY_REQUIRED)
             self._held = True
@@ -127,7 +127,7 @@ class WakeLockWindows:
     def release(self) -> None:
         import ctypes
         try:
-            ctypes.windll.kernel32.SetThreadExecutionState(self.ES_CONTINUOUS)
+            ctypes.windll.kernel32.SetThreadExecutionState(self.ES_CONTINUOUS)  # type: ignore[attr-defined,unused-ignore]
         except Exception:
             pass
         self._held = False

@@ -63,10 +63,10 @@ class CastHub:
         return (self.chromecast, self.dlna, self.kodi, *self.added)
 
     def is_dlna(self, name: str | None) -> bool:
-        return bool(name) and self.dlna.knows(name)
+        return bool(name) and self.dlna.knows(name or "")
 
     def is_kodi(self, name: str | None) -> bool:
-        return bool(name) and self.kodi.knows(name)
+        return bool(name) and self.kodi.knows(name or "")
 
     def is_airplay(self, name: str | None) -> bool:
         return bool(name) and any(getattr(m, "KIND", "") == "airplay"
@@ -421,5 +421,5 @@ class CastHub:
     def takes_feed(self, name: str | None) -> bool:
         """Whether *name*'s kind of receiver reads a cast_feed.Feed (the
         converter here does), rather than an address as it is."""
-        return bool(name) and bool(getattr(self._for(name), "TAKES_FEED",
+        return bool(name) and bool(getattr(self._for(name or ""), "TAKES_FEED",
                                            False))
