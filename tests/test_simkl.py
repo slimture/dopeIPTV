@@ -412,3 +412,40 @@ def test_the_token_is_never_logged(client):
         log.setLevel(was)
     assert lines and not any(s in x for x in lines
                              for s in ("SECRET-T", "SECRET-R", "DEV-SECRET", "TOKEN-123"))
+
+
+BAD_ROWS = [None, "x", 7, [], {"status": "completed"}, {"status": "completed", "movie": "x"},
+            {"status": "completed", "movie": {"title": "A", "ids": [1]}},
+            {"status": "completed", "movie": {"title": "A", "ids": {"tmdb": {"a": 1}}}}]
+
+
+@pytest.mark.parametrize("bad", BAD_ROWS)
+def test_a_malformed_row_is_left_out_and_counted(client, monkeypatch, bad):
+    c, _fake = client
+    monkeypatch.setitem(ALL_ITEMS, "movies", [bad] + ALL_ITEMS["movies"])
+    assert c.watched_movies({}) == [329865] and c.left_out["watched_movies"] == 1
+    assert c.watchlist_movies() == [438631]
+    assert [r["title"] for r in c.watchlist()] == ["Dune (2021)", "Shogun"]
+    assert c.watched_shows({}) and c.left_out["watched_shows"] == 0
+
+
+def test_a_shows_unreadable_episode_leaves_its_others(client, monkeypatch):
+    c, _fake = client
+    seen = {"number": 1, "watched_at": "x"}
+    for bad, n in (("x", 1), ({"number": 1, "episodes": 5}, 1),
+                   ({"number": 1, "episodes": ["x"]}, 1),
+                   ({"number": 1, "episodes": [{"number": None, "watched_at": "x"}]}, 0)):
+        monkeypatch.setitem(ALL_ITEMS, "anime", [
+            {"status": "watching", "show": {"title": "F", "ids": {"tmdb": 5}},
+             "seasons": [bad, {"number": 2, "episodes": [seen]}]}])
+        c._items = None
+        assert c.watched_shows({})[5] == [[2, 1]] and c.left_out["watched_shows"] == n
+
+
+def test_an_answer_that_is_no_list_is_no_empty_account(client, monkeypatch):
+    c, fake = client
+    monkeypatch.setattr(fake, "get", lambda *a, **k: Resp(200, ["x"]))
+    with pytest.raises(ValueError):
+        c.watched_movies({})
+    monkeypatch.setattr(fake, "get", lambda *a, **k: Resp(200, None))
+    assert c.watched_movies({}) == [] and c.left_out["watched_movies"] == 0

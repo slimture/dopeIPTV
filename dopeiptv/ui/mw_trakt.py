@@ -257,6 +257,7 @@ class _TraktMixin:
             shows: dict[int, list[list[int]]] = {}
             wl_movies: list[int] = []
             wl_shows: list[int] = []
+            unread: set[str] = set()
             try:
                 # Every account signed in, together: what one of them says
                 # is watched is watched. One that cannot be read leaves all
@@ -269,6 +270,7 @@ class _TraktMixin:
                         have += [e for e in eps if e not in have]
                     wl_movies += acc.watchlist_movies()
                     wl_shows += acc.watchlist_shows()
+                    unread |= {k for k, n in getattr(acc, "left_out", {}).items() if n}
             except Exception:
                 # Marshal back to the main thread just to flip the
                 # running flag; QTimer.singleShot from a non-Qt thread
@@ -276,7 +278,22 @@ class _TraktMixin:
                 ends.append(pid)
                 QTimer.singleShot(0, self._on_watched_sync_failed)
                 return
+            mine["unread"] = unread
             try:
+                # A list with rows nobody could read is not all of the
+                # account's: a title it lacks may be one of them, and stays.
+                if "watched_movies" in unread:
+                    movies += watched.trakt_movies
+                    movie_titles = {**watched.trakt_movie_titles, **movie_titles}
+                if "watched_shows" in unread:
+                    for tid, pairs in list(watched.trakt_episodes.items()):
+                        have = shows.setdefault(tid, [])
+                        have += [[s, e] for s, e in pairs if [s, e] not in have]
+                    show_titles = {**watched.trakt_show_titles, **show_titles}
+                if "watchlist_movies" in unread:
+                    wl_movies += watchlist.trakt_movies
+                if "watchlist_shows" in unread:
+                    wl_shows += watchlist.trakt_shows
                 watched.replace(movies, shows, movie_titles, show_titles)
                 watchlist.replace(wl_movies, wl_shows)
                 # Cross-device: anything the user marked 'seen (local)'
@@ -317,13 +334,19 @@ class _TraktMixin:
         watched marks to the accounts (Trakt, Simkl); each accepted item is
         promoted to the Trakt layer so the next sync keeps it and we never
         double-post. *mine*: the profile's stores and accounts the sync
-        started with."""
+        started with, and the lists it could not read all of ("unread"):
+        what those seem to lack may be there already - not sent."""
         mine = mine or {"watched": self.watched, "watchlist": self.watchlist,
                         "accounts": None, "trakt": self.trakt,
                         "favs": (getattr(self, "movie_favs", None),
                                  getattr(self, "series_favs", None))}
         watched, watchlist, accounts = mine["watched"], mine["watchlist"], mine["accounts"]
+        unread = mine.get("unread") or ()
         movies, episodes = watched.pending_trakt_pushes()
+        if "watched_movies" in unread:
+            movies = []
+        if "watched_shows" in unread:
+            episodes = []
         for tid in movies:
             if self._push_to_accounts("add_movie_history", tid, accounts=accounts):
                 watched.mark_movie_synced(tid)
@@ -335,6 +358,10 @@ class _TraktMixin:
             if self._push_to_accounts("add_show_history", show_id, accounts=accounts):
                 watched.mark_show_synced(show_id)
         wl_movies, wl_shows = watchlist.pending_trakt_pushes()
+        if "watchlist_movies" in unread:
+            wl_movies = []
+        if "watchlist_shows" in unread:
+            wl_shows = []
         for tid in wl_movies:
             if self._push_to_accounts("add_movie_watchlist", tid, accounts=accounts):
                 watchlist.mark_movie_synced(tid)
@@ -357,10 +384,11 @@ class _TraktMixin:
                         "series": set(trakt.favorite_shows())}
         except Exception:
             return
-        for store, kind in ((movie_favs, "vod"),
-                            (series_favs, "series")):
-            if store is None:
-                continue
+        unread = getattr(trakt, "left_out", {})
+        for store, kind, what in ((movie_favs, "vod", "favorite_movies"),
+                                  (series_favs, "series", "favorite_shows")):
+            if store is None or unread.get(what):
+                continue                # not all of the list: nothing sent
             for it in store.items():
                 tid = it.get("_tmdb_id")
                 if isinstance(tid, int) and tid not in on_trakt[kind]:
@@ -1281,7 +1309,7 @@ class _TraktMixin:
             return "?"
 
         def fmt_history(e) -> str:
-            watched = (e.get("watched_at") or "")[:10]
+            watched = str(e.get("watched_at") or "")[:10]
             if e.get("movie"):
                 m = e["movie"]
                 return f"{watched}  {m.get('title')} ({m.get('year') or '?'})"

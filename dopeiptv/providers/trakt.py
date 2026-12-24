@@ -7,6 +7,8 @@ import hashlib
 import secrets
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from ..core._lazy_requests import requests
 from ..core.log import log
@@ -76,6 +78,50 @@ def new_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
+def _titled(entry: Any, node: str) -> tuple[int | None, str]:
+    """(TMDB id, "Title (year)") of a row's *node* ("movie", "show") - no
+    id for a title Trakt has none for. ValueError for a row that is not
+    made as one, so which title it is for is not known."""
+    x = entry.get(node) if isinstance(entry, dict) else None
+    ids = x.get("ids") if isinstance(x, dict) else None
+    if not isinstance(x, dict) or not isinstance(ids, dict | None):
+        raise ValueError("not a title")
+    tid = (ids or {}).get("tmdb")
+    if tid is not None and (isinstance(tid, bool) or not isinstance(tid, int)):
+        raise ValueError("not an id")
+    name, year = x.get("title"), x.get("year")
+    if not isinstance(name, str) or not name:
+        return tid, ""
+    return tid, f"{name} ({year})" if year else name
+
+
+def _episodes(entry: dict) -> tuple[list[list[int]], bool]:
+    """A watched show's [season, episode] pairs, and whether all of them
+    could be read (one without a number is none)."""
+    out: list[list[int]] = []
+    whole = True
+    seasons = entry.get("seasons") or []
+    for season in seasons if isinstance(seasons, list) else [None]:
+        eps = (season.get("episodes") or []) if isinstance(season, dict) else None
+        if not isinstance(eps, list):
+            whole = False
+            continue
+        for ep in eps:
+            snum = season.get("number")
+            enum = ep.get("number") if isinstance(ep, dict) else ""
+            if isinstance(snum, int) and isinstance(enum, int):
+                out.append([snum, enum])
+            elif snum is not None and enum is not None:
+                whole = False
+    return out, whole
+
+
+def _showable(entry: Any) -> bool:
+    """Whether a watchlist or history row can be shown."""
+    return isinstance(entry, dict) and all(
+        isinstance(entry.get(k), dict | None) for k in ("movie", "show", "episode"))
+
+
 def _oauth_error_code(r) -> str:
     try:
         data = r.json()
@@ -112,6 +158,10 @@ class TraktClient:
         # profile's other clients' workers too.
         self._refresh_lock: threading.Lock = self._kept.renewal
         self._refresh_retry_at = 0.0
+        #: Per reading ("watched_movies", ...): how many rows of its last
+        #: answer could not be read. Any, and what it lacks may still be
+        #: on the account.
+        self.left_out: dict[str, int] = {}
 
     # -- credentials / tokens (persisted via QSettings) ---------------------
 
@@ -394,20 +444,53 @@ class TraktClient:
     def scrobble_stop(self, item_payload: dict, progress: float = 0.0) -> None:
         self._scrobble("stop", {**item_payload, "progress": progress})
 
+    # -- lists read back ------------------------------------------------------
+
+    @staticmethod
+    def _rows(r: Any) -> list[Any]:
+        """An answer's rows. One that is no list says nothing of what the
+        account holds: an error, never an empty list."""
+        r.raise_for_status()
+        rows = r.json()
+        if not isinstance(rows, list):
+            raise ValueError("Trakt's answer is not a list")
+        return rows
+
+    def _each(self, what: str, rows: list[Any], take: Callable[[Any], None]) -> None:
+        """*take* every row; one that is malformed (ValueError) is left out
+        and counted (left_out[*what*]), the rest used."""
+        bad = 0
+        for entry in rows:
+            try:
+                take(entry)
+            except ValueError:
+                bad += 1
+        self.left_out[what] = bad
+        if bad:
+            log.warning("trakt: %d row(s) of %s could not be read - left out", bad, what)
+
+    def _ids(self, what: str, rows: list[Any], node: str) -> list[int]:
+        out: list[int] = []
+
+        def take(entry: Any) -> None:
+            tid, _name = _titled(entry, node)
+            if tid is not None:
+                out.append(tid)
+        self._each(what, rows, take)
+        return out
+
     # -- watchlist / history --------------------------------------------------
 
     def watchlist(self) -> list[dict]:
         r = requests.get(f"{API}/sync/watchlist",
                          headers=self._headers(), timeout=15)
-        r.raise_for_status()
-        return r.json() or []
+        return [e for e in self._rows(r) if _showable(e)]
 
     def history(self, limit: int = 50) -> list[dict]:
         r = requests.get(f"{API}/sync/history",
                          params={"limit": limit},
                          headers=self._headers(), timeout=15)
-        r.raise_for_status()
-        return r.json() or []
+        return [e for e in self._rows(r) if _showable(e)]
 
     # -- watched (for cross-device sync into the "already seen" indicator) ----
 
@@ -419,17 +502,16 @@ class TraktClient:
         so the Watched list can name rows even without a TMDB key."""
         r = requests.get(f"{API}/sync/watched/movies",
                          headers=self._headers(), timeout=30)
-        r.raise_for_status()
         out: list[int] = []
-        for entry in r.json() or []:
-            movie = entry.get("movie") or {}
-            tid = (movie.get("ids") or {}).get("tmdb")
-            if isinstance(tid, int):
-                out.append(tid)
-                if titles is not None:
-                    name, year = movie.get("title"), movie.get("year")
-                    if name:
-                        titles[tid] = f"{name} ({year})" if year else name
+
+        def take(entry: Any) -> None:
+            tid, name = _titled(entry, "movie")
+            if tid is None:
+                return
+            out.append(tid)
+            if titles is not None and name:
+                titles[tid] = name
+        self._each("watched_movies", self._rows(r), take)
         return out
 
     # -- add/remove history (mark-as-watched from the app) -------------------
@@ -524,25 +606,13 @@ class TraktClient:
         """TMDB ids of every movie on the user's Trakt watchlist."""
         r = requests.get(f"{API}/sync/watchlist/movies",
                          headers=self._headers(), timeout=30)
-        r.raise_for_status()
-        out: list[int] = []
-        for entry in r.json() or []:
-            tid = ((entry.get("movie") or {}).get("ids") or {}).get("tmdb")
-            if isinstance(tid, int):
-                out.append(tid)
-        return out
+        return self._ids("watchlist_movies", self._rows(r), "movie")
 
     def watchlist_shows(self) -> list[int]:
         """TMDB ids of every show on the user's Trakt watchlist."""
         r = requests.get(f"{API}/sync/watchlist/shows",
                          headers=self._headers(), timeout=30)
-        r.raise_for_status()
-        out: list[int] = []
-        for entry in r.json() or []:
-            tid = ((entry.get("show") or {}).get("ids") or {}).get("tmdb")
-            if isinstance(tid, int):
-                out.append(tid)
-        return out
+        return self._ids("watchlist_shows", self._rows(r), "show")
 
     # -- favorites (mirrored to a personal Trakt list) -----------------------
 
@@ -557,13 +627,18 @@ class TraktClient:
         try:
             r = requests.get(f"{API}/users/me/lists",
                              headers=self._headers(), timeout=15)
-            r.raise_for_status()
-            for lst in r.json() or []:
-                if lst.get("name") == self.FAV_LIST_NAME:
-                    slug = (lst.get("ids") or {}).get("slug") or ""
+            unread = False
+            for lst in self._rows(r):
+                ids = lst.get("ids") if isinstance(lst, dict) else None
+                if not isinstance(ids, dict):
+                    unread = True
+                elif lst.get("name") == self.FAV_LIST_NAME:
+                    slug = str(ids.get("slug") or "")
                     if slug:
                         self._kept.put({"trakt_fav_list_slug": slug})
                         return slug
+            if unread:
+                return None         # it may be that one: never a second list
             r = requests.post(
                 f"{API}/users/me/lists",
                 json={"name": self.FAV_LIST_NAME,
@@ -605,17 +680,13 @@ class TraktClient:
         if not slug:
             return []
         endpoint = "movies" if kind == "vod" else "shows"
+        what = f"favorite_{endpoint}"
         node = "movie" if kind == "vod" else "show"
         r = requests.get(f"{API}/users/me/lists/{slug}/items/{endpoint}",
                          headers=self._headers(), timeout=30)
         if r.status_code != 200:
             return []
-        out: list[int] = []
-        for entry in r.json() or []:
-            tid = ((entry.get(node) or {}).get("ids") or {}).get("tmdb")
-            if isinstance(tid, int):
-                out.append(tid)
-        return out
+        return self._ids(what, self._rows(r), node)
 
     def favorite_movies(self) -> list[int]:
         return self._fav_list_ids("vod")
@@ -633,24 +704,18 @@ class TraktClient:
         is passed it's filled with show tmdb id -> 'Title (year)'."""
         r = requests.get(f"{API}/sync/watched/shows",
                          headers=self._headers(), timeout=45)
-        r.raise_for_status()
         out: dict[int, list[list[int]]] = {}
-        for entry in r.json() or []:
-            show = entry.get("show") or {}
-            tid = (show.get("ids") or {}).get("tmdb")
-            if not isinstance(tid, int):
-                continue
-            if titles is not None:
-                name, year = show.get("title"), show.get("year")
-                if name:
-                    titles[tid] = f"{name} ({year})" if year else name
-            eps: list[list[int]] = []
-            for season in entry.get("seasons") or []:
-                snum = season.get("number")
-                for ep in season.get("episodes") or []:
-                    enum = ep.get("number")
-                    if isinstance(snum, int) and isinstance(enum, int):
-                        eps.append([snum, enum])
+
+        def take(entry: Any) -> None:
+            tid, name = _titled(entry, "show")
+            if tid is None:
+                return
+            eps, whole = _episodes(entry)
+            if titles is not None and name:
+                titles[tid] = name
             if eps:
                 out[tid] = eps
+            if not whole:
+                raise ValueError("not all of its episodes")
+        self._each("watched_shows", self._rows(r), take)
         return out

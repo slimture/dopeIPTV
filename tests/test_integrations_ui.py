@@ -121,6 +121,39 @@ def test_the_watched_sync_reads_every_account_signed_in(monkeypatch):
     assert got == {}
 
 
+def test_a_list_read_in_part_takes_nothing_away_and_sends_nothing(monkeypatch):
+    """A row nobody could read may be any title: what the answer lacks keeps
+    its mark, and is not sent to the account a second time."""
+    from dopeiptv.core.stores import WatchedStore, WatchlistStore
+    from dopeiptv.ui import mw_trakt
+    monkeypatch.setattr(mw_trakt.QTimer, "singleShot", staticmethod(lambda _ms, fn: fn()))
+    _inline_threads(monkeypatch, mw_trakt)
+    trakt = Account("T", movies=[1], shows={10: [[1, 1]]}, wl=[5])
+    w = _accounts_window(trakt, None)
+    w._on_watched_sync_done = lambda: setattr(w, "_watched_sync_running", False)
+    w._watched_sync_running = False
+    w.watched, w.watchlist = WatchedStore(FakeSettings()), WatchlistStore(FakeSettings())
+    w.watched.replace([1, 2], {10: [[1, 1], [1, 2]], 11: [[1, 1]]}, {2: "Two"}, {11: "Eleven"})
+    w.watched.mark_movie_local(3)
+    w.watched.mark_episode_local(12, 1, 1)
+    w.watchlist.add_movie_local({"name": "Six", "stream_id": 6}, 6)
+    w.watchlist.replace([7], [])
+    trakt.left_out = {"watched_movies": 1, "watched_shows": 1, "watchlist_movies": 1}
+    w._maybe_sync_watched(force=True)
+    assert w.watched.trakt_movies == {1, 2} and w.watchlist.trakt_movies == {5, 7}
+    assert w.watched.trakt_episodes == {10: {(1, 1), (1, 2)}, 11: {(1, 1)}}
+    assert w.watched.trakt_title(2, "vod") == "Two"
+    assert w.watched.trakt_title(11, "series") == "Eleven"
+    assert [c for c in trakt.calls if c[0] != "add_favorite"] == []
+    # All of it read: as the account has it, and the marks made here sent.
+    trakt.left_out = {"watched_movies": 0}
+    w._maybe_sync_watched(force=True)
+    assert w.watched.trakt_movies == {1, 3} and w.watched.trakt_episodes == {
+        10: {(1, 1)}, 12: {(1, 1)}}
+    assert {c[:2] for c in trakt.calls} == {
+        ("add_movie_history", 3), ("add_episode_history", 12), ("add_movie_watchlist", 6)}
+
+
 def test_a_mark_goes_to_every_account_and_the_menu_names_them(monkeypatch):
     from dopeiptv.i18n import tr
     from dopeiptv.ui import mw_trakt

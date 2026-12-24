@@ -29,7 +29,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
 from .. import VERSION
@@ -157,9 +157,23 @@ def episode_body(show_tmdb_id: int, season: int, episode: int) -> dict[str, Any]
                                     "episodes": [{"number": int(episode)}]}]}]}
 
 
-def _entries(data: Any, key: str) -> list[dict[str, Any]]:
-    got = data.get(key) if isinstance(data, dict) else None
-    return [e for e in got if isinstance(e, dict)] if isinstance(got, list) else []
+def _each(data: Any, keys: Iterable[str], take: Callable[[dict[str, Any]], None]) -> int:
+    """*take* every row of the lists *keys*. One that is malformed
+    (ValueError) is left out and the rest used: how many were."""
+    bad = 0
+    for key in keys:
+        got = data.get(key) if isinstance(data, dict) else None
+        if got is not None and not isinstance(got, list):
+            bad += 1
+            continue
+        for e in got or []:
+            try:
+                if not isinstance(e, dict):
+                    raise ValueError("not a row")
+                take(e)
+            except ValueError:
+                bad += 1
+    return bad
 
 
 def _node(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -167,11 +181,20 @@ def _node(entry: Mapping[str, Any]) -> dict[str, Any]:
         v = entry.get(k)
         if isinstance(v, dict):
             return v
-    return {}
+    raise ValueError("not a title")
 
 
 def _tmdb(entry: Mapping[str, Any]) -> int | None:
-    return _int((_node(entry).get("ids") or {}).get("tmdb"))
+    """Its TMDB id - None where Simkl has none for it. ValueError when it
+    cannot be read: which title the row is for is not known then."""
+    ids = _node(entry).get("ids")
+    if not isinstance(ids, dict | None):
+        raise ValueError("not ids")
+    raw = (ids or {}).get("tmdb")
+    tid = _int(raw)
+    if tid is None and raw not in (None, ""):
+        raise ValueError("not an id")
+    return tid
 
 
 def _name(entry: Mapping[str, Any]) -> str:
@@ -180,56 +203,89 @@ def _name(entry: Mapping[str, Any]) -> str:
     return f"{name} ({year})" if name and year else name
 
 
-def watched_movies(data: Any, titles: dict[int, str] | None = None) -> list[int]:
+def _episodes(entry: Mapping[str, Any], done: bool) -> tuple[list[list[int]], bool]:
+    """The [season, episode] pairs watched - every one with *done* - and
+    whether all of them could be read (one without a number is none)."""
+    out: list[list[int]] = []
+    whole = True
+    seasons = entry.get("seasons") or []
+    for season in seasons if isinstance(seasons, list) else [None]:
+        eps = (season.get("episodes") or []) if isinstance(season, dict) else None
+        if not isinstance(eps, list):
+            whole = False
+            continue
+        for ep in eps:
+            number = season.get("number"), ep.get("number") if isinstance(ep, dict) else ""
+            snum, enum = _int(number[0]), _int(number[1])
+            if snum is None or enum is None:
+                whole = whole and None in number
+            elif done or ep.get("watched_at"):
+                out.append([snum, enum])
+    return out, whole
+
+
+# Each reader adds to *left* how many rows it had to leave out.
+
+def watched_movies(data: Any, titles: dict[int, str] | None = None,
+                   left: list[int] | None = None) -> list[int]:
     """TMDB ids of the movies Simkl has as watched (completed)."""
     out: list[int] = []
-    for e in _entries(data, "movies"):
+
+    def take(e: dict[str, Any]) -> None:
+        if e.get("status") != "completed":
+            return
         tid = _tmdb(e)
-        if tid is None or e.get("status") != "completed":
-            continue
+        if tid is None:
+            return
         out.append(tid)
         if titles is not None and _name(e):
             titles[tid] = _name(e)
+    bad = _each(data, ("movies",), take)
+    if left is not None:
+        left.append(bad)
     return out
 
 
-def watched_shows(data: Any, titles: dict[int, str] | None = None
-                  ) -> dict[int, list[list[int]]]:
+def watched_shows(data: Any, titles: dict[int, str] | None = None,
+                  left: list[int] | None = None) -> dict[int, list[list[int]]]:
     """show TMDB id -> [[season, episode], ...] of every episode Simkl has
     as watched: one with a watched time, or any of a completed show."""
     out: dict[int, list[list[int]]] = {}
-    for e in _entries(data, "shows") + _entries(data, "anime"):
+
+    def take(e: dict[str, Any]) -> None:
+        if e.get("status") == "plantowatch":
+            return
         tid = _tmdb(e)
-        if tid is None or e.get("status") == "plantowatch":
-            continue
-        done = e.get("status") == "completed"
-        eps: list[list[int]] = []
-        for season in e.get("seasons") or []:
-            snum = _int((season or {}).get("number"))
-            for ep in (season or {}).get("episodes") or []:
-                enum = _int((ep or {}).get("number"))
-                if snum is None or enum is None:
-                    continue
-                if done or (ep or {}).get("watched_at"):
-                    eps.append([snum, enum])
+        if tid is None:
+            return
+        eps, whole = _episodes(e, e.get("status") == "completed")
         if eps:
             have = out.setdefault(tid, [])
             have += [p for p in eps if p not in have]
             if titles is not None and _name(e):
                 titles[tid] = _name(e)
+        if not whole:
+            raise ValueError("not all of its episodes")
+    bad = _each(data, ("shows", "anime"), take)
+    if left is not None:
+        left.append(bad)
     return out
 
 
-def plan_to_watch(data: Any, key: str) -> list[int]:
+def plan_to_watch(data: Any, key: str, left: list[int] | None = None) -> list[int]:
     """TMDB ids on the "Plan to watch" list: *key* "movies" or "shows"
     (shows and anime together)."""
-    keys = ("movies",) if key == "movies" else ("shows", "anime")
     out: list[int] = []
-    for k in keys:
-        for e in _entries(data, k):
-            tid = _tmdb(e)
-            if tid is not None and e.get("status") == "plantowatch" and tid not in out:
-                out.append(tid)
+
+    def take(e: dict[str, Any]) -> None:
+        if e.get("status") != "plantowatch":
+            return
+        tid = _tmdb(e)
+        if tid is not None and tid not in out:
+            out.append(tid)
+    bad = _each(data, ("movies",) if key == "movies" else ("shows", "anime"), take)
+    if left is not None:
+        left.append(bad)
     return out
 
 
@@ -239,16 +295,17 @@ def listing(data: Any, status: str | None) -> list[dict[str, Any]]:
     None for everything watched."""
     rows: list[dict[str, Any]] = []
     for key, kind in (("movies", "movie"), ("shows", "show"), ("anime", "show")):
-        for e in _entries(data, key):
+        def take(e: dict[str, Any], kind: str = kind) -> None:
             st = e.get("status")
             if status is not None and st != status:
-                continue
+                return
             when = str(e.get("last_watched_at") or "")
             if status is None and (st == "plantowatch" or not when):
-                continue
+                return
             if _name(e):
                 rows.append({"kind": kind, "title": _name(e), "watched_at": when,
                              "added_at": str(e.get("added_to_watchlist_at") or "")})
+        _each(data, (key,), take)
     rows.sort(key=lambda r: r["watched_at"] or r["added_at"], reverse=True)
     return rows
 
@@ -268,6 +325,10 @@ class SimklClient:
         self.session = session
         self._client_id = client_id
         self._items: tuple[float, Any] | None = None
+        #: Per reading ("watched_movies", ...): how many rows of its last
+        #: answer could not be read. Any, and what it lacks may still be
+        #: on the account.
+        self.left_out: dict[str, int] = {}
         self._lock = threading.Lock()
         self._token_lock: threading.Lock = self._kept.renewal
         #: user_code -> device_code for a sign-in under way (the device code
@@ -564,22 +625,42 @@ class SimklClient:
                           timeout=45)
             self._ok(r)
             data = r.json() if r.content else {}
-            data = data if isinstance(data, dict) else {}
+            if data is None:
+                data = {}               # an account with nothing on it
+            if not isinstance(data, dict):
+                raise ValueError("Simkl's answer is not its lists")
             self._items = (now, data)
             return data
 
+    def _left(self, what: str, left: list[int]) -> None:
+        self.left_out[what] = sum(left)
+        if sum(left):
+            log.warning("simkl: %d row(s) of %s could not be read - left out", sum(left), what)
+
     def watched_movies(self, titles: dict[int, str] | None = None) -> list[int]:
-        return watched_movies(self.all_items(), titles)
+        left: list[int] = []
+        out = watched_movies(self.all_items(), titles, left)
+        self._left("watched_movies", left)
+        return out
 
     def watched_shows(self, titles: dict[int, str] | None = None
                       ) -> dict[int, list[list[int]]]:
-        return watched_shows(self.all_items(), titles)
+        left: list[int] = []
+        out = watched_shows(self.all_items(), titles, left)
+        self._left("watched_shows", left)
+        return out
 
     def watchlist_movies(self, fresh: bool = False) -> list[int]:
-        return plan_to_watch(self.all_items(fresh), "movies")
+        left: list[int] = []
+        out = plan_to_watch(self.all_items(fresh), "movies", left)
+        self._left("watchlist_movies", left)
+        return out
 
     def watchlist_shows(self, fresh: bool = False) -> list[int]:
-        return plan_to_watch(self.all_items(fresh), "shows")
+        left: list[int] = []
+        out = plan_to_watch(self.all_items(fresh), "shows", left)
+        self._left("watchlist_shows", left)
+        return out
 
     def watchlist(self) -> list[dict[str, Any]]:
         return listing(self.all_items(), "plantowatch")

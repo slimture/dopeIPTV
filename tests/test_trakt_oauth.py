@@ -619,3 +619,65 @@ def test_loopback_answers_a_request_line_that_is_no_address_and_waits_on():
     assert _ask(port, "/callback?code=C&state=S")[0] == 200
     th.join(10)
     assert out["params"] == {"code": "C", "state": "S"}
+
+
+# -- the account's lists read back ---------------------------------------------------
+
+class _Answer:
+    def __init__(self, data, status=200, headers=None):
+        self.data, self.status_code, self.headers = data, status, headers or {}
+
+    def json(self):
+        return self.data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+def _movie(tid, title="A"):
+    return {"movie": {"title": title, "year": 2020, "ids": {"tmdb": tid}}}
+
+
+@pytest.mark.parametrize("bad", [None, "x", 7, {}, {"movie": "x"}, {"movie": {"ids": [1]}},
+                                 {"movie": {"ids": {"tmdb": "x"}}}])
+def test_a_malformed_row_is_left_out_and_counted(monkeypatch, bad):
+    rows = [_movie(1), bad, _movie(2), {"movie": {"title": "No id", "ids": {"tmdb": None}}}]
+    monkeypatch.setattr(T.requests, "get", lambda *a, **k: _Answer(rows))
+    tc = _client("bad_row")
+    titles: dict = {}
+    assert tc.watched_movies(titles) == [1, 2] and titles[2] == "A (2020)"
+    assert tc.watchlist_movies() == [1, 2]
+    assert tc.left_out == {"watched_movies": 1, "watchlist_movies": 1}
+    rows.remove(bad)
+    assert tc.watched_movies() == [1, 2] and tc.left_out["watched_movies"] == 0
+
+
+def test_a_shows_unreadable_episode_leaves_its_others(monkeypatch):
+    show = {"title": "S", "ids": {"tmdb": 5}}
+    good = {"number": 1, "episodes": [{"number": 1}, {"number": 2}]}
+    for bad, n in (("x", 1), ({"number": 2, "episodes": 3}, 1),
+                   ({"number": 2, "episodes": ["x"]}, 1),
+                   ({"number": 2, "episodes": [{"number": None}]}, 0)):
+        monkeypatch.setattr(T.requests, "get", lambda *a, bad=bad, **k: _Answer(
+            [{"show": show, "seasons": [bad, good]}]))
+        tc = _client("bad_episode")
+        assert tc.watched_shows() == {5: [[1, 1], [1, 2]]}
+        assert tc.left_out["watched_shows"] == n
+
+
+def test_an_answer_that_is_no_list_is_no_empty_account(monkeypatch):
+    tc = _client("no_list")
+    for data in (None, {}, {"error": "x"}, "x"):
+        monkeypatch.setattr(T.requests, "get", lambda *a, data=data, **k: _Answer(data))
+        for read in (tc.watched_movies, tc.watched_shows, tc.watchlist_movies,
+                     tc.watchlist_shows, tc.watchlist, tc.history):
+            with pytest.raises(ValueError):
+                read()
+
+
+def test_a_favourites_list_that_may_be_there_is_not_made_again(monkeypatch):
+    monkeypatch.setattr(T.requests, "get", lambda *a, **k: _Answer(["x"]))
+    made = []
+    monkeypatch.setattr(T.requests, "post", lambda *a, **k: made.append(a))
+    assert _client("lists")._ensure_fav_list() is None and made == []
