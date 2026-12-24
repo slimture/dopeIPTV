@@ -402,6 +402,7 @@ class _BuildMixin(_BuildDetailMixin):
         lists.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         lists.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         lists.setIconSize(QSize(16, 16))
+        lists.setItemDelegate(CountedRows(lists))
         lists.itemClicked.connect(self._mu_side_pick)
         lists.itemActivated.connect(self._mu_side_pick)
         a11y.show_current(lists)

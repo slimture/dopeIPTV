@@ -41,6 +41,7 @@ from ..core.log import log
 from ..core.music_lists import song_id
 from ..core.workers import run_async
 from ..i18n import tr
+from .a11y import keyboard_ring
 from .theme import P
 
 #: The two libraries.
@@ -123,7 +124,8 @@ def shelved(name: str) -> property:
 
 class CountedRows(QStyledItemDelegate):
     """A LIBRARY row with how many albums it has at its end, muted - the
-    name cut where the count begins."""
+    name cut where the count begins -, or a playlist's, without; ringed
+    where the keyboard is."""
 
     def _count(self, index: Any) -> str:
         n = index.data(COUNT_ROLE)
@@ -139,6 +141,7 @@ class CountedRows(QStyledItemDelegate):
 
     def paint(self, painter: Any, option: Any, index: Any) -> None:
         super().paint(painter, option, index)
+        keyboard_ring(painter, option)
         count = self._count(index)
         if not count:
             return

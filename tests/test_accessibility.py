@@ -316,6 +316,27 @@ def test_enter_on_a_category_is_the_keyboards_click():
     assert got == ["+ Add folder…"]
 
 
+def test_a_music_playlists_row_shows_the_keyboard():
+    from PyQt6.QtWidgets import QListWidget
+    from dopeiptv.ui.mw_music_server import CountedRows
+    lst = QListWidget()
+    lst.addItem("Favorite songs")
+    s = QStyle.StateFlag
+
+    def painted(state):
+        img = QImage(160, 30, QImage.Format.Format_ARGB32)
+        img.fill(0)
+        opt = QStyleOptionViewItem()
+        opt.rect, opt.state, opt.widget = QRect(0, 0, 160, 30), state, lst
+        p = QPainter(img)
+        CountedRows(lst).paint(p, opt, lst.model().index(0, 0))
+        p.end()
+        return img
+
+    here = s.State_Enabled | s.State_Selected | s.State_HasFocus
+    assert painted(here | s.State_KeyboardFocusChange) != painted(here)
+
+
 def test_a_clickable_chip_takes_enter_and_space():
     from dopeiptv.ui.widgets import _ClickableWidget
     chip = _ClickableWidget()
@@ -359,7 +380,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QSettings, Qt
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QApplication, QDialog, QToolButton
+from PyQt6.QtWidgets import QApplication, QDialog, QToolButton, QWidget
 app = QApplication.instance() or QApplication([])
 
 from dopeiptv import i18n
@@ -549,6 +570,21 @@ while not films.model().rowCount() and time.monotonic() < until:
     pump(3)
 films.setCurrentIndex(films.model().index(0, 0))
 assert menu_from(films, Qt.Key.Key_F10, shift)
+
+
+# -- the page's own square buttons show the keyboard -----------------------------------------
+def keyed_look(b):
+    b.clearFocus()
+    was = b.grab().toImage()
+    b.setFocus(Qt.FocusReason.TabFocusReason)
+    assert b.hasFocus(), a11y.describe(b)
+    assert b.grab().toImage() != was, "no focus to see: " + a11y.describe(b)
+
+
+for place, name in (("local", "LocalRescan"), ("rec", "RecMore")):
+    w._show_place(place)
+    pump(10)
+    keyed_look(w._mid.findChild(QToolButton, name))
 
 for place in places.PLACES:
     stops = tab_round(place)
