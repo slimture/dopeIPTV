@@ -699,8 +699,13 @@ function showStatus(st) {
 
 // A home device the tuner turned down for want of its token - Plex, say -
 // let in by its address with a click, after asking; or not asked again.
+let askingKey = "";
 function showAsking(list) {
-  const box = $("askingBox");
+  // Drawn again only when it changed: every look, three seconds apart, took
+  // the keyboard off its buttons.
+  const key = JSON.stringify(list), box = $("askingBox");
+  if (key === askingKey) return;
+  askingKey = key;
   box.textContent = "";
   $("sAsking").hidden = !list.length;
   for (const a of list) {

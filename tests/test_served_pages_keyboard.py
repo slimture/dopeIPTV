@@ -135,6 +135,21 @@ def _words(name: str) -> str:
     return "const W = " + json.dumps({k: k for k in PAGES[name].WORDS}) + ";\n"
 
 
+def test_the_devices_that_ask_are_not_drawn_again_under_the_keyboard(tmp_path):
+    _tree, script = _page("server")
+    _run(tmp_path, script, ["el", "fill", "showAsking"],
+         _words("server") + 'const icon = () => new El("svg"); let askingKey = "";\n', """
+      const plex = [{address: "10.0.0.9", player: "Plex"}];
+      showAsking(plex);
+      const yes = $("askingBox").querySelectorAll("button")[1];
+      yes.focus();
+      showAsking(JSON.parse(JSON.stringify(plex)));
+      eq(document.activeElement, yes, "the next look took the keyboard");
+      showAsking([]);
+      eq($("askingBox").querySelectorAll("button").length, 0, "gone once answered");
+    """)
+
+
 def test_the_arrows_go_through_a_row_of_choices(tmp_path):
     _tree, script = _page("server")
     _run(tmp_path, script, ["segKeys"], "", """
