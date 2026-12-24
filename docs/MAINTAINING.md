@@ -684,6 +684,9 @@ private `slimture/dopeiptv-server`. In short:
   `tools/help_screenshots.py`. When the settings change, take them
   again with `QT_QPA_PLATFORM=offscreen python tools/help_screenshots.py
   OUT` (this repository) and copy `OUT/` over `public/help-shots/`.
+- **The names in the help answers** follow the app's: after a release, on the
+  `website` branch, `tools/help_names.py --was <checkout at the last tag> --app
+  <checkout at the new one> --fix` writes each name a language words anew.
 - The front page's pictures of the app are
   `public/screenshots/<lang>/<name>.webp` - five hero pictures in five
   themes, Movies, and a picture per feature with `spots.json` saying where
