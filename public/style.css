@@ -907,6 +907,12 @@ footer .foot-col { overflow-wrap: anywhere; hyphens: auto; }
 footer .foot-col > summary { display: block; list-style: none; cursor: default; }
 footer .foot-col > summary::-webkit-details-marker { display: none; }
 footer .foot-col > summary::marker { content: ""; }
+/* A tablet's width: the links get more of it than the brand, or a long word
+   (German's Nutzungsbedingungen) is cut in two. */
+@media (min-width: 721px) and (max-width: 960px) {
+  footer .foot-top { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 32px 28px; }
+  footer .foot-cols { gap: 24px 16px; }
+}
 footer .foot-h { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; color: var(--text); }
 footer .foot-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px;
   font-size: 13.5px; line-height: 1.45; }

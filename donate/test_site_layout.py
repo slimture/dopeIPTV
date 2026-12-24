@@ -204,3 +204,10 @@ def test_audit_us_numbers_of_two_digits_stand_on_one_line():
     # 10, 11 and 12 were broken in two, one digit over the other.
     num = next(b for s, b in _rules(_css()) if s == ".legal .tp-part > h2::before" and "counter(tp-part)" in b)
     assert "white-space: nowrap" in num
+
+
+def test_a_tablets_footer_gives_its_links_the_width_a_long_word_needs():
+    # German's Nutzungsbedingungen was cut in two at 768px.
+    css = _css()
+    part = css[css.index("@media (min-width: 721px) and (max-width: 960px)"):]
+    assert re.match(r"[^{]*\{\s*footer \.foot-top \{ grid-template-columns: minmax\(0, 1fr\) minmax\(0, 3fr\)", part)
