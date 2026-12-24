@@ -111,12 +111,11 @@ import secrets
 import socket
 import threading
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from ..core import hdhr, home_gate, home_net, multicast
+from ..core import hdhr, home_gate, home_net, multicast, outside_text
 from ..core import server_devices as sd
 from ..core.log import log
 from ..core.remote_api import lan_addresses
@@ -196,15 +195,7 @@ def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
 def plain(value: Any, most: int = TITLE_MAX) -> str:
     """Words from a device as kept: no control, format or separator
     characters, runs of space one, at most *most*; "" for no text."""
-    if not isinstance(value, str):
-        return ""
-    kept = []
-    for ch in value[:most * 4]:
-        cat = unicodedata.category(ch)
-        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
-            continue
-        kept.append(" " if cat == "Zs" else ch)
-    return " ".join("".join(kept).split())[:most].strip()
+    return outside_text.clean(value, most)
 
 
 def key_digest(key: str) -> bytes:

@@ -90,7 +90,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import num, safe_json
+from . import num, outside_text, safe_json
 
 K_DEVICES = "nerd_server_devices"
 #: Every scope there is, and the ladder of the first three.
@@ -245,16 +245,7 @@ def clean_name(text: Any, default: str = "") -> str:
     separator characters taken out (a terminal's escape, a right-to-left
     override, a line's end), runs of space made one, at most NAME_MAX
     characters; *default* for none."""
-    if not isinstance(text, str):
-        return default
-    kept = []
-    for ch in text[:NAME_MAX * 4]:
-        cat = unicodedata.category(ch)
-        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
-            continue
-        kept.append(" " if cat == "Zs" else ch)
-    name = " ".join("".join(kept).split())[:NAME_MAX].strip()
-    return name or default
+    return outside_text.clean(text, NAME_MAX) or default
 
 
 def clean_kind(text: Any) -> str:

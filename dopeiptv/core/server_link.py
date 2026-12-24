@@ -84,11 +84,10 @@ import socket
 import ssl
 import threading
 import time
-import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from . import home_gate, home_net, num, remote_find, safe_json
+from . import home_gate, home_net, num, outside_text, remote_find, safe_json
 from . import server_devices as sd
 from . import server_pair as sp
 from .log import log, register_secrets
@@ -196,15 +195,7 @@ class LinkError(Exception):
 def text(value: Any, most: int = TEXT_MAX) -> str:
     """Words from the server as the window shows them: control, format and
     separator characters out, runs of space one, at most *most*."""
-    if not isinstance(value, str):
-        return ""
-    kept = []
-    for ch in value[:most * 4]:
-        cat = unicodedata.category(ch)
-        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
-            continue
-        kept.append(" " if cat == "Zs" else ch)
-    return " ".join("".join(kept).split())[:most].strip()
+    return outside_text.clean(value, most)
 
 
 def _whole(value: Any, lo: int = 0, hi: int = 10 ** 15) -> int | None:

@@ -238,6 +238,7 @@ files = [
     "dopeiptv/core/offline.py",
     "dopeiptv/core/num.py",
     "dopeiptv/core/names.py",
+    "dopeiptv/core/outside_text.py",
     "dopeiptv/core/safe_json.py",
     "dopeiptv/core/viewing_stats.py",
     "dopeiptv/core/donate_rhythm.py",

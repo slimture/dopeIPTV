@@ -71,7 +71,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from ..core import num
+from ..core import num, outside_text
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.restream import write_media
@@ -130,15 +130,7 @@ class RecCtx:
 def _text(value: Any, most: int = TITLE_MAX) -> str:
     """Text from a body as it is kept: control, format and separator
     characters out, runs of space one, at most *most* characters."""
-    if not isinstance(value, str):
-        return ""
-    kept = []
-    for ch in value[:most * 4]:
-        cat = unicodedata.category(ch)
-        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
-            continue
-        kept.append(" " if cat == "Zs" else ch)
-    return " ".join("".join(kept).split())[:most].strip()
+    return outside_text.clean(value, most)
 
 
 def _time(value: Any, name: str) -> int:
