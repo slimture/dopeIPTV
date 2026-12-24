@@ -946,6 +946,27 @@ class SourcePage(SourceFields, QScrollArea):
             return not self.signin.signed_in()
         return not any(w.text().strip() for w in (self.server, self.user, self.pw, self.mac))
 
+    def _changes_of(self, now: dict) -> dict:
+        """What the person changed of *now*, to store: a field left alone may
+        be another computer's newer one by now (sync), which the page does
+        not show. Another type is another source: stored whole."""
+        opts, was = dict(now.get("options") or {}), dict(self._stored.get("options") or {})
+        kept = dict((self._store.get(self._pid) or {}).get("options") or {})
+        if now["kind"] != self._stored.get("kind"):
+            out = dict(now)
+            left = opts
+        else:
+            out = {k: v for k, v in now.items() if k != "options" and v != self._stored.get(k)}
+            if opts == was:
+                return out
+            left = {k: v for k, v in kept.items() if k not in was or k in opts}
+            left.update({k: v for k, v in opts.items() if k not in was or v != was[k]})
+        # {}: every option back at its default (the store merges, so the old
+        # ones would stay).
+        if left or kept:
+            out["options"] = left
+        return out
+
     def commit(self) -> bool:
         """Store what the page says, if it can be stored: True when it is
         (or nothing changed)."""
@@ -958,13 +979,8 @@ class SourcePage(SourceFields, QScrollArea):
         now = self.values()
         if now == self._stored and not self.guide_dirty():
             return True
-        out = dict(now)
-        # Every option back at its default: none left to keep (the store
-        # merges, so the old ones would stay).
-        if "options" not in out and (self._store.get(self._pid) or {}).get("options"):
-            out["options"] = {}
         if now != self._stored:
-            self._store.update(self._pid, **out)
+            self._store.update(self._pid, **self._changes_of(now))
             self._changed = True
         if self.guide_dirty():
             from ..core import guide_files

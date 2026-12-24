@@ -200,6 +200,29 @@ def test_a_change_is_stored_as_the_old_dialog_stored_it(settings, tmp_path):
     assert d2.commit() and store.get(pl2["id"])["options"] == {}
 
 
+def test_what_sync_brought_meanwhile_is_not_written_back(settings, tmp_path):
+    """Another computer's new login and option come while the page is open;
+    the name changed on it stores the name alone - nor does a later change
+    bring the old login back."""
+    from dopeiptv.core.stores import PlaylistStore
+    store = PlaylistStore(QSettings(str(tmp_path / "pl.ini"), QSettings.Format.IniFormat))
+    pl = store.add({"name": "IPTV", "kind": "xtream", "server": "http://h:8080", "username": "u",
+                    "password": "old", "epg_url": "", "refresh": "never", "mac": "",
+                    "options": {"user_agent": "vlc", "keep_me": "x"}})
+    d = source_page(dict(pl), store=store)
+    store.update(pl["id"], password="new", options={"user_agent": "vlc", "keep_me": "y"})
+    d.name.setText("My TV")
+    assert d.commit()
+    got = store.get(pl["id"])
+    assert (got["name"], got["password"]) == ("My TV", "new")
+    assert got["options"] == {"user_agent": "vlc", "keep_me": "y"}
+    d.nerd_panel.ua.setCurrentIndex(d.nerd_panel.ua.findData("kodi"))
+    d.leave()
+    got = store.get(pl["id"])
+    assert got["password"] == "new"
+    assert got["options"] == {"user_agent": "kodi", "keep_me": "y"}
+
+
 def test_what_cannot_be_stored_is_refused_and_said(settings, monkeypatch):
     from dopeiptv.core.nerd_check import FAIL
     from dopeiptv.core.url_rewrite import Rule, parse
