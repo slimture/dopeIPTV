@@ -95,10 +95,15 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
         settings.sync()
         snap = sync.collect(context(settings, state), CATS)
         state.adopt(snap)
-    result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, CATS,
-                             fresh=state.fresh, joining=state.joining,
-                             seen=frozenset(state.seen), bind=not state.bound,
-                             stale_ok=stale_ok or not state.fresh, had=state.had)
+    now = int(time.time())
+    try:
+        result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, CATS, now=now,
+                                 fresh=state.fresh, joining=state.joining,
+                                 seen=frozenset(state.seen), bind=not state.bound,
+                                 stale_ok=stale_ok or not state.fresh, had=state.had)
+    except sync.SyncError as e:
+        state.missed(snap, CATS, now, e.sent)
+        raise
     with lock:
         settings.sync()
         ctx = context(settings, state)

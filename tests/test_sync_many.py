@@ -28,14 +28,23 @@ class Slot:
 
     def __init__(self):
         self.version, self.blob = 0, None
+        #: The next copy put here arrives, and its answer does not.
+        self.lose = False
+        #: Nothing answers at all.
+        self.away = False
 
     def get(self):
+        if self.away:
+            raise sync.SyncError("net")
         return (self.version, self.blob) if self.blob else None
 
     def put(self, seen, blob):
         if seen != self.version:
             return False, self.get()
         self.version, self.blob = self.version + 1, blob
+        if self.lose:
+            self.lose = False
+            raise sync.SyncError("net")
         return True, self.version
 
 
@@ -71,8 +80,13 @@ class PC:
         snap = sync.collect(self.ctx(), cats)
         if not self.old:
             st.adopt(snap)
-        res = sync.round_trip(self.slot, KEY, st.doc, snap, cats, now=now, fresh=st.fresh,
-                              seen=frozenset(st.seen), had=None if self.old else st.had)
+        try:
+            res = sync.round_trip(self.slot, KEY, st.doc, snap, cats, now=now, fresh=st.fresh,
+                                  seen=frozenset(st.seen), had=None if self.old else st.had)
+        except sync.SyncError as e:
+            if not self.old:
+                st.missed(snap, cats, now, e.sent)
+            return sync.Applied()
         applied, st.doc = sync.apply(self.ctx(), res, snap, sync.collect(self.ctx(), cats), cats)
         if not self.old:
             st.took(snap, sync.collect(self.ctx(), cats), applied)
@@ -191,7 +205,9 @@ class World:
         self.told[-1] += f" {key}=v{self.n}"
 
     def do_round(self, pc, src):
+        pc.slot.lose = not pc.old and pc.joined and not pc.state.fresh and self.r.random() < 0.2
         pc.round(self.now)
+        pc.slot.lose = False
 
     def do_restart(self, pc, src):
         pc.restart(self.now, update=self.r.random() < 0.6)
@@ -439,6 +455,41 @@ def test_the_states_file_keeps_what_was_here(tmp_path):
     st.limit_to(("settings",))
     a.state.limit_to(("settings",))
     assert set(a.state.had) == set(a.state.known) == {"settings"}
+
+
+def test_a_lost_answer_brings_nothing_back():
+    """The copy arrived, its answer did not: what it had is this computer's
+    to remove before the next round too."""
+    a, b = _joined(Slot())
+    b.playlists.add(_source("one"))
+    b.round(3000)
+    a.favs("one").add("Sport", {"stream_id": 7, "name": "7"})
+    a.settings.setValue("theme", "nord")
+    a.slot.lose = True
+    a.round(4000)
+    b.round(4500)
+    assert 7 in _ids(b) and b.settings.value("theme") == "nord"
+    a.favs("one").remove(7)
+    a.settings.remove("theme")
+    a.round(5000)
+    b.round(6000)
+    assert _ids(a) == _ids(b) == {0, 1, 2}
+    assert a.settings.value("theme") is None and b.settings.value("theme") is None
+
+
+def test_a_change_made_while_nothing_answers_has_its_own_time():
+    """Changed here offline, then later on another computer: the later one
+    stands, whichever of them reaches the site first."""
+    a, b = _joined(Slot())
+    a.settings.setValue("theme", "nord")
+    a.slot.away = True
+    a.round(3000)
+    a.slot.away = False
+    b.settings.setValue("theme", "dawn")
+    b.round(4000)
+    a.round(5000)
+    b.round(6000)
+    assert a.settings.value("theme") == b.settings.value("theme") == "dawn"
 
 
 def test_a_folder_of_a_kind_only_a_newer_version_has_stays():

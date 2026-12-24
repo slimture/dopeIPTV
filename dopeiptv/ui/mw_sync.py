@@ -376,7 +376,7 @@ class _SyncMixin:
             self._sync_next = now + PERIOD
             return False
         remote = sync.Remote.of(raw, self._sync_endpoint)
-        self._sync_job = (self._sync_gen, snap, cats, state)
+        self._sync_job = (self._sync_gen, snap, cats, state, int(time.time()))
         self._sync_busy = True
         self._sync_set_status("running")
         # A round is work the window does: a job until its answer is in.
@@ -404,7 +404,7 @@ class _SyncMixin:
                 self._sync_soon(1)
             self._sync_set_status("idle" if self._sync_status[0] == "running" else self._sync_status[0])
             return
-        _gen, snap, cats, state = job
+        _gen, snap, cats, state, asked = job
         if isinstance(result, sync.SyncError) and result.kind == "stale" and state.fresh:
             # A copy a month old for a computer new to it: asked first, the
             # round's own question - busy until it is answered.
@@ -413,6 +413,8 @@ class _SyncMixin:
             QTimer.singleShot(0, partial(self._sync_ask_stale, self._sync_gen, result.saved))
             return
         if isinstance(result, sync.SyncError):
+            if state.missed(snap, cats, asked, result.sent):
+                self._sync_write_state(state)
             self._sync_failed(result)
             # What waited from before is still said once, offline too.
             self._sync_tell_held(self._sync_state)

@@ -543,7 +543,10 @@ counts as changed here and goes back with the next round.
 
 A computer should also stamp at the moment it closes (no network), so the
 times of its last changes are when they were made, not when the next round
-found them.
+found them. The same after a round that got no answer: with the time it was
+tried. Where the answer to a `PUT` was lost, the copy may be there all the
+same: keep the stamped one as `mine` (and *had*, *known* with it), or what is
+removed here before the next round comes back.
 
 ### 8.3 What a computer may remove
 

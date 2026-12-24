@@ -172,13 +172,16 @@ class SyncError(Exception):
     newer app made it), modified (not asked: a modified build), stale (a
     computer new to the slot was handed a copy last saved more than
     STALE_DAYS ago, at *saved*: asked about first), pair (no package
-    under a pair code: mistyped, used or run out - core/sync_pair.py)."""
+    under a pair code: mistyped, used or run out - core/sync_pair.py).
+    *sent*: this computer's copy as it went out, when the answer to that
+    never came (State.missed)."""
 
     def __init__(self, kind: str, size: int = 0, saved: int = 0) -> None:
         super().__init__(kind)
         self.kind = kind
         self.size = size
         self.saved = saved
+        self.sent: dict[str, Any] | None = None
 
 
 # -- the code, the slot and the key ---------------------------------------------
@@ -1760,7 +1763,11 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
         blob = seal(key, merged)
         if len(blob) > MAX_BLOB:
             raise SyncError("big", len(blob))
-        ok, info = remote.put(version, blob)
+        try:
+            ok, info = remote.put(version, blob)
+        except SyncError as e:
+            e.sent = stamped
+            raise
         if ok:
             return RoundResult(merged, stamped, int(info), True, len(blob), older, saved)
         got = info
@@ -2289,6 +2296,28 @@ class State:
                 self.known = dict(self.known, **{cat: known})
                 changed = True
         return changed
+
+    def missed(self, snap: Snapshot, cats: Collection[str], now: int,
+               sent: dict[str, Any] | None = None) -> bool:
+        """A round given *snap* at *now* did not finish. What was changed
+        here is noted as changed then, as when the window closes: found
+        first once the site answers again, it would beat what another
+        computer changed later. *sent* (SyncError.sent) may be there all the
+        same: kept as this computer's copy, so that what is removed here
+        before the next round is known to have been there - else it came
+        back. True when anything is new. Nothing for a computer that joins:
+        its first round decides."""
+        if self.fresh:
+            return False
+        if sent is not None:
+            changed = _canon(sent) != _canon(self.doc)
+            self.doc = sent
+        else:
+            # A category not synced here yet waits for its first round.
+            cats = [c for c in cats if c in self.seen]
+            changed = stamp(self.doc, snap, cats, now,
+                            new=newcomer(self.seen, self.doc, snap.platform), had=self.had)
+        return self.note(snap, [c for c in snap.values if c not in cats]) or changed
 
     def took(self, before: Snapshot, after: Snapshot, applied: Applied) -> None:
         """A round is in place (apply(); the state's copy set): *before* is
