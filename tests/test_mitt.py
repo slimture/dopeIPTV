@@ -156,6 +156,20 @@ def test_favourites_ordered_by_what_is_watched_at_this_hour_and_weekday():
 
 # -- the queue --------------------------------------------------------------------------------
 
+def test_an_order_203_kept_places_the_titles_that_name_their_source():
+    """A title added since 2.0.3 goes by its source too ("vod:3@a"). Dragged
+    in 2.0.3 - gone back to for a while - it was kept as "vod:3": its place
+    is kept coming back, and an older title of that id has it first."""
+    rows = [{"stream_id": 1}, {"stream_id": 2, "_source": "a"}, {"stream_id": 3, "_source": "a"},
+            {"stream_id": 3, "_source": "b"}, {"stream_id": 4}, {"stream_id": 4, "_source": "a"}]
+    items = [(mitt.queue_ident(r, mitt.FILM), r) for r in rows]
+    got = [i for i, _r in mitt.queue_order(items, ["vod:3", "vod:4", "vod:2", "vod:1"])]
+    assert got == ["vod:3@a", "vod:3@b", "vod:4", "vod:2@a", "vod:1", "vod:4@a"]
+    assert [i for i, _r in mitt.queue_order(items, got)] == got
+    # One of a source that is not on the list places no other's.
+    assert [i for i, _r in mitt.queue_order(items, ["vod:2@b", "vod:4"])][:2] == ["vod:4", "vod:1"]
+
+
 def test_queue_order_kept_new_titles_at_the_end_and_moves():
     films = [{"stream_id": i, "name": f"F{i}"} for i in (1, 2, 3, 4, 5)]   # as added
     items = [(mitt.queue_ident(r, mitt.FILM), r) for r in films]

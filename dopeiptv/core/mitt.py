@@ -776,9 +776,15 @@ def dump_order(order: Sequence[str]) -> str:
 def queue_order(items: Sequence[tuple[str, Any]], stored: Sequence[str]) -> list[tuple[str, Any]]:
     """*items* ((ident, value), in the order they were added - the first
     first) in the queue's order: those in the *stored* order as it says,
-    then the rest - added since - after them, as they came."""
+    then the rest - added since - after them, as they came. An order a
+    version up to 2.0.3 kept names no source: its place is the title's of
+    that id wherever it is."""
     have = dict(items)
-    out = [(i, have[i]) for i in dict.fromkeys(stored) if i in have]
+    bare: dict[str, list[str]] = {}
+    for i in have:
+        bare.setdefault(i.partition("@")[0], []).append(i)
+    named = [i for s in stored for i in ([s] if s in have or "@" in s else bare.get(s, ()))]
+    out = [(i, have[i]) for i in dict.fromkeys(named) if i in have]
     placed = {i for i, _v in out}
     out += [(i, v) for i, v in items if i not in placed]
     return out
