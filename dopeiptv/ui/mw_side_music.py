@@ -60,7 +60,7 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
-from ..core import beside, channel_volume, night_mode, sound_output
+from ..core import beside, channel_volume, night_mode, privacy, sound_output
 from ..core.log import log
 from ..i18n import tr
 from .mw_music_server import server_song
@@ -105,6 +105,9 @@ class _SideMusicMixin:
     #: The next Stop is made for something else to start (mw_home_watch's
     #: _hsw_stop_first): the music waits beside it.
     _sm_held: bool = False
+    #: What plays beside began privately, or was private meanwhile: so to its
+    #: end, back in the player too.
+    _sm_private: bool = False
     #: The Stop under way moves the video to a TV or a multiview cell.
     _sm_moving: bool = False
 
@@ -284,6 +287,7 @@ class _SideMusicMixin:
             rows, i = self._sm_queue_holding(path)
             if i < 0:
                 rows, i = [dict(item or {}, _path=path, name=lp.get("title") or "")], 0
+        private = privacy.playback_private(str(lp.get("kind") or ""), lp.get("key"))
         self._sm_tries = 0
         silent = bool(getattr(self.player, "_muted", False))
         # The player's sound off first: never the song twice.
@@ -291,6 +295,7 @@ class _SideMusicMixin:
         if not self._sm_play_row(rows, i, None, start=at, carry=True):
             self._sm_lift_mute()
             return
+        self._sm_private = private
         if silent and self._sm is not None:
             # The person had muted it: it waits paused beside the video,
             # never heard by itself - its strip's Play is theirs.
@@ -408,7 +413,7 @@ class _SideMusicMixin:
         self._sm_adopt()
         rows, index = list(self._sm_queue), self._sm_index
         path = rows[index].get("_path")
-        at, paused = max(0.0, side.position()), side.paused
+        at, paused, private = max(0.0, side.position()), side.paused, self._sm_was_private()
         away = getattr(self, "_lb_side_away", None)
         if callable(away):
             away()
@@ -424,6 +429,8 @@ class _SideMusicMixin:
             log.debug("side music: the player not unmuted (%s)", type(e).__name__)
         # Where it got to, without the resume question (_play_start_at).
         self._sp_start_once = (path, at)
+        if private:
+            privacy.playback_goes_on("local", path)
         try:
             with self._from_pane():     # the pane stays where it is
                 went = self._play_queued(wi)
@@ -442,11 +449,13 @@ class _SideMusicMixin:
     def _sm_station_back(self) -> bool:
         """The station beside the video in the player again: opened anew -
         a station has no place to go on from -, paused if it was."""
-        row, paused = dict(self._sm_row()), self._sm.paused
+        row, paused, private = dict(self._sm_row()), self._sm.paused, self._sm_was_private()
         self._sm_end(lift=True)
         p = self.player
         if getattr(p, "_muted", False):
             p.toggle_mute()
+        if private:
+            privacy.playback_goes_on("radio", row.get("_key"))
         with self._from_pane():         # the pane stays where it is
             self._start_playback(row["url"], row.get("name") or "", row.get("stream_icon"),
                                  row.get("_key"), "radio", record=False, item=row)
@@ -552,6 +561,7 @@ class _SideMusicMixin:
                 self._sm_end()          # what played beside before is gone too
             return False
         self._sm_queue, self._sm_index = list(rows), at
+        self._sm_private = privacy.private()
         if radio:
             self._sm_icy = ""
             lb_end = getattr(self, "_lb_end", None)
@@ -571,6 +581,9 @@ class _SideMusicMixin:
             lb_song(row.get("_path"), row, carry)
         self._sm_mark()
         return True
+
+    def _sm_was_private(self) -> bool:
+        return self._sm_private or privacy.private()
 
     def _sm_song_path(self) -> str | None:
         """The song music beside a video plays, as the Music place knows it
@@ -707,11 +720,11 @@ class _SideMusicMixin:
             if side.paused:
                 self._sm_tries = n      # not while paused: Play opens it
                 return
-            tries = self._sm_tries
+            tries, private = self._sm_tries, self._sm_was_private()
             if not self._sm_play_row(self._sm_queue, self._sm_index, None):
                 self._sm_station_again()
                 return
-            self._sm_tries = tries
+            self._sm_tries, self._sm_private = tries, private
         QTimer.singleShot(int(STATION_WAITS[n] * 1000), again)
 
     def _sm_say_failed(self, radio: bool) -> None:
@@ -844,6 +857,7 @@ class _SideMusicMixin:
             if self._sm_timer is not None:
                 self._sm_timer.stop()
             return
+        self._sm_private = self._sm_was_private()
         # The sound output, night mode or the equaliser changed meanwhile,
         # wherever: they are for what is heard, and that is the music.
         side.set_sound(sound_output.chosen(self.settings), self._sm_af())

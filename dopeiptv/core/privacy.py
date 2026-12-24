@@ -107,6 +107,13 @@ def playback_retry(kind: str, key: Any, retry_key: Any) -> None:
                       else None)
 
 
+def playback_goes_on(kind: str, key: Any) -> None:
+    """A playback that was private comes back to the player - a song that
+    played on beside a video -: private there too, as it starts again."""
+    global _private_retry
+    _private_retry = (str(kind or ""), _key(key))
+
+
 def playback_started(kind: str, key: Any) -> None:
     """The window's player took a stream (or private viewing was turned on
     while one plays): marked private while private viewing is on; anything

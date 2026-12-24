@@ -480,6 +480,62 @@ QTest.qWait(50)
 state("radio_back")
 out["radio_back"]["kind"] = (w._last_playback or {}).get("kind")
 
+# 17b. Begun in private viewing, which ends while it plays: private to its
+# end, a channel over it and back in the player too.
+from dopeiptv.core import privacy
+
+
+def came_back():                        # what played beside has the player again
+    for _ in range(500):
+        if not w._sm_on() and player.current_url:
+            return
+        QTest.qWait(10)
+
+
+def private_and_back(start, name, beside=lambda: None):
+    fresh()
+    w.history.entries = []              # what the steps above played
+    privacy.set_private(True)
+    start()
+    privacy.set_private(False)
+    w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+    channel = privacy.playing_private()
+    beside()
+    player.stop_btn.click()
+    came_back()
+    lp = w._last_playback or {}
+    out[name] = {"channel": channel, "kind": lp.get("kind"),
+                 "private": privacy.playback_private(lp.get("kind"), lp.get("key")),
+                 "history": [e["name"] for e in w.history.items() if e["name"] == "three"]}
+
+
+private_and_back(lambda: music(2), "private_song")
+private_and_back(station, "private_station")
+
+
+def dropped():                          # the station drops and is opened again
+    n = len(side().plays)
+    FakeSide.idle = property(lambda self: True)
+    w._sm_tries = 0
+    w._sm_ended()
+    for _ in range(500):
+        if len(side().plays) > n:
+            break
+        QTest.qWait(10)
+    FakeSide.idle = property(lambda self: not self.url)
+
+
+private_and_back(station, "private_dropped", dropped)
+fresh()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+music(2)
+player.stop_btn.click()
+came_back()
+out["open_song"] = [e["name"] for e in w.history.items() if e["name"] == "three"]
+fresh()
+w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
+station()
+
 # 18. The sleep timer: everything goes quiet.
 w._start_playback("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
 opened.clear()
@@ -793,6 +849,17 @@ def test_a_channel_over_a_station_and_back(seen):
     back = seen["radio_back"]
     assert back["opened"] == ["http://192.0.2.9/s.mp3"] and back["kind"] == "radio"
     assert not back["on"] and not back["muted"] and not back["strip"]
+
+
+def test_what_began_privately_comes_back_from_beside_a_video_private(seen):
+    """The channel took the one private mark there is, and the song came back
+    to the player as a playback of its own: named in History."""
+    for name, kind in (("private_song", "local"), ("private_station", "radio"),
+                       ("private_dropped", "radio")):
+        got = seen[name]
+        assert got["kind"] == kind and got["private"] and not got["history"], (name, got)
+        assert not got["channel"], "the channel itself is not private"
+    assert seen["open_song"] == ["three"], "one played openly is kept as ever"
 
 
 def test_the_radio_never_moves_televisions_volume(seen):
