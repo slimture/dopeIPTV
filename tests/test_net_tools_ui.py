@@ -491,6 +491,53 @@ def test_a_test_reading_a_stream_is_a_connection_server_mode_counts():
     assert playing._conn_ok_test("pl1") and playing._conn_testing("pl1") == 1
 
 
+def test_a_test_counts_while_its_connection_is_still_there(nerd_on):
+    """Its window closed while the provider has yet to answer: the request
+    waits on, its connection the account's all that time, and server mode
+    counts it until it is closed."""
+    import socket
+    import threading
+
+    from PyQt6.QtWidgets import QWidget
+
+    from dopeiptv.providers.client import make_client
+    from dopeiptv.ui import conn_test_dialog as ctd
+    from tests.test_conn_test import Xtream
+
+    class Top(QWidget):
+        over = 0
+
+        def _conn_ok_test(self, source_id):
+            return True
+
+        def _conn_test_over(self, source_id=""):
+            self.over += 1
+
+    srv = Xtream()
+    slow = socket.create_server(("127.0.0.1", 0))       # takes the stream's request, says nothing yet
+    came: list = []
+    threading.Thread(target=lambda: came.append(slow.accept()[0]), daemon=True).start()
+    url = f"http://127.0.0.1:{slow.getsockname()[1]}/live/a/b/11.ts"
+
+    def client(source):
+        c = make_client(source)
+        c.live_url = lambda *a, **k: url
+        return c
+    try:
+        top = Top()
+        src = {"id": "pl1", "kind": "xtream", "server": srv.url, "username": "a", "password": "b"}
+        d = ctd.ConnTestDialog(top, src, None, client, speed_secs=0.3, autostart=False)
+        d.start()
+        assert _wait(lambda: came), "the stream asked for"
+        d.done(0)
+        assert not d.test.finished and top.over == 0, "still connected: still counted"
+        came[0].close()
+        assert _wait(lambda: d.test.finished) and _wait(lambda: top.over == 1)
+    finally:
+        slow.close()
+        srv.close()
+
+
 def test_a_test_counts_until_it_has_ended_however_it_ended(nerd_on):
     """The window is told once that a test's read is over: as it is through,
     as it fails, as it is stopped and as its window closes under it - and
@@ -532,8 +579,7 @@ def test_a_test_counts_until_it_has_ended_however_it_ended(nerd_on):
         d.start()
         assert _wait(lambda: d.test.snapshot()[-1].state == "run") and top.over == []
         d.done(0)
-        assert top.over == ["pl1"]
-        assert _wait(lambda: d.test.finished, 10) and top.over == ["pl1"]
+        assert _wait(lambda: d.test.finished, 10) and _wait(lambda: top.over == ["pl1"])
         # Not let read a stream: nothing of it to end.
         top = Top(False)
         d = ctd.ConnTestDialog(top, src, None, make_client, speed_secs=0.3, autostart=False)

@@ -114,14 +114,17 @@ class ConnTest:
     app does; *settings*: the app's (the source's history, its stream
     format and the backup address in use); *own*: how many of the account's
     connections the app holds as the test starts (the login step says
-    them against the account's limit)."""
+    them against the account's limit); *ended*: called once, on the test's
+    own thread, when it has ended however it ended - its connections closed,
+    which a cancel alone does not see to at once."""
 
     def __init__(self, source: dict, make_client: Callable[[dict], Any] | None = None,
                  settings: Any = None, speed_secs: float = SPEED_SECS,
                  profile: nerd.Nerd | None = None, stream: bool = True,
-                 own: int = 0) -> None:
+                 own: int = 0, ended: Callable[[], None] | None = None) -> None:
         self.source = dict(source or {})
         self.own = max(0, int(own or 0))
+        self._ended = ended
         # The stream and speed steps open a connection to the account: False
         # when the window was told not to (one more beside what plays).
         self.stream = stream
@@ -222,6 +225,8 @@ class ConnTest:
                         s.key = "ct_skip_cancel" if self._cancel.is_set() else "ct_skip"
                         s.params = {}
                 self.finished = True
+            if self._ended is not None:
+                self._ended()
 
     def _run(self) -> None:
         self._client = client = self._make_client(self.source) if self._make_client else None

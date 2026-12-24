@@ -128,8 +128,6 @@ class ConnTestDialog(QDialog):
         self._make_client = make_client
         self._speed_secs = speed_secs
         self.test: ct.ConnTest | None = None
-        #: What says the test's read of a stream is over (mw_connections), once.
-        self._over: Any = None
         card, line = _surface()
         self.setStyleSheet(
             f"QFrame#CtSurface {{ background:{card}; border:none; border-radius:12px; }}"
@@ -227,10 +225,12 @@ class ConnTestDialog(QDialog):
             if over is not None:
                 over()
             return
-        self._over = over
+        # Told by the test itself as it has ended, not as its window closes:
+        # a request the provider has yet to answer keeps its connection a
+        # while after a cancel, and server mode counts it until then.
         self.test = ct.ConnTest(self._source, self._make_client, self._settings,
                                 speed_secs=self._speed_secs, stream=stream,
-                                own=own_connections(self, pid))
+                                own=own_connections(self, pid), ended=over)
         for name, row in self.rows.items():
             row.show_step(ct.Step(name))
         self._show_needs(None)
@@ -258,7 +258,6 @@ class ConnTestDialog(QDialog):
                 str(self._source.get("name") or "").strip(), mirrors.shown(t.address)) if x))
         if t.finished:
             self._timer.stop()
-            self._read_over()
             self._show_needs(t.mbps)
             self.again_btn.setEnabled(True)
             self.close_btn.setText(tr("common_close"))
@@ -285,15 +284,6 @@ class ConnTestDialog(QDialog):
         self._timer.stop()
         if self.test is not None and not self.test.finished:
             self.test.cancel()
-        self._read_over()
-
-    def _read_over(self) -> None:
-        """The test has ended - through, failed, stopped, its window closed:
-        the window told, once, so server mode no longer counts its stream
-        (ui/mw_connections.py)."""
-        over, self._over = self._over, None
-        if over is not None:
-            over()
 
     # -- what it found, as text ---------------------------------------------------------
 
