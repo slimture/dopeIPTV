@@ -1886,7 +1886,9 @@ class Handler(BaseHTTPRequestHandler):
                                           self._asker())
                 auth.mark_confirmed(self._session)
                 return self._send(200, auth.account(user))
-            if action in CONFIRM_FIRST and not auth.confirmed(self._session):
+            # A first password is a new way in; a change of one asks for the current one.
+            asks = action in CONFIRM_FIRST or (action == "password" and not auth.account(user)["me"]["password"])
+            if asks and not auth.confirmed(self._session):
                 return self._send(403, CONFIRM_ASK)
             if action == "passkey-options":
                 return self._send(200, auth.passkey_options(user))

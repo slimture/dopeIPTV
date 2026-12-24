@@ -93,6 +93,33 @@ def test_a_cookie_alone_changes_nobody_who_can_sign_in():
         sys.modules.pop("admin_auth", None)
 
 
+def test_a_first_password_asks_who_it_is_too():
+    # An admin with passkeys alone has no current password to show: with the
+    # cookie alone a password could be set, and then everything confirmed by it.
+    donate, _stats = T._donate()
+    auth = T._admin(donate)
+    srv = T._serve(donate)
+    try:
+        cookie = _signed_in(srv, donate)
+        data = auth._load()
+        data["users"]["pontus"].update(password="", passkeys=[{"id": "cGs", "key": {}, "label": "Key"}])
+        auth._save(data)
+        site = {"Origin": donate.ORIGIN, "Cookie": cookie}
+        body = {"password": "a password of the thief's"}
+        assert T._call(srv, "POST", "/admin/account/password", body, site)[:2] == (403, donate.CONFIRM_ASK)
+        assert not auth._load()["users"]["pontus"]["password"]
+        # Confirmed (their passkey): set. And a change of it asks for the current one, as before.
+        auth.mark_confirmed(cookie.split("=", 1)[1])
+        assert T._call(srv, "POST", "/admin/account/password", body, site)[0] == 200
+        auth._confirmed.clear()
+        assert T._call(srv, "POST", "/admin/account/password", {"password": T.PASSWORD}, site)[0] == 400
+        assert T._call(srv, "POST", "/admin/account/password",
+                       {"password": T.PASSWORD, "current": body["password"]}, site)[0] == 200
+    finally:
+        srv.shutdown()
+        sys.modules.pop("admin_auth", None)
+
+
 def test_the_admin_pages_policy_names_no_one_but_the_site():
     donate, _stats = T._donate()
     T._admin(donate)
