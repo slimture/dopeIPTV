@@ -3,6 +3,7 @@ API) and the plain raster mirror the Linux pop-out shows of it."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 import time
@@ -16,6 +17,8 @@ from ..core import hwdec
 from ..core.log import log
 from . import open_guard
 from .players import _libmpv, _register_error_callback, numeric_c, without_curl
+
+_GL_COLOR_BUFFER_BIT = 0x00004000
 
 
 def hwdec_choice(owner) -> str:
@@ -369,6 +372,7 @@ class _MpvGLWidget(QOpenGLWidget):
         self._render_suspended = False
         self._gl_init_error: str | None = None
         self._blank = False
+        self._clear_failed = False
         # DOPEIPTV_GUI_RENDER=tuned (gui_render_tuned): read once per surface.
         self._tuned = gui_render_tuned()
         if self._tuned:
@@ -465,6 +469,24 @@ class _MpvGLWidget(QOpenGLWidget):
             from ..core.platform_macos import gl_get_proc_address_fallback
             return gl_get_proc_address_fallback(name)
         return 0
+
+    def _clear_black(self) -> None:
+        """The surface painted black, in paintGL. The two calls by their
+        address: PyQt6's QOpenGLContext has no functions(), and the last
+        picture stayed. Never raises; a system that will not is logged once."""
+        if QOpenGLContext.currentContext() is None:
+            return
+        try:
+            color, clear = (self._get_proc_address(None, n) for n in (b"glClearColor", b"glClear"))
+            if not color or not clear:
+                raise RuntimeError("glClear not found")
+            ctypes.CFUNCTYPE(None, *[ctypes.c_float] * 4)(color)(0.0, 0.0, 0.0, 1.0)
+            ctypes.CFUNCTYPE(None, ctypes.c_uint)(clear)(_GL_COLOR_BUFFER_BIT)
+        except Exception as e:
+            if not self._clear_failed:
+                self._clear_failed = True
+                log.warning("video: the surface could not be painted black (%s: %s)",
+                            type(e).__name__, e)
 
     @staticmethod
     def _ctx_id(glctx) -> str:
@@ -642,14 +664,7 @@ class _MpvGLWidget(QOpenGLWidget):
         owner = self._mirror_of
         ctx = owner._ctx if owner is not None else None
         if self._blank or ctx is None:
-            glctx = QOpenGLContext.currentContext()
-            if glctx is not None:
-                try:
-                    f = glctx.functions()
-                    f.glClearColor(0.0, 0.0, 0.0, 1.0)
-                    f.glClear(0x00004000)  # GL_COLOR_BUFFER_BIT
-                except Exception:
-                    pass
+            self._clear_black()
             return
         try:
             ratio = (self.devicePixelRatioF()
@@ -720,14 +735,7 @@ class _MpvGLWidget(QOpenGLWidget):
             # surface (covered by a placeholder) skips the mpv render so the
             # GPU isn't doing it twice. Clear to black and return - mpv is
             # untouched.
-            glctx = QOpenGLContext.currentContext()
-            if glctx is not None:
-                try:
-                    f = glctx.functions()
-                    f.glClearColor(0.0, 0.0, 0.0, 1.0)
-                    f.glClear(0x00004000)
-                except Exception:
-                    pass
+            self._clear_black()
             return
         # Video-trace heartbeat: proves whether paints happen AT ALL while
         # the picture looks frozen (paints running but a stale image on
@@ -814,14 +822,7 @@ class _MpvGLWidget(QOpenGLWidget):
                              self.mpv is not None,
                              self._ctx_id(QOpenGLContext.currentContext()),
                              self.width(), self.height())
-                glctx = QOpenGLContext.currentContext()
-                if glctx is not None:
-                    try:
-                        f = glctx.functions()
-                        f.glClearColor(0.0, 0.0, 0.0, 1.0)
-                        f.glClear(0x00004000)  # GL_COLOR_BUFFER_BIT
-                    except Exception:
-                        pass
+                self._clear_black()
                 return
         try:
             ratio = (self.devicePixelRatioF()

@@ -79,6 +79,8 @@ take its favorites and history away on all of them.
 
 - A channel from a portal that drops while the portal is briefly away now comes
   back by itself; before, it stayed blank.
+- Mac, and wherever the picture is drawn on the window's own thread: the last
+  picture no longer stays where the video should have turned black.
 - With "Switch source if live TV stops" on, a channel that only one source has
   is reconnected as usual when its stream fails.
 - TV mode: going back to the picture after a channel ended behind the menu
