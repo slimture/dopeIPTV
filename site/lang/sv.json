@@ -924,7 +924,7 @@
     "help_sources_encrypted_q": "Spelas krypterade kanaler?",
     "help_sources_encrypted_a": "<h4>ClearKey-kanaler</h4><ul><li>Nycklarna står i spellistan, så som andra spelare skriver dem, eller hämtas från en nyckelserver när kanalen startar.</li><li>Nycklarna sparas bara i minnet.</li><li>En sådan kanal spelas, spolas tillbaka, spelas in och castas till en Chromecast som vilken kanal som helst.</li><li>Passar inte nyckeln stoppar appen kanalen och säger det.</li></ul><h4>Annan DRM</h4><ul><li>Widevine, PlayReady, FairPlay och WisePlay är de stora strömningstjänsternas DRM.</li><li>En kanal som bara de kan öppna kräver en licens från dem som ingen fri spelare har.</li><li>dopeIPTV visar den med ett lås och öppnar den aldrig.</li><li>Stäng av <b>Inställningar → Utseende → Listor → Visa skyddade kanaler</b> så lämnas sådana kanaler utanför listorna.</li></ul>",
     "fl_encrypted_h": "Krypterade kanaler",
-    "fl_encrypted_p": "Kanaler med ClearKey-nycklar spelas, spolas tillbaka, spelas in och castas – nycklarna sparas bara i minnet.",
+    "fl_encrypted_p": "Kanaler med ClearKey-nycklar spelas, spolas tillbaka, spelas in och castas till en Chromecast.",
     "fl_standby_h": "Stäng och fortsätt spela in",
     "fl_standby_p": "Stäng fönstret, så spelas det schemalagda ändå in i bakgrunden – och datorn kan stänga av sig när det är klart.",
     "tvm_h": "TV‑läge för soffan.",

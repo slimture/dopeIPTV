@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Kênh mã hóa có phát được không?",
     "help_sources_encrypted_a": "<p>Kênh mã hóa bằng ClearKey thì có. Khóa của chúng nằm trong danh sách phát, như các trình phát khác ghi, hoặc đến từ máy chủ khóa khi kênh bắt đầu, và chỉ được giữ trong bộ nhớ. Một kênh như vậy phát, tua lại, ghi và truyền tới Chromecast như mọi kênh khác. Nếu khóa không khớp, ứng dụng dừng kênh và báo cho bạn.</p><p>Một kênh chỉ Widevine, PlayReady, FairPlay hoặc WisePlay mới mở được – DRM của các dịch vụ phát trực tuyến lớn – cần giấy phép của họ mà không trình phát tự do nào có. dopeIPTV hiển thị kênh đó với ổ khóa và không bao giờ mở; tắt <b>Cài đặt → Diện mạo → Danh sách → Hiện các kênh được bảo vệ</b> để bỏ những kênh như vậy khỏi danh sách.</p>",
     "fl_encrypted_h": "Kênh mã hóa",
-    "fl_encrypted_p": "Kênh có khóa ClearKey phát, tua lại, ghi và truyền được – khóa chỉ ở trong bộ nhớ.",
+    "fl_encrypted_p": "Kênh có khóa ClearKey phát, tua lại, ghi và truyền tới Chromecast được.",
     "fl_standby_h": "Đóng và tiếp tục ghi hình",
     "fl_standby_p": "Đóng cửa sổ mà những gì đã hẹn giờ vẫn được ghi ở chế độ nền – rồi máy tính có thể tự tắt.",
     "tvm_h": "Chế độ TV cho chiếc sofa.",

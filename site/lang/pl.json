@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Czy zaszyfrowane kanały działają?",
     "help_sources_encrypted_a": "<p>Kanały zaszyfrowane ClearKey tak. Ich klucze są w playliście, tak jak zapisują je inne odtwarzacze, albo przychodzą z serwera kluczy, gdy kanał startuje, i są trzymane tylko w pamięci. Taki kanał gra, przewija się, nagrywa i przesyła do Chromecasta jak każdy inny. Jeśli klucz nie pasuje, aplikacja go zatrzymuje i to mówi.</p><p>Kanał, który otworzyć może tylko Widevine, PlayReady, FairPlay lub WisePlay – DRM wielkich serwisów streamingowych – wymaga od nich licencji, której nie ma żaden wolny odtwarzacz. dopeIPTV pokazuje go z kłódką i nigdy go nie otwiera; wyłącz <b>Ustawienia → Wygląd → Listy → Pokazuj chronione kanały</b>, aby takie kanały znikły z list.</p>",
     "fl_encrypted_h": "Zaszyfrowane kanały",
-    "fl_encrypted_p": "Kanały z kluczami ClearKey grają, przewijają się, nagrywają i przesyłają – klucze tylko w pamięci.",
+    "fl_encrypted_p": "Kanały z kluczami ClearKey grają, przewijają się, nagrywają i przesyłają na Chromecasta.",
     "fl_standby_h": "Zamknij i nagrywaj dalej",
     "fl_standby_p": "Zamknij okno, a zaplanowane i tak nagra się w tle – a potem komputer może się wyłączyć.",
     "tvm_h": "Tryb TV na kanapę.",

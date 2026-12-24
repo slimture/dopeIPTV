@@ -149,3 +149,11 @@ def test_the_themes_are_counted_alike_everywhere():
         assert re.findall(r"\d+", _words(code)["fl_themes_h"]) in (["27"], ["۲۷"]), code
     with open(os.path.join(ROOT, "public", "llms.txt"), encoding="utf-8") as f:
         assert "27 themes" in f.read()
+
+
+def test_clearkey_channels_promise_what_the_app_does():
+    # They are cast to a Chromecast alone, and the keys reach ffmpeg in a
+    # private file: "kept in memory only" was more than the app does.
+    for code in _codes():
+        text = _words(code)["fl_encrypted_p"]
+        assert "Chromecast" in text and "–" not in text and "—" not in text, code

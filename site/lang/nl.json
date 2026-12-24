@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Spelen versleutelde zenders?",
     "help_sources_encrypted_a": "<p>Zenders die met ClearKey versleuteld zijn wel. Hun sleutels staan in de playlist, zoals andere spelers ze schrijven, of komen van een sleutelserver als de zender start, en ze blijven alleen in het geheugen. Zo'n zender speelt, spoelt terug, wordt opgenomen en naar een Chromecast gestuurd zoals elke andere. Past de sleutel niet, dan stopt de app de zender en zegt dat.</p><p>Een zender die alleen Widevine, PlayReady, FairPlay of WisePlay kan openen – de DRM van de grote streamingdiensten – vraagt een licentie van hen die geen vrije speler heeft. dopeIPTV toont hem met een slotje en opent hem nooit; zet <b>Instellingen → Uiterlijk → Lijsten → Beveiligde zenders tonen</b> uit om zulke zenders uit de lijsten te laten.</p>",
     "fl_encrypted_h": "Versleutelde zenders",
-    "fl_encrypted_p": "Zenders met ClearKey-sleutels spelen, spoelen terug, worden opgenomen en gestreamd – de sleutels alleen in het geheugen.",
+    "fl_encrypted_p": "Zenders met ClearKey-sleutels spelen, spoelen terug, worden opgenomen en naar een Chromecast gestreamd.",
     "fl_standby_h": "Sluiten en doorgaan met opnemen",
     "fl_standby_p": "Sluit het venster en wat gepland is, wordt toch op de achtergrond opgenomen – en daarna kan de computer uitgaan.",
     "tvm_h": "Tv‑modus voor op de bank.",

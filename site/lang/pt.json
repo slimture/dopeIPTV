@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Canais criptografados funcionam?",
     "help_sources_encrypted_a": "<p>Canais criptografados com ClearKey, sim. As chaves vêm na lista, do jeito que outros players as escrevem, ou de um servidor de chaves quando o canal começa, e ficam só na memória. Um canal assim toca, volta, grava e transmite para um Chromecast como qualquer outro. Se a chave não servir, o app para o canal e avisa.</p><p>Um canal que só o Widevine, o PlayReady, o FairPlay ou o WisePlay conseguem abrir – o DRM dos grandes serviços de streaming – precisa de uma licença deles que nenhum player livre tem. O dopeIPTV mostra esse canal com um cadeado e nunca o abre; desligue <b>Configurações → Aparência → Listas → Mostrar canais protegidos</b> para deixar esses canais fora das listas.</p>",
     "fl_encrypted_h": "Canais criptografados",
-    "fl_encrypted_p": "Canais com chaves ClearKey tocam, voltam, gravam e transmitem – as chaves ficam só na memória.",
+    "fl_encrypted_p": "Canais com chaves ClearKey tocam, voltam, gravam e transmitem para um Chromecast.",
     "fl_standby_h": "Fechar e continuar gravando",
     "fl_standby_p": "Feche a janela e o que está agendado é gravado mesmo assim em segundo plano – e o computador pode desligar no fim.",
     "tvm_h": "Modo TV para o sofá.",

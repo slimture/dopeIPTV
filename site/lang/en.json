@@ -924,7 +924,7 @@
     "help_sources_encrypted_q": "Do encrypted channels play?",
     "help_sources_encrypted_a": "<h4>ClearKey channels</h4><ul><li>Their keys come in the playlist, as other players write them, or from a key server as the channel starts.</li><li>The keys are kept in memory only.</li><li>Such a channel plays, rewinds, records and casts to a Chromecast like any other.</li><li>If its key does not fit, the app stops it and says so.</li></ul><h4>Other DRM</h4><ul><li>Widevine, PlayReady, FairPlay and WisePlay are the DRM of the big streaming services.</li><li>A channel that only they can open needs a licence from them that no free player has.</li><li>dopeIPTV shows it with a lock and never opens it.</li><li>To leave such channels out of the lists, turn off <b>Settings → Appearance → Lists → Show protected channels</b>.</li></ul>",
     "fl_encrypted_h": "Encrypted channels",
-    "fl_encrypted_p": "Channels with ClearKey keys play, rewind, record and cast – their keys kept in memory only.",
+    "fl_encrypted_p": "Channels with ClearKey keys play, rewind, record and cast to a Chromecast.",
     "fl_standby_h": "Close and keep recording",
     "fl_standby_p": "Close the window and what is scheduled is still recorded in the background – and the computer can power off once it is done.",
     "tvm_h": "TV mode for the sofa.",

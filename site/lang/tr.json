@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Şifreli kanallar oynatılır mı?",
     "help_sources_encrypted_a": "<p>ClearKey ile şifrelenmiş kanallar oynatılır. Anahtarları oynatma listesinde, diğer oynatıcıların yazdığı gibi bulunur ya da kanal başlarken bir anahtar sunucusundan gelir ve yalnızca bellekte tutulur. Böyle bir kanal her kanal gibi oynatılır, geri sarılır, kaydedilir ve Chromecast'e yansıtılır. Anahtarı uymazsa uygulama kanalı durdurur ve bunu söyler.</p><p>Yalnızca Widevine, PlayReady, FairPlay ya da WisePlay'in açabildiği bir kanal – büyük yayın hizmetlerinin DRM'i – onlardan, hiçbir özgür oynatıcının sahip olmadığı bir lisans ister. dopeIPTV böyle bir kanalı kilitle gösterir ve asla açmaz; bu kanalları listelerin dışında bırakmak için <b>Ayarlar → Görünüm → Listeler → Korumalı kanalları göster</b> seçeneğini kapatın.</p>",
     "fl_encrypted_h": "Şifreli kanallar",
-    "fl_encrypted_p": "ClearKey anahtarlı kanallar oynatılır, geri sarılır, kaydedilir ve yansıtılır – anahtarlar yalnızca bellekte.",
+    "fl_encrypted_p": "ClearKey anahtarlı kanallar oynatılır, geri sarılır, kaydedilir ve Chromecast'e yansıtılır.",
     "fl_standby_h": "Kapat ve kayda devam et",
     "fl_standby_p": "Pencereyi kapatın, zamanlanmış olan yine de arka planda kaydedilsin – sonra bilgisayar kapanabilir.",
     "tvm_h": "Kanepe için TV modu.",

@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Laufen verschlüsselte Sender?",
     "help_sources_encrypted_a": "<p>Mit ClearKey verschlüsselte Sender ja. Ihre Schlüssel stehen in der Playlist, so wie andere Player sie schreiben, oder kommen beim Start des Senders von einem Schlüsselserver, und sie werden nur im Arbeitsspeicher gehalten. Ein solcher Sender läuft, lässt sich zurückspulen, aufnehmen und an einen Chromecast streamen wie jeder andere. Passt sein Schlüssel nicht, stoppt die App ihn und sagt es.</p><p>Ein Sender, den nur Widevine, PlayReady, FairPlay oder WisePlay öffnen kann – das DRM der großen Streamingdienste –, braucht eine Lizenz von ihnen, die kein freier Player hat. dopeIPTV zeigt ihn mit einem Schloss und öffnet ihn nie; schalte <b>Einstellungen → Darstellung → Listen → Geschützte Sender anzeigen</b> aus, um solche Sender aus den Listen zu lassen.</p>",
     "fl_encrypted_h": "Verschlüsselte Sender",
-    "fl_encrypted_p": "Sender mit ClearKey-Schlüsseln laufen, lassen sich zurückspulen, aufnehmen und streamen – die Schlüssel nur im Arbeitsspeicher.",
+    "fl_encrypted_p": "Sender mit ClearKey-Schlüsseln laufen, lassen sich zurückspulen, aufnehmen und auf einen Chromecast streamen.",
     "fl_standby_h": "Schließen und weiter aufnehmen",
     "fl_standby_p": "Schließ das Fenster, und das Geplante wird trotzdem im Hintergrund aufgenommen – danach kann sich der Computer ausschalten.",
     "tvm_h": "TV‑Modus fürs Sofa.",

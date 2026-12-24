@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "加密频道能播放吗？",
     "help_sources_encrypted_a": "<p>用 ClearKey 加密的频道可以。它们的密钥写在播放列表里（与其他播放器的写法相同），或在频道开始时从密钥服务器获取，并且只保存在内存中。这样的频道可以像其他频道一样播放、回看、录制并投放到 Chromecast。如果密钥不对，应用会停止播放并说明原因。</p><p>只有 Widevine、PlayReady、FairPlay 或 WisePlay 才能打开的频道——大型流媒体服务的 DRM——需要它们的授权，而任何自由播放器都没有。dopeIPTV 会给它加上锁的标记，绝不打开；关闭 <b>设置 → 外观 → 列表 → 显示受保护的频道</b> 即可让这类频道不出现在列表中。</p>",
     "fl_encrypted_h": "加密频道",
-    "fl_encrypted_p": "带 ClearKey 密钥的频道可以播放、回看、录制和投放——密钥只保存在内存中。",
+    "fl_encrypted_p": "带 ClearKey 密钥的频道可以播放、回看、录制和投放到 Chromecast。",
     "fl_standby_h": "关闭并继续录制",
     "fl_standby_p": "关闭窗口，预约的节目仍会在后台录制——录完后电脑还可以自动关机。",
     "tvm_h": "为沙发打造的电视模式。",

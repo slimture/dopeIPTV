@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "¿Se reproducen los canales cifrados?",
     "help_sources_encrypted_a": "<p>Los canales cifrados con ClearKey, sí. Sus claves vienen en la lista, como las escriben otros reproductores, o de un servidor de claves al empezar el canal, y solo se guardan en la memoria. Un canal así se reproduce, se rebobina, se graba y se envía a un Chromecast como cualquier otro. Si su clave no encaja, la app lo detiene y lo dice.</p><p>Un canal que solo Widevine, PlayReady, FairPlay o WisePlay pueden abrir – el DRM de los grandes servicios de streaming – necesita una licencia suya que ningún reproductor libre tiene. dopeIPTV lo muestra con un candado y nunca lo abre; desactiva <b>Ajustes → Apariencia → Listas → Mostrar canales protegidos</b> para dejar esos canales fuera de las listas.</p>",
     "fl_encrypted_h": "Canales cifrados",
-    "fl_encrypted_p": "Los canales con claves ClearKey se reproducen, se rebobinan, se graban y se envían a la tele – sus claves solo en memoria.",
+    "fl_encrypted_p": "Los canales con claves ClearKey se reproducen, se rebobinan, se graban y se envían a un Chromecast.",
     "fl_standby_h": "Cerrar y seguir grabando",
     "fl_standby_p": "Cierra la ventana y lo programado se graba igualmente en segundo plano – y el ordenador puede apagarse al terminar.",
     "tvm_h": "Modo TV para el sofá.",

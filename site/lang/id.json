@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Apakah saluran terenkripsi bisa diputar?",
     "help_sources_encrypted_a": "<p>Saluran yang dienkripsi dengan ClearKey bisa. Kuncinya ada di daftar putar, seperti yang ditulis pemutar lain, atau datang dari server kunci saat saluran dimulai, dan hanya disimpan di memori. Saluran seperti itu diputar, dimundurkan, direkam, dan di-cast ke Chromecast seperti saluran lain. Jika kuncinya tidak cocok, aplikasi menghentikannya dan memberi tahu.</p><p>Saluran yang hanya bisa dibuka Widevine, PlayReady, FairPlay, atau WisePlay – DRM milik layanan streaming besar – butuh lisensi dari mereka yang tidak dimiliki pemutar bebas mana pun. dopeIPTV menampilkannya dengan gembok dan tidak pernah membukanya; matikan <b>Pengaturan → Tampilan → Daftar → Tampilkan saluran yang dilindungi</b> agar saluran seperti itu tidak masuk daftar.</p>",
     "fl_encrypted_h": "Saluran terenkripsi",
-    "fl_encrypted_p": "Saluran dengan kunci ClearKey diputar, dimundurkan, direkam, dan di-cast – kuncinya hanya di memori.",
+    "fl_encrypted_p": "Saluran dengan kunci ClearKey diputar, dimundurkan, direkam, dan di-cast ke Chromecast.",
     "fl_standby_h": "Tutup dan lanjutkan merekam",
     "fl_standby_p": "Tutup jendela dan yang terjadwal tetap direkam di latar belakang – lalu komputer bisa mati sendiri.",
     "tvm_h": "Mode TV untuk sofa.",

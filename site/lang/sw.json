@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Je, chaneli zilizosimbwa hucheza?",
     "help_sources_encrypted_a": "<p>Chaneli zilizosimbwa kwa ClearKey hucheza. Funguo zake zimo kwenye orodha ya kucheza, jinsi vicheza vingine vinavyoziandika, au hutoka kwenye seva ya funguo chaneli inapoanza, na huwekwa kwenye kumbukumbu tu. Chaneli kama hiyo hucheza, hurudishwa nyuma, hurekodiwa na kutumwa kwa Chromecast kama nyingine yoyote. Ufunguo wake usipofaa, programu huisimamisha na kusema hivyo.</p><p>Chaneli ambayo Widevine, PlayReady, FairPlay au WisePlay pekee ndizo zinaweza kuifungua – DRM ya huduma kubwa za utiririshaji – inahitaji leseni kutoka kwao ambayo hakuna kicheza huru kilicho nayo. dopeIPTV huionyesha kwa kufuli na kamwe haiifungui; zima <b>Mipangilio → Mwonekano → Orodha → Onyesha chaneli zilizolindwa</b> ili chaneli kama hizo zisiwe kwenye orodha.</p>",
     "fl_encrypted_h": "Chaneli zilizosimbwa",
-    "fl_encrypted_p": "Chaneli zenye funguo za ClearKey hucheza, hurudishwa nyuma, hurekodiwa na kutumwa – funguo kwenye kumbukumbu tu.",
+    "fl_encrypted_p": "Chaneli zenye funguo za ClearKey hucheza, hurudishwa nyuma, hurekodiwa na kutumwa kwa Chromecast.",
     "fl_standby_h": "Funga na uendelee kurekodi",
     "fl_standby_p": "Funga dirisha na kilichopangwa bado hurekodiwa chinichini – kisha kompyuta inaweza kujizima.",
     "tvm_h": "Hali ya TV kwa ajili ya kochi.",

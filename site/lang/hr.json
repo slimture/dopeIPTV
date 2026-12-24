@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Reproduciraju li se šifrirani kanali?",
     "help_sources_encrypted_a": "<p>Kanali šifrirani pomoću ClearKeyja se reproduciraju. Njihovi ključevi su u popisu za reprodukciju, onako kako ih pišu i drugi reproduktori, ili stižu s poslužitelja ključeva kad kanal krene, i čuvaju se samo u memoriji. Takav kanal se reproducira, premotava, snima i šalje na Chromecast kao svaki drugi. Ako ključ ne odgovara, aplikacija zaustavlja kanal i to kaže.</p><p>Kanal koji mogu otvoriti samo Widevine, PlayReady, FairPlay ili WisePlay – DRM velikih streaming servisa – traži njihovu licencu koju nema nijedan slobodni player. dopeIPTV ga prikazuje s lokotom i nikad ga ne otvara; isključi <b>Postavke → Izgled → Popisi → Prikaži zaštićene kanale</b> da takvi kanali ne budu na popisima.</p>",
     "fl_encrypted_h": "Šifrirani kanali",
-    "fl_encrypted_p": "Kanali s ClearKey ključevima se reproduciraju, premotavaju, snimaju i šalju – ključevi samo u memoriji.",
+    "fl_encrypted_p": "Kanali s ClearKey ključevima se reproduciraju, premotavaju, snimaju i šalju na Chromecast.",
     "fl_standby_h": "Zatvori i nastavi snimati",
     "fl_standby_p": "Zatvori prozor i zakazano se svejedno snima u pozadini – a zatim se računalo može ugasiti.",
     "tvm_h": "TV način za kauč.",

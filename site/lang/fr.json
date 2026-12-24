@@ -913,7 +913,7 @@
     "help_sources_encrypted_q": "Les chaînes chiffrées sont-elles lues ?",
     "help_sources_encrypted_a": "<p>Les chaînes chiffrées avec ClearKey, oui. Leurs clés figurent dans la playlist, comme les écrivent d'autres lecteurs, ou viennent d'un serveur de clés au lancement de la chaîne, et ne sont gardées qu'en mémoire. Une telle chaîne se lit, se rembobine, s'enregistre et se diffuse sur un Chromecast comme n'importe quelle autre. Si sa clé ne convient pas, l'application l'arrête et le dit.</p><p>Une chaîne que seuls Widevine, PlayReady, FairPlay ou WisePlay peuvent ouvrir – les DRM des grands services de streaming – demande une licence de leur part qu'aucun lecteur libre n'a. dopeIPTV l'affiche avec un cadenas et ne l'ouvre jamais ; désactivez <b>Paramètres → Apparence → Listes → Afficher les chaînes protégées</b> pour retirer ces chaînes des listes.</p>",
     "fl_encrypted_h": "Chaînes chiffrées",
-    "fl_encrypted_p": "Les chaînes avec des clés ClearKey se lisent, se rembobinent, s'enregistrent et se diffusent – leurs clés gardées en mémoire seulement.",
+    "fl_encrypted_p": "Les chaînes avec des clés ClearKey se lisent, se rembobinent, s'enregistrent et se diffusent sur un Chromecast.",
     "fl_standby_h": "Fermer et continuer d'enregistrer",
     "fl_standby_p": "Fermez la fenêtre et ce qui est programmé est quand même enregistré en arrière-plan – puis l'ordinateur peut s'éteindre.",
     "tvm_h": "Mode TV pour le canapé.",
