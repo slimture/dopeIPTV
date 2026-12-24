@@ -105,6 +105,8 @@ REPLY_CODES = ("thanks", "known", "fixed", "needinfo", "note")
 BUILDS = ("official", "source", "unknown")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _ID = re.compile(r"^[0-9a-f]{8,40}$")
+#: Half an emoji (a text cut in the middle of one), which UTF-8 cannot keep.
+_SURROGATE = re.compile("[\ud800-\udfff]")
 DAY_MOST = 2000
 #: Past this many texts a day only networks that have sent little keep one:
 #: the day's last quarter is theirs.
@@ -309,7 +311,8 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -
     most = THREAD_TEXT if thread else MAX_TEXT
     # Cut before it is cleaned, with room for what the cleaning shortens
     # (an address to <address>), then again to what is kept.
-    text = _cut(scrub(_head(str(body.get("text") or "").lstrip(), 2 * most), version).strip()[:most],
+    said = _SURROGATE.sub("\ufffd", _head(str(body.get("text") or "").lstrip(), 2 * most))
+    text = _cut(scrub(said, version).strip()[:most],
                 THREAD_BYTES if thread else SITE_BYTES if site else MAX_BYTES)
     if not text:
         return 400, {"error": "empty"}
@@ -741,7 +744,7 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
     only, never a group's; None: as its code has it ("needinfo" does)."""
     if target not in ("report", "group") or code not in REPLY_CODES or not _ID.match(key or ""):
         return False
-    text = (text or "").strip()[:1500]
+    text = _SURROGATE.sub("\ufffd", (text or "").strip()[:1500])
     version = version.strip() if _VERSION.match(version.strip() or "-") else ""
     if code == "note" and not text:
         return False

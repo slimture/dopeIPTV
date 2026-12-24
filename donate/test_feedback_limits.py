@@ -57,6 +57,18 @@ def test_a_text_is_kept_to_what_its_sender_can_send_counted_in_bytes():
     assert _lines(d)[-1]["text"] == plain.strip()
 
 
+def test_half_an_emoji_never_loses_a_report():
+    # A text cut in the middle of an emoji comes as a lone surrogate, which
+    # UTF-8 has no bytes for: the report was refused with an error, and lost.
+    d = _fresh()
+    status, said = feedback.accept(d, _body("It stops \ud83d", reply=CODE), "official")
+    assert status == 200 and _lines(d)[0]["text"] == "It stops \ufffd"
+    assert feedback.add_reply(d, "report", said["id"], "note", "Thanks \ud83d", let_reply=True)
+    assert feedback.replies_for(d, [CODE])[CODE][0]["text"] == "Thanks \ufffd"
+    assert feedback.accept(d, {"thread": CODE, "text": "More \udc00"}, "official")[0] == 200
+    assert _lines(d)[1]["text"] == "More \ufffd"
+
+
 def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     # A request may carry four times what is kept (donate.py takes 200 000
     # bytes): it is cut first, at a line's end, with room for what the
