@@ -2398,10 +2398,13 @@ class _CastMixin(_CastMomentMixin):
                 # A channel read through the paired home server: let go
                 # there at once, not after its grace (mw_home_watch).
                 hand = getattr(self, "_hsw_hand_over", None)
+                # Music beside it stays beside it (mw_side_music).
+                moving = getattr(self, "_sm_stop_moving", None)
+                stop = partial(moving, p.stop) if callable(moving) else p.stop
                 if callable(hand):
-                    hand(p.stop)
+                    hand(stop)
                 else:
-                    p.stop()
+                    stop()
                 return True
             except Exception:
                 pass

@@ -105,6 +105,8 @@ class _SideMusicMixin:
     #: The next Stop is made for something else to start (mw_home_watch's
     #: _hsw_stop_first): the music waits beside it.
     _sm_held: bool = False
+    #: The Stop under way moves the video to a TV or a multiview cell.
+    _sm_moving: bool = False
 
     # -- what is so now --------------------------------------------------------------------
     def _sm_wanted(self, url: Any = None) -> bool:
@@ -232,7 +234,8 @@ class _SideMusicMixin:
         when it is taken here - the player is not touched."""
         if not self._sm_kind(url, kind):
             return False
-        if not self._sm_wanted(url) or not self._sm_video_plays():
+        if not self._sm_wanted(url) or not (
+                self._sm_video_plays() or (self._sm_on() and self._sm_video_elsewhere())):
             if self._sm_on():
                 self._sm_end()        # the player is the music's again
             return False
@@ -297,12 +300,31 @@ class _SideMusicMixin:
         the music takes the player back - later for a Stop made so something
         else can start there (`_sm_held`)."""
         held, self._sm_held = self._sm_held, False
-        if not self._sm_on():
+        if not self._sm_on() or self._sm_moving:
             return
         if getattr(getattr(self, "player", None), "sleep_stops", False):
             self._sm_end()              # the sleep timer: everything goes quiet
             return
         QTimer.singleShot(HELD_MS if held else 0, self._sm_back_if_idle)
+
+    def _sm_stop_moving(self, stop: Any) -> Any:
+        """(mw_cast, mw_multiview) The player's *stop* as its video moves to a
+        TV or a multiview cell: the music stays beside it. Back in the player
+        it would be a play of its own, which ends the cast and closes the
+        grid."""
+        self._sm_moving = True
+        try:
+            return stop()
+        finally:
+            self._sm_moving = False
+
+    def _sm_video_elsewhere(self) -> bool:
+        """The video the music plays beside is on a TV or in a grid."""
+        runs = getattr(self, "_cast_runs", None)
+        if callable(runs) and runs():
+            return True
+        grid = getattr(self, "_multiview_win", None)
+        return grid is not None and any(c.url for c in grid.cells)
 
     def _sm_video_ended(self) -> None:
         """(the player's finished) A video played to its end: the music takes
@@ -333,7 +355,7 @@ class _SideMusicMixin:
         that ended) that playback still at its end, then stopped."""
         if not self._sm_on() or getattr(self, "_tv_on", False):
             return
-        if self._sm_following_server():
+        if self._sm_following_server() or self._sm_video_elsewhere():
             return
         p = getattr(self, "player", None)
         if p is None:
