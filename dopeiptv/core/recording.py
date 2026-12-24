@@ -585,6 +585,9 @@ class RecordingManager(QObject):
 
     jobs_changed = pyqtSignal()
     recording_stopped = pyqtSignal(str, str)
+    #: (old path, new path) A recording saved as MP4: what is kept under its
+    #: path goes with it.
+    file_moved = pyqtSignal(str, str)
     #: Recordings a series rule's retention deleted (their paths).
     files_removed = pyqtSignal(list)
     # (from the retention's thread) the rule, the files it deleted.
@@ -2538,6 +2541,8 @@ class RecordingManager(QObject):
                     j["remux_error"] = why
                 else:
                     j["path"] = final
+        if not why:
+            self.file_moved.emit(src, final)
         self.jobs_changed.emit()
         if why == self._WRITER_NOT_DONE:
             self._analyse_later.discard(src)

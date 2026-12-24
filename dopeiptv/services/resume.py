@@ -215,6 +215,16 @@ class ResumeStore:
                          lambda d: {k: v for k, v in d.items() if k != rkey}
                          if isinstance(d, dict) else d)
 
+    def moved(self, old: str, new: str, kind: str = "recording") -> None:
+        """A file renamed, moved or saved as MP4: where it got to, kept
+        under its path, goes with it."""
+        group = self._KIND_TO_GROUP.get(kind)
+        self._fresh(look=True)
+        saved = self._data.pop(f"{group}:{old}", None)
+        if saved is not None:
+            self._data[f"{group}:{new}"] = saved
+            self._write()
+
     def _point(self, key: Any, kind: str) -> dict | None:
         group = self._KIND_TO_GROUP.get(kind)
         if not group or is_song(group, key):

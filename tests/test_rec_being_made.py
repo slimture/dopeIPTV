@@ -12,6 +12,7 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from dopeiptv.core.recording import RecordingManager
+from dopeiptv.services.resume import ResumeStore
 from dopeiptv.ui import mw_recording as mr
 
 
@@ -28,6 +29,7 @@ class Win(mr._RecordingMixin):
         self.cat_list = SimpleNamespace(currentItem=lambda: None)
         self.selected: list = []
         self.stop_asked: list = []
+        self.resume = ResumeStore(rec.settings, None)
 
     def _rec_disk(self, folder=None):
         return self.rec.files(folder), self.rec.folders()
@@ -134,3 +136,23 @@ def test_new_times_leave_the_one_not_touched_in_the_hour_that_comes_twice(qapp, 
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_where_it_got_to_goes_with_a_new_name_and_folder(win):
+    """Kept under its path: renamed, moved or saved as MP4 it began from
+    the start again."""
+    win.rec.jobs[0]["status"] = "done"
+    win.resume.record("rec", str(win.folder / "Now.ts"), 1200.0, 3600.0)
+    win._rename_recording(_item(win, "Now.ts"))
+    win._move_recordings([_item(win, "Other.ts")], "Films")
+    new = str(win.folder / "Films" / "Other.ts")
+    assert win.resume.saved_position(new, "recording") == 1200.0
+    assert win.resume.saved_position(str(win.folder / "Now.ts"), "recording") == 0.0
+
+
+def test_saved_as_mp4_what_is_kept_of_it_goes_along(win):
+    moved: list = []
+    win.rec.file_moved.connect(lambda old, new: moved.append((old, new)))
+    win.rec._remux_done("/r/A.ts", "/r/A.mp4", "")
+    win.rec._remux_done("/r/B.ts", "/r/B.ts", "ffmpeg ended with 1")
+    assert moved == [("/r/A.ts", "/r/A.mp4")]

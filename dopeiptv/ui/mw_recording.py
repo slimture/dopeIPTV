@@ -1984,7 +1984,7 @@ class _RecordingMixin(_TimeshiftMixin):
         try:
             os.rename(path, new_path)
             self.rec.move_info(path, new_path)   # keep the info sidecar attached
-            self._rec_watched().moved(path, new_path)
+            self._rec_file_moved(path, new_path)
         except OSError as e:
             message_box.warning(self, tr("msg_rename_rec_title"), str(e))
         cur = self.cat_list.currentItem()
@@ -2043,7 +2043,7 @@ class _RecordingMixin(_TimeshiftMixin):
                     current=it["_path"])
                 shutil.move(it["_path"], dest)
                 self.rec.move_info(it["_path"], dest)
-                self._rec_watched().moved(it["_path"], dest)
+                self._rec_file_moved(it["_path"], dest)
         except OSError as e:
             message_box.warning(self, tr("msg_move_rec_title"), str(e))
         self._load_categories()
@@ -2201,6 +2201,12 @@ class _RecordingMixin(_TimeshiftMixin):
             if url and not connections.is_network(url) and os.path.isabs(url):
                 out.append(url)
         return out
+
+    def _rec_file_moved(self, old: str, new: str) -> None:
+        """A recording has another path - renamed, moved or saved as MP4:
+        its watched mark and where it got to go with it."""
+        self._rec_watched().moved(old, new)
+        self.resume.moved(old, new)
 
     def _rec_files_removed(self, paths: list) -> None:
         """A series rule's retention deleted *paths* (core/recording.py):
