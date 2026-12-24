@@ -131,3 +131,16 @@ def test_a_persons_titles_offline_are_none_not_awaited(app, resolver, monkeypatc
     from dopeiptv.core import offline
     monkeypatch.setattr(offline, "on", lambda: True)
     assert resolver.get_person_credits(7, lambda _t: None) == []
+
+
+def test_a_match_picked_by_hand_outlives_a_full_cache(app, resolver):
+    resolver.MAX_POSTER = 10
+    resolver.client.fetch_details_by_id = lambda tid, kind: None
+    resolver.set_manual_match("mine", "vod", 5, lambda _d: None, {"title": "Mine"})
+    for i in range(30):
+        resolver._cache[f"vod:film {i}"] = {"tmdb_id": i}
+    resolver._save()
+    resolver.flush()
+    assert len(resolver._cache) == 10
+    assert resolver._cache["vod:mine"]["tmdb_id"] == 5
+    assert "vod:film 29" in resolver._cache and "vod:film 0" not in resolver._cache

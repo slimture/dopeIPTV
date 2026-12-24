@@ -777,10 +777,15 @@ class PosterResolver(QObject):
 
     @staticmethod
     def _capped(d: dict, limit: int) -> dict:
-        """Trim *d* to its newest *limit* entries (keeping the tail)."""
-        if len(d) <= limit:
+        """Trim *d* to its newest *limit* entries (keeping the tail) - never
+        a match the person picked by hand, which no search brings back."""
+        over = len(d) - limit
+        if over <= 0:
             return d
-        return dict(list(d.items())[-limit:])
+        old = [k for k, v in d.items()
+               if not (isinstance(v, dict) and v.get("manual"))][:over]
+        gone = set(old)
+        return {k: v for k, v in d.items() if k not in gone}
 
     def __init__(self, pool: QThreadPool, settings: QSettings,
                  client: TmdbClient) -> None:
