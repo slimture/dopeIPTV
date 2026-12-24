@@ -69,6 +69,47 @@ def test_half_an_emoji_never_loses_a_report():
     assert _lines(d)[1]["text"] == "More \ufffd"
 
 
+class _FullDisk:
+    """The first bytes of a line written, and then no room left."""
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        self._fh.close()
+
+    def __getattr__(self, name):
+        return getattr(self._fh, name)
+
+    def write(self, data):
+        self._fh.write(data[:20])
+        self._fh.flush()
+        raise OSError(28, "No space left on device")
+
+
+def test_a_report_the_disk_had_no_room_for_is_taken_when_it_comes_again():
+    # Remembered before it was written, the app's next try was told
+    # "duplicate" - and the report was nowhere.
+    d = _fresh()
+    assert feedback.accept(d, _body("The first."), "official")[0] == 200
+    feedback.open = lambda path, mode="r", **k: (
+        _FullDisk(open(path, mode, **k)) if "a" in mode else open(path, mode, **k))
+    try:
+        feedback.accept(d, _body("The second."), "official")
+    except OSError:
+        pass
+    else:
+        raise AssertionError("a report not written was said to be")
+    finally:
+        del feedback.open
+    assert [r["text"] for r in _lines(d)] == ["The first."]           # nothing half written left
+    assert feedback.accept(d, _body("The second."), "official")[1].get("duplicate") is None
+    assert [r["text"] for r in _lines(d)] == ["The first.", "The second."]
+
+
 def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     # A request may carry four times what is kept (donate.py takes 200 000
     # bytes): it is cut first, at a line's end, with room for what the

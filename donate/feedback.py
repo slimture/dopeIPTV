@@ -73,6 +73,7 @@ report as plain text (plain()).
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
@@ -370,13 +371,14 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -
             short = _cut(row["text"], LATE_BYTES)
             if short != row["text"]:
                 row["text"], row["cut"] = short.rstrip() + " …", True
+        _append(path, row)
+        # Remembered once it is written: a report the disk had no room for
+        # is not here, and its next try is no duplicate.
         mem["hashes"][same] = now
         mem["n"] += 1
         mem["kept"] += bool(row["text"])
         mem["sigs"][sig] = mem["sigs"].get(sig, 0) + 1
         mem["bytes"] += _bytes(row["text"])
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     if rid:
         # A reply waits to be read: out of the archive, unread (its own id
         # has no mark yet) - its problem too, which the admin page shows an
@@ -394,6 +396,20 @@ KEEP_DAYS = 365
 #: so after this nothing will ask again - the hash, which ties the report to
 #: the copy of the app that sent it, goes, and the report stays unlinked.
 CODE_DAYS = 120
+
+
+def _append(path: str, row: dict) -> None:
+    """*row* as one line more at the end of *path*, or nothing at all: what
+    a full disk took of it goes again."""
+    line = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
+    with open(path, "ab", buffering=0) as fh:
+        size = os.fstat(fh.fileno()).st_size
+        try:
+            if fh.write(line) != len(line):
+                raise OSError(errno.ENOSPC, "not written whole")
+        except OSError:
+            os.truncate(path, size)
+            raise
 
 
 def _write(path: str, write) -> None:
