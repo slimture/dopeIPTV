@@ -61,7 +61,16 @@ def _label(text: str) -> QLabel:
     return label
 
 
+#: The longest a disk that does not answer (a share that is away) keeps a
+#: channel waiting before it is said to be missing.
+DISK_MOST_MS = 20_000
+
+
 class _VirtualChannelsMixin(VirtualServer):
+    _virtual_disk = None
+    #: The playback whose programme ended while the next is being started.
+    _virtual_ended = None
+
     def _virtual_tools_changed(self) -> None:
         self._virtual_cache = None
         if not enabled(self.settings, "virtual"):
@@ -115,6 +124,70 @@ class _VirtualChannelsMixin(VirtualServer):
         if last.get("kind") == "virtual" and self._playing_group == "virtual":
             self._virtual_tune(last["item"]["_virtual_id"])
 
+    def _virtual_there(self, slot: vc.Slot, uid: str) -> bool | None:
+        """Whether *slot*'s file is the one approved, asked of the disk off
+        the window's thread and waited for a moment at most
+        (core/disk_look.py). None for one that has yet to answer - a disk
+        that sleeps, a share that is away: *uid* is tuned to again once it
+        has, at the clock's place then, unless Stop or a newer choice came;
+        given up and said after a while."""
+        from ..core import virtual_channels as vc
+        from ..core.disk_look import DiskLook
+        if self._virtual_disk is None:
+            self._virtual_disk = DiskLook(lambda key: vc.available(*key), False, "a TV channel's file")
+        roots, busy = self._virtual_sources(slot.video.recording)
+        ticket = object()
+        ended, profile, play = (self._virtual_ended, getattr(self, "_profile_gen", 0),
+                                getattr(self, "_diag_gen", 0))
+
+        def ours() -> bool:
+            if self._virtual_joining is not ticket:
+                return False
+            self._virtual_joining = None
+            if profile != getattr(self, "_profile_gen", 0):
+                return False
+            if play != getattr(self, "_diag_gen", 0):
+                # A provider lookup can invalidate jobs without replacing
+                # this playback. Its programme timer is still ours.
+                timer = getattr(self, "_virtual_timer", None)
+                if ended is not None and timer is not None and self._last_playback is ended:
+                    timer.start(1000)
+                return False
+            return True
+
+        def answered() -> None:
+            if ours():
+                self._virtual_go_on(uid, ended)
+
+        def gave_up() -> None:
+            if ours():
+                self._virtual_say(tr("virtual_missing", time=clock(slot.end)))
+                self._virtual_stop_ended(ended)
+
+        there = self._virtual_disk.look(answered, (slot.video, tuple(roots), frozenset(busy)))
+        if not self._virtual_disk.waiting:
+            return bool(there)
+        self._virtual_joining = ticket
+        QTimer.singleShot(DISK_MOST_MS, gave_up)
+        return None
+
+    def _virtual_go_on(self, uid: str, ended: dict | None) -> None:
+        """*uid* tuned to; the playback whose programme *ended* is stopped
+        unless the next one took its place, or is still waited for."""
+        self._virtual_ended = ended
+        try:
+            self._virtual_tune(uid)
+        finally:
+            self._virtual_ended = None
+        if self._virtual_joining is None:
+            self._virtual_stop_ended(ended)
+
+    def _virtual_stop_ended(self, ended: dict | None) -> None:
+        if (ended is not None and self._last_playback is ended
+                and self._playing_key == ended["key"]):
+            # A missing/changed file leaves the schedule intact. No retries.
+            self.player.stop_btn.click()
+
     def _virtual_tune(self, uid: str) -> None:
         self._virtual_joining = None
         if not enabled(self.settings, "virtual"):
@@ -132,7 +205,10 @@ class _VirtualChannelsMixin(VirtualServer):
         from ..core import virtual_channels as vc
         now = time.time()
         slot = vc.at(channel, now)
-        if not vc.available(slot.video, *self._virtual_sources(slot.video.recording)):
+        there = self._virtual_there(slot, uid)
+        if there is None:
+            return
+        if not there:
             self._virtual_say(tr("virtual_missing", time=clock(slot.end)))
             return
         item = {"_virtual_id": uid, "_from": slot.start, "_until": slot.end,
@@ -157,7 +233,7 @@ class _VirtualChannelsMixin(VirtualServer):
         slot = vc.at(channel, now)
         if (slot.start != item.get("_from") or slot.end != item.get("_until")
                 or slot.video.path != url
-                or not vc.available(slot.video, *self._virtual_sources(slot.video.recording))):
+                or not self._virtual_there(slot, channel.uid)):
             return None
         return max(0.0, now - slot.start)
 
@@ -225,10 +301,9 @@ class _VirtualChannelsMixin(VirtualServer):
             if "_slot" in item:
                 self._virtual_server_tune(item["_virtual_id"], previous=last)
                 return
-            self._virtual_tune(item["_virtual_id"])
-        if self._last_playback is last and self._playing_key == last["key"]:
-            # A missing/changed file leaves the schedule intact. No retries.
-            self.player.stop_btn.click()
+            self._virtual_go_on(item["_virtual_id"], last)
+            return
+        self._virtual_stop_ended(last)
 
     def _virtual_menu(self, menu, it, recordings: bool = False) -> None:
         if not self._virtual_allowed() or privacy.private():
