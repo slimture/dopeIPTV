@@ -897,6 +897,9 @@ QPushButton:hover  {{ background: {p['btn_hover']}; }}
 QPushButton#Primary {{ background: {ACCENT}; border: none; color: {ON}; }}
 QPushButton:focus {{ border: 2px solid {p['focus']}; padding: 8px 15px; }}
 QPushButton#Primary:focus {{ border: 2px solid {p['text']}; padding: 8px 14px; }}
+/* A dialog's ring is a11y.FocusRing's: for the keyboard alone, none after a click. */
+QDialog QPushButton:focus {{ border: 1px solid {edge}; padding: 9px 16px; }}
+QDialog QPushButton#Primary:focus {{ border: none; padding: 9px 16px; }}
 QPushButton#Primary:hover {{ background: {p['accent_hi']}; }}
 /* A button that cannot be pressed has to look it: without these a disabled
    button - the accent one above all - read exactly like a live one. */

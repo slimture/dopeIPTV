@@ -81,6 +81,7 @@ def test_tab_shows_where_it_is_in_a_dialog_and_the_mouse_shows_nothing(ring):
         assert d.grab().toImage() != before
     QTest.mousePress(d.windowHandle(), Qt.MouseButton.LeftButton, pos=check.geometry().center())
     assert ring.ring() is None
+    QTest.mouseRelease(d.windowHandle(), Qt.MouseButton.LeftButton, pos=check.geometry().center())
     d.close()
 
 
@@ -272,3 +273,59 @@ def test_links_and_fields_that_only_the_mouse_reached():
     assert a11y.unnamed(ProblemDialog(None, "Title", "What", "The details")) == []
     folder = SmartFolderDialog(None, "live", "Channels", "all", [], None)
     assert [a for a in folder.findChildren(QScrollArea) if a.focusPolicy()] == []
+
+
+def _window():
+    w = QWidget()
+    lay = QVBoxLayout(w)
+    field, gear, bell = QLineEdit(), QPushButton("Settings"), QPushButton("Messages")
+    gear.setObjectName("SideIcon")
+    for x in (field, gear, bell):
+        lay.addWidget(x)
+    w.setStyleSheet(build_style())
+    return w, field, gear, bell
+
+
+def test_a_click_in_the_window_leaves_no_ring_on_the_button_and_tab_still_does(ring):
+    w, field, gear, bell = _window()
+    shown(w)
+    for start in (field, None):
+        for button in (gear, bell):
+            if start is not None:
+                start.setFocus()
+            elif QApplication.focusWidget() is not None:
+                QApplication.focusWidget().clearFocus()
+            pressed: list = []
+            button.clicked.connect(pressed.append)
+            QTest.mouseClick(w.windowHandle(), Qt.MouseButton.LeftButton,
+                             pos=button.geometry().center())
+            QTest.qWait(20)
+            assert pressed == [False] and not button.hasFocus()
+            assert QApplication.focusWidget() is start
+            button.clicked.disconnect()
+    field.setFocus()
+    press(w, Key.Key_Tab)
+    QTest.qWait(20)
+    assert gear.hasFocus(), "the keyboard's place stays shown"
+    w.close()
+
+
+def test_a_clicked_button_in_a_dialog_looks_as_it_did(ring):
+    d = QDialog()
+    lay = QVBoxLayout(d)
+    plain, primary, other = QPushButton("Copy"), QPushButton("Send"), QLineEdit()
+    primary.setObjectName("Primary")
+    for x in (other, plain, primary):
+        lay.addWidget(x)
+    for b in (plain, primary):
+        b.setAutoDefault(False)
+    d.setStyleSheet(build_style())
+    shown(d)
+    for b in (plain, primary):
+        other.setFocus()
+        before = b.grab().toImage()
+        b.setFocus(Qt.FocusReason.MouseFocusReason)
+        QApplication.processEvents()
+        assert b.hasFocus() and ring.ring() is None
+        assert b.grab().toImage() == before
+    d.close()

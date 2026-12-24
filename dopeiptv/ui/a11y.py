@@ -26,8 +26,8 @@ from PyQt6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QPainter, QPen, QW
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider,
     QAbstractSpinBox, QApplication, QComboBox, QDialog, QGroupBox, QHeaderView, QLabel, QLineEdit,
-    QListView, QMenu, QMenuBar, QPlainTextEdit, QScrollBar, QSplitter, QStackedWidget,
-    QStyle, QTabBar, QTextEdit, QWidget,
+    QListView, QMenu, QMenuBar, QPlainTextEdit, QPushButton, QScrollBar, QSplitter,
+    QStackedWidget, QStyle, QTabBar, QTextEdit, QWidget,
 )
 
 from .theme import P, corner_radius, tinted
@@ -442,7 +442,11 @@ class FocusRing(QObject):
     mouse, so the look under a mouse stays as it was. What came last is
     read off the dialog's own QWindow, which sees each key and press before
     any widget does - the main window, where the video plays, is listened to
-    only while the focus is in a panel laid over it (``ringed``)."""
+    only while the focus is in a panel laid over it (``ringed``).
+
+    There the style sheet rings a button that has the focus, whatever gave
+    it: a click on one hands the focus back to where it was (``_hand_back``),
+    or Settings and the bell stayed ringed until something else was clicked."""
 
     def __init__(self, app: QApplication) -> None:
         super().__init__(app)
@@ -463,6 +467,8 @@ class FocusRing(QObject):
         if old is not None and not sip.isdeleted(old):
             old.removeEventFilter(self)
         panel = self._panel = self._panel_of(new)
+        if panel is None and isinstance(new, QPushButton) and QApplication.mouseButtons():
+            QTimer.singleShot(0, lambda: self._hand_back(new, _old))
         self._listen(panel.window().windowHandle() if panel is not None else None)
         if panel is not None:
             # What came last in this very dialog, else in the one it was
@@ -477,6 +483,18 @@ class FocusRing(QObject):
                 self._on = new
                 new.installEventFilter(self)
         self._place()
+
+    @staticmethod
+    def _hand_back(button: QWidget, was: QWidget | None) -> None:
+        """The focus a click gave *button*, back to *was* - unless the click
+        has taken it somewhere by now."""
+        if sip.isdeleted(button) or not button.hasFocus():
+            return
+        if (was is not None and not sip.isdeleted(was) and was.isVisible() and was.isEnabled()
+                and was.window() is button.window() and not isinstance(was, QPushButton)):
+            was.setFocus(Qt.FocusReason.MouseFocusReason)
+        else:
+            button.clearFocus()
 
     @staticmethod
     def _panel_of(w: QWidget | None) -> QWidget | None:
