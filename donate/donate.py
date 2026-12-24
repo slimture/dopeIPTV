@@ -922,13 +922,18 @@ def _vapid():
         try:
             with open(path, "rb") as fh:
                 key = serialization.load_pem_private_key(fh.read(), None)
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError) as e:
+            if isinstance(e, ValueError):
+                print("[donate] the push key could not be read: a new one is made - turn notifications "
+                      "on again on each device", file=sys.stderr, flush=True)
             key = ec.generate_private_key(ec.SECP256R1())
             pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                     serialization.NoEncryption())
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            tmp = path + ".tmp"                 # whole, or not there: never half a key
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as fh:
                 fh.write(pem)
+            os.replace(tmp, path)
         _VAPID.append(key)
         return key
 

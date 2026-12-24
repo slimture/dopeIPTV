@@ -47,6 +47,21 @@ def _donate():
     return donate
 
 
+def test_a_push_key_cut_short_is_made_again():
+    # A full disk the moment it was made left the key's file empty: the admin
+    # page's Statistics answered an error from then on, and no push went out.
+    donate = _donate()
+    if not donate.push_ready():
+        return
+    path = os.path.join(donate._stats_dir(), "push-vapid.pem")
+    open(path, "w").close()
+    key = donate.push_key()
+    assert key and os.stat(path).st_mode & 0o777 == 0o600
+    donate._VAPID.clear()
+    assert donate.push_key() == key                      # kept, and the same after a restart
+    assert not [n for n in os.listdir(donate._stats_dir()) if n.endswith(".tmp")]
+
+
 # -- the download counter -------------------------------------------------------------
 
 def test_a_file_counts_once_a_day_per_asker():
