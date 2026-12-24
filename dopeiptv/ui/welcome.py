@@ -104,6 +104,7 @@ class _Link(QPushButton):
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("OnbLink")
+        a11y.own_focus_mark(self)
         self.setFlat(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -195,6 +196,7 @@ class _Choice(QPushButton):
     def __init__(self, title: str = "", detail: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("OnbChoice")
+        a11y.own_focus_mark(self)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAutoDefault(False)
@@ -346,6 +348,7 @@ class WelcomeOverlay(QWidget):
                  # Whether a kids profile is in use: no Nerd offered to it.
                  kids: Callable[[], bool] | None = None) -> None:
         super().__init__(parent)
+        a11y.ringed(self)               # Tab shows where it is, as in a dialog
         self._settings = settings
         self._on_connect = on_connect
         self._on_explore = on_explore

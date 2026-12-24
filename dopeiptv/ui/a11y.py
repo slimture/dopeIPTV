@@ -17,17 +17,19 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QEvent, QItemSelectionModel, QModelIndex, QObject, QPoint, QRectF, Qt, QTimer,
 )
-from PyQt6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QPainter, QPen
+from PyQt6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QPainter, QPen, QWindow
 from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider,
-    QAbstractSpinBox, QApplication, QComboBox, QGroupBox, QLabel, QLineEdit, QListView, QMenu,
-    QMenuBar, QPlainTextEdit, QScrollBar, QStyle, QTabBar, QTextEdit, QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QDialog, QGroupBox, QHeaderView, QLabel, QLineEdit,
+    QListView, QMenu, QMenuBar, QPlainTextEdit, QScrollBar, QSplitter, QStackedWidget,
+    QStyle, QTabBar, QTextEdit, QWidget,
 )
 
-from .theme import P
+from .theme import P, corner_radius, tinted
 
 #: Kinds of control a person works with - each needs words of its own.
 CONTROLS = (QAbstractButton, QLineEdit, QComboBox, QAbstractSlider, QAbstractSpinBox,
@@ -335,3 +337,167 @@ def list_move(view: QListView, action, modifiers) -> QModelIndex | None:
             min(view.visualRect(last).center().y(), at.center().y() + step))
     idx = view.indexAt(QPoint(at.center().x(), y))
     return idx if idx.isValid() else (last if down else first)
+
+
+#: Set on a control that draws its own mark while it has the focus.
+_OWN_MARK = "a11yOwnFocusMark"
+#: Set on a panel that is no dialog and is served as one.
+_RINGED = "a11yRinged"
+#: On a dialog: whether the keyboard came last in it.
+_BY_KEYS = "a11yByKeys"
+#: The keys that take the focus somewhere, or move within a control.
+_TAB = (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+_ARROWS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right)
+#: Written in: an arrow there moves the caret, no more.
+_WRITTEN = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
+
+
+def ringed(w: QWidget) -> None:
+    """*w* is a panel laid over a window that is worked through as a dialog
+    is (the first-run guide): ``FocusRing`` serves it too."""
+    w.setProperty(_RINGED, True)
+
+
+def own_focus_mark(w: QWidget) -> None:
+    """*w* draws its own mark while it has the focus: ``FocusRing`` leaves
+    it alone."""
+    w.setProperty(_OWN_MARK, True)
+
+
+class _Ring(QWidget):
+    """The ring itself: laid over the control's edge, never in the way of
+    the pointer or the focus."""
+
+    OUT = 3
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def paintEvent(self, _event) -> None:       # noqa: N802 - Qt hook
+        bg = P.get("bg", "#000000")
+        mark = tinted(P.get("accent", "#4C8DFF"), bg, 0.0, P.get("text", "#FFFFFF"), 3.3)[1]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        r = QRectF(self.rect())
+        # The accent, and a line of the page's colour inside it: seen on a
+        # button filled with the accent too.
+        for colour, width, inset in ((bg, 1.0, 2.5), (mark, 2.0, 1.0)):
+            p.setPen(QPen(QColor(colour), width))
+            radius = max(0.0, corner_radius(9) + self.OUT - inset)
+            p.drawRoundedRect(r.adjusted(inset, inset, -inset, -inset), radius, radius)
+        p.end()
+
+
+class FocusRing(QObject):
+    """A ring around the control the keyboard is on, in every dialog.
+
+    Qt draws no focus on a button, a check box or a list once a style sheet
+    styles it, and the app's styles them all: Tab went through a dialog and
+    showed nothing. One ring for the whole app follows the focus from
+    dialog to dialog; a control that draws its own mark is left alone
+    (``own_focus_mark``).
+
+    Only for the keyboard: shown by Tab or an arrow, gone at a press of the
+    mouse, so the look under a mouse stays as it was. What came last is
+    read off the dialog's own QWindow, which sees each key and press before
+    any widget does - the main window, where the video plays, is listened to
+    only while the focus is in a panel laid over it (``ringed``)."""
+
+    def __init__(self, app: QApplication) -> None:
+        super().__init__(app)
+        self._keys = False
+        self._on: QWidget | None = None
+        self._panel: QWidget | None = None
+        self._heard: QWindow | None = None
+        self._ring: _Ring | None = None
+        app.focusChanged.connect(self._moved)
+
+    def ring(self) -> QWidget | None:
+        """The ring while it shows, else None."""
+        r = self._ring
+        return r if r is not None and not sip.isdeleted(r) and not r.isHidden() else None
+
+    def _moved(self, _old, new) -> None:
+        old, self._on = self._on, None
+        if old is not None and not sip.isdeleted(old):
+            old.removeEventFilter(self)
+        panel = self._panel = self._panel_of(new)
+        self._listen(panel.window().windowHandle() if panel is not None else None)
+        if panel is not None:
+            # What came last in this very dialog, else in the one it was
+            # opened from.
+            opener = self._panel_of(panel.parentWidget())
+            by = panel.property(_BY_KEYS)
+            if by is None and opener is not None:
+                by = opener.property(_BY_KEYS)
+            self._keys = bool(by)
+            panel.setProperty(_BY_KEYS, self._keys)
+            if new is not panel and not new.property(_OWN_MARK):
+                self._on = new
+                new.installEventFilter(self)
+        self._place()
+
+    @staticmethod
+    def _panel_of(w: QWidget | None) -> QWidget | None:
+        while w is not None and not isinstance(w, QDialog) and not w.property(_RINGED):
+            w = w.parentWidget() if not w.isWindow() else None
+        return w
+
+    def _listen(self, handle: QWindow | None) -> None:
+        """To this one window, and to no other any more."""
+        old = self._heard
+        if old is handle:
+            return
+        if old is not None and not sip.isdeleted(old):
+            old.removeEventFilter(self)
+        self._heard = handle
+        if handle is not None:
+            handle.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:      # noqa: N802 - Qt hook
+        kind = event.type()
+        if isinstance(obj, QWindow):
+            if kind == QEvent.Type.KeyPress and (event.key() in _TAB or (
+                    event.key() in _ARROWS and not isinstance(self._on, _WRITTEN))):
+                self._by_keys(True)
+            elif kind == QEvent.Type.MouseButtonPress:
+                self._by_keys(False)
+        elif obj is self._on and kind in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show,
+                                          QEvent.Type.Hide, QEvent.Type.ParentChange):
+            self._place()
+        return False
+
+    def _by_keys(self, on: bool) -> None:
+        if on != self._keys:
+            self._keys = on
+            if self._panel is not None and not sip.isdeleted(self._panel):
+                self._panel.setProperty(_BY_KEYS, on)
+            self._place()
+
+    def _place(self) -> None:
+        w, ring = self._on, self._ring
+        if ring is not None and sip.isdeleted(ring):
+            ring = self._ring = None
+        if not self._keys or w is None or sip.isdeleted(w) or w.isHidden():
+            if ring is not None:
+                ring.hide()
+            return
+        # Beside the control, so it scrolls and is cut off with it. A
+        # splitter or a stack takes every child for a page of its own: there
+        # it lies on the control.
+        parent = w.parentWidget()
+        if parent is None or isinstance(parent, (QSplitter, QStackedWidget)):
+            parent, around = w, w.rect()
+        else:
+            out = _Ring.OUT
+            around = w.geometry().adjusted(-out, -out, out, out).intersected(parent.rect())
+        if ring is None:
+            ring = self._ring = _Ring(parent)
+        elif ring.parentWidget() is not parent:
+            ring.setParent(parent)
+        ring.setGeometry(around)
+        ring.show()
+        ring.raise_()

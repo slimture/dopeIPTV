@@ -864,6 +864,8 @@ def main() -> int:
         else Qt.LayoutDirection.LeftToRight)
     apply_theme(settings)
     app.setStyleSheet(build_style())
+    from .ui.a11y import FocusRing
+    FocusRing(app)                  # where the keyboard is, in every dialog
     log.info("Qt platform: %s", app.platformName())
     if _libmpv is not None:
         # X11 aborts outright on a GL widget without GLX; see probe_opengl.

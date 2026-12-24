@@ -685,6 +685,7 @@ class SettingsPage(QScrollArea):
         tabs.setUsesScrollButtons(True)
         tabs.setElideMode(Qt.TextElideMode.ElideNone)
         tabs.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        a11y.own_focus_mark(tabs)               # the tab it is on is ringed
         for title in titles:
             tabs.addTab(as_label(title))
         anchor = self._subtitle if self._subtitle is not None else self.heading

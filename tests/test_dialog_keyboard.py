@@ -1,0 +1,150 @@
+"""The dialogs, Settings and the first-run guide with only a keyboard
+(ui/a11y.py): Tab shows where it is - a style sheet takes Qt's own mark off
+every button, check box and list -, goes the way the window reads, and
+Enter never answers a question with what cannot be undone."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+pytest.importorskip("PyQt6.QtWidgets")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QIcon  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import (  # noqa: E402
+    QApplication, QCheckBox, QDialog, QHBoxLayout, QLineEdit, QListWidget, QPushButton,
+    QScrollArea, QVBoxLayout, QWidget,
+)
+
+from dopeiptv import i18n  # noqa: E402
+from dopeiptv.i18n import tr  # noqa: E402
+from dopeiptv.ui import a11y  # noqa: E402
+from dopeiptv.ui.theme import build_style  # noqa: E402
+
+Key = Qt.Key
+
+
+@pytest.fixture(scope="module", autouse=True)
+def app():
+    i18n.set_language("en")
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def ring(app):
+    made = a11y.FocusRing(app)
+    yield made
+    app.focusChanged.disconnect(made._moved)
+    made.deleteLater()
+
+
+def shown(w: QWidget) -> QWidget:
+    w.show()
+    w.activateWindow()
+    assert QTest.qWaitForWindowActive(w)
+    return w
+
+
+def press(w: QWidget, key, mod=Qt.KeyboardModifier.NoModifier) -> None:
+    """A key as the window system sends it: to the window, which hands it on."""
+    QTest.keyClick(w.window().windowHandle(), key, mod)
+    QApplication.processEvents()
+
+
+def _dialog(parent=None):
+    d = QDialog(parent)
+    lay = QVBoxLayout(d)
+    parts = [QLineEdit(), QCheckBox("Remember"), QListWidget(), QPushButton("OK")]
+    parts[2].addItems(["a", "b"])
+    for p in parts:
+        lay.addWidget(p)
+    d.setStyleSheet(build_style())
+    return d, parts
+
+
+def test_tab_shows_where_it_is_in_a_dialog_and_the_mouse_shows_nothing(ring):
+    d, (field, check, rows, ok) = _dialog()
+    shown(d)
+    field.setFocus()
+    assert ring.ring() is None, "nothing before the keyboard is used"
+    press(d, Key.Key_Right)
+    assert ring.ring() is None, "an arrow in a field moves its caret"
+    for w in (check, rows, ok):
+        before = d.grab().toImage()
+        press(d, Key.Key_Tab)
+        assert QApplication.focusWidget() is w
+        r = ring.ring()
+        assert r is not None and r.geometry().contains(w.geometry())
+        assert d.grab().toImage() != before
+    QTest.mousePress(d.windowHandle(), Qt.MouseButton.LeftButton, pos=check.geometry().center())
+    assert ring.ring() is None
+    d.close()
+
+
+def test_a_dialog_opened_by_the_keyboard_shows_where_it_starts(ring):
+    first, parts = _dialog()
+    shown(first)
+    press(first, Key.Key_Tab)
+    assert ring.ring() is not None
+    second, (field, *_rest) = _dialog(first)
+    field.setFocus()
+    shown(second)
+    for _ in range(200):
+        if QApplication.focusWidget() is field:
+            break
+        QTest.qWait(10)
+    assert ring.ring() is not None and ring.ring().window() is second
+    second.close()
+    first.close()
+
+
+def test_the_window_under_a_dialog_is_not_listened_to_and_own_marks_are_left_alone(ring):
+    win = QWidget()
+    lay = QVBoxLayout(win)
+    a, b = QPushButton("a"), QPushButton("b")
+    lay.addWidget(a)
+    lay.addWidget(b)
+    shown(win)
+    a.setFocus()
+    press(win, Key.Key_Tab)
+    assert QApplication.focusWidget() is b and ring.ring() is None and ring._heard is None
+    a11y.ringed(win)                        # a panel worked through as a dialog
+    a11y.own_focus_mark(b)
+    a.setFocus()
+    press(win, Key.Key_Tab)
+    assert ring.ring() is None, "b draws its own"
+    press(win, Key.Key_Tab)
+    assert QApplication.focusWidget() is a and ring.ring() is not None
+    win.close()
+    d, _parts = _dialog()
+    shown(d)
+    assert ring._heard is d.windowHandle()
+    d.close()
+
+
+def test_the_app_and_the_first_run_guide_use_the_ring(ring):
+    import inspect
+
+    from dopeiptv import app as app_module
+    from dopeiptv.ui.welcome import WelcomeOverlay
+    assert "FocusRing(app)" in inspect.getsource(app_module.main)
+    win = QWidget()
+    win.resize(900, 700)
+    guide = WelcomeOverlay(win, settings=None, on_connect=lambda *a: None, on_explore=lambda: None,
+                           on_language_change=lambda c: None, on_demo=lambda: None)
+    shown(win)
+    guide.cover()
+    guide._get_started()
+    QApplication.processEvents()
+    seen = set()
+    for _ in range(8):
+        press(win, Key.Key_Tab)
+        w = QApplication.focusWidget()
+        if ring.ring() is not None:
+            seen.add(w.text())
+    assert tr("onb_back") in seen
+    guide.dismiss()
+    win.close()

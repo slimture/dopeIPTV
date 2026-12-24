@@ -45,6 +45,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import current_language, tr
+from . import a11y
 from .theme import P, corner_radius, ink_on, tinted
 
 #: The kinds of message, each its own mark.
@@ -182,6 +183,7 @@ class _Button(QPushButton):
         super().__init__(text, parent)
         self.role = role
         self.setAutoDefault(True)
+        a11y.own_focus_mark(self)
 
     def focusInEvent(self, event) -> None:      # noqa: N802 - Qt hook
         super().focusInEvent(event)
