@@ -455,6 +455,7 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
     rewritten whole and swapped in. How many reports went."""
     path, state_path = _paths(stats_dir)
     with _LOCK:
+        data, state = _replies(stats_dir, write=True), _state(stats_dir, write=True)
         try:
             lines = _read_lines(path)
         except OSError:
@@ -475,7 +476,6 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
             _write(path, lambda fh: fh.writelines(keep))
             _ASKING["key"] = None                # read again, whatever the clock says
         if gone or groups:
-            data = _replies(stats_dir)
             changed = False
             for rid in gone:
                 changed = data["report"].pop(rid, None) is not None or changed
@@ -484,7 +484,6 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
             if changed:
                 _write_json(_replies_path(stats_dir), data)
         marks = dropped | set(groups)
-        state = _state(stats_dir)
         arch = _archived(state)
         if marks & (set(state) | set(arch)):
             for key in marks:
@@ -525,7 +524,7 @@ def forget_codes(stats_dir: str, now: float | None = None) -> int:
             if r is not None:
                 rid = str(r.get("thread_of") or r.get("id") or "")
                 last[rid] = max(last.get(rid, 0.0), _t(r))
-        answers = _replies(stats_dir).get("report") or {}
+        answers = _replies(stats_dir, write=True).get("report") or {}
         for rid, said in answers.items():
             for a in said if isinstance(said, list) else []:
                 if isinstance(a, dict):
@@ -641,12 +640,16 @@ def _rows(stats_dir: str) -> list[dict]:
     return out
 
 
-def _state(stats_dir: str) -> dict:
+def _state(stats_dir: str, write: bool = False) -> dict:
+    """The marks. *write*: they are written again after this - a file that
+    is there and cannot be opened just now raises, never reads as none."""
     try:
         with open(_paths(stats_dir)[1], encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if write and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+            raise
         return {}
 
 
@@ -671,7 +674,7 @@ def mark(stats_dir: str, key, state: str, threads: bool = False) -> bool:
         keys += [str(r["id"]) for r in _rows(stats_dir) if isinstance(r, dict) and r.get("thread_of")
                  and str(r["thread_of"]) in asked and _ID.match(str(r.get("id") or ""))]
     with _LOCK:
-        data = _state(stats_dir)
+        data = _state(stats_dir, write=True)
         for k in keys:
             if state == "new":
                 data.pop(k, None)
@@ -688,7 +691,7 @@ def archive(stats_dir: str, key, on: bool) -> bool:
     if keys is None:
         return False
     with _LOCK:
-        data = _state(stats_dir)
+        data = _state(stats_dir, write=True)
         arch = _archived(data)
         now = int(time.time())
         changed = False
@@ -744,11 +747,14 @@ def _replies_path(stats_dir: str) -> str:
     return os.path.join(stats_dir, "feedback-replies.json")
 
 
-def _replies(stats_dir: str) -> dict:
+def _replies(stats_dir: str, write: bool = False) -> dict:
+    """The answers; *write* as for _state."""
     try:
         with open(_replies_path(stats_dir), encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if write and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+            raise
         data = {}
     data.setdefault("report", {})
     data.setdefault("group", {})
@@ -776,7 +782,7 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
     if target == "report" and (code == "needinfo" if let_reply is None else bool(let_reply)):
         entry["open"] = True
     with _LOCK:
-        data = _replies(stats_dir)
+        data = _replies(stats_dir, write=True)
         data[target].setdefault(key, []).append(entry)
         _write_json(_replies_path(stats_dir), data)
     if code == "fixed" and target == "group":

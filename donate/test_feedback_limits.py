@@ -157,6 +157,38 @@ def test_a_byte_that_is_no_letter_never_shuts_the_box():
             assert bad in fh.read()
 
 
+def test_answers_and_marks_not_to_be_read_just_now_are_not_written_over():
+    # Too many files open for a moment: the answers read as none, and the
+    # next one written took every answer given with it.
+    import reviews
+    d = _fresh()
+    rid = feedback.accept(d, _body("The first."), "official")[1]["id"]
+    assert reviews.accept(d, {"consent": True, "stars": 5, "text": "Good."})[0] == 200
+    review = reviews._rows(d)[0]["id"]
+    assert feedback.add_reply(d, "report", rid, "thanks") and feedback.mark(d, rid, "seen")
+    assert reviews.mark(d, review, "shown")
+
+    def busy(path, *a, **k):
+        if str(path).endswith((".json",)) and "w" not in (a[0] if a else ""):
+            raise OSError(24, "Too many open files")
+        return open(path, *a, **k)
+    feedback.open = reviews.open = busy
+    try:
+        for change in (lambda: feedback.add_reply(d, "report", rid, "note", "More."),
+                       lambda: feedback.mark(d, "abcdef99", "seen"), lambda: feedback.archive(d, rid, True),
+                       lambda: feedback.delete(d, rid), lambda: reviews.mark(d, review, "hidden")):
+            try:
+                change()
+            except OSError:
+                continue
+            raise AssertionError("written over what could not be read")
+    finally:
+        del feedback.open, reviews.open
+    assert [a["code"] for a in feedback._replies(d)["report"][rid]] == ["thanks"]
+    assert feedback._state(d) == {rid: "seen"} and reviews._state(d) == {review: "shown"}
+    assert [r["text"] for r in _lines(d)] == ["The first."]
+
+
 def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     # A request may carry four times what is kept (donate.py takes 200 000
     # bytes): it is cut first, at a line's end, with room for what the

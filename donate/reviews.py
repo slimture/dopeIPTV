@@ -174,11 +174,14 @@ def _rows(stats_dir: str) -> list[dict]:
     return out
 
 
-def _state(stats_dir: str) -> dict:
+def _state(stats_dir: str, write: bool = False) -> dict:
+    """An admin's marks; *write* as for feedback._state."""
     try:
         with open(_paths(stats_dir)[1], encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if write and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+            raise
         return {}
     return {k: v for k, v in data.items() if v in STATES} if isinstance(data, dict) else {}
 
@@ -320,7 +323,7 @@ def mark(stats_dir: str, rid: str, state: str, public_path: str = "") -> bool:
     with _LOCK:
         if not any(r["id"] == rid for r in _rows(stats_dir)):
             return False
-        data = _state(stats_dir)
+        data = _state(stats_dir, write=True)
         if state == "waiting":
             data.pop(rid, None)
         else:
@@ -350,8 +353,8 @@ def delete(stats_dir: str, rid: str, public_path: str = "") -> bool:
             keep.append(line if line.endswith("\n") else line + "\n")
         if not gone:
             return False
+        data = _state(stats_dir, write=True)
         feedback._write(path, lambda fh: fh.writelines(keep))
-        data = _state(stats_dir)
         if data.pop(rid, None) is not None:
             feedback._write_json(state_path, data)
         _publish(stats_dir, public_path)
