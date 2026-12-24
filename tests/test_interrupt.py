@@ -1,4 +1,4 @@
-"""Ctrl+C in the terminal closes the window as its close button does; a
+"""Ctrl+C in the terminal, SIGTERM and SIGHUP close the window as its close button does; a
 KeyboardInterrupt is never a crash to report."""
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from dopeiptv import app as app_mod  # noqa: E402
@@ -17,23 +18,67 @@ def _qapp():
     return QApplication.instance() or QApplication([])
 
 
-def test_ctrl_c_closes_the_window_and_a_second_one_ends_at_once():
+SIGNALS = [s for s in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, s)]
+
+
+@pytest.fixture
+def signals_kept():
+    before = {name: signal.getsignal(getattr(signal, name)) for name in SIGNALS}
+    yield
+    for name, handler in before.items():
+        signal.signal(getattr(signal, name), handler)
+
+
+@pytest.mark.parametrize("name", SIGNALS)
+def test_a_signal_closes_the_window_and_a_second_one_ends_at_once(name, signals_kept):
+    """SIGTERM and SIGHUP ended the process at once: the rewind buffer's
+    files, what was watched, stayed on the disk."""
     qa = _qapp()
+    sig = getattr(signal, name)
+    signal.signal(sig, signal.SIG_DFL)
     w = QWidget()
     w.show()
-    before = signal.getsignal(signal.SIGINT)
-    try:
-        assert app_mod._close_on_interrupt(w)
-        assert w._interrupt_tick.isActive()
-        handler = signal.getsignal(signal.SIGINT)
-        assert callable(handler) and handler is not before
-        handler(signal.SIGINT, None)
-        for _ in range(5):
-            qa.processEvents()
-        assert not w.isVisible()
-        assert signal.getsignal(signal.SIGINT) is signal.SIG_DFL
-    finally:
-        signal.signal(signal.SIGINT, before)
+    assert app_mod._close_on_interrupt(w)
+    assert w._interrupt_tick.isActive()
+    handler = signal.getsignal(sig)
+    assert callable(handler), "ends the process at once"
+    handler(sig, None)
+    for _ in range(5):
+        qa.processEvents()
+    assert not w.isVisible()
+    assert w._close_forced
+    assert signal.getsignal(sig) is signal.SIG_DFL
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="no SIGHUP here")
+def test_a_session_that_ends_sends_two_signals_and_the_window_still_closes_in_order(signals_kept):
+    qa = _qapp()
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    closes = []
+
+    class Window(QWidget):
+        def closeEvent(self, e):
+            closes.append(1)
+            super().closeEvent(e)
+    w = Window()
+    w.show()
+    assert app_mod._close_on_interrupt(w)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        handler = signal.getsignal(sig)
+        assert callable(handler), "the second ends the process halfway"
+        handler(sig, None)
+    for _ in range(5):
+        qa.processEvents()
+    assert closes == [1]
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="no SIGHUP here")
+def test_a_sighup_nohup_ignores_stays_ignored(signals_kept):
+    _qa = _qapp()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    w = QWidget()
+    assert app_mod._close_on_interrupt(w)
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
 
 
 def test_a_keyboard_interrupt_is_not_reported_as_a_crash(monkeypatch):

@@ -177,21 +177,35 @@ def _close_on_interrupt(window) -> bool:
     as its close button does - the player, recordings and settings let go
     in order, without the window's question about recordings due (it was
     asked from the terminal) - instead of a KeyboardInterrupt raised inside
-    whatever Qt callback ran then, which read as a crash. A second Ctrl+C ends the
-    process at once. Python only sees a signal while it runs, so a light
-    tick keeps it looking."""
+    whatever Qt callback ran then, which read as a crash. SIGTERM - the
+    session ending, ``kill`` - and SIGHUP, the terminal closing (left alone
+    where ``nohup`` ignores it), close it the same way: they ended the
+    process at once, the rewind buffer's files left on the disk. The same
+    signal a second time ends the process at once; the other one does not,
+    since a session that ends sends both. Python only sees a signal while
+    it runs, so a light tick keeps it looking."""
     import signal
 
-    def ask(_sig, _frame) -> None:
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        log.info("Ctrl+C: closing the window")
-        # Asked from the terminal: no question in the window on the way
+    asked: list[int] = []
+
+    def ask(sig, _frame) -> None:
+        signal.signal(sig, signal.SIG_DFL)
+        asked.append(sig)
+        if len(asked) > 1:
+            return
+        log.info("%s: closing the window",
+                 "Ctrl+C" if sig == signal.SIGINT else signal.Signals(sig).name)
+        # Asked from outside: no question in the window on the way
         # (ui/mw_rec_close.py) - a server that runs carries recordings on.
         window._close_forced = True
         QTimer.singleShot(0, window.close)
 
     try:
         signal.signal(signal.SIGINT, ask)
+        signal.signal(signal.SIGTERM, ask)
+        hup = getattr(signal, "SIGHUP", None)
+        if hup is not None and signal.getsignal(hup) is not signal.SIG_IGN:
+            signal.signal(hup, ask)
     except (ValueError, OSError):       # not the main thread, or no SIGINT
         return False
     tick = QTimer(window)
