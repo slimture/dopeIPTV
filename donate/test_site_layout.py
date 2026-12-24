@@ -125,3 +125,45 @@ def test_translated_links_can_wrap_in_narrow_columns_and_open_menus():
     assert any(s == "footer .foot-col" and "overflow-wrap: anywhere" in b for s, b in rules)
     assert any(s == ".navmenu-item" and "white-space: normal" in b and "overflow-wrap: anywhere" in b
                for s, b in rules)
+
+
+def _rgb(colour: str) -> tuple:
+    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _over(top: tuple, share: float, under: tuple) -> tuple:
+    return tuple(a * share + b * (1 - share) for a, b in zip(top, under))
+
+
+def _contrast(a: tuple, b: tuple) -> float:
+    def lum(c: tuple) -> float:
+        r, g, b_ = (v / 255 / 12.92 if v / 255 <= .04045 else ((v / 255 + .055) / 1.055) ** 2.4 for v in c)
+        return .2126 * r + .7152 * g + .0722 * b_
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+def test_small_text_reads_in_both_themes():
+    # 4.5:1 (WCAG AA). The light theme's faint text was 4.2 on a card, the
+    # accent on its own wash - the page you are on, in the header - 4.35,
+    # and the size on the Download button 3.3.
+    css = _css()
+    themes = [dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-f]{6})\b", m)) for m in re.findall(
+        r':root(?:\[data-theme="\w+"\])?\s*\{([^}]*--faint[^}]*)\}', css)]
+    assert len(themes) == 4
+    for t in themes:
+        c = {k: _rgb(v) for k, v in t.items()}
+        for text in ("--text", "--muted", "--faint", "--accent"):
+            for under in ("--bg", "--surface"):
+                assert _contrast(c[text], c[under]) >= 4.5, (text, t[text], t[under])
+        assert _contrast(c["--accent"], _over(c["--accent"], .14, c["--bg"])) >= 4.5, t["--accent"]
+    rules = dict(_rules(css))
+    assert "opacity" not in rules[".dlx-big small"]
+    assert "var(--muted)" in rules[".wl-row input::placeholder"]
+    # Audit us: the verdict in green, and its violet button's white words.
+    ok, proof = (_rgb(re.search(rf"{v}: (#[0-9a-f]{{6}})", css).group(1)) for v in ("--ok", "--proof"))
+    light = next(t for t in themes if t["--bg"] == "#fbfbfd")
+    share = int(re.search(r"var\(--ok\) (\d+)%, var\(--text\)", rules[".legal .tp-verdict.is-good"]).group(1)) / 100
+    assert _contrast(_over(ok, share, _rgb(light["--text"])), _rgb(light["--bg"])) >= 4.5
+    share = int(re.search(r"var\(--proof\) (\d+)%, #000", rules[".legal .tp-ai .tp-copy-row .tp-copy"]).group(1)) / 100
+    assert _contrast((255, 255, 255), _over(proof, share, (0, 0, 0))) >= 4.5
