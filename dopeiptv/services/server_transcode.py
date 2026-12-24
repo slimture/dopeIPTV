@@ -850,9 +850,10 @@ class Plays:
             if self._thread is not None:
                 return
             self._stop = stop = threading.Event()
-            thread = self._thread = threading.Thread(
+            thread = threading.Thread(
                 target=self._run, args=(stop,), name="server library plays", daemon=True)
-        thread.start()
+            thread.start()
+            self._thread = thread       # one that could not be had is asked for again
 
     def _run(self, stop: threading.Event) -> None:
         me = threading.current_thread()

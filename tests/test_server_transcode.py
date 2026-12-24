@@ -396,3 +396,26 @@ def test_a_new_token_ends_the_plays_the_old_one_began(library):
     status, _h, got = c.call("POST", "/api/v1/devices/self/token")
     assert status == 200 and got["token"] != token
     assert _raw(api, "GET", play["url"], {"Range": "bytes=0-9"})[0] == 404, "ended with the token"
+
+
+def test_a_thread_that_could_not_be_had_is_asked_for_again(tmp_path, monkeypatch):
+    """No thread to be had as a play began: the next play starts one, and
+    both are looked at."""
+    import threading
+
+    api = type("Api", (), {"store": None})()
+    plays = st.Plays(api, base=str(tmp_path))
+    dev, other = (type("Dev", (), {"id": i})() for i in ("d1", "d2"))
+    real = threading.Thread.start
+
+    def none(self):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(threading.Thread, "start", none)
+    with pytest.raises(RuntimeError):
+        plays.begin(dev, "l_1", str(tmp_path / "a.mkv"), frozenset())
+    monkeypatch.setattr(threading.Thread, "start", real)
+    plays.begin(other, "l_2", str(tmp_path / "b.mkv"), frozenset())
+    try:
+        assert plays._thread is not None and plays._thread.is_alive()
+    finally:
+        plays.stop()
