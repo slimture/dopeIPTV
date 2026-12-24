@@ -533,6 +533,59 @@ def test_hdhomerun_cloud_guide(fake, monkeypatch):
     assert off.own_guide() == b""
 
 
+def _hdhr_guide_service(fake, monkeypatch, shows, hours=4, auth=lambda: "abc123"):
+    """A tuner and SiliconDust's guide: *shows* {number: [(start, stop)]},
+    each answer what is on in the *hours* after its Start."""
+    asked = []
+
+    def guide(q):
+        asked.append(q)
+        at = int(q.get("Start") or NOW)
+        return [{"GuideNumber": n, "Guide": [
+            {"StartTime": a, "EndTime": b, "Title": f"{n} {a}"} for a, b in progs
+            if a < at + hours * 3600 and b > at]} for n, progs in shows.items()]
+    routes = hdhr_routes([])
+    routes["/discover.json"] = lambda q: {"FriendlyName": "HDHomeRun", "DeviceID": "1",
+                                          "DeviceAuth": auth(), "LineupURL": "/lineup.json"}
+    routes["/api/guide.php"] = guide
+    box = fake(routes)
+    monkeypatch.setattr(hdhomerun, "GUIDE_API", box.base + "/api/guide.php")
+    monkeypatch.setattr(hdhomerun.time, "time", lambda: float(NOW))
+    c = HDHomeRunClient(box.base)
+    c.authenticate()
+    return c, asked
+
+
+def test_hdhomerun_guide_has_no_hole_after_another_channels_long_film(fake, monkeypatch):
+    h = 3600
+    c, asked = _hdhr_guide_service(fake, monkeypatch, {
+        "2.1": [(NOW + i * h, NOW + (i + 1) * h) for i in range(-1, 48)],
+        "4.1": [(NOW + i * h, NOW + (i + 5) * h) for i in range(-2, 48, 5)],
+        "5.1": [(NOW - h, NOW + 24 * h)]})
+    begins = sorted(int(p.findtext("title").split()[1]) for p in parse_xml(c.own_guide()).iter("programme")
+                    if p.get("channel") == "2.1")
+    assert begins == list(range(begins[0], begins[-1] + h, h)), "a hole in the guide"
+    assert begins[-1] >= NOW + 16 * h
+    assert len(asked) <= HDHomeRunClient.GUIDE_STEPS
+
+
+def test_hdhomerun_guide_goes_on_past_one_long_programme_and_stops(fake, monkeypatch):
+    c, asked = _hdhr_guide_service(fake, monkeypatch, {
+        "2.1": [(NOW - 60, NOW + 6 * 3600), (NOW + 6 * 3600, NOW + 7 * 3600)],
+        "4.1": [(NOW + 9 * 10 ** 8, NOW + 9 * 10 ** 8 + 60)]})
+    assert c.own_guide().count(b"<programme") == 2
+    starts = [int(q["Start"]) for q in asked[1:]]
+    assert starts == sorted(set(starts)) and len(asked) <= HDHomeRunClient.GUIDE_STEPS
+
+
+def test_hdhomerun_guide_asks_with_the_tuners_key_of_today(fake, monkeypatch):
+    keys = ["first"]
+    c, asked = _hdhr_guide_service(fake, monkeypatch, {"2.1": [(NOW, NOW + 60)]}, auth=lambda: keys[0])
+    keys[0] = "second"
+    c.own_guide()
+    assert {q["DeviceAuth"] for q in asked} == {"second"}
+
+
 def test_discovery_packet_round_trip():
     pkt = hdhomerun.discover_packet()
     assert pkt[:2] == b"\x00\x02" and zlib.crc32(pkt[:-4]) == struct.unpack("<I", pkt[-4:])[0]

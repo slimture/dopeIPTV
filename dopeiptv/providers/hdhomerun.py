@@ -39,6 +39,7 @@ class HDHomeRunClient(BoxClient):
     KIND = "HDHomeRun"
     DEFAULT_PORT = 80
     GUIDE_STEPS = 6          # each answer covers a few hours
+    STEP_MAX = 86400         # the next answer begins no further on than this
 
     def _probe(self) -> dict:
         d = self.get_json("/discover.json")
@@ -109,6 +110,17 @@ class HDHomeRunClient(BoxClient):
         auth = str(getattr(self, "_device", {}).get("DeviceAuth") or "")
         if not auth or not self.opt_flag("cloud_guide", True):
             return b""
+        # The key changes now and then on the device: an app left open for
+        # days asks with today's (one request to the tuner per guide read).
+        try:
+            told = self.get_json("/discover.json")
+            fresh = str(told.get("DeviceAuth") or "") if isinstance(told, dict) else ""
+        except Exception as e:
+            log.debug("hdhomerun: the guide's key not read again (%s)", e)
+            fresh = ""
+        if fresh:
+            auth = fresh
+            self._device = dict(self._device, DeviceAuth=fresh)
         events: list[dict] = []
         start = 0
         for step in range(self.GUIDE_STEPS):
@@ -122,7 +134,13 @@ class HDHomeRunClient(BoxClient):
             except Exception as e:
                 log.info("hdhomerun: guide step %d failed (%s)", step, e)
                 break
-            last = start
+            # An answer holds what is on in the few hours it covers. The next
+            # one goes on from the last programme that begins in it, whatever
+            # the channel: from the last one's end, a long film on one channel
+            # left a hole of hours in all the others. Where none begins later,
+            # from the first end.
+            base = start or int(time.time())
+            begins = ends = 0
             for ch in js if isinstance(js, list) else []:
                 if not isinstance(ch, dict):
                     continue
@@ -134,7 +152,10 @@ class HDHomeRunClient(BoxClient):
                     s, t = _number(p.get("StartTime")), _number(p.get("EndTime"))
                     if not (number and s and t > s):
                         continue
-                    last = max(last, t)
+                    if base < s <= base + self.STEP_MAX:    # a time far off is no step
+                        begins = max(begins, s)
+                    if base < t <= base + self.STEP_MAX:
+                        ends = min(ends or t, t)
                     events.append({"channel": number, "start": s, "stop": t,
                                    "title": clean_text(p.get("Title")),
                                    "subtitle": clean_text(p.get("EpisodeTitle")),
@@ -142,9 +163,9 @@ class HDHomeRunClient(BoxClient):
                                    "category": ", ".join(p.get("Filter") or [])})
             if progress:
                 progress(min(99, (step + 1) * 100 // self.GUIDE_STEPS))
-            if last <= start:
+            start = begins or ends
+            if not start:
                 break
-            start = last
         return build_xmltv(self.guide_channels(), events) if events else b""
 
 
