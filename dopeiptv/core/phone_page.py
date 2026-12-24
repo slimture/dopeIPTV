@@ -226,7 +226,7 @@ _HTML = """<!doctype html>
 <body>
 <main id="app">
   <header class="top">
-    <span class="brand">dopeIPTV</span>
+    <span class="brand" role="heading" aria-level="1">dopeIPTV</span>
     <span class="source" id="source"></span>
     <button class="pchip" id="pchip" aria-haspopup="menu" aria-expanded="false" hidden><span class="pav" id="pav"></span><span class="pname" id="pname"></span></button>
     <button class="tvBtn" id="tvBtn" aria-pressed="false">
@@ -280,7 +280,7 @@ _HTML = """<!doctype html>
     <div class="tabs folders" id="folders" role="tablist" hidden></div>
     <div class="crumb" id="crumb" hidden>
       <button class="back" id="crumbBack"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <span id="crumbTitle" dir="auto"></span>
+      <span id="crumbTitle" role="heading" aria-level="2" dir="auto"></span>
     </div>
     <label class="search" id="searchBox">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
@@ -297,7 +297,7 @@ _HTML = """<!doctype html>
     <div class="sticky" id="epsHead">
       <div class="crumb">
         <button class="back" id="epsBack"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <span id="epsTitle" dir="auto"></span>
+        <span id="epsTitle" role="heading" aria-level="2" dir="auto"></span>
       </div>
       <div class="tabs" id="seasons" role="tablist" hidden></div>
     </div>
@@ -365,9 +365,9 @@ _HTML = """<!doctype html>
 </main>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="scrim" id="scrim" hidden></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
   <div class="sheetIn">
-    <div class="sheetHead"><span id="sheetTitle" dir="auto"></span><button class="back" id="sheetClose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheetHead"><span id="sheetTitle" role="heading" aria-level="2" dir="auto"></span><button class="back" id="sheetClose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="sheetBody"></div>
   </div>
 </div>
@@ -418,6 +418,10 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--safe-t)
 #app{max-width:560px;margin:0 auto;padding:0 var(--gut-r) 0 var(--gut-l)}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.row:focus-visible,.tab:focus-visible,.rock button:focus-visible{outline-offset:-2px}
+.search:focus-within{outline:2px solid var(--accent);outline-offset:-2px}
+.sheet:focus{outline:none}
+html{scroll-padding:calc(var(--safe-t) + 128px) 0 calc(var(--dock) + 8px)}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 svg .fill{fill:currentColor;stroke:none}
 [hidden]{display:none!important}
@@ -1189,6 +1193,18 @@ function profileMenu() {
   }
   hide(m, !open);
   chip.setAttribute("aria-expanded", String(open));
+  if (open) focusOn(m.querySelector('[aria-checked="true"]') || m.firstElementChild);
+}
+
+// Its keys: the arrows go through it, Escape closes it.
+function profileKeys(e) {
+  const all = [...$("pmenu").children], at = all.indexOf(document.activeElement);
+  const by = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (e.key === "Escape") profileMenu();
+  else if (by && at >= 0) focusOn(all[(at + by + all.length) % all.length]);
+  else return;
+  e.preventDefault();
+  if (e.key === "Escape") focusOn($("pchip"));
 }
 
 function programmeText(p) { return [p.title, p.facts].filter(Boolean).join(" · "); }
@@ -1329,9 +1345,9 @@ async function loadChannels(want) {
     favSet = new Set(favs);
     folders = takeFolders(d.folders);
     if (folder && !folders.some((f) => f.name === folder)) folder = "";
-    drawFolders();
+    keepFocus($("folders"), drawFolders);
     loading = false;
-    render();
+    keepFocus($("list"), render);
   } catch (e) { stamp = null; loading = false; }
 }
 
@@ -1420,6 +1436,7 @@ function row(c) {
   const b = document.createElement("button");
   b.className = "row" + (String(c.id) === playingId ? " playing" : "");
   b.dataset.id = String(c.id);
+  if (String(c.id) === playingId) b.setAttribute("aria-current", "true");
   const num = document.createElement("span"); num.className = "num"; num.textContent = c.number != null ? c.number : "";
   const lg = document.createElement("span"), ini = document.createElement("span");
   ini.textContent = initials(c.name);
@@ -1451,7 +1468,11 @@ function addRows(upTo) {
 }
 
 function markPlaying() {
-  for (const b of document.querySelectorAll(".row")) b.classList.toggle("playing", b.dataset.id === playingId);
+  for (const b of document.querySelectorAll(".row")) {
+    const on = b.dataset.id === playingId;
+    b.classList.toggle("playing", on);
+    if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  }
   offer();
 }
 
@@ -1667,14 +1688,21 @@ function libPush(p, title) {
   query = ""; $("q").value = "";
   try { history.pushState({at: tab}, ""); } catch (e) { /* no history */ }
   crumb(); libLoad(false);
+  focusOn($("crumbBack"));
   window.scrollTo({top: Math.min(window.scrollY, Math.max(0, $("lib").offsetTop - 120))});
 }
 
 function libPop() {
   const s = lib.stack[tab];
   if (!isLib() || !s || s.length <= 1) return false;
-  s.pop(); query = ""; $("q").value = "";
-  crumb(); libLoad(false);
+  const from = s.pop().p;
+  query = ""; $("q").value = "";
+  crumb();
+  libLoad(false).then(() => {                // on the row it was opened from
+    if (document.activeElement === document.body || $("crumbBack").contains(document.activeElement)) {
+      focusOn([...$("lib").querySelectorAll("button")].find((b) => b.dataset.p === from));
+    }
+  });
   return true;
 }
 
@@ -1692,6 +1720,7 @@ function libPressed(e) {
 }
 
 // -- Episodes: a series' seasons and episodes, the playing one marked ---------------------
+let epsFrom = null;                          // what opened it: the keyboard goes back there
 const eps = {open: false, sid: "", ref: "", v: "", playing: "", data: null, season: 0, gen: 0};
 
 function epsEmpty(text) { const e = $("epsEmpty"); e.textContent = text || ""; hide(e, !text); }
@@ -1707,10 +1736,12 @@ function epsOffer(ep) {
 function openEps(sid, ref, name) {
   if (!sid) return;
   Object.assign(eps, {open: true, sid: String(sid), ref: ref || "", v: "", playing: "", data: null, season: -1});
+  if (document.activeElement !== document.body) epsFrom = document.activeElement;
   $("epsTitle").textContent = name || "";
   $("epList").textContent = ""; $("seasons").textContent = ""; hide($("seasons"), true);
   epsEmpty(W.loading);
   hide($("browse"), true); hide($("eps"), !!tvOn);
+  focusOn($("epsBack"));
   try { history.pushState({eps: 1}, ""); } catch (e) { /* no history */ }
   window.scrollTo({top: 0});
   loadEps(true);
@@ -1720,6 +1751,7 @@ function closeEps() {
   if (!eps.open) return;
   eps.open = false; eps.gen++;
   hide($("eps"), true); hide($("browse"), !!tvOn);
+  focusOn(epsFrom); epsFrom = null;
   dockRoom();
   if (follow) followSoon(0);
 }
@@ -1748,8 +1780,8 @@ async function loadEps(first) {
     const playingAt = seasons.findIndex((s) => (s.episodes || []).some((e) => e.key === eps.playing));
     if (first || eps.season < 0 || eps.season >= seasons.length) eps.season = d.open || 0;
     else if (eps.playing !== was && playingAt >= 0) eps.season = playingAt;
-    drawSeasons();
-    drawEps(first || eps.playing !== was);
+    keepFocus($("seasons"), drawSeasons);
+    keepFocus($("epList"), () => drawEps(first || eps.playing !== was));
   } catch (e) {
     if (gen === eps.gen) { eps.v = ""; if (first) epsEmpty(gone ? W.expired : W.offline); }
   }
@@ -1776,6 +1808,7 @@ function epRow(e) {
   const b = document.createElement("button");
   const now = e.key === eps.playing;
   b.className = "row ep" + (now ? " playing" : "");
+  if (now) b.setAttribute("aria-current", "true");
   b.dataset.ref = e.ref || ""; b.dataset.key = e.key || "";
   const num = document.createElement("span"); num.className = "num"; num.textContent = e.n || "";
   const sub = [e.min ? W.min.replace("{n}", e.min) : "", now ? W.playing : e.watched ? W.watched : ""]
@@ -1822,15 +1855,23 @@ function epsPressed(e) {
 // -- Sheets over the page: subtitles and sound, the sleep timer -----------------------------
 // A sheet is a list to pick from or a question; Back (its ✕, the phone's own
 // gesture) closes it first.
-let sheet = null, skipPop = false;
+// While it is open the page under it takes no key; closed, the keyboard is
+// back on what opened it.
+let sheet = null, skipPop = false, sheetFrom = null;
+
+function under(on) { $("app").inert = on; $("dock").inert = on; }
 
 function openSheet(kind, title) {
-  if (!sheet) { try { history.pushState({sheet: 1}, ""); } catch (e) { /* no history */ } }
+  if (!sheet) {
+    sheetFrom = document.activeElement;
+    try { history.pushState({sheet: 1}, ""); } catch (e) { /* no history */ }
+  }
   sheet = {kind};
   hide($("toast"), true);
   $("sheetTitle").textContent = title;
   $("sheetBody").textContent = "";
   hide($("sheet"), false); hide($("scrim"), false);
+  under(true); focusOn($("sheet"));
   return $("sheetBody");
 }
 
@@ -1839,13 +1880,14 @@ function closeSheet(fromHistory) {
   const was = sheet;
   sheet = null;
   hide($("sheet"), true); hide($("scrim"), true);
+  under(false); focusOn(sheetFrom); sheetFrom = null;
   if (was.onClose) was.onClose();
   if (!fromHistory) { skipPop = true; try { history.back(); } catch (e) { skipPop = false; } }
 }
 
 function sheetOptions(body, groups, pick) {
   groups.forEach((g, gi) => {
-    if (g.head) { const h = document.createElement("div"); h.className = "grp"; h.textContent = g.head; body.append(h); }
+    if (g.head) { const h = document.createElement("div"); h.className = "grp"; h.setAttribute("role", "heading"); h.setAttribute("aria-level", "3"); h.textContent = g.head; body.append(h); }
     g.items.forEach((it, ii) => {
       const b = document.createElement("button");
       b.className = "opt"; b.setAttribute("role", "menuitemradio");
@@ -1868,12 +1910,14 @@ async function loadTracks() {
   if (!sheet || sheet.kind !== "tracks") return;
   sheet.stamp = d.stamp; sheet.seen = st.tracks;
   const body = $("sheetBody");
-  body.textContent = "";
-  const audio = (d.audio || []).length ? d.audio : [{label: W.no_audio, ok: false}];
-  sheetOptions(body, [{head: W.audio, items: audio}, {head: W.subtitles, items: d.subs || []}], async (gi, ii) => {
-    const stamp = sheet && sheet.stamp;
-    await send("api/track", {stamp, kind: gi ? "subs" : "audio", i: ii});
-    if (sheet && sheet.kind === "tracks") loadTracks();
+  keepFocus(body, () => {
+    body.textContent = "";
+    const audio = (d.audio || []).length ? d.audio : [{label: W.no_audio, ok: false}];
+    sheetOptions(body, [{head: W.audio, items: audio}, {head: W.subtitles, items: d.subs || []}], async (gi, ii) => {
+      const stamp = sheet && sheet.stamp;
+      await send("api/track", {stamp, kind: gi ? "subs" : "audio", i: ii});
+      if (sheet && sheet.kind === "tracks") loadTracks();
+    });
   });
 }
 
@@ -2153,14 +2197,18 @@ function initRec() {
   // Now playing's Record and TV mode's remote's: one press, asked as set; a long press asks anyway.
   for (const id of ["recBtn", "tvRec"]) {
     const b = $(id);
-    let held = 0, long = false;
+    let held = 0, long = false, downAt = 0;
     b.addEventListener("pointerdown", () => {
-      long = false; clearTimeout(held);
+      long = false; downAt = Date.now(); clearTimeout(held);
       held = setTimeout(() => { long = true; if (!(st.rec && st.rec.id)) recAsk(); }, T.hold);
     });
     for (const t of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(t, () => clearTimeout(held));
     b.addEventListener("click", () => { if (long) { long = false; return; } recPressed(); });
-    b.addEventListener("contextmenu", (e) => e.preventDefault());
+    // The keyboard's menu key is its long press.
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (Date.now() - downAt > 3000 && !(st.rec && st.rec.id)) recAsk();
+    });
   }
   $("nextBtn").addEventListener("click", nextSheet);
 }
@@ -2378,7 +2426,7 @@ function init() {
     if (!b || b.dataset.f === undefined) return;
     folder = b.dataset.f;
     try { localStorage.setItem("favFolder", folder); } catch (err) { /* private mode */ }
-    drawFolders(); render();
+    keepFocus($("folders"), drawFolders); render();
   });
   $("lib").addEventListener("click", libPressed);
   $("epList").addEventListener("click", epsPressed);
@@ -2386,7 +2434,7 @@ function init() {
     const b = e.target.closest(".tab");
     if (!b) return;
     eps.season = Number(b.dataset.i) || 0;
-    drawSeasons(); drawEps(false);
+    keepFocus($("seasons"), drawSeasons); drawEps(false);
     window.scrollTo({top: Math.min(window.scrollY, Math.max(0, $("epList").offsetTop - 160))});
   });
   $("epsBtn").addEventListener("click", () => {
@@ -2404,11 +2452,14 @@ function init() {
     send("api/play", {id: b.dataset.id}).then(() => b.classList.remove("pending"));
   });
   $("pchip").addEventListener("click", profileMenu);
+  $("pmenu").setAttribute("aria-label", W.profile);
+  $("pmenu").addEventListener("keydown", profileKeys);
   $("pmenu").addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     const p = profiles.find((x) => x.id === b.dataset.id);
     hide($("pmenu"), true); $("pchip").setAttribute("aria-expanded", "false");
+    focusOn($("pchip"));
     if (!p || p.id === profileId) return;
     if (p.pin) { banner(W.profile_pin); return; }
     const r = await send("api/profile", {id: p.id});

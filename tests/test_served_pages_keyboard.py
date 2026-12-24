@@ -170,3 +170,63 @@ def test_the_arrows_go_through_a_row_of_choices(tmp_path):
       key("ArrowUp"); key("ArrowUp"); eq(document.activeElement, b[2], "round");
       eq(picked.join(), "1,0,2", "each is chosen as it is come to");
     """)
+
+
+def test_a_sheet_takes_the_keyboard_and_hands_it_back(tmp_path):
+    _tree, script = _page("phone")
+    _run(tmp_path, script, ["hide", "focusOn", "under", "openSheet", "closeSheet"],
+         "let sheet = null, skipPop = false, sheetFrom = null;\n"
+         "const history = {pushState() {}, back() {}};\n", """
+      const from = make("button", $("app")); $("dock"); from.focus();
+      openSheet("sleep", "Sleep");
+      eq(document.activeElement, $("sheet"), "in the sheet");
+      eq($("app").inert && $("dock").inert, true, "the page under it takes no key");
+      openSheet("rec", "Record");
+      closeSheet();
+      eq(document.activeElement, from, "back where it was opened");
+      eq($("app").inert || $("dock").inert, false, "the page takes keys again");
+    """)
+
+
+def test_the_phones_profiles_open_and_close_by_keyboard(tmp_path):
+    _tree, script = _page("phone")
+    _run(tmp_path, script, ["hide", "focusOn", "profileMenu", "profileKeys"],
+         _words("phone") + """const avatar = () => {}; let profileId = "b";
+      const profiles = [{id: "a", name: "Anna"}, {id: "b", name: "Bo"}, {id: "c", name: "Cy"}];\n""", """
+      hide($("pmenu"), true);
+      profileMenu();
+      const at = () => document.activeElement.dataset.id;
+      const key = (k) => profileKeys({key: k, preventDefault() {}});
+      eq(at(), "b", "on who is watching");
+      key("ArrowDown"); eq(at(), "c", "down"); key("ArrowDown"); eq(at(), "a", "round");
+      key("Escape");
+      eq($("pmenu").hidden, true, "closed"); eq(document.activeElement, $("pchip"), "back on the chip");
+    """)
+
+
+@pytest.mark.parametrize("name", ["phone", "web"])
+def test_buttons_drawn_again_keep_the_keyboard(tmp_path, name):
+    _tree, script = _page(name)
+    names = ["focusOn", "keepFocus"] if name == "phone" else ["keepFocus"]
+    _run(tmp_path, script, names, "", """
+      const box = $("chips"), draw = () => { box.textContent = ""; for (let i = 0; i < 3; i++) make("button", box); };
+      draw(); box.children[1].focus(); keepFocus(box, draw);
+      eq(document.activeElement, box.children[1], "the same one");
+      $("filter").focus(); keepFocus(box, draw);
+      eq(document.activeElement, $("filter"), "never taken from elsewhere");
+    """)
+    calls = {"phone": ["drawFolders", "drawSeasons"], "web": ['$("seasons")', '$("chips")']}[name]
+    if name == "phone":
+        for draw in calls:
+            assert re.search(rf"keepFocus\([^\n]*{draw}", script)
+            assert not re.search(rf"^\s*{draw}\(\); (draw|render)", script, re.M)
+    else:
+        for fn in ("fileChips", "drawSeason"):
+            assert "keepFocus(box" in _function(script, fn)
+
+
+def test_a_row_shows_the_keyboard_inside_its_list():
+    # The list cuts off what is drawn outside a row: its mark is drawn inside.
+    css = phone_page._CSS
+    assert re.search(r"button\.row:focus-visible[^{]*{outline-offset:-2px}", css)
+    assert ".search:focus-within{outline:" in css and "html{scroll-padding:" in css
