@@ -371,8 +371,9 @@ class _ServerMixin:
     def _server_start_look(self) -> None:
         import time
         since, self._home_start_since = self._home_start_since, 0.0
-        if sip.isdeleted(self) or self._home is not None or not server_wanted(self.settings):
-            return                      # started meanwhile, or turned off again
+        if (not since or sip.isdeleted(self) or self._home is not None
+                or not server_wanted(self.settings)):
+            return                      # stopped or started meanwhile, or turned off again
         stopping = self._home_stopping
         if stopping is not None and stopping.is_alive():
             if time.monotonic() - since < START_WAIT_S:
@@ -668,7 +669,9 @@ class _ServerMixin:
 
     def _server_stop(self, wait: bool = False) -> None:
         """Every device's stream ends, every connection of the server's
-        closes (*wait*: before this returns - the app is closing)."""
+        closes (*wait*: before this returns - the app is closing). A start
+        still waiting for the port is called off."""
+        self._home_start_since = 0.0
         srv, self._home = self._home, None
         self._home_taken = self._home_offer = 0
         if self.__dict__.get("_open_card_up"):

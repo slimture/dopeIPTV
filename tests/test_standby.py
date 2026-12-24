@@ -489,6 +489,26 @@ def test_the_window_waits_for_the_port_on_a_timer(app, monkeypatch, said):
     w._standby_stop_timer()
 
 
+def test_standby_calls_off_a_server_mode_that_is_still_to_start(app, monkeypatch, said):
+    """Server mode turned off and on a moment ago: its start waits for the
+    old one's port. Standby stops that start too, and waits for the port."""
+    import threading
+    started = []
+    monkeypatch.setattr(standby, "start", lambda **kw: started.append(1) or _Proc())
+    go = threading.Event()
+    w = _Win()
+    w._home_start_since = time.monotonic()
+    w._home_stopping = threading.Thread(target=go.wait, daemon=True)
+    w._home_stopping.start()
+    w._standby_close()
+    assert w._standby_paused_server and started == [], "called off, its port waited for"
+    go.set()
+    w._home_stopping.join(2)
+    w._standby_port_look()
+    assert started == [1]
+    w._standby_stop_timer()
+
+
 def test_a_server_that_runs_takes_it_at_once(app, monkeypatch):
     w = _Win()
     w.server = True

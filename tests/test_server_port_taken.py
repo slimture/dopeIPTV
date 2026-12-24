@@ -517,3 +517,37 @@ def test_off_then_on_waits_for_the_port_without_holding_the_window(app, tmp_path
         slow.set()
         monkeypatch.setattr(hs.HomeServer, "stop", real)
         w._server_stop(wait=True)
+
+
+def test_a_start_that_waits_for_the_port_is_called_off_by_a_stop(app, tmp_path, monkeypatch):
+    """Turned off and on again, then stopped while that start still waits -
+    the window closes, or hands server mode to standby: nothing starts
+    afterwards, though the switch is on."""
+    probe = socket.socket()
+    probe.bind(("0.0.0.0", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    w = _window(tmp_path, port)
+    slow = threading.Event()
+    real = hs.HomeServer.stop
+
+    def stop(self) -> None:
+        slow.wait(10)
+        real(self)
+    try:
+        assert w._server_apply()["running"]
+        monkeypatch.setattr(hs.HomeServer, "stop", stop)
+        w._server_apply(False)
+        w._server_apply(True)
+        assert w._home is None and w._home_start_since
+        w._server_stop(wait=True)
+        slow.set()
+        w._home_stopping.join(5)
+        assert not _pump_until(lambda: w._home is not None, 0.6), "called off"
+        # Turned on once more: it starts as ever.
+        w._server_apply(True)
+        assert _pump_until(lambda: w._home is not None)
+    finally:
+        slow.set()
+        monkeypatch.setattr(hs.HomeServer, "stop", real)
+        w._server_stop(wait=True)

@@ -209,8 +209,9 @@ class _StandbyMixin:
         """Server mode's own server stopped before standby starts: the
         standby server is server mode then, on the same port. True while its
         port is still being let go - _standby_launch follows once it is (a
-        look every STANDBY_PORT_LOOK_MS, never a wait on this thread)."""
-        if getattr(self, "_home", None) is None:
+        look every STANDBY_PORT_LOOK_MS, never a wait on this thread). One
+        still to start (mw_server's ``_server_start_later``) is called off."""
+        if getattr(self, "_home", None) is None and not getattr(self, "_home_start_since", 0.0):
             return False
         log.info("standby: server mode's server stopped for the standby server")
         self._server_stop()
