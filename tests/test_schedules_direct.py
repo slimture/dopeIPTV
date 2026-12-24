@@ -142,6 +142,41 @@ def test_a_whole_read_then_only_what_changed(tmp_path):
     assert "/programs" not in paths                     # the programmes' md5s did not change
 
 
+def test_what_they_are_still_making_is_the_one_from_before_until_it_comes(tmp_path):
+    """A day or a programme their side answers with a code of its own - queued
+    - left a hole in the guide until the next read."""
+    fake = FakeSd()
+    with fz.FakeNet(fake):
+        before = _guide(tmp_path, fake).xmltv()
+    fake.md5["10002"] = "ccc"
+    queued = {"/schedules": lambda body: [{"stationID": r["stationID"], "code": 7100} for r in body],
+              "/schedules/md5": None}
+
+    def busy(asked):
+        got = fake(asked)
+        path = asked.path.replace("/20141201", "")
+        if path == "/schedules/md5":        # one day of a station not ready either
+            told = json.loads(got)
+            for d in list(told["10001"])[:1]:
+                told["10001"][d] = {"code": 7100}
+            return json.dumps(told)
+        answer = queued.get(path)
+        return json.dumps(answer(json.loads(asked.body))) if answer else got
+    later = NOW + sd.FRESH_S + 1
+    with fz.FakeNet(busy):
+        after = _guide(tmp_path, fake, lambda: later).xmltv()
+    old, new = (epg.parse_xmltv_full(g, 30000)[0] for g in (before, after))
+    first = sd.days_from(later)[0]
+    for sid in ("10001", "10002"):
+        cid = sd.channel_id(sid).lower()
+        assert [t for t in old[cid][0] if sd.days_from(t)[0] >= first] == list(new[cid][0])
+    # Asked again at the next read, and taken then.
+    fake.asked.clear()
+    with fz.FakeNet(fake):
+        _guide(tmp_path, fake, lambda: later + sd.FRESH_S + 1).xmltv()
+    assert any(row["stationID"] == "10002" for p, b in fake.asked if p == "/schedules" for row in b)
+
+
 def test_an_offline_service_and_a_refused_account(tmp_path):
     fake = FakeSd()
     fake.online = False

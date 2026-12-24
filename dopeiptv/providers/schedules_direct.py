@@ -764,6 +764,13 @@ class SdGuide:
                 if sid in changed and d in changed[sid]:
                     new.days.setdefault(sid, {})[d] = day
             say(min(70, 30 + 40 * (i + 1) * STATIONS_PER_ASK // max(1, len(todo))))
+        # A day they are still making on their side is the one from before
+        # until it comes (its md5 the old one, so it is asked again).
+        for sid in stations:
+            for d in dates:
+                had_day = cache.days.get(sid, {}).get(d)
+                if had_day is not None and d not in new.days.get(sid, {}):
+                    new.days.setdefault(sid, {})[d] = had_day
         wanted: dict[str, str] = {}
         for days in new.days.values():
             for _md5_day, airs in days.values():
@@ -778,6 +785,9 @@ class SdGuide:
         for i, part in enumerate(_chunks(ask, PROGRAMS_PER_ASK)):
             new.programs.update(self.client.programs(part))
             say(min(99, 70 + 29 * (i + 1) * PROGRAMS_PER_ASK // max(1, len(ask))))
+        for pid in ask:                 # a programme likewise
+            if pid not in new.programs and pid in cache.programs:
+                new.programs[pid] = cache.programs[pid]
         log.info("Schedules Direct: %d stations, %d days asked again, %d programmes asked",
                  len(stations), sum(len(v) for v in changed.values()), len(ask))
         return new
