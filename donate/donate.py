@@ -1906,10 +1906,11 @@ class Handler(BaseHTTPRequestHandler):
                 "passkey-add": lambda: auth.passkey_add(user, data.get("credential") or {}, str(data.get("label") or "")),
                 "passkey-remove": lambda: auth.passkey_remove(user, str(data.get("id") or "")),
                 "passkey-rename": lambda: auth.passkey_rename(user, str(data.get("id") or ""), str(data.get("label") or "")),
-                "password": lambda: auth.password_set(user, str(data.get("password") or ""), str(data.get("current") or "")),
+                "password": lambda: auth.password_set(user, str(data.get("password") or ""),
+                                                      str(data.get("current") or ""), self._asker()),
                 "password-remove": lambda: auth.password_remove(user),
                 "totp-confirm": lambda: auth.totp_confirm(user, str(data.get("code") or "")),
-                "totp-remove": lambda: auth.totp_remove(user, str(data.get("code") or "")),
+                "totp-remove": lambda: auth.totp_remove(user, str(data.get("code") or ""), self._asker()),
                 "invite-cancel": lambda: auth.invite_cancel(str(data.get("user") or "")),
                 "remove": lambda: auth.remove_admin(user, str(data.get("user") or "")),
             }.get(action)

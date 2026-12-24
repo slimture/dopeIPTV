@@ -994,11 +994,13 @@ def passkey_rename(user: str, pid: str, label: str) -> None:
     raise AuthError("No such passkey.")
 
 
-def password_set(user: str, password: str, current: str) -> None:
+def password_set(user: str, password: str, current: str, addr: str) -> None:
     _good_password(password)
     stored = (_load()["users"].get(user) or {}).get("password") or ""
-    if stored and not check_password(str(current or ""), stored):
-        raise AuthError("Your current password is not right.")
+    if stored:
+        with _try(addr, user):
+            if not check_password(str(current or ""), stored):
+                raise AuthError("Your current password is not right.")
     hashed = hash_password(password)    # not under the lock: every request's session check waits for that
     with _LOCK:
         data = _load()
@@ -1046,8 +1048,8 @@ def totp_confirm(user: str, code: str) -> None:
         _pending_totp.pop(user, None)
 
 
-def totp_remove(user: str, code: str) -> None:
-    with _LOCK:
+def totp_remove(user: str, code: str, addr: str) -> None:
+    with _try(addr, user), _LOCK:
         data = _load()
         rec = data["users"][user]
         totp = rec.get("totp") or {}

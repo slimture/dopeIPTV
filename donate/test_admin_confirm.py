@@ -120,6 +120,34 @@ def test_a_first_password_asks_who_it_is_too():
         sys.modules.pop("admin_auth", None)
 
 
+def test_the_account_tab_is_no_place_to_guess_either():
+    # The current password and the authenticator's code, asked for by a change
+    # on the Account tab, were tried without a limit and without being counted.
+    donate, _stats = T._donate()
+    auth = T._admin(donate)
+    srv = T._serve(donate)
+    try:
+        cookie = _signed_in(srv, donate)
+        site = {"Origin": donate.ORIGIN, "Cookie": cookie}
+        data = auth._load()
+        data["users"]["pontus"]["totp"] = {"secret": auth.totp_secret(), "last": 0}
+        auth._save(data)
+        now = "a new password of theirs"
+        for action, body in (("password", {"password": now, "current": "a wrong password"}),
+                             ("totp-remove", {"code": "12345x"})):
+            auth._fails.clear()
+            said = [T._call(srv, "POST", "/admin/account/" + action, body, site)[:2]
+                    for _ in range(auth.FAIL_LIMIT + 1)]
+            assert {s for s, _b in said} == {400}
+            assert "Too many tries" not in said[-2][1]["error"] and "Too many tries" in said[-1][1]["error"], action
+        auth._fails.clear()
+        assert T._call(srv, "POST", "/admin/account/password", {"password": now, "current": T.PASSWORD}, site)[0] == 200
+        assert not auth._fails
+    finally:
+        srv.shutdown()
+        sys.modules.pop("admin_auth", None)
+
+
 def test_the_admin_pages_policy_names_no_one_but_the_site():
     donate, _stats = T._donate()
     T._admin(donate)
