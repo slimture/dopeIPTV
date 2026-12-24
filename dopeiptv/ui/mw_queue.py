@@ -304,6 +304,19 @@ class _QueueMixin:
         self._track_index = here
 
     @contextmanager
+    def _queue_asks(self):
+        """Round a song's start from a queue made ready for it: Cancel in
+        "Play both at the same time?" (mw_side_music) puts the queue of what
+        plays back as it was - nothing started, so nothing changed."""
+        before = (getattr(self, "_track_queue", []), getattr(self, "_track_index", -1),
+                  getattr(self, "_queue_explicit", False))
+        self._sm_cancelled = False
+        yield
+        if self._sm_cancelled:
+            self._track_queue, self._track_index, self._queue_explicit = before
+            self._sync_queue_buttons()
+
+    @contextmanager
     def _queue_offer(self, rows: list):
         """What the file about to be started plays on through (a series'
         episodes, a folder's files): the queue once it plays in the player

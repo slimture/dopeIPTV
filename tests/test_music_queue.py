@@ -95,6 +95,22 @@ until(lambda: not player.current_url)
 w._start_playback(film, "Film", None, film, "local", item={"name": "Film", "_path": film, "_kind": "local"})
 out["film_keeps"] = [n for n in names(w._track_queue) if n.endswith(".mp3")]
 quiet()
+
+# "Play both at the same time?" over an episode: Cancel leaves its queue.
+w.settings.setValue("sound_beside_video", "ask")
+asked = []
+w._choice_dialog = lambda *a, **k: asked.append(a[0]) or 2
+with w._queue_offer([dict(e) for e in eps]):
+    w._start_playback(eps[0]["_path"], "E1", None, eps[0]["_path"], "local", item=dict(eps[0]))
+w._mu_play([core_music.track_of(p, {"title": "t"}) for p in songs], 0)
+out["cancel"] = [len(asked), now(), names(w._track_queue), w._track_index, w._queue_explicit]
+# ...and in Music's own Queue, songs added beside an episode's.
+w.queue_add([dict(rows[0])])
+w._mu_queue_play(type("Card", (), {"data": 3})())
+out["cancel_queue"] = [len(asked), now(), w._track_index]
+w._queue_autoplay()
+out["cancel_next"] = now()
+quiet()
 # more steps
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -127,3 +143,10 @@ def test_a_local_series_plays_on_after_an_album_was_played(seen):
     assert seen["series"] == dict.fromkeys(
         ("list", "page", "phone"), ["Show S01E01.mkv", "Show S01E02.mkv", False])
     assert seen["film_keeps"] == ["one.mp3", "two.mp3", "three.mp3"]
+
+
+def test_cancel_in_play_both_leaves_the_queue_of_what_plays(seen):
+    episodes = ["Show S01E01.mkv", "Show S01E02.mkv", "Show S01E03.mkv"]
+    assert seen["cancel"] == [1, episodes[0], episodes, 0, False]
+    assert seen["cancel_queue"] == [2, episodes[0], 0]
+    assert seen["cancel_next"] == episodes[1]

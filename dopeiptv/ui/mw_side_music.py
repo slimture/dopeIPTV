@@ -96,6 +96,8 @@ class _SideMusicMixin:
     _sm_timer: Any = None
     #: What is started now, answered: (its address, beside.BOTH or ONE).
     _sm_answer: tuple = ("", "")
+    #: The last start was turned down with Cancel in the question.
+    _sm_cancelled: bool = False
     #: A start nobody at this screen made: (its address, its key).
     _sm_asker: tuple | None = None
     _sm_icy: str = ""
@@ -200,6 +202,7 @@ class _SideMusicMixin:
                 return False
             got = self._sm_question(sound, radio)
             if not got:
+                self._sm_cancelled = True
                 return False
         self._sm_answer = (url, got)
         return True

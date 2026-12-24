@@ -1207,10 +1207,10 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         rows = self._mu_rows(tracks)
         if not rows:
             return
-        self._track_queue = rows
-        self._track_index = -1
-        self._queue_explicit = True
-        with self._from_pane():
+        with self._from_pane(), self._queue_asks():
+            self._track_queue = rows
+            self._track_index = -1
+            self._queue_explicit = True
             for i in range(max(0, start), len(rows)):
                 if self._play_queued(i):
                     break
@@ -1340,12 +1340,12 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         if n >= 0:
             # Local files and Music share a queue. When it is played here,
             # keep the song origin through later Next and gapless changes.
-            self._track_queue = [
-                {**row, "_music": True, "_song_id": song_id(row["_path"])}
-                if not row.get("_music") and self._np_is_song(row.get("_path")) else row
-                for row in self._track_queue
-            ]
-            with self._from_pane():
+            with self._from_pane(), self._queue_asks():
+                self._track_queue = [
+                    {**row, "_music": True, "_song_id": song_id(row["_path"])}
+                    if not row.get("_music") and self._np_is_song(row.get("_path")) else row
+                    for row in self._track_queue
+                ]
                 self._play_queued(n)
             self._mu_render()
 
