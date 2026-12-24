@@ -842,21 +842,36 @@ class Plays:
 
     # -- its thread ------------------------------------------------------------------------
     def _watch(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="server library plays", daemon=True)
-        self._thread.start()
+        """The plays' thread, running while there is a play. It ends itself
+        under the lock, where a play is added: one that came just as it gave
+        up found it alive still and was never looked at - idle for ever, its
+        ffmpeg with it."""
+        with self._lock:
+            if self._thread is not None:
+                return
+            self._stop = stop = threading.Event()
+            thread = self._thread = threading.Thread(
+                target=self._run, args=(stop,), name="server library plays", daemon=True)
+        thread.start()
 
-    def _run(self) -> None:
-        while not self._stop.wait(LOOK_S):
+    def _run(self, stop: threading.Event) -> None:
+        me = threading.current_thread()
+        while not stop.wait(LOOK_S):
             try:
                 self.look()
             except Exception as e:  # noqa: BLE001 - never takes the server down
                 log.warning("server: the library's plays were not looked at (%s)",
                             type(e).__name__)
             if not self.all():
-                return
+                with self._lock:
+                    if self._by_id:
+                        continue        # one came meanwhile
+                    if self._thread is me:
+                        self._thread = None
+                    return
+        with self._lock:
+            if self._thread is me:
+                self._thread = None
 
     def look(self) -> None:
         """Each play once: one idle or of a device no longer paired ended;
@@ -885,7 +900,9 @@ class Plays:
                     pass
 
     def stop(self) -> None:
-        self._stop.set()
+        with self._lock:
+            self._stop.set()
+            self._thread = None         # a play after this gets a thread of its own
         for play in self.all():
             self.end(play)
 

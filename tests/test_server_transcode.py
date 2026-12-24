@@ -336,3 +336,48 @@ def test_a_play_still_starting_says_so_and_never_looks_missing(library, tmp_path
     c.call("DELETE", f"/api/v1/library/play/{play['play']}")
     status, _h, _b = _raw(api, "GET", url)
     assert status == 404, "a play that is gone is gone"
+
+
+def test_a_play_that_comes_as_the_plays_thread_gives_up_is_still_looked_at(tmp_path, monkeypatch):
+    """The thread ends when no play is left. A play that began between its
+    last look and its end found it alive and started none: nobody ended that
+    play when it went idle. Here one begins at exactly that moment."""
+    import threading
+    import time
+
+    monkeypatch.setattr(st, "LOOK_S", 0.01)
+    api = type("Api", (), {"store": None})()
+    plays = st.Plays(api, base=str(tmp_path))
+    dev = type("Dev", (), {"id": "d1"})()
+    first, _k = plays.begin(dev, "l_1", str(tmp_path / "a.mkv"), frozenset())
+    watcher = plays._thread
+    assert watcher is not None
+    came: list = []
+    real_all, real_look = plays.all, plays.look
+    looking = [False]
+
+    def look():
+        looking[0] = True
+        try:
+            real_look()
+        finally:
+            looking[0] = False
+
+    def all_then_a_play():
+        found = real_all()
+        if (not found and not looking[0] and not came
+                and threading.current_thread() is watcher):
+            came.append(plays.begin(dev, "l_2", str(tmp_path / "b.mkv"), frozenset())[0])
+        return found
+    monkeypatch.setattr(plays, "look", look)
+    monkeypatch.setattr(plays, "all", all_then_a_play)
+    plays.end(first)
+    deadline = time.monotonic() + 5
+    while not came and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert came, "the thread saw no play left"
+    came[0].seen -= st.IDLE_S + 1                    # it went idle
+    while plays.get(came[0].id) is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert plays.get(came[0].id) is None, "nobody looked at the play that came"
+    plays.stop()
