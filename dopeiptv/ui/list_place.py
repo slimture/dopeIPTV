@@ -392,8 +392,8 @@ class ListPlace(PlacePage):
 
     def retranslate(self) -> None:
         self.filter.setAccessibleName(tr("list_filter_placeholder"))
-        if not self.filter.placeholderText():
-            self.filter.setPlaceholderText(tr("list_filter_placeholder"))
+        self.filter.setPlaceholderText(tr("list_filter_placeholder"))
+        self.view.setAccessibleName(tr("card_view_a11y"))
         self._set_layout_options(self.layout_switch.current())
 
     def _set_layout_options(self, current: str = "") -> None:

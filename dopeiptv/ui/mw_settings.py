@@ -76,6 +76,7 @@ from .settings_ui import Chip, SettingsPage, SettingsShell, page_icon, settings_
 from . import message_box
 from .message_box import confirm
 from .widgets import as_label, parts_line
+from .mw_places import PLACE_WORDS
 from .notices import hub_of
 from ..core.workers import run_async
 
@@ -943,11 +944,7 @@ class _SettingsMixin:
         for action, getter in getattr(self, "_i18n_actions", {}).items():
             action.setText(getter())
         getattr(self, "_offline_retranslate", lambda: None)()   # Work offline, its strip
-        nav_labels = {
-            "mitt": "nav_mine", "search": "nav_search", "live": "nav_tv", "guide": "nav_guide",
-            "vod": "nav_movies", "series": "nav_series",
-            "rec": "nav_recordings", "local": "nav_local", "radio": "nav_radio",
-        }
+        nav_labels = {_places.NAV_OF[p]: words for p, words in PLACE_WORDS.items()}
         icon_only = self._places_icons_only()
         for key, btn in self.nav_btns.items():
             if key in nav_labels:
@@ -978,6 +975,7 @@ class _SettingsMixin:
             self._donate_btn.setToolTip(tr("donate_support"))
             self._donate_btn.setAccessibleName(tr("donate_support"))
         self._update_playlist_btn()
+        self._update_provider_hint()    # "No source yet"
         self._sync_search_hint()
         self._sync_cat_search_hint()
         self._size_label.setText(tr("label_size"))
@@ -986,6 +984,9 @@ class _SettingsMixin:
         # stamping one on here left clipped text after a language switch.
         self.play_mpv.setToolTip(tr("tooltip_play_in_mpv"))
         self._rename_chrome()
+        self.cat_solo_btn.setToolTip(tr("tooltip_solo_category"))
+        self._sidebar_logo.setToolTip(tr("tooltip_jump_playing"))
+        self._apply_cached_update()      # a newer version waiting: said there instead
         # Player control tooltips (embedded bar + fullscreen overlay).
         if self.player:
             self.player.retranslate_ui()
@@ -1000,7 +1001,10 @@ class _SettingsMixin:
         self._place_rec_restyle()    # the Recordings place
         self._place_radio_restyle()  # the Radio place
         self._mu_restyle()           # the Music place
+        self._mu_render()
+        self._dl_retranslate()       # the Downloaded place
         self._search_restyle()       # the Search page
+        self._cats_again()           # the category column's own rows
         self._place_tv_restyle()     # the TV place, in the new language
         getattr(self, "_mitt_restyle", lambda: None)()   # Mine
         self._palette_retranslate()

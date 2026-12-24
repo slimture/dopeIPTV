@@ -1556,6 +1556,14 @@ class _DownloadsMixin:
             se = ""
         return " · ".join(x for x in (se, ep) if x) or item.title
 
+    def _dl_retranslate(self) -> None:
+        """Another language: the page's words again."""
+        page = self._dl_page
+        if page is None or sip.isdeleted(page):
+            return
+        page.retranslate()
+        self._dl_render()
+
     def _dl_render(self) -> None:
         page = self._dl_page
         if page is None or sip.isdeleted(page):

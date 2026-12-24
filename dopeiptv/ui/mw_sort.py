@@ -210,11 +210,15 @@ class _SortMixin:
     def _cat_order_changed(self) -> None:
         """The categories shown again in their new order, the one picked
         kept picked."""
-        if getattr(self, "mode", None) not in ("live", "vod", "series"):
-            return
+        if getattr(self, "mode", None) in ("live", "vod", "series"):
+            self._cats_again()
+
+    def _cats_again(self) -> None:
+        """The category column read again - another order, another language -,
+        the row picked kept picked."""
         from PyQt6.QtCore import Qt
         cur = self.cat_list.currentItem()
-        if cur is not None:
+        if cur is not None and self.mode in ("live", "vod", "series"):
             self._pending_cat_select = cur.data(Qt.ItemDataRole.UserRole)
         self._load_categories()
 

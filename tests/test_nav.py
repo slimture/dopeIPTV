@@ -346,6 +346,31 @@ assert w.nav_btns["guide"].text() == tr("nav_guide")
 assert w._settings_btn.toolTip() == tr("btn_settings")
 
 # -- a language switch renames all of it ---------------------------------------
+w._show_place("music")
+w._show_place("dl")
+w._show_place("tv")
+pump()
+picked = w.cat_list.currentItem().text()
+own = [w.cat_list.item(i).text() for i in range(w.cat_list.count())]
+w._set_language("en")
+pump()
+# Every entry - Music and Downloaded kept the old language -, the category
+# column's own rows with the one picked, and the pages made already.
+from dopeiptv.core import places
+from dopeiptv.ui.mw_places import PLACE_WORDS
+for place, words in PLACE_WORDS.items():
+    b = w.nav_btns[places.NAV_OF[place]]
+    assert b.text() == tr(words) == b.accessibleName() and tr(words) in b.toolTip(), (place, b.text())
+assert tr("cat_all") == "All" and "All" in w.cat_list.item(0).text(), w.cat_list.item(0).text()
+now = [w.cat_list.item(i).text() for i in range(w.cat_list.count())]
+assert now[own.index(picked)] == w.cat_list.currentItem().text() and len(now) == len(own)
+assert w._mu_page.header.title_text() == "Music" and w._dl_page.header.title_text() == "Downloaded"
+w._show_place("local")
+pump()
+w._set_language("sv")
+pump()
+rows = [w.cat_list.item(i).text() for i in range(w.cat_list.count())]
+assert any(tr("local_add_folder") in r for r in rows), rows
 w._set_language("en")
 pump()
 assert w.nav_btns["guide"].text() == "Guide" and w.nav_btns["mitt"].text() == "Home"
