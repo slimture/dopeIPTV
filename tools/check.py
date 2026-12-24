@@ -125,7 +125,7 @@ def main(argv: list[str]) -> int:
         parts = min(len(files), args.each or max(2, min(6, cores // 4)))
         commands = [[sys.executable, "-m", "pytest", "-q", *files[k::parts]] for k in range(parts)]
     wait_for_quiet(args.wait, cores)
-    base = tempfile.mkdtemp(prefix="dopeiptv-check-")
+    base = tempfile.mkdtemp(prefix="check-run-")
     procs = []
     try:
         for n, command in enumerate(commands, 1):
