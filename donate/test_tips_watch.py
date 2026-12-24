@@ -83,6 +83,8 @@ def test_a_stop_in_the_middle_leaves_what_was_told(monkeypatch):
         raise Stop
     monkeypatch.setattr(d, "_stats_dir", lambda: folder)
     monkeypatch.setattr(d.json, "dump", stop)
+    monkeypatch.setattr(d.time, "sleep", stop)          # never a second turn
+    monkeypatch.setitem(sys.modules, "admin", admin)    # the one the watcher imports
     for subs in ([], [{"endpoint": "x"}]):
         monkeypatch.setattr(d, "push_subs", lambda subs=subs: subs)
         monkeypatch.setattr(admin, "donations", lambda *_a, **_k: {"list": []})
