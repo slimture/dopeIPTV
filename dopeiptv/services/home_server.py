@@ -933,7 +933,7 @@ class HomeServer:
         if self.config.open == OPEN_HOME:
             log.info("server: the tuner refused %s - not on one of this computer's own home "
                      "networks (a VPN's, Tailscale's or a provider's shared range are not); to "
-                     "let it in, add it under Nerd > Network > Other networks", who)
+                     "let it in, add it under Home server > Other networks (VLANs)", who)
         else:
             log.info("server: the tuner refused %s without its token - give that device the "
                      "tuner's address with the token, or let it in under Nerd > Remote and "

@@ -49,11 +49,10 @@ SHOTS = {
     "more-castback": ("casting", "set_cast_keep_buffer"),
     # The page as it starts, before a server runs: its two ways in.
     "more-server": ("home_server", ""),
+    "fix-vlan": ("home_server", "nerd_card_lan"),
 }
-#: The same, taken with Nerd on: its pages are there only then.
-NERD_SHOTS = {
-    "fix-vlan": ("nerd_net", "nerd_card_lan"),
-}
+#: Those whose section is folded together until it is asked for.
+UNFOLD = {"fix-vlan"}
 #: The dialog's size in the pictures: its smallest, so the text stays
 #: readable when the site scales it down to the answer's width.
 SIZE = (860, 600)
@@ -85,8 +84,9 @@ def _target(page, text: str) -> tuple[QWidget, QWidget] | None:
     return None
 
 
-def _scroll_to(page, text: str) -> bool:
-    """Scroll *page* to the row or section *text* (the top for none): the
+def _scroll_to(page, text: str, unfold: bool = False) -> bool:
+    """Scroll *page* to the row or section *text* (the top for none), its
+    tab opened and, with *unfold*, what it keeps folded: the
     least that shows it whole, with its section's heading when both fit,
     so as much of the page above stays in the picture as there is room
     for. False when the page has no such row."""
@@ -98,6 +98,12 @@ def _scroll_to(page, text: str) -> bool:
     if found is None:
         return False
     widget, start = found
+    page.reveal_row(widget)
+    if unfold:
+        from dopeiptv.ui.settings_ui import FoldButton
+        for fold in widget.findChildren(FoldButton):
+            fold.setChecked(True)
+    QApplication.processEvents()
     top = widget.mapTo(page.body, QPoint(0, 0)).y()
     first = min(top, start.mapTo(page.body, QPoint(0, 0)).y())
     bottom = top + widget.height()
@@ -141,7 +147,7 @@ def main(argv: list[str]) -> int:
     win.resize(1200, 820)
 
     langs = wanted or ["en", *sorted(c for c in i18n.LANGUAGES if c != "en")]
-    current: dict = {"lang": "", "shots": SHOTS, "failed": False}
+    current: dict = {"lang": "", "failed": False}
 
     def fail(message: str) -> int:
         print(f"{current['lang']}: {message}", file=sys.stderr)
@@ -155,13 +161,13 @@ def main(argv: list[str]) -> int:
         shell = dialog.findChild(SettingsShell)
         folder = os.path.join(out, current["lang"])
         os.makedirs(folder, exist_ok=True)
-        for help_id, (key, row) in current["shots"].items():
+        for help_id, (key, row) in SHOTS.items():
             shell.show_page(key)
             page = next((p for p in shell.pages if p.key == key), None)
             if page is None or shell.current_key() != key:
                 return fail(f"{help_id}: no page {key!r} in Settings")
             app.processEvents()
-            if not _scroll_to(page, tr(row) if row else ""):
+            if not _scroll_to(page, tr(row) if row else "", help_id in UNFOLD):
                 return fail(f"{help_id}: no row or section {row!r} on {key!r}")
             # No caret blinking in the search box on every picture.
             focus = app.focusWidget()
@@ -184,14 +190,14 @@ def main(argv: list[str]) -> int:
         app.setLayoutDirection(
             Qt.LayoutDirection.RightToLeft if i18n.is_rtl(code)
             else Qt.LayoutDirection.LeftToRight)
-        for nerd, shots in ((False, SHOTS), (True, NERD_SHOTS)):
-            settings.setValue("nerd_enabled", "true" if nerd else "false")
-            current["shots"] = shots
-            win.open_settings()
-        settings.setValue("nerd_enabled", "false")
+        win.open_settings()
         print(code, flush=True)
+    win.close()
+    _settle(app, 300)
     return 1 if current["failed"] else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    done = main(sys.argv[1:])
+    sys.stdout.flush()
+    os._exit(done)      # Qt taken down by the interpreter aborts, the pictures long saved

@@ -782,7 +782,7 @@ tests check that placeholders line up and that every `tr("…")` key exists.
 - **A home network split in VLANs** (approved, November 2026): searches
   sent to everyone at once - mDNS, SSDP, the HDHomeRun, Jellyfin and Plex
   broadcasts - stay on their own part unless the router passes them on, so
-  Nerd › Network › Other networks (`core/home_net.py`) lists the other
+  Home server › Other networks (VLANs) (`core/home_net.py`) lists the other
   parts and "Find on my network" and the cast window ask each address
   there by unicast (`providers/lan_scan.py`); the cast window adds a
   Chromecast, a DLNA TV or a Kodi by its address
@@ -1182,9 +1182,8 @@ server:
 
 ### For the help
 
-The first is written (the README's Troubleshooting, FEATURES and the
-website's help); the second is still to go into the website's help in
-every language:
+Both are in the website's help in every language (`fix-vlan`,
+`more-appletv`); what they rest on:
 
 - **Devices on another part of the network (VLANs).** A search does not
   cross from one VLAN to another unless the router passes it on: an mDNS
@@ -1192,8 +1191,8 @@ every language:
   and Kodi, an SSDP relay or UPnP proxy for DLNA TVs, an IGMP proxy for
   multicast TV - and the router must let traffic through between them.
   Without that: add the device by its address in the cast window, or a
-  box by its address in Add source, or list the other networks under Nerd
-  › Network › Other networks. The README's Troubleshooting has the short
+  box by its address in Add source, or list the other networks under Home
+  server › Other networks (VLANs). The README's Troubleshooting has the short
   version.
 
 - **An Apple TV from Linux or Windows.** AirPlay is macOS only (Apple's
