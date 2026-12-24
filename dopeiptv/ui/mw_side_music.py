@@ -60,7 +60,7 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
-from ..core import beside, channel_volume, sound_output
+from ..core import beside, channel_volume, night_mode, sound_output
 from ..core.log import log
 from ..i18n import tr
 from .mw_music_server import server_song
@@ -617,7 +617,13 @@ class _SideMusicMixin:
         return channel_volume.STATIONS, offset
 
     def _sm_af(self) -> str:
-        """The equaliser's filter as the player builds it ("" for none)."""
+        """The equaliser's filter and night mode's, as the player has them
+        ("" for neither)."""
+        night = night_mode.enabled(self.settings) and not getattr(
+            self.player, "_night_refused", False)
+        return ",".join(f for f in (self._sm_eq(), night_mode.entry() if night else "") if f)
+
+    def _sm_eq(self) -> str:
         try:
             gains, on = self._eq_settings()
         except Exception:
@@ -831,6 +837,9 @@ class _SideMusicMixin:
             if self._sm_timer is not None:
                 self._sm_timer.stop()
             return
+        # The sound output, night mode or the equaliser changed meanwhile,
+        # wherever: they are for what is heard, and that is the music.
+        side.set_sound(sound_output.chosen(self.settings), self._sm_af())
         pos = side.position()
         if not side.idle and pos > (STATION_WELL_S if self._sm_station() else 0):
             self._sm_tries = 0

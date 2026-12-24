@@ -56,6 +56,8 @@ class SideMusic(QObject):
         self.url = ""
         self.station = False
         self._applied = False
+        #: The sound output and the audio filter asked for last.
+        self._sound = (sound_output.AUTO, "")
 
     # -- the core ------------------------------------------------------------------------
     def _station_options(self, core: Any) -> None:
@@ -147,6 +149,7 @@ class SideMusic(QObject):
                 return False
             if station:
                 self._station_options(self._core)
+        self._sound = (device, af)
         core = self._core
         from . import open_guard
         try:
@@ -178,6 +181,26 @@ class SideMusic(QObject):
             return False
         self.url = url
         return True
+
+    def set_sound(self, device: str, af: str) -> None:
+        """The sound output and the audio filter changed while a song plays:
+        onto the core at once, nothing written while they are the same."""
+        core = self._core
+        if core is None or (device, af) == self._sound:
+            return
+        old, self._sound = self._sound, (device, af)
+        try:
+            if af != old[1]:
+                core["af"] = af
+            if device != old[0]:
+                if device != sound_output.AUTO and not sound_output.present(
+                        device, core.audio_device_list):
+                    device = sound_output.AUTO
+                if device != self._device:
+                    core["audio-device"] = device
+                    self._device = device
+        except Exception as e:
+            log.debug("side music: the sound not changed (%s)", e)
 
     def toggle_pause(self) -> None:
         self.set_paused(not self.paused)
