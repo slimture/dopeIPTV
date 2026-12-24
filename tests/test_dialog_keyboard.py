@@ -186,3 +186,24 @@ def test_settings_goes_from_the_list_to_the_page_and_then_to_close():
     press(d, Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
     assert QApplication.focusWidget() is setting
     d.close()
+
+
+def test_more_under_a_setting_takes_one_tab_and_enter_each_way():
+    from dopeiptv.ui.settings_ui import Hint
+    d = QDialog()
+    lay = QVBoxLayout(d)
+    before = QLineEdit()
+    hint = Hint("The first sentence says what it does, in enough words to fold. "
+                "The second one goes on for quite a while about why it is so. " * 4)
+    lay.addWidget(before)
+    lay.addWidget(hint)
+    shown(d)
+    assert hint.folds()
+    before.setFocus()
+    press(d, Key.Key_Tab)
+    assert QApplication.focusWidget() is hint
+    for opened in (True, False, True):
+        press(d, Key.Key_Return)
+        QTest.qWait(5)
+        assert hint._open is opened
+    d.close()

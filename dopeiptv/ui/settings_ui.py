@@ -162,10 +162,28 @@ class Hint(QLabel):
     def folds(self) -> bool:
         return bool(first_words(self._whole))
 
+    def _to_link(self) -> None:
+        """The keyboard on "More" itself: Enter there folds it out. Qt left
+        it on the words - a second Tab was needed, and one more after each
+        press."""
+        if self.folds() and not self.hasSelectedText():
+            QLabel.focusNextPrevChild(self, True)
+
+    def focusInEvent(self, event) -> None:       # noqa: N802 - Qt's name
+        super().focusInEvent(event)
+        if event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            self._to_link()
+
     def unfold(self, on: bool) -> None:
         if on != self._open:
             self._open = on
             self._draw()
+
+    def keyPressEvent(self, event) -> None:      # noqa: N802 - Qt's name
+        was = self._open
+        super().keyPressEvent(event)
+        if self._open != was:           # drawn again: on "Less" now, or "More", once Qt let go of the old
+            QTimer.singleShot(0, self._to_link)
 
     def reveal(self, terms: list[str]) -> None:
         """Folded out while a search finds words behind "More"."""
