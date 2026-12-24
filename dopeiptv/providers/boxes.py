@@ -482,8 +482,8 @@ class BoxClient(OfflineClient):
             rec_by_id[rid] = row
         recs.sort(key=lambda r: int(r["added"] or 0), reverse=True)
         listed: dict[int, list[dict]] = {}
-        for row in rows:
-            listed.setdefault(row["stream_id"], []).append(row)
+        for one in rows:
+            listed.setdefault(int(one["stream_id"]), []).append(one)
         self._several = {sid: many for sid, many in listed.items() if len(many) > 1}
         self._rows, self._by_id = rows, by_id
         self._recs, self._rec_by_id = recs, rec_by_id
