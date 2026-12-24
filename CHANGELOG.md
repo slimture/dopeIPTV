@@ -52,6 +52,8 @@ take its favorites and history away on all of them.
 - Changing language updates all the places and categories at once.
 - Opening dopeIPTV twice no longer takes remote commands away from the first
   window.
+- Logging out of the computer, or stopping dopeIPTV or `dopeiptv --server` from
+  outside, deletes the rewind buffer's files at once instead of at the next start.
 - Settings: "Posters & info" is written with one &, and a few texts point to
   the page the setting is on now.
 - Screen readers hear everything a row shows, in TV mode and the command palette
