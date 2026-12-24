@@ -46,7 +46,10 @@
       "sources": [
         {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-x86_64-20261201-git-6a98198312.7z",
          "sha256": "2d34512097c473685d5fc7d0188a1eaaffbef27a33320bf2b59d64e75dba6152",
-         "take": "7z:libmpv-2.dll"}
+         "take": "7z:libmpv-2.dll"},
+        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v2.0.3/dopeIPTV-2.0.3-windows-x64.zip",
+         "sha256": "63fd2704da5185ef79f933d12dd526be0cf1d26662f318f5dc278206e837cf93",
+         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
       ]
     },
     "libmpv-windows-aarch64": {
@@ -55,7 +58,10 @@
       "sources": [
         {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-aarch64-20261201-git-6a98198312.7z",
          "sha256": "21b6b1a9c014e683d9e545939027b940dc81134de37d3c2a97faae896fed05be",
-         "take": "7z:libmpv-2.dll"}
+         "take": "7z:libmpv-2.dll"},
+        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v2.0.3/dopeIPTV-2.0.3-windows-arm64.zip",
+         "sha256": "c719db2af169cd40a79476ef63da4300140cde07a4cb94468c0a7d2b94cba29a",
+         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
       ]
     },
     "ffmpeg-windows": {
