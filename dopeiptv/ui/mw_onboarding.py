@@ -32,7 +32,7 @@ The guide (ui/welcome.py) asks; the window does the work here:
   the app, a link, --play, --channel, the remote API) closes the guide
   first as its Esc does (_welcome_make_way, from mw_commands).
 * The window closing stops a sync the Bring step still fetches - one that
-  brought nothing leaves sync off - and a try under way (_wizard_closing).
+  brought nothing leaves sync as it was - and a try under way (_wizard_closing).
 * A source a sync or a backup brought whose first login failed: the strip
   says it could not be reached, with Try again and Settings > Sources
   (_source_not_reached), never "no source yet".
@@ -141,6 +141,8 @@ class _OnboardingMixin:
     #: already (a miss after that leaves sync on); the source ids before.
     _wsync_pending = False
     _wsync_joined = False
+    #: Sync was on here, with a code of its own, before the one asked for.
+    _wsync_was_on = False
     _wsync_hooked = False
     _wsync_before: frozenset[str] = frozenset()
     #: The connect step's try under way: its row, client and stop flag.
@@ -532,6 +534,7 @@ class _OnboardingMixin:
             self._wsync_hooked = True
         self._wsync_before = frozenset(self._wizard_source_ids())
         self._wsync_pending = True
+        self._wsync_was_on = self._sync_on()
         if pair:
             # Its package first; the join then goes on as a sync code's.
             self._wsync_joined = False
@@ -584,9 +587,7 @@ class _OnboardingMixin:
             self._wizard_sync_landed()
             return
         self._wsync_pending = False
-        if not self._wsync_joined and self._sync_on():
-            # Nothing came: sync stays off here, as it was.
-            self._sync_forget()
+        self._wizard_sync_undo()
         ov = self._wizard_view()
         if ov is not None:
             ov.sync_failed(self._wizard_sync_miss(kind))
@@ -604,13 +605,21 @@ class _OnboardingMixin:
             return
         self._wsync_pending = False
         self._sync_pair_drop()          # a pair code still on its way: not used
-        if not self._wsync_joined and self._sync_on():
-            self._sync_forget()
+        self._wizard_sync_undo()
+
+    def _wizard_sync_undo(self) -> None:
+        """Nothing came with the code asked for: sync is as it was here - off,
+        or with the code that was in use, never forgotten for a new one that
+        did not work."""
+        if self._wsync_joined or not self._sync_on():
+            return
+        if self._sync_trial is not None or not self._wsync_was_on:
+            self._sync_not_joined()
 
     def _wizard_closing(self) -> None:
         """(closeEvent) The window closes while the guide still works: a
         sync the Bring step fetches is stopped as its Back stops it - one
-        that brought nothing yet leaves sync off, its code not kept - and a
+        that brought nothing yet leaves sync as it was, its code not kept - and a
         try under way is dropped (nothing of it kept)."""
         if self._wsync_pending:
             log.info("welcome: the sync still fetching stopped - the window closes")

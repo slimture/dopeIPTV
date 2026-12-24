@@ -165,6 +165,11 @@ class _SyncMixin:
         self._sync_gen = 0
         self._sync_job: tuple | None = None
         self._sync_state: sync.State | None = None
+        #: Another computer's code tried while one is in use here, and the
+        #: state of the one in use: that one stays in the settings, its copy
+        #: on disk, until the new one's first round worked (_sync_begin).
+        self._sync_trial: bytes | None = None
+        self._sync_before: sync.State | None = None
         self._sync_status: tuple[str, int] = ("idle", 0)
         self._sync_fails = 0
         self._sync_next = time.monotonic() + START_DELAY
@@ -193,8 +198,12 @@ class _SyncMixin:
 
     # -- state ---------------------------------------------------------------------
 
+    def _sync_code(self) -> bytes | None:
+        """The code the rounds go by: the one being tried, else the one in use."""
+        return self._sync_trial or sync.code_of(self.settings)
+
     def _sync_on(self) -> bool:
-        return sync.code_of(self.settings) is not None
+        return self._sync_code() is not None
 
     def _sync_own(self, settings):
         """*settings* pinned to the profile in use (mw_profiles), when the
@@ -245,7 +254,7 @@ class _SyncMixin:
     def _sync_state_now(self) -> sync.State | None:
         """This computer's sync state while sync is on (read from its file
         the first time it is asked for), else None."""
-        raw = sync.code_of(self.settings)
+        raw = self._sync_code()
         return self._sync_state_for(sync.derive(raw)[0]) if raw is not None else None
 
     def _sync_adopt(self) -> None:
@@ -270,6 +279,8 @@ class _SyncMixin:
             pass
 
     def _sync_write_state(self, state: sync.State, wait: bool = False) -> None:
+        if self._sync_trial is not None:
+            return              # a code only tried: the file is the one in use's
         text, path = state.dump(), state.path
         self._sync_write_id += 1
         if wait:
@@ -348,7 +359,7 @@ class _SyncMixin:
         if not manual and now - getattr(self, "_sync_play_started", -1e9) < PLAY_GRACE:
             self._sync_next = max(self._sync_next, now + PLAY_GRACE)
             return False
-        raw = sync.code_of(self.settings)
+        raw = self._sync_code()
         if raw is None:
             return False
         slot, key = sync.derive(raw)
@@ -432,6 +443,10 @@ class _SyncMixin:
             state.bound = True          # written with the credential: bound there
         state.seen |= sync.seen_after(cats, applied)
         state.limit_to(cats)
+        if self._sync_trial is not None:
+            # The new code worked: it takes the place of the one before.
+            self.settings.setValue(sync.K_CODE, sync.format_code(self._sync_trial))
+            self._sync_trial = self._sync_before = None
         self._sync_write_state(state)
         self.settings.setValue(sync.K_LAST, int(time.time()))
         self._sync_fails = 0
@@ -492,7 +507,7 @@ class _SyncMixin:
             self.sync_now(manual=True)
             return
         log.info("sync: not joined - the copy there was %d days old", days)
-        self._sync_forget()
+        self._sync_not_joined()
         self._sync_set_status("stale")
 
     def _sync_failed(self, err: sync.SyncError) -> None:
@@ -500,8 +515,12 @@ class _SyncMixin:
         log.info("sync: not done (%s)", kind)
         if kind == "none":
             # A code with nothing under it: a typo, most likely. Not joined.
-            self._sync_forget()
+            self._sync_not_joined()
             self._sync_set_status("none")
+            return
+        if self._sync_trial is not None:
+            self._sync_not_joined()     # the code in use before goes on
+            self._sync_set_status(kind, err.size)
             return
         self._sync_fails += 1
         wait = PERIOD if kind in _STUCK else _BACKOFF[min(self._sync_fails, len(_BACKOFF)) - 1]
@@ -680,12 +699,20 @@ class _SyncMixin:
         # Another way in (Start, the long code, New code) wins over a pair
         # code still being fetched: its answer, when it comes, is not used.
         self._sync_pair_gen += 1
-        self.settings.setValue(sync.K_CODE, sync.format_code(raw))
-        self.settings.remove(sync.K_LAST)
+        if joining and sync.code_of(self.settings) is not None:
+            # One is in use here: it stays until the new one has worked.
+            if self._sync_trial is None:
+                self._sync_before = self._sync_state_now()
+            sync.keep_secret(raw)
+            self._sync_trial = raw
+        else:
+            self._sync_trial = self._sync_before = None
+            self.settings.setValue(sync.K_CODE, sync.format_code(raw))
+            self.settings.remove(sync.K_LAST)
+            sync.forget(self._sync_path())
         if self.settings.value(sync.K_CATS) is None:
             sync.set_chosen(self.settings, sync.DEFAULT_CATS)
         slot, _key = sync.derive(raw)
-        sync.forget(self._sync_path())
         state = self._sync_state = sync.State(self._sync_path(), slot)
         state.fresh = state.joining = joining
         if not joining:
@@ -749,9 +776,30 @@ class _SyncMixin:
         """A pair code still being fetched is given up: its answer is not used."""
         self._sync_pair_gen += 1
 
+    def _sync_not_joined(self) -> None:
+        """A join came to nothing: the code in use before it goes on as it
+        was - sync stays off where there was none."""
+        if self._sync_trial is None:
+            self._sync_forget()
+            return
+        self._sync_gen += 1
+        self._sync_pair_gen += 1
+        self._sync_trial = None
+        state = self._sync_state = self._sync_before
+        self._sync_before = None
+        self._sync_stale_ok = False
+        self._sync_fails = 0
+        self._sync_sent = None
+        self._sync_next = time.monotonic() + START_DELAY
+        if state is not None and state.limit_to(sync.chosen(self.settings)):
+            self._sync_write_state(state)
+        self._sync_tell_held(state)
+        self._sync_set_status("idle")
+
     def _sync_forget(self) -> None:
         self._sync_gen += 1
         self._sync_pair_gen += 1
+        self._sync_trial = self._sync_before = None
         self.settings.remove(sync.K_CODE)
         self.settings.remove(sync.K_LAST)
         path = self._sync_path()
@@ -794,6 +842,8 @@ class _SyncMixin:
         """The window closes: what changed since the last round gets its
         time now (no network), so the next round knows when it was."""
         try:
+            if self._sync_trial is not None:
+                self._sync_not_joined()     # tried, not in use yet
             self._sync_pool.clear()         # a queued write of an older copy goes
             if not self._sync_on():
                 return

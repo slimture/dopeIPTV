@@ -377,6 +377,88 @@ def test_back_while_fetching_stops_the_sync(qapp, tmp_path, site):
     assert w.switched == [] and w.playlist_store.playlists() == []
 
 
+def _synced_already(tmp_path, site):
+    """A window that syncs its settings - no source with them - and its
+    guide: (window, guide, its code, its copy at the site)."""
+    w, ov = _window(tmp_path)
+    w.settings.setValue("theme", "dracula")
+    own = w._sync_start_here()
+    assert _settle(w) and w._sync_status[0] == "ok" and w._sync_state_file.exists()
+    return w, ov, own, dict(site.slots)
+
+
+def _as_it_was(w, own):
+    """Its own code in use, its copy on disk, and its next round works."""
+    slot = sync.derive(sync.parse_code(own))[0]
+    assert w._sync_on() and w.settings.value(sync.K_CODE) == own
+    assert w.settings.value(sync.K_LAST) and w._sync_timer.isActive()
+    assert json.loads(w._sync_state_file.read_text())["slot"] == slot
+    state = w._sync_state_now()
+    assert state.slot == slot and not state.fresh and state.doc["c"]
+    assert w.sync_now(manual=True) and _settle(w) and w._sync_status[0] == "ok"
+    assert w.settings.value("theme") == "dracula"
+
+
+@pytest.mark.parametrize("why", ["none", "net", "stale", "pair", "back", "back_pair", "closed"])
+def test_a_new_code_that_does_not_work_leaves_the_one_in_use(qapp, tmp_path, site, monkeypatch, why):
+    from dopeiptv.core import sync_pair
+    from dopeiptv.ui import message_box
+    monkeypatch.setattr(message_box, "confirm", lambda *a, **k: False)
+    w, ov, own, slots = _synced_already(tmp_path, site)
+    code = sync.new_code()
+    if why == "stale":
+        code, _pid = _other_computer(tmp_path, site, with_source=True,
+                                     now=int(time.time()) - 45 * 86400)
+    if why in ("pair", "back_pair"):
+        def take(*_a, **_k):
+            raise sync.SyncError("pair")
+        monkeypatch.setattr(sync_pair, "take", take)
+        code = sync_pair.new_code()
+    site.fail = "net" if why in ("net", "back", "closed") else ""
+    _ask(ov, code)
+    assert w.settings.value(sync.K_CODE) == own             # while it is tried, too
+    if why.startswith("back"):
+        ov._b_back.click()
+    elif why == "closed":
+        w._wizard_closing()
+        w._sync_on_close()
+    assert _settle(w)
+    if why in ("none", "net", "stale", "pair"):
+        assert ov._b_err.text() == tr({"pair": "sync_err_pair", "stale": "sync_err_stale"}.get(
+            why, f"onb_sync_err_{why}"))
+    site.fail = ""
+    assert _until_idle(w)
+    _as_it_was(w, own)
+    assert set(slots) <= set(site.slots)
+    w._sync_forget()
+    w._sync_pool.waitForDone(2000)
+
+
+def _until_idle(w) -> bool:
+    from PyQt6.QtWidgets import QApplication
+    end = time.monotonic() + 10
+    while w._sync_busy and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    return not w._sync_busy
+
+
+def test_a_new_code_that_works_takes_the_place_of_the_one_in_use(qapp, tmp_path, site):
+    w, ov, own, _slots = _synced_already(tmp_path, site)
+    code, pid = _other_computer(tmp_path, site, with_source=True)
+    _ask(ov, code)
+    assert w.settings.value(sync.K_CODE) == own
+    assert _settle(w)
+    assert w.settings.value(sync.K_CODE) == code and w._sync_trial is None
+    assert w.switched == [pid] and w.settings.value("theme") == "nord"
+    w._sync_pool.waitForDone(2000)
+    slot = sync.derive(sync.parse_code(code))[0]
+    assert json.loads(w._sync_state_file.read_text())["slot"] == slot
+    w._sync_forget()
+    w._sync_pool.waitForDone(2000)
+    assert not w._sync_on() and not w._sync_state_file.exists()
+
+
 def test_a_modified_build_is_refused(qapp, tmp_path, site):
     build_check.set_verdict(build_check.Verdict(build_check.MODIFIED, reason="files"))
     code, _pid = _other_computer(tmp_path, site, with_source=True)
