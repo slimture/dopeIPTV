@@ -56,12 +56,17 @@ hub.scan = lambda: sorted(tvs)
 hub.dlna.scan = hub.kodi.scan = lambda *a: []
 w.cast = hub
 calls = []
+# Cleared, a cast stands at its start until hub_starting() has seen it: on a
+# busy computer a whole one could pass between two looks.
+hold = threading.Event()
+hold.set()
 sent = hub.cast
 
 
 def counted(*a, **k):
     calls.append(1)
     try:
+        hold.wait(20)
         return sent(*a, **k)
     finally:
         calls.pop()
@@ -120,7 +125,10 @@ def channel(n):
 
 
 def hub_starting():
-    return bool(calls)
+    if not calls:
+        return False
+    hold.set()
+    return True
 
 
 def settled():
@@ -261,6 +269,7 @@ assert used() == 0 and hub.active is None
 """,
     "stopped_in_the_window_while_it_starts": r"""
 def act(d):
+    hold.clear()
     press("Kitchen")(d)
     until(hub_starting)
     d._stop()
@@ -272,6 +281,7 @@ assert not world.on and w._cast_device is None, world.log
     "stop_ends_a_track_change_on_its_way": r"""
 in_window(film(1), press("Kitchen"))
 until(lambda: w._cast_device == "Kitchen" and settled())
+hold.clear()
 w._recast_with(None, None)
 until(hub_starting)
 w._end_cast("test")
