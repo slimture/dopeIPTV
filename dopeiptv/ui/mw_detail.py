@@ -194,6 +194,7 @@ class _DetailMixin:
                     self._xs_listings(it)
                 return
             if not ask:
+                self._dc_ask = False
                 self._show_epg(self._dc_guide_rows(it, time.time() - self._dc_since_today()),
                                self._item_key(it))
                 return
@@ -658,6 +659,12 @@ class _DetailMixin:
         # list-selection and mode checks: the caller knows it's live, and the
         # classic list may still be showing another mode/row at this point.
         explicit = it is not None
+        if it is None and self._dc_item is not None and not self._dc_ask:
+            # What plays privately: the guide in memory alone, here too.
+            it = self._dc_item
+            self._show_epg(self._dc_guide_rows(it, time.time() - self._dc_since_today()),
+                           self._item_key(it))
+            return
         if it is None:
             it = self._dc_item or self.list_model.item_at(self.listw.currentIndex().row())
         if not it or (self.series_ctx and not explicit and it is not self._dc_item):
@@ -812,6 +819,7 @@ class _DetailMixin:
         if key != self._current_key:
             return
         self._current_epg = None
+        self._dc_rows = (listings, key, delay_minutes)
         now = datetime.now().astimezone()
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         all_posts, upcoming, past = [], [], []
@@ -973,12 +981,8 @@ class _DetailMixin:
         here()
 
     def _refresh_progress(self) -> None:
-        e = self._current_epg
-        if not e:
-            return
-        now = datetime.now().astimezone()
-        if now >= e["stop"]:
-            self._current_epg = None
-            self._request_epg()
-            return
+        """Each minute: what is on now, in the column and in the list's rows
+        (the TV place's have a tick of their own, mw_place_tv)."""
+        if self.mode in ("fav", "history") and self.listw.isVisible():
+            self.listw.viewport().update()
         self._dc_tick()

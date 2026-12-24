@@ -498,6 +498,63 @@ assert not w.prog_list._parts and tr("epg_no_guide_available") in card.line.text
 w._dc_show(None, [{"title": "Next", "start": later, "stop": tomorrow}], [], [])
 assert w.prog_list.rows and tr("epg_no_guide_available") not in card.line.text()
 w.rec.jobs.pop()
+# -- a programme ends, the guide has a gap, the next one begins: the minute's tick alone ------
+import dopeiptv.ui.mw_detail as _md, dopeiptv.ui.mw_detail_channel as _mdc
+class Clock(datetime):
+    at = now
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at if tz is None else cls.at.astimezone(tz)
+_md.datetime = _mdc.datetime = Clock
+asked = []
+w._request_epg = lambda it=None: asked.append(it)
+def at(minutes):
+    Clock.at = now + timedelta(minutes=minutes)
+    w._refresh_progress()
+    return card.now_title.text() if not card.now.isHidden() else None
+def fresh(ask=True):
+    w._dc_begin(ch)
+    w._dc_ask = ask
+    Clock.at = now
+    w._show_epg([entry("On now", now - timedelta(minutes=10), now + timedelta(minutes=20)),
+                 entry("Next", later, later + timedelta(minutes=30)),
+                 entry("Last", later + timedelta(minutes=40), later + timedelta(minutes=60))],
+                w._current_key)
+fresh()
+assert at(19) == "On now"
+assert at(20) is None and card.record.isHidden(), "the ended one is shown as if on now"
+assert [r._full_title for r in w.prog_list.rows] == ["Next", "Last"]
+assert at(49) is None and at(50) == "Next" and not card.record.isHidden()
+assert [r._full_title for r in w.prog_list.rows] == ["Last"]
+assert at(80) is None and at(90) == "Last" and asked == []
+# The programmes used up: the provider asked once, then left alone.
+assert at(110) is None and at(111) is None and at(112) is None and asked == [ch], asked
+# What plays privately: never asked - the guide in memory has more, or nothing does.
+asked.clear()
+fresh(ask=False)
+assert at(110) is None and asked == []
+fresh()
+w.xmltv.is_loaded = lambda: True
+w._dc_guide_rows = lambda it, since: [
+    entry("More", now + timedelta(minutes=110), now + timedelta(minutes=140))]
+assert at(110) == "More" and asked == []
+# Another source's channel: from its own guide, never left as it was.
+xs, w._xs_listings = [], lambda it: xs.append(it)
+w._dc_item = dict(ch, _xs="other")
+assert at(140) is None and len(xs) == 1 and asked == []
+del w._request_epg
+w._dc_item, w._dc_ask = ch, False
+from dopeiptv.ui import mw_detail as _m
+_m.run_async = lambda *a, **k: asked.append(a)
+Clock.at = now + timedelta(minutes=111)
+w._request_epg()                    # a guide came in: the private one's from memory too
+assert asked == [] and card.now_title.text() == "More"
+# The rows of a list that is no TV place are painted again each minute.
+painted = []
+w.mode, w.listw.isVisible = "fav", lambda: True
+w.listw.viewport = lambda: type("V", (), {"update": lambda self: painted.append(1)})()
+w._refresh_progress()
+assert painted == [1]
 print("ok", flush=True)
 os._exit(0)
 """

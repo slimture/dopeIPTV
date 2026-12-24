@@ -47,13 +47,19 @@ class _DetailChannelMixin:
     #: (on now, to come, earlier today, of an old guide).
     _dc_item: dict | None = None
     _dc_state: tuple | None = None
+    #: The programmes that answer was made of (_show_epg's arguments), looked
+    #: at again as one ends and the next begins; and whether the provider may
+    #: be asked for more (False for what plays privately).
+    _dc_rows: tuple | None = None
+    _dc_ask = True
 
     # -- what it shows -------------------------------------------------------------
 
     def _dc_begin(self, it: dict) -> None:
         """A channel shown: its name and line; the guide on its way."""
         self._dc_item = it
-        self._dc_state = None
+        self._dc_state = self._dc_rows = None
+        self._dc_ask = True
         card = self.channel_card
         card.set_channel(self.channel_display_name(it), self._dc_line(it))
         card.set_now(None)
@@ -233,13 +239,43 @@ class _DetailChannelMixin:
         return None
 
     def _dc_tick(self) -> None:
-        """Each minute: what is on now, how far it got, the minutes left."""
+        """Each minute: what is on now, how far it got, the minutes left -
+        and, as it ends, nothing on until the next one begins."""
         state = self._dc_state
-        if state is None or state[0] is None:
+        if state is None:
             return
-        current = state[0]
+        current, upcoming = state[0], state[1]
+        now = datetime.now().astimezone()
+        if (now >= current["stop"] if current is not None
+                else bool(upcoming) and now >= upcoming[0]["start"]):
+            self._dc_moved_on(now)
+            return
+        if current is None:
+            return
         self.channel_card.set_fraction(self._dc_fraction(current))
         self.channel_card.now_time.setText(self._dc_now_words(current))
+
+    def _dc_moved_on(self, now: datetime) -> None:
+        """What was on ended, or the next one began: the programmes at hand
+        looked at again. Only once they are used up are there more to get:
+        the guide's in memory, else the provider's."""
+        state, rows = self._dc_state, self._dc_rows
+        if rows is not None and any((p["stop"] or p["start"]) > now for p in state[1]):
+            self._show_epg(*rows)
+            return
+        self._dc_show(None, [], state[2], [])
+        it = self._dc_item
+        if it is None:
+            return
+        if it.get("_xs"):
+            self._xs_listings(it)
+            return
+        more = (self._dc_guide_rows(it, now.timestamp() - self._dc_since_today())
+                if self.xmltv.is_loaded() else [])
+        if any(float(p.get("stop_timestamp") or 0) > now.timestamp() for p in more):
+            self._show_epg(more, self._item_key(it))
+        elif self._dc_ask:
+            self._request_epg(it)
 
     # -- what its actions do ---------------------------------------------------------
 
