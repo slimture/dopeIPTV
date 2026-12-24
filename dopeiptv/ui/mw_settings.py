@@ -1482,9 +1482,9 @@ class _SettingsMixin:
             lambda _r: setattr(self, "_settings_page", shell.return_key()))
         # A source's page open: what it says is stored as Settings closes.
         d.finished.connect(lambda _r: shell.close_sub())
-        # Picons and udpxy change the channel list: built again on close.
+        # Picons and udpxy change the channel list: built again on close,
+        # once the last change is stored (below).
         self._nerd_lists_changed = False
-        d.finished.connect(lambda _r: self._nerd_lists_rebuild())
         d.setUpdatesEnabled(True)
         if pending:
             sources.edit(pending)
@@ -1507,6 +1507,7 @@ class _SettingsMixin:
             switching = True
             live.stop()
             commit()
+            self._nerd_lists_rebuild()
             d.reject()
             return True
 
@@ -1520,6 +1521,7 @@ class _SettingsMixin:
         live.stop()
         if same_profile():
             commit(final=True)
+        self._nerd_lists_rebuild()
         # The command palette's index, read again from what this visit
         # leaves (a source added, an account signed in): from this window
         # when every page was built, else by the palette when it next opens.

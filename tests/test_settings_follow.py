@@ -259,3 +259,42 @@ visit("recording", step)
 print(failed)
 end()
 """, tmp_path)
+
+
+def test_a_change_made_right_before_closing_reads_the_channels_again(tmp_path):
+    """A picon folder or a udpxy typed and the window closed at once: stored
+    as it closes, after the list had been looked at - so the channels kept
+    the old addresses until the next start."""
+    _child(r"""
+s.setValue("nerd_enabled", "true")
+read = []
+w.refresh_playlist = lambda *a, **kw: read.append(kw)
+
+
+def step(dialog, shell):
+    page = page_of(shell, "nerd_boxes")
+    field = next(e for e in page.findChildren(QLineEdit)
+                 if e.placeholderText() == "http://192.168.1.1:4022")
+    field.setText("http://192.168.1.9:4022")
+    field.editingFinished.emit()
+
+
+def visit_closing(page, step):
+    # Closed as the button closes it: finished is said before exec returns.
+    def run(dialog):
+        step(dialog, dialog.findChild(SettingsShell))
+        dialog.accept()
+        return 1
+    QDialog.exec = run
+    w.open_settings(at_page=page)
+
+
+visit_closing("nerd_boxes", step)
+if s.value("nerd_udpxy") != "http://192.168.1.9:4022" or len(read) != 1:
+    failed.append(f"{s.value('nerd_udpxy')}, read {read}")
+visit_closing("nerd_boxes", lambda *_: None)         # nothing changed: not again
+if len(read) != 1:
+    failed.append(f"read again: {read}")
+print(failed)
+end()
+""", tmp_path)
