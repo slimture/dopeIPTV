@@ -198,3 +198,9 @@ def test_the_links_to_a_dialog_lead_somewhere_without_script():
     assert '["/about/#contact", t("foot_feedback"), " data-feedback"]' in _read("site", "render.jq")
     assert '<h2 id="contact">' in _read("site", "legal", "en", "about.html")
     assert '["a[data-feedback]", "#feedback"], ["a[data-review]", "#review"]' in _read("public", "nav.js")
+
+
+def test_audit_us_numbers_of_two_digits_stand_on_one_line():
+    # 10, 11 and 12 were broken in two, one digit over the other.
+    num = next(b for s, b in _rules(_css()) if s == ".legal .tp-part > h2::before" and "counter(tp-part)" in b)
+    assert "white-space: nowrap" in num
