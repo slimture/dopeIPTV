@@ -259,6 +259,7 @@ class DvrPlayerMixin:
         self._dvr_open_wall = None
         self._dvr_open_seq = None
         self._dvr_reopened = 0.0
+        self._dvr_eof_since = None      # the channel before's wait is not this one's
         self._dvr_gave_up = False
         log.info("DVR: own buffer for %s (%d min, %d GB)", url_for_log(url),
                  minutes, self._dvr_space_bytes() >> 30)
@@ -285,6 +286,7 @@ class DvrPlayerMixin:
         self._dvr_open_wall = None
         self._dvr_open_seq = None
         self._dvr_reopened = 0.0
+        self._dvr_eof_since = None      # the channel before's wait is not this one's
         self._dvr_gave_up = False
         log.info("DVR: the server's connection for this channel, shared")
         return url

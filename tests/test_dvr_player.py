@@ -396,3 +396,24 @@ def test_leaving_a_channel_hands_it_back_to_the_pool():
         else:
             p._end_dvr()
         assert released.pop() == (s, stop) and p._dvr is None
+
+
+def test_a_wait_at_the_end_of_a_run_is_not_carried_to_the_next_channel():
+    # An end of file with no run after it yet starts a wait (five seconds
+    # before the player goes on at live): the channel played next begins its
+    # own, not the rest of that one.
+    p = Player(Mpv(), Session())
+    p._dvr_eof_since = 123.0
+    s = Session()
+    s.closed, s.origin = False, 1000.0
+    s.live_url = lambda: "local:live"
+    p._dvr_pool = SimpleNamespace(configure=lambda *_a: None, open=lambda *_a, **_k: s,
+                                  adopt=lambda session: session)
+    p._live_rewind_minutes = lambda: 30
+    p._dvr_source = lambda: "p1"
+    p._dvr_private = lambda session: None
+    assert p._dvr_start("http://p.invalid/live/u/p/2.ts", "k2") == "local:live"
+    assert p._dvr_eof_since is None
+    p._dvr_eof_since = 123.0
+    s.source = "p1"
+    assert p._dvr_adopt(s) == "local:live" and p._dvr_eof_since is None

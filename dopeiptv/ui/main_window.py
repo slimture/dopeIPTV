@@ -2736,6 +2736,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A reconnect under way (its timer, a backup address asked for) is
         # no longer wanted: Stop is Stop.
         self._reconnect_off = True
+        # ...and what is played next is no reconnect: one that waited for
+        # its address left its key behind, and the next click on that
+        # channel said "Reconnecting…".
+        self._reconnect_key = None
         MainWindow._invalidate_play_jobs(self, replacing=True)
         privacy.playback_stopped()
         # What waited on the home server is moot, and what it held for this
