@@ -404,12 +404,12 @@ def test_the_form_works_without_javascript_and_the_service_finds_its_parts():
         assert f'dir="{"rtl" if lang == "ar" else "ltr"}"' in out
 
 
-def test_once_in_the_app_store_the_devices_show_and_no_form():
+def test_once_in_the_app_store_the_way_there_shows_and_no_form():
     if not _have_jq():
         return
     root = _site(("en",), {"app_store": "https://apps.apple.com/app/id123"})
     page = open(os.path.join(root, "public", "i18n", "en", "apple", "index.html"), encoding="utf-8").read()
-    assert waitlist.START not in page and 'class="ap-devices"' in page
+    assert waitlist.START not in page and 'class="ap-end"' in page
 
 
 # -- the service's routes ----------------------------------------------------------

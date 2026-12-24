@@ -433,3 +433,18 @@ def test_the_site_for_ai_says_what_the_settings_file_says():
         assert "in beta" not in llms and "waiting list" not in llms and conf["app_store"] in llms
     else:
         assert "in beta" in llms and "waiting list" in llms
+
+
+def test_the_three_screens_stand_under_the_headline(release, tmp_path):
+    """The headline's band shows the app on its three devices, their pictures
+    files of this site, and each device's row says where it is used."""
+    sv = json.load(open(_f("lang", "sv.json"), encoding="utf-8"))
+    conf = json.load(open(_f("apple.json"), encoding="utf-8"))
+    page = _render(release, "apple", "sv", conf, str(tmp_path))
+    hero = re.search(r'<section class="ap-hero">.*?</section>', page, re.S).group(0)
+    assert re.findall(r'class="ap-st (ap-st-\w+)"', hero) == ["ap-st-tv", "ap-st-ipad", "ap-st-phone"]
+    pics = re.findall(r'<img src="(/apple/shots/[\w-]+\.webp)\?v=x"[^>]* alt="([^"]+)"', hero)
+    assert len(pics) == 3 and all("%DEVICE%" not in alt for _, alt in pics)
+    assert all(os.path.isfile(os.path.join(ROOT, "public", src.lstrip("/"))) for src, _ in pics)
+    for name, key in (("Apple TV", "apple_tv_p"), ("iPad", "apple_ipad_p"), ("iPhone", "apple_iphone_p")):
+        assert f'<h3 class="ap-group-h">{name} <span>{sv[key]}</span></h3>' in page

@@ -3162,18 +3162,35 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
   .apsec-ipad { border-radius: 12px; } .apsec-phone { border-radius: 16px; }
 }
 
-.ap-hero { padding: 84px 0 8px; text-align: center; }
-.ap-hero h1 { max-width: 15ch; margin: 18px auto 0; font-size: clamp(2.1rem, 5.4vw, 3.6rem);
-  font-weight: 700; letter-spacing: -.035em; line-height: 1.06; text-wrap: balance; }
-.ap-hero .lede { max-width: 34em; color: var(--text); }
-.ap-intro { max-width: 38em; margin: 14px auto 0; color: var(--muted); font-size: 17px; line-height: 1.6;
+/* The headline on the App Store pictures' own blue and violet, dark in both
+   themes, with the app on its three screens standing on the band's foot. */
+.ap-hero, .ap-end { --ap-a: #08102e; --ap-b: #0b4fc4; --ap-c: #4a2fd0; --ap-d: #8f35c4;
+  color: #fff; background:
+    radial-gradient(60% 70% at 12% 62%, color-mix(in srgb, var(--ap-b) 95%, transparent), transparent 72%),
+    radial-gradient(58% 74% at 88% 70%, color-mix(in srgb, var(--ap-d) 90%, transparent), transparent 72%),
+    radial-gradient(70% 60% at 50% 100%, var(--ap-c), transparent 78%), var(--ap-a); }
+.ap-hero { position: relative; overflow: hidden; padding: 84px 0 0; text-align: center; }
+.ap-hero h1 { max-width: 15ch; margin: 0 auto; font-size: clamp(2.3rem, 6vw, 4.4rem);
+  font-weight: 700; letter-spacing: -.04em; line-height: 1.03; text-wrap: balance; }
+.ap-hero .lede { max-width: 34em; color: #fff; font-weight: 550; }
+.ap-intro { max-width: 38em; margin: 14px auto 0; color: rgba(255, 255, 255, .84); font-size: 17px; line-height: 1.6;
   text-wrap: pretty; }
-.ap-hero .cta-row { justify-content: center; margin-top: 26px; }
+.ap-hero .cta-row { justify-content: center; margin-top: 30px; }
 /* The waiting list's button under the headline: its arrow the size of the
    other buttons' icons, the button as wide as its words (never the row). */
 .ap-hero .cta-row .btn { flex: none; gap: 8px; }
+.ap-hero .btn.primary, .ap-end .btn.primary { padding: 13px 26px; background: #fff; color: #14141c; font-size: 16px; font-weight: 600; }
+.ap-hero .btn.primary:hover, .ap-end .btn.primary:hover { background: #e6e9ff; }
+.ap-hero .btn:focus-visible, .ap-end .btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .ap-hero .btn-ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
   stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ap-stage { position: relative; max-width: 1120px; margin-top: 56px; aspect-ratio: 1120 / 560; }
+.ap-st { position: absolute; display: block; overflow: hidden; background: #000; border: solid #0c0c10;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .22), 0 40px 80px -24px rgba(0, 0, 0, .75); }
+.ap-st img { display: block; width: 100%; height: auto; }
+.ap-st-tv { top: 0; left: 12%; width: 76%; border-width: 8px; border-radius: 16px; }
+.ap-st-ipad { bottom: -9%; left: 3%; width: 39%; border-width: 11px; border-radius: 26px; }
+.ap-st-phone { bottom: -9%; right: 5%; width: 18.5%; border-width: 7px; border-radius: 36px; }
 
 /* The page's sections share one heading (.ap-h2), smaller than the
    front page's: one app's page, read down. */
@@ -3186,11 +3203,11 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
    frames of the same shape until the pictures are there. */
 .ap-gallery { padding: 64px 0 8px; }
 .ap-shots-soon { margin: 8px 0 0; color: var(--faint); font-size: 15px; text-align: center; }
-.ap-group { margin-top: 34px; }
-.ap-group-h { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; font-size: 15px;
-  font-weight: 600; letter-spacing: -.01em; color: var(--muted); }
-.ap-group-h svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; }
+.ap-group { margin-top: 64px; }
+.ap-h2 + .ap-group, .ap-shots-soon + .ap-group { margin-top: 40px; }
+.ap-group-h { margin: 0 0 20px; font-family: var(--display); font-size: clamp(1.5rem, 3.2vw, 2.1rem);
+  font-weight: 650; letter-spacing: -.03em; line-height: 1.15; color: var(--text); }
+.ap-group-h span { color: var(--muted); }
 .ap-row { display: flex; gap: 16px; margin: 0; padding: 4px 2px 14px; list-style: none;
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
   scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
@@ -3204,11 +3221,11 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
   .ap-group-tv .ap-row > li, .ap-group-ipad .ap-row > li { width: calc((100% - 16px) / 2); }
   .ap-group-iphone .ap-row > li { width: calc((100% - 64px) / 5); }
 }
-.ap-frame { position: relative; display: block; overflow: hidden; background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line); }
-.ap-group-tv .ap-frame { aspect-ratio: 16 / 9; border-radius: 14px; }
-.ap-group-ipad .ap-frame { aspect-ratio: 4 / 3; border-radius: 18px; }
-.ap-group-iphone .ap-frame { aspect-ratio: 1320 / 2868; border-radius: 26px; }
+.ap-frame { position: relative; display: block; overflow: hidden; box-sizing: border-box; background: var(--surface);
+  border: 0 solid #0c0c10; box-shadow: 0 0 0 1.5px var(--line-2), 0 22px 44px -22px rgba(0, 0, 0, .45); }
+.ap-group-tv .ap-frame { aspect-ratio: 16 / 9; border-width: 6px; border-radius: 14px; }
+.ap-group-ipad .ap-frame { aspect-ratio: 4 / 3; border-width: 10px; border-radius: 26px; }
+.ap-group-iphone .ap-frame { aspect-ratio: 1320 / 2868; border-width: 6px; border-radius: 32px; }
 .ap-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* A row that does not fit, with a mouse (nav.js): a round button at either
    end steps one picture on, gone at the row's start or end; the row fades
@@ -3243,11 +3260,11 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 }
 .ap-shot { display: block; border-radius: inherit; }
 .ap-group-tv .ap-shot { border-radius: 14px; }
-.ap-group-ipad .ap-shot { border-radius: 18px; }
-.ap-group-iphone .ap-shot { border-radius: 26px; }
+.ap-group-ipad .ap-shot { border-radius: 26px; }
+.ap-group-iphone .ap-shot { border-radius: 32px; }
 .ap-shot:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .ap-shot .ap-frame { transition: box-shadow .2s ease, transform .2s ease; }
-.ap-shot:hover .ap-frame { box-shadow: inset 0 0 0 1px var(--line), 0 10px 28px rgba(0, 0, 0, .28); transform: translateY(-2px); }
+.ap-shot:hover .ap-frame { box-shadow: 0 0 0 1.5px var(--line-2), 0 30px 54px -20px rgba(0, 0, 0, .55); transform: translateY(-4px); }
 .ap-slot .ap-frame { display: grid; place-items: center;
   background: linear-gradient(160deg, var(--surface-2), var(--surface)); }
 .ap-slot-ic { width: 34px; height: 34px; fill: none; stroke: var(--line-2); stroke-width: 1.5;
@@ -3277,18 +3294,27 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
 .ap-view-next { top: 50%; inset-inline-end: 10px; margin-top: -22px; }
 [dir="rtl"] .ap-view-prev svg, [dir="rtl"] .ap-view-next svg { transform: scaleX(-1); }
 
-/* What it does: a calm grid of its eight things, each with its icon. */
-.ap-what { padding: 64px 0 8px; }
-.ap-does-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
-  max-width: 900px; margin: 28px auto 0; padding: 0; list-style: none; }
-.ap-does-list li { display: flex; align-items: center; gap: 14px; padding: 14px 18px 14px 14px;
-  border-radius: 18px; background: var(--surface); font-size: 16px; line-height: 1.4; }
-.ap-does-list .ap-ic { width: 40px; height: 40px; margin: 0; flex: none; border-radius: 12px; }
-.ap-does-list .ap-ic svg { width: 22px; height: 22px; }
+/* What it does: ten cards, two of them wide, their icons going from the
+   headline's blue to its violet. */
+.ap-what { padding: 72px 0 8px; }
+.ap-does-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  margin: 32px 0 0; padding: 0; list-style: none; }
+.ap-does-list li { --ap-t: 0%; display: flex; flex-direction: column; justify-content: space-between; gap: 26px;
+  min-height: 168px; padding: 22px; border-radius: 22px; background: var(--surface); font-size: 16.5px;
+  font-weight: 550; letter-spacing: -.01em; line-height: 1.4; }
+.ap-does-list li:nth-child(3), .ap-does-list li:nth-child(5) { grid-column: span 2; font-size: 19px;
+  background: linear-gradient(135deg, color-mix(in srgb, #2f6bf0 16%, var(--surface)), color-mix(in srgb, #9a40d0 18%, var(--surface))); }
+.ap-does-list li:nth-child(4n+2) { --ap-t: 33%; } .ap-does-list li:nth-child(4n+3) { --ap-t: 66%; }
+.ap-does-list li:nth-child(4n) { --ap-t: 100%; }
+.ap-does-list .ap-ic { width: 46px; height: 46px; margin: 0; flex: none; border-radius: 13px; color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, #8a3ccb var(--ap-t), #1c74ec), color-mix(in srgb, #6a2fb8 var(--ap-t), #1450c8)); }
+.ap-does-list .ap-ic svg { width: 24px; height: 24px; }
+@media (max-width: 980px) {
+  .ap-does-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 /* Private, and what you need. */
-.ap-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
-  max-width: 900px; margin: 14px auto 0; }
-.ap-fact { padding: 24px 24px 22px; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }
+.ap-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 14px 0 0; }
+.ap-fact { padding: 26px 26px 24px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line); }
 .ap-fact .ap-ic { width: 40px; height: 40px; margin-bottom: 12px; border-radius: 12px; }
 .ap-fact .ap-ic svg { width: 22px; height: 22px; }
 .ap-fact h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
@@ -3298,15 +3324,14 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
 .ap-fact-more a:hover { text-decoration: underline; }
 
 .ap-more { padding: 72px 0 96px; }
-.ap-devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
-  margin: 0; padding: 0; list-style: none; }
-.ap-devices li { padding: 26px 22px 24px; border-radius: var(--radius); background: var(--surface); text-align: center; }
+/* In the App Store the page ends with the way there, on the headline's band. */
+.ap-end { padding: 64px 28px 60px; border-radius: 32px; text-align: center; }
+.ap-end h2 { max-width: 18ch; margin: 0 auto 26px; font-family: var(--display); font-size: clamp(1.8rem, 4.4vw, 3rem);
+  font-weight: 700; letter-spacing: -.035em; line-height: 1.08; text-wrap: balance; }
 .ap-ic { display: inline-grid; place-items: center; width: 48px; height: 48px; margin-bottom: 12px;
   border-radius: 14px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .ap-ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.ap-devices h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
-.ap-devices p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 /* The app's support and privacy policy at the page's end, two quiet rows;
    the computer app in one small line under them. */
 .ap-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
@@ -3459,7 +3484,12 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
   .ap-view-next { inset-inline-end: calc(50% - 56px); }
 }
 @media (max-width: 760px) {
-  .ap-hero { padding-top: 56px; }
+  .ap-hero { padding-top: 52px; }
+  .ap-stage { margin-top: 40px; aspect-ratio: 100 / 66; }
+  .ap-st-tv { left: 4%; width: 92%; border-width: 4px; border-radius: 9px; }
+  .ap-st-ipad { left: 5%; width: 46%; border-width: 5px; border-radius: 13px; }
+  .ap-st-phone { right: 6%; width: 22%; border-width: 3px; border-radius: 15px; }
+  .ap-group { margin-top: 48px; }
   .ap-intro { font-size: 16px; }
   .ap-gallery, .ap-what { padding-top: 48px; }
   .ap-row { margin: 0 -24px; padding: 4px 24px 14px; scroll-padding-inline: 24px; }
@@ -3468,17 +3498,13 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
   /* The wrap's own sides from 720px down (.wrap, 18px): the row to the screen's edge. */
   .ap-row { margin: 0 -18px; padding: 4px 18px 14px; scroll-padding-inline: 18px; }
   .ap-does-list, .ap-facts, .ap-links { grid-template-columns: minmax(0, 1fr); }
-  .ap-does-list { gap: 8px; margin-top: 22px; }
-  .ap-does-list li { padding: 12px 14px 12px 12px; font-size: 15.5px; }
+  .ap-does-list { gap: 10px; margin-top: 22px; }
+  .ap-does-list li, .ap-does-list li:nth-child(3), .ap-does-list li:nth-child(5) { grid-column: auto;
+    flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; min-height: 0;
+    padding: 14px 16px 14px 14px; font-size: 16px; }
   .ap-fact { padding: 20px 20px 18px; }
   .ap-more { padding: 52px 0 64px; }
   .ap-links { margin-top: 44px; }
-  .ap-devices { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .ap-devices li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
-    column-gap: 14px; padding: 16px 18px; text-align: start; }
-  .ap-devices .ap-ic { grid-row: span 2; margin: 0; }
-  .ap-devices h2 { font-size: 17px; }
-  .ap-devices p { margin: 0; }
   .aps-top { padding-top: 52px; }
   .aps-main { padding: 28px 0 64px; }
   .aps-sec { margin-bottom: 36px; }

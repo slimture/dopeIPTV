@@ -1191,9 +1191,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def apple_gallery:
     ($APPLE.shots // {} | if type == "object" then . else {} end) as $SH
     | ($APPLE.slots // 3 | if type == "number" and . >= 1 and . <= 6 then floor else 3 end) as $SLOTS
-    | [[["tv", "Apple TV", "tv"], ["ipad", "iPad", "tablet"], ["iphone", "iPhone", "phone"]][]
-       | . as [$k, $name, $icon]
-       | {k: $k, name: $name, icon: $icon,
+    | [[["tv", "Apple TV", "tv", "apple_tv_p"], ["ipad", "iPad", "tablet", "apple_ipad_p"], ["iphone", "iPhone", "phone", "apple_iphone_p"]][]
+       | . as [$k, $name, $icon, $where]
+       | {k: $k, name: $name, icon: $icon, where: $where,
           shots: [($SH[$k] // [] | if type == "array" then . else [] end)[]
                   | select(type == "object")
                   | {light: (.light | apple_shot_path), dark: (.dark | apple_shot_path),
@@ -1203,7 +1203,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if $total == 0 then "      <p class=\"ap-shots-soon\">\(t("apple_shots_soon") | h)</p>\n" else "" end)
       + ([$groups[] as $g
           | "      <div class=\"ap-group ap-group-\($g.k)\">\n"
-            + "        <h3 class=\"ap-group-h\">\(apple_svg($g.icon; ""))\($g.name)</h3>\n"
+            + "        <h3 class=\"ap-group-h\">\($g.name) <span>\(t($g.where) | h)</span></h3>\n"
             + "        <ul class=\"ap-row\">\n"
             + (if ($g.shots | length) == 0 then
                  [range($SLOTS) | "          <li class=\"ap-slot\" aria-hidden=\"true\"><span class=\"ap-frame\">\(apple_svg($g.icon; "ap-slot-ic"))</span></li>\n"] | add
@@ -1218,6 +1218,17 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                end)
             + "        </ul>\n"
             + "      </div>\n"] | add);
+  # The app on its three screens under the headline: an Apple TV with an iPad
+  # and an iPhone before it, cut off by the band's foot. The dark pictures in
+  # both themes: the band is dark in both.
+  def apple_stage:
+    def pic($dev; $cls; $name; $alt; $w; $hh):
+      "        <span class=\"ap-st \($cls)\"><img src=\"\("/apple/shots/\($name)-dark.webp" | apple_shot_v)\" width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($alt) | gsub("%DEVICE%"; $dev) | h)\" decoding=\"async\"></span>\n";
+    "      <div class=\"wrap ap-stage\">\n"
+    + pic("Apple TV"; "ap-st-tv"; "appletv-home"; "apple_alt_home"; 1920; 1080)
+    + pic("iPad"; "ap-st-ipad"; "ipad-guide"; "apple_alt_guide"; 1376; 1032)
+    + pic("iPhone"; "ap-st-phone"; "iphone-player"; "apple_alt_player"; 660; 1428)
+    + "      </div>\n";
   # What it does, in the app's own words for the App Store - each with an
   # icon drawn as the menu's are (README, "One look everywhere").
   def apple_does:
@@ -1271,16 +1282,15 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # <!--/wl--> and fills in the value="" of the address, the checked of a
   # device and the two error lines by their exact words: change them here
   # and there together (donate/test_waitlist.py holds both). Once the app
-  # is in the store the devices are shown as before, and no form.
+  # is in the store the way there closes the page, and no form.
   def apple_device($value; $icon; $name):
     "            <label><input type=\"checkbox\" name=\"device\" value=\"\($value)\">\(apple_svg($icon; ""))<b>\($name)</b><i aria-hidden=\"true\"></i></label>\n";
   def apple_waitlist:
     if $APPLE_STORE != "" then
-      "      <ul class=\"ap-devices\">\n"
-      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("phone"; ""))</span><h2>iPhone</h2><p>\(t("apple_iphone_p") | h)</p></li>\n"
-      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("tablet"; ""))</span><h2>iPad</h2><p>\(t("apple_ipad_p") | h)</p></li>\n"
-      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("tv"; ""))</span><h2>Apple TV</h2><p>\(t("apple_tv_p") | h)</p></li>\n"
-      + "      </ul>\n"
+      "      <div class=\"ap-end\">\n"
+      + "        <h2>\(t("apple_sec_h") | h)</h2>\n"
+      + "        <a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a>\n"
+      + "      </div>\n"
     else
       "      <!--wl--><div class=\"wl\" id=\"waitlist\">\n"
       + "        <h2 class=\"wl-h\">\(t("wl_h") | h)</h2>\n"
@@ -1306,7 +1316,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("apple"), banner: apple_banner,
-         gallery: apple_gallery, does: apple_does, facts: apple_facts,
+         stage: apple_stage, gallery: apple_gallery, does: apple_does, facts: apple_facts,
          waitlist: apple_waitlist, links: apple_links,
          # In the App Store: the way there. Until then the waiting list,
          # under the headline - the form itself is further down the page;
