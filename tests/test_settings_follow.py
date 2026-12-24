@@ -226,3 +226,36 @@ end()
 """, tmp_path)
     n = int(out.split("controls ")[1].split()[0])
     assert n > 70, out
+
+
+def test_a_size_changed_and_changed_back_is_stored(tmp_path):
+    """Compared with what it was when the window opened, a limit set and
+    then taken away again looked untouched: the window said "No limit", the
+    limit stayed - and the oldest recordings went on being deleted."""
+    _child(r"""
+KEYS = {"rec_max_box": ("rec_max_value", "rec_max_unit"),
+        "rec_total_box": ("rec_total_value", "rec_total_unit"),
+        "downloads": ("downloads_cap_gb",), "cast_pause": ("cast_pause_gb",)}
+
+
+def step(dialog, shell):
+    for page in ("recording", "casting"):
+        page_of(shell, page)
+    shown = w._settings_follows["controls"].__self__
+    for name, keys in KEYS.items():
+        row = next(r for r in shown._rows if r.keys == keys)
+        first = row.control.value()
+        row.control.setValue(20000)
+        settled(dialog)
+        if row.read() != 20000:
+            failed.append(f"{name}: 20 GB not stored")
+        row.control.setValue(first)
+        settled(dialog)
+        if row.read() != first:
+            failed.append(f"{name}: shows {first}, stored {row.read()}")
+
+
+visit("recording", step)
+print(failed)
+end()
+""", tmp_path)

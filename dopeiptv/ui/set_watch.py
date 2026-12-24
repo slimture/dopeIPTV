@@ -963,7 +963,7 @@ def build_recording(ctx: SettingsContext) -> None:
 
     # Downloads to watch without the network (core/downloads.py): their
     # folder and the space they may take - never below the disk's floor.
-    dl_box, dl_cap_mb, dl_full_box = _downloads_card(
+    dl_box, stored_cap, dl_full_box = _downloads_card(
         win, d, rec.card(tr("set_card_downloads"), section=3))
 
     from ..core import downloads as dl
@@ -976,7 +976,7 @@ def build_recording(ctx: SettingsContext) -> None:
     for size, vkey, ukey in ((rec_max_box, "rec_max_value", "rec_max_unit"),
                              (rec_total_box, "rec_total_value", "rec_total_unit")):
         ctx.shown.add(size, partial(stored_mb, vkey, ukey), vkey, ukey)
-    ctx.shown.add(dl_box, lambda: round(dl.cap_gb(win.settings) * 1000), dl.CAP_KEY)
+    ctx.shown.add(dl_box, stored_cap, dl.CAP_KEY)
     ctx.shown.add(pad_before_box, lambda: srules.padding(win.settings)[0], srules.PAD_BEFORE_KEY)
     ctx.shown.add(pad_after_box, lambda: srules.padding(win.settings)[1], srules.PAD_AFTER_KEY)
 
@@ -990,16 +990,17 @@ def build_recording(ctx: SettingsContext) -> None:
         if wake_box.isChecked() != rec_wake.enabled(win.settings):
             put(rec_wake.SETTING, flag(wake_box))
             win.rec.wake_settle()       # set, or taken away, as it says now
-        # A size left as it was keeps its stored spelling ("2.5" TB).
-        if rec_max_box.value() != rec_max_mb:
+        # Compared with what is stored now, so one changed and changed back
+        # is written too; a size left as it was keeps its spelling ("2.5" TB).
+        if rec_max_box.value() != stored_mb("rec_max_value", "rec_max_unit"):
             val, unit = mb_value(rec_max_box.value())
             put("rec_max_value", val)
             put("rec_max_unit", unit)
-        if rec_total_box.value() != rec_total_mb:
+        if rec_total_box.value() != stored_mb("rec_total_value", "rec_total_unit"):
             val, unit = mb_value(rec_total_box.value())
             put("rec_total_value", val)
             put("rec_total_unit", unit)
-        if dl_box.value() != dl_cap_mb:
+        if dl_box.value() != stored_cap():
             win.downloads.set_cap_gb(dl_box.value() / 1000)
         if dl_full_box.isChecked() != win.downloads.full_speed():
             win.downloads.set_full_speed(dl_full_box.isChecked())
@@ -1017,7 +1018,7 @@ def build_recording(ctx: SettingsContext) -> None:
 def _downloads_card(win, d, c):
     """Settings > Recording's Downloads: where they are saved, the space
     they may take, what they take now, their pace and how they behave. (The
-    space's stepper, the space as it was in MB, the full speed switch.)"""
+    space's stepper, what gives the stored space in MB, the full speed switch.)"""
     from ..core import downloads as dl
     folder_btn = QPushButton(tr("btn_choose_folder"))
     folder_row = c.row(tr("dl_folder"), folder_btn, win.downloads.folder())
@@ -1030,7 +1031,10 @@ def _downloads_card(win, d, c):
             folder_row.hint_label.setText(path)
 
     folder_btn.clicked.connect(pick)
-    cap_mb = round(dl.cap_gb(win.settings) * 1000)
+
+    def stored_cap() -> int:
+        return round(dl.cap_gb(win.settings) * 1000)
+    cap_mb = stored_cap()
     spin = SizeSpin([0, 5000, 10000, 20000, 25000, 50000, 75000, 100000, 150000, 200000,
                      250000, 500000, 750000, 1_000_000, 2_000_000, 4_000_000],
                     tr("rec_cap_no_limit"), cap_mb)
@@ -1043,7 +1047,7 @@ def _downloads_card(win, d, c):
     full = c.toggle(tr("dl_full_speed"), win.downloads.full_speed(), tr("dl_full_speed_hint"))
     c.note(tr("dl_used", size=format_size(win.downloads.used_bytes())))
     c.note(tr("dl_note"))
-    return box, cap_mb, full
+    return box, stored_cap, full
 
 
 def build_casting(ctx: SettingsContext) -> None:
@@ -1080,11 +1084,11 @@ def build_casting(ctx: SettingsContext) -> None:
     win._cast_added_card(casting.card(tr("set_card_cast_added")), nerd_link)
     # This computer as a receiver (mw_cast_rx): off unless turned on.
     cast_rx_commit = win._cast_rx_card(casting.card(tr("set_card_cast_rx")), ctx)
-    ctx.shown.add(cast_pause_box, stored_pause, "cast_pause_gb")
+    ctx.shown.add(cast_pause_box, lambda: max(cast_grid[0], stored_pause()), "cast_pause_gb")
     ctx.shown.add(cast_buffer_box, lambda: is_on("cast_keep_buffer", "false"), "cast_keep_buffer")
 
     def commit_casting(put, changed: set, final: bool) -> None:
-        if cast_pause_box.value() != cast_pause_mb:
+        if cast_pause_box.value() != max(cast_grid[0], stored_pause()):
             put("cast_pause_gb", f"{cast_pause_box.value() / 1000:g}")
         put("cast_keep_buffer", flag(cast_buffer_box))
         cast_rx_commit(put, changed)
