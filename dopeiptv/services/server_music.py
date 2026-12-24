@@ -281,6 +281,11 @@ def listing(shelf: sl.Shelf, snap: sl.Snapshot, dev: Any, kind: str, q: dict[str
                                                 ("title", "name", "artist", "album")))
             return all(w in text for w in words)
         rows = [r for r in rows if matches(r)]
+    elif music.signs(q.get("q", "")):
+        # Nothing but signs: "¥$" is an artist.
+        words = [music.signs(q.get("q", ""))]
+        rows = [r for r in rows if any(words[0] in music.signs(r.get(k, "")) for k in
+                                       ("title", "name", "artist", "album"))]
     if order not in SORTS[kind] and not (mode == "playlist" and not order):
         raise ApiError(422, "invalid", "unknown music order")
     if order in ("name", "name_desc"):

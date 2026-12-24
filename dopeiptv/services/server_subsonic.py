@@ -269,7 +269,9 @@ def _when(t: int) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def _matches(words: list[str], *texts: str) -> bool:
+def _matches(words: list[str], sign: str, *texts: str) -> bool:
+    if not words:
+        return any(sign in music.signs(t) for t in texts)
     hay = palette_match.fold(" ".join(texts))
     return all(w in hay for w in words)
 
@@ -400,10 +402,13 @@ def _album_list(a: _Ask) -> list[Row]:
 
 def _search(a: _Ask) -> Row:
     words = palette_match.words(a.q.get("query", ""))
+    # An app asks for everything with nothing, or with a pair of quotes; signs
+    # alone are a name ("¥$").
+    sign = music.signs(a.q.get("query", "").strip('" '))
     ok = a.folder_ok()
 
     def page(kind: str, rows: list[Row], texts: Callable[[Row], tuple[str, ...]]) -> list[Row]:
-        hits = [r for r in rows if ok and _matches(words, *texts(r))]
+        hits = [r for r in rows if ok and _matches(words, sign, *texts(r))]
         start = count(a.q, kind + "Offset", 0, OFFSET_MAX)
         return hits[start:start + count(a.q, kind + "Count", 20)]
 

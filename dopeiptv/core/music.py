@@ -28,6 +28,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable
 
@@ -134,16 +135,35 @@ def track_of(path: str, tags: dict[str, str] | None = None, length: float | None
                  mtime=max(0, int(mtime or 0)))
 
 
+def signs(text: str) -> str:
+    """*text* with its signs: lower case, one form of a character ("＄" a
+    "$"), one space between words - for what ``fold`` leaves nothing of."""
+    return " ".join(unicodedata.normalize("NFKC", text or "").casefold().split())
+
+
+def name_key(name: str) -> str:
+    """What an artist or an album goes by: its letters and digits (``fold``) -
+    or its signs, behind a space, when that is all it has: "¥$", "!!!" and
+    "÷" are each a name, not the same and not none. So is "÷ (Deluxe)", what
+    is in brackets aside."""
+    letters, whole = fold(name or "").strip(), signs(name)
+    before = whole.partition("(")[0].partition("[")[0]
+    if letters and (not before.strip() or fold(before).strip()):
+        return letters
+    return " " + whole if whole else ""
+
+
 def sort_key(name: str) -> str:
-    """How a name sorts: case and accents aside, "The" and "A" before it too."""
-    return fold(_THE.sub("", name or "")).strip() or fold(name or "").strip()
+    """How a name sorts: case and accents aside, "The" and "A" before it too;
+    one of signs alone before the letters."""
+    return name_key(_THE.sub("", name or "")) or name_key(name)
 
 
 def album_key(t: Track) -> tuple[str, str, str]:
     """Which album *t* is on: its album artist's and title's, and its folder's
     where no album artist says it."""
     artist = sort_key(t.albumartist)
-    return (artist, fold(t.album).strip(), "" if artist else t.folder)
+    return (artist, name_key(t.album), "" if artist else t.folder)
 
 
 def _ident(*parts: str) -> str:
@@ -250,12 +270,16 @@ class Library:
         return len(self.album_of)
 
     def matching(self, words: str) -> tuple[list[Artist], list[Album], list[Track]]:
-        """The artists, albums and songs every one of *words* is in."""
+        """The artists, albums and songs every one of *words* is in - its
+        signs, when it has nothing else ("¥$")."""
         terms = [w for w in fold(words).split() if w]
-        if not terms:
+        sign = signs(words)
+        if not terms and not sign:
             return list(self.artists), list(self.albums), list(self.songs)
 
         def has(*texts: str) -> bool:
+            if not terms:
+                return any(sign in signs(x) for x in texts)
             hay = " ".join(fold(x) for x in texts if x)
             return all(f" {w}" in hay for w in terms)
 

@@ -313,6 +313,32 @@ def test_albums_artists_and_a_compilation():
     assert lib.matching("hits")[1][0].title == "Hits 2020"
 
 
+def test_names_of_signs_alone_are_names_of_their_own():
+    def one(n, artist, album, title="T"):
+        return _t(f"/m/{n}/1.flac", artist=artist, albumartist=artist, album=album, title=title)
+    tracks = [one(1, "¥$", "Vultures 1"), one(2, "¥＄", "Vultures 2"), one(3, "!!!", "Louden Up Now"),
+              one(4, "Ed Sheeran", "+"), one(5, "Ed Sheeran", "÷"), one(6, "Ed Sheeran", "÷ (Deluxe)"),
+              one(7, "Ed Sheeran", "= (Deluxe)"), one(8, "Ye", "Donda"), one(9, "ABBA", "Gold"),
+              one(10, "$uicideboy$", "(What's) New"), _t("/m/none/a.mp3", album="Loose"),
+              _t("/m/¥/b.flac", artist="¥$, Ye, Ty Dolla $ign", albumartist="¥$", album="Vultures 1",
+                 track=2)]
+    lib = music.Library(tracks)
+    assert [(p.name, len(p.albums)) for p in lib.artists] == [
+        ("!!!", 1), ("¥$", 2), ("ABBA", 1), ("Ed Sheeran", 4), ("$uicideboy$", 1), ("Ye", 1), ("", 1)]
+    assert [len(a.tracks) for a in lib.artists[1].albums] == [2, 1]
+    artists, albums, songs = lib.matching("¥$")
+    assert [p.name for p in artists] == ["¥$"] and len(albums) == 2 and len(songs) == 3
+    assert [a.title for a in lib.matching(" ÷ ")[1]] == ["÷", "÷ (Deluxe)"]
+    assert lib.matching("★") == ([], [], [])
+    assert len(lib.matching("  ")[2]) == len(tracks)
+    # Every other album and artist keeps the key it had: the home server's
+    # ids are made of them, and the music apps keep those.
+    gold = lib.album_of["/m/9/1.flac"]
+    assert gold.key == music._ident("abba", "gold", "") == "b9626e49ccaa6531"
+    assert lib.album_of["/m/10/1.flac"].key == music._ident("uicideboy", "what s new", "")
+    assert next(p for p in lib.artists if p.name == "Ye").key == music._ident("ye")
+
+
 def test_the_index_is_kept_and_read_back_as_from_outside(tmp_path):
     t = _t("/m/a/1.flac", artist="A", album="B", track=3, disc=1, year="1999", length=200.5,
            size=10, mtime=20)

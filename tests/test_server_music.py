@@ -208,6 +208,27 @@ def test_album_cover_on_paired_tls_prefers_local_then_tags_then_server_search(so
     assert _get(api, c.token, cover)[0] == 404
 
 
+def test_an_artist_of_signs_alone_is_found_where_it_is(songs, monkeypatch):
+    from dopeiptv.core import audiotags
+
+    api, c, settings, folder = songs
+    names = {"01 One.flac": "¥$", "02 Two.flac": "!!!"}
+    monkeypatch.setattr(audiotags, "probe", lambda path: audiotags.Probe(
+        {k: names.get(os.path.basename(path), "") for k in ("artist", "albumartist")}))
+    for path in folder.glob("*.flac"):
+        os.utime(path, (1, 1))
+    _walked(api, lambda s: s.music is not None and any(
+        r["name"] == "¥$" for r in s.music.rows["artists"].values()))
+    q = "?q=%C2%A5%24"
+    assert [r["name"] for r in c.call("GET", ROOT + "artists")[2]["items"]] == ["", "!!!", "¥$"]
+    assert [r["name"] for r in c.call("GET", ROOT + "artists" + q)[2]["items"]] == ["¥$"]
+    assert [r["artist"] for r in c.call("GET", ROOT + "tracks" + q)[2]["items"]] == ["¥$"]
+    # The music apps' own search (services/server_subsonic.py) the same.
+    from dopeiptv.services import server_subsonic as ss
+    assert [ss._matches([], "¥$", n) for n in ("¥$, Ye", "!!!", "")] == [True, False, False]
+    assert ss._matches([], "", "anything")
+
+
 def test_music_catalogue_and_private_folders(songs):
     api, c, settings, folder = songs
     assert "music" in c.call("GET", "/api/v1/info")[2]["capabilities"]
