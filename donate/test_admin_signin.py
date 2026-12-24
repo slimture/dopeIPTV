@@ -251,6 +251,18 @@ def test_tries_at_once_are_no_more_than_tries_in_turn():
     assert auth.login_password("pontus", PASSWORD, IP) == {"user": "pontus"} and not auth._fails
 
 
+def test_base64_of_no_length_is_refused_not_an_error():
+    donate, _stats = _donate()
+    _admin(donate)
+    srv = _serve(donate)
+    try:
+        cred = {"id": "x", "type": "public-key", "response": {"clientDataJSON": "A"}}
+        got = _call(srv, "POST", "/admin/auth/passkey", {"credential": cred}, {"Origin": donate.ORIGIN})
+        assert got[0] == 400 and donate._auth()._fails
+    finally:
+        srv.shutdown()
+
+
 def test_failed_tries_are_forgotten_on_time_and_never_fill_the_memory():
     donate, _stats = _donate()
     auth = _admin(donate)

@@ -104,7 +104,7 @@ def b64u(b: bytes) -> str:
 
 
 def unb64u(s: str) -> bytes:
-    if not isinstance(s, str) or not re.fullmatch(r"[A-Za-z0-9_-]*", s):
+    if not isinstance(s, str) or not re.fullmatch(r"[A-Za-z0-9_-]*", s) or len(s) % 4 == 1:
         raise AuthError("bad encoding")
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
