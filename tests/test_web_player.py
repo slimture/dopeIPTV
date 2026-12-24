@@ -674,6 +674,73 @@ def test_what_comes_while_the_held_bytes_are_handed_on_is_handed_on_too():
     assert straight.got == [b"a", b"b"] and not straight.closed
 
 
+def test_an_ffmpeg_slower_than_the_provider_gets_the_whole_film(monkeypatch):
+    """A film converted slower than it arrives: past HOLD_MAX the provider
+    waits - the film was cut short there, and ended early in the browser."""
+    import threading
+    monkeypatch.setattr(web_play, "HOLD_MAX", 4096)
+    tap = web_play._Tap(lambda _b: True, lambda: None)
+    pieces = [bytes([n % 251]) * 1024 for n in range(200)]
+    tap.write(pieces[0])
+    out = _SlowInput()
+    write, most = out.write, []
+
+    def slow(data):
+        time.sleep(0.002)
+        most.append(tap._size)
+        write(data)
+    out.write = slow
+    failed = []
+
+    def provider():
+        try:
+            for p in pieces[1:]:
+                tap.write(p)
+            tap.finish()
+        except OSError as e:
+            failed.append(e)
+    handing = threading.Thread(target=tap.attach, args=(out,))
+    handing.start()
+    assert out.entered.wait(10) or out.go.is_set()
+    feeding = threading.Thread(target=provider)
+    feeding.start()
+    time.sleep(0.1)
+    out.go.set()
+    for t in (handing, feeding):
+        t.join(20)
+        assert not t.is_alive()
+    assert not failed, failed
+    assert b"".join(out.got) == b"".join(pieces)
+    assert out.closed and max(most) <= 4096 + 1024
+
+
+def test_a_provider_that_waits_is_let_go_when_the_play_is_closed(monkeypatch):
+    import threading
+    monkeypatch.setattr(web_play, "HOLD_MAX", 10)
+    tap = web_play._Tap(lambda _b: True, lambda: None)
+    tap.write(b"x")
+    out, said = _SlowInput(), []
+    handing = threading.Thread(target=tap.attach, args=(out,))
+    handing.start()
+    assert out.entered.wait(10)
+
+    def provider():
+        try:
+            for _ in range(5):
+                tap.write(b"y" * 8)
+        except OSError:
+            said.append("closed")
+    feeding = threading.Thread(target=provider)
+    feeding.start()
+    time.sleep(0.1)
+    assert feeding.is_alive()
+    tap.close()
+    feeding.join(5)
+    out.go.set()
+    handing.join(5)
+    assert said == ["closed"] and not handing.is_alive()
+
+
 def test_a_film_that_outran_what_is_held_is_refused_not_cut_short(monkeypatch):
     """More than HOLD_MAX came while the film's head was looked into: the
     play is refused - never made of the held bytes alone, a film that ends

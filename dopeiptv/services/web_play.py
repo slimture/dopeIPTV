@@ -63,7 +63,8 @@ class _Tap:
 
     def __init__(self, sniff: Callable[[bytes], Any], on_close: Callable[[], Any]) -> None:
         self._sniff, self._on_close = sniff, on_close
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._room: int | None = None       # handing on (``attach``): held past this, a write waits
         self._decided = threading.Event()
         self._held: list[bytes] = []
         self._size = 0
@@ -74,6 +75,8 @@ class _Tap:
 
     def write(self, data: bytes) -> None:
         with self._lock:
+            while self._room is not None and self._size > self._room and not self.closed:
+                self._lock.wait(1.0)        # ffmpeg takes them slower than they come
             if self.closed:
                 raise OSError("closed")
             out = self._out
@@ -84,7 +87,7 @@ class _Tap:
                     self.plan = self._sniff(bytes(data))
                     if self.plan is not None:
                         self._decided.set()
-                if self._size > HOLD_MAX:
+                if self._size > HOLD_MAX and self._room is None:
                     self.closed = True
                     self._decided.set()
                     raise OSError("nothing took the stream")
@@ -113,18 +116,21 @@ class _Tap:
 
     def attach(self, out: Any) -> _Tap:
         # What came while the held bytes were handed on is handed on too,
-        # in order, before the stream goes straight to *out*: taken and
-        # *out* set under the one lock ``write`` and ``finish`` take, so
-        # nothing is left behind and an end meanwhile still closes it.
-        while True:
+        # in order, before the stream goes straight to *out*. An ffmpeg slower
+        # than the provider makes the provider wait - never the stream cut
+        # where HOLD_MAX is. Two rounds: held on to in the first, waited with
+        # in the second, so a provider that is always faster ends it too.
+        try:
+            for room in (HOLD_MAX, -1):
+                with self._lock:
+                    held, self._held, self._size, self._room = self._held, [], 0, room
+                    self._lock.notify_all()
+                for chunk in held:
+                    out.write(chunk)
+        finally:
             with self._lock:
-                held, self._held = self._held, []
-                if not held:
-                    self._out = out
-                    ended = self.ended
-                    break
-            for chunk in held:
-                out.write(chunk)
+                self._room, self._out, ended = None, out, self.ended
+                self._lock.notify_all()
         if ended:
             out.close()
         return self
@@ -134,6 +140,7 @@ class _Tap:
             self.closed = True
             out, self._out = self._out, None
             self._held = []
+            self._lock.notify_all()
         self._decided.set()
         if out is not None:
             try:
