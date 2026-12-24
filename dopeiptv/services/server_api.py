@@ -1628,12 +1628,19 @@ class ApiServer:
                  "by itself" if by.id == did else f"by {by.name}")
         self.events.end_device(did, "revoked")
         server_sessions.sessions_of(self).end_device(did, "its device was revoked")
+        self.end_plays(did)
+        self.events.publish("device.revoked", {"device": _device_brief(gone)})
+
+    def end_plays(self, did: str) -> None:
+        """Device *did*'s plays ended at once, their HLS with them (a
+        browser's live channel): it was revoked, or its token replaced - a
+        play is opened by its own key, which whoever held the old token
+        may hold too."""
         plays = getattr(self, "library_plays", None)
         if plays is not None:
             for play in plays.all():
                 if play.device_id == did:
-                    plays.end(play)     # its HLS too, at once (a browser's live channel)
-        self.events.publish("device.revoked", {"device": _device_brief(gone)})
+                    plays.end(play)
 
     def set_control(self, did: str, on: bool, by: sd.Device) -> sd.Device:
         """Whether device *did* may change the server's window's channel,
@@ -2429,6 +2436,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             register_secrets(token)
             api.events.end_device(dev.id, "its token was replaced")
             server_sessions.sessions_of(api).end_device(dev.id, "its token was replaced")
+            api.end_plays(dev.id)
             self._send(200, {"token": token})
         elif route.startswith("devices/"):
             did = route[len("devices/"):]

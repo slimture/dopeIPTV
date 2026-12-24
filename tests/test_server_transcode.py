@@ -381,3 +381,18 @@ def test_a_play_that_comes_as_the_plays_thread_gives_up_is_still_looked_at(tmp_p
         time.sleep(0.01)
     assert plays.get(came[0].id) is None, "nobody looked at the play that came"
     plays.stop()
+
+
+def test_a_new_token_ends_the_plays_the_old_one_began(library):
+    """A play's files open by the key in their path, no token: replacing a
+    token that leaked ended its sessions and left its plays readable."""
+    api, _work = library
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    clip = _film(api, token, "Clip")
+    status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play", {})
+    assert status == 201
+    assert _raw(api, "GET", play["url"], {"Range": "bytes=0-9"})[0] == 206
+    status, _h, got = c.call("POST", "/api/v1/devices/self/token")
+    assert status == 200 and got["token"] != token
+    assert _raw(api, "GET", play["url"], {"Range": "bytes=0-9"})[0] == 404, "ended with the token"

@@ -317,7 +317,9 @@ synced: sync denies `nerd_`; never in a backup):
   kept in histories, and a cookie is sent by a browser for a web page. (The
   one exception is a stream's own short-lived key, 9.2.)
 - A device can replace its token (`POST /api/v1/devices/self/token`: the
-  old one stops at once). The admin revokes a device on the server's page,
+  old one stops at once, and with it every session, event stream and
+  library play it began - a play's files open by the key in their path, so
+  they end too). The admin revokes a device on the server's page,
   from a paired app or with `dopeiptvctl devices revoke`: its token and every
   session and event stream it holds end at once.
 
