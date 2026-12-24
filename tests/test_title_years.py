@@ -78,6 +78,7 @@ def test_what_was_looked_up_by_the_wrong_year_is_looked_up_again(tmp_path):
     assert set(r._cache) == {"vod:1917 (2019)", "vod:dune (2021)", "vod:heat", "vod:nobody knows it"}
     assert r.tmdb_id_for("1917 (2019)", "vod") == 530915
     r._cache["vod:blade runner 2049 (2017)"] = poster
+    r._save()
     r.flush()
     again = PosterResolver(QThreadPool(), s, MagicMock())
     assert "vod:blade runner 2049 (2017)" in again._cache       # once alone
