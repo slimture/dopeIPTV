@@ -648,6 +648,13 @@ for opener in ("_show_scheduled_manager", "open_address", "open_queue", "open_eq
                "show_about", "_open_content_manager"):
     getattr(w, opener)()
     pump(3)
+# TV mode: each of its screens, its lists named too.
+w.enter_tv_mode()
+for tab in w._tv_page.tabs:
+    tab.clicked.emit()
+    pump(10)
+missing(w._tv_page, "TV mode")
+w.exit_tv_mode()
 assert not stray, "shown as windows of their own: " + ", ".join(stray)
 print("A11Y_OK", flush=True)
 os._exit(0)

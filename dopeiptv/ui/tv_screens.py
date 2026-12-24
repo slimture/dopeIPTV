@@ -266,6 +266,7 @@ class MediaScreen(TvScreen):
         left = QVBoxLayout()
         left.addWidget(self._title(tr("tv_categories")))
         self.cats = TvList(logos=False, row_h=78)
+        self.cats.setAccessibleName(tr("tv_categories"))
         left.addWidget(self.cats, 1)
         lay.addLayout(left, 3)
         right = QVBoxLayout()
@@ -274,6 +275,8 @@ class MediaScreen(TvScreen):
         self.stack = QStackedWidget()
         self.grid = TvGrid(self.w.poster_art, self._art)
         self.episodes = TvList(loader=None, logos=False, sub_fn=self._ep_sub, row_h=84)
+        self.grid.setAccessibleName(tr("nav_movies" if kind == "vod" else "nav_series"))
+        self.episodes.setAccessibleName(tr("sp_episodes"))
         # A series: its seasons in a row over the season's episodes.
         self.ep_box = QWidget()
         box = QVBoxLayout(self.ep_box)

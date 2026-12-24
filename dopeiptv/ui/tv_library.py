@@ -63,6 +63,7 @@ class LibraryScreen(TvScreen):
         self.left_title = self._title(tr("tv_categories"))
         left.addWidget(self.left_title)
         self.cats = TvList(logos=False, row_h=78)
+        self.cats.setAccessibleName(tr("tv_categories"))
         left.addWidget(self.cats, 1)
         lay.addLayout(left, 3)
         right = QVBoxLayout()
@@ -76,6 +77,7 @@ class LibraryScreen(TvScreen):
         self.views = (self.grid, self.list, self.plain)
         for view in self.views:
             self.stack.addWidget(view)
+            view.setAccessibleName(tr("local_place_library"))
         right.addWidget(self.stack, 1)
         self.note = self._note("")
         self.note.hide()
