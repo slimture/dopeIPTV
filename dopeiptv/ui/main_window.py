@@ -1941,9 +1941,28 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         url = self._live_stream_address(it.get("stream_id"), fmt)
         if not url and self._box_no_live(it):
             return
+        if not url:
+            self._no_live_address(it)
+            return
         title = it.get("name") or "dopeIPTV"
         self._start_playback(url, title, it.get("stream_icon"),
                              self._item_key(it), "live", item=it)
+
+    def _no_live_address(self, it) -> None:
+        """Its source gave no address for the channel (a portal whose
+        create_link did not answer): nothing is opened - no address was once
+        handed to the playback path, which hid the player and offered it to
+        an external mpv. The app's own reconnect of a channel left on is
+        tried again later, as any that does not come back; a click is told."""
+        key = self._item_key(it)
+        again = key is not None and getattr(self, "_reconnect_key", None) == key
+        self._reconnect_key = None
+        log.info("play: no address for the channel - %s",
+                 "tried again later" if again else "not opened")
+        if again and str(key) == str(getattr(self, "_playing_key", None)):
+            self._arm_slow_reconnect()
+        else:
+            self._extras_refuse(tr("diag_generic"))
 
     def play(self, player=None, external: bool = False) -> None:
         it = self.list_model.item_at(self.listw.currentIndex().row())
