@@ -997,6 +997,25 @@ class _TvMixin:
         p.video.setFocus(Qt.FocusReason.OtherFocusReason)
         self._tv_show_info()
         self._tv_rec_mark_sync()
+        self._tv_ended_behind()
+
+    def _tv_ended_behind(self) -> None:
+        """The channel ended while TV mode's page was in front of it: with no
+        player on screen nothing opened it again (_reconnect_live - nobody
+        was looking), and the player says its end only once, so the picture
+        come back to stood still for good. Opened again now, as it would
+        have been on the picture: once, and only what the player still shows
+        (_conn_gave_up's mark), never with the reconnect off."""
+        p = self.player
+        try:
+            if (p is None or not self._conn_player_dead(p) or not p.isVisible()
+                    or not self._auto_reconnect_live()):
+                return
+            self._conn_dead = None
+            log.info("tv mode: the channel ended behind its page - opened again")
+            self._reconnect_live("eof")
+        except Exception:
+            log.debug("tv mode: the channel that ended not opened again", exc_info=True)
 
     def _tv_browse(self, screen: str | None = None) -> None:
         """TV mode's page again - what plays goes on behind it. With
