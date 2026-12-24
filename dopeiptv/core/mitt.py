@@ -783,7 +783,7 @@ def queue_order(items: Sequence[tuple[str, Any]], stored: Sequence[str]) -> list
     bare: dict[str, list[str]] = {}
     for i in have:
         bare.setdefault(i.partition("@")[0], []).append(i)
-    named = [i for s in stored for i in ([s] if s in have or "@" in s else bare.get(s, ()))]
+    named = [i for s in stored for i in ([s] if s in have or "@" in s else bare.get(s, []))]
     out = [(i, have[i]) for i in dict.fromkeys(named) if i in have]
     placed = {i for i, _v in out}
     out += [(i, v) for i, v in items if i not in placed]
