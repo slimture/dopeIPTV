@@ -2393,6 +2393,12 @@ touched these rules:
   taken for the next question's.
 - **Lists (info, rule 4).** Recently added and the downloads to come follow
   the parental lock and hidden categories.
+- **Clear recent history left two traces (low, rule 4).** Nerd's stream health
+  kept each channel's name and when it played, and podcasts where they were
+  left. Both go with it now, for the time chosen.
+- **Sync (info, rule 6).** The state file keeps short hashes of this computer's
+  own entries, to tell what was removed here from what it never had. It stays
+  on the computer, as readable as the settings; what is sent has not changed.
 - **Builds (info, rule 10).** A source or a tool that could not be fetched is
   tried again; its listed hash or commit is checked each time, and a moved tag
   is refused at once. The second try of the Apple Silicon image has the same

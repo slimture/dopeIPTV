@@ -15,8 +15,24 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+#### Sync
+
+Update every computer that syncs: one with an older version keeps the old
+faults.
+
+- Adding a source by hand on a second computer no longer removes its favorites
+  and history on the others.
+- Updating one computer no longer removes settings chosen on another that was
+  updated earlier.
+- Opening the app on a computer where only the server had synced no longer
+  replaces your profile's name and looks everywhere.
+- A source you remove no longer comes back because another computer was using
+  it.
+
 #### The window and Settings
 
+- Clear recent history also clears stream health and where you left your
+  podcasts.
 - Feedback opens at once, also with very many channels and a log file.
 - No more spinning pointer on GNOME while a window with choices is being made.
 - Settings: a value that arrives from another computer while Settings is open
@@ -46,6 +62,24 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 #### Channels and the guide
 
+- Posters on screen come first when you scroll a long list, and show as they
+  arrive.
+- Holding an arrow key through the channels no longer keeps the programme guide
+  waiting.
+- Full screen no longer shows the name of a channel you only selected in the
+  list.
+- Very large film and series lists can be scrolled to the end at every poster
+  size.
+- Page Down moves one page in the poster lists, and the arrow keys go the right
+  way in right-to-left languages.
+- A film whose name is only a number no longer breaks the filter and A–Z
+  sorting.
+- Jumping to what plays works on a slow provider even right after another jump.
+- With several sources, watched marks and Watch later no longer mix up titles
+  that happen to share a number.
+- A title you take off your Trakt or Simkl list is no longer put back there.
+- Posters you matched by hand are kept, however much you browse.
+- A cast member TMDB does not know is said so every time, not just the first.
 - Recently added no longer shows locked titles after Lock now, and Refresh
   updates it.
 - HDHomeRun: no more missing hours in the guide.
