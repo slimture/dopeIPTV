@@ -849,11 +849,11 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .supband-fx i:nth-of-type(4) { left: 90%; width: 15px; height: 15px; animation-delay: 4.1s; }
 .supband-fx i:nth-of-type(5) { left: 70%; width: 9px; height: 9px; animation-delay: 5.2s; }
 .supband-fx i:nth-of-type(6) { left: 86%; width: 20px; height: 20px; animation-delay: 6.4s; }
-.supband .supband-btn { position: relative; color: #fff; background: linear-gradient(135deg, #ff6b8b, #ff2d55 60%, #e8174a);
+.supband .supband-btn { position: relative; color: #fff; background: linear-gradient(135deg, #e8174a, #d81145 60%, #c50d3c);
   box-shadow: 0 12px 30px -14px rgba(255, 45, 85, .8); }
 .supband .supband-btn::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   background: rgba(255, 55, 95, .5); opacity: 0; pointer-events: none; }
-.supband .supband-btn:hover { background: linear-gradient(135deg, #ff7d99, #ff3b62 60%, #f01e52); }
+.supband .supband-btn:hover { background: linear-gradient(135deg, #dc1244, #cb0e3e 60%, #b80b36); }
 .supband-text h2 { font-size: clamp(1.35rem, 2.6vw, 1.7rem); margin: 10px 0 8px; }
 .supband-text p { margin: 0; color: var(--muted); line-height: 1.65; max-width: 62ch; }
 /* On a phone the long reason gives way to one short sentence (below). */
@@ -1837,9 +1837,9 @@ nav.links .navsupport { color: var(--muted); }
 .sp .sway .btn { padding: 13px 22px; font-size: 15.5px; }
 .sp .sway-tip { border-color: color-mix(in srgb, var(--heart) 40%, var(--line));
   background: linear-gradient(160deg, color-mix(in srgb, var(--heart) 11%, var(--surface)), var(--surface) 70%); }
-.sp .sway-tip .btn.primary { color: #fff; background: linear-gradient(135deg, #ff6b8b, #ff2d55 60%, #e8174a);
+.sp .sway-tip .btn.primary { color: #fff; background: linear-gradient(135deg, #e8174a, #d81145 60%, #c50d3c);
   box-shadow: 0 12px 30px -16px rgba(255, 45, 85, .8); }
-.sp .sway-tip .btn.primary:hover { background: linear-gradient(135deg, #ff7d99, #ff3b62 60%, #f01e52); }
+.sp .sway-tip .btn.primary:hover { background: linear-gradient(135deg, #dc1244, #cb0e3e 60%, #b80b36); }
 .sp-trust { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 24px;
   margin: 24px auto 0; padding: 0; color: var(--muted); font-size: 14px; }
 .sp-trust li { display: inline-flex; align-items: center; gap: 7px; }
