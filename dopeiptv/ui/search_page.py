@@ -156,6 +156,9 @@ class ResultsModel(QAbstractListModel):
                 return tr("sa_show_all", n=row.count)
             if row.kind in ("ask", "note"):
                 return row.text
+            if row.kind == "cap":
+                return tr("sa_best_of", shown=QLocale().toString(sa.CAP),
+                          n=QLocale().toString(row.count))
         return None
 
 

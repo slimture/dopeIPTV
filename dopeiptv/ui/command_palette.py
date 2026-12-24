@@ -58,6 +58,13 @@ class Entry:
     payload: Any = None
 
 
+def entry_words(e: Entry) -> str:
+    """What a screen reader says for a row: all it shows - its kind, its
+    text, and its keys or where it is."""
+    said = "+".join(key_parts(e.keys)) if e.keys else e.where
+    return f"{e.kind}: {e.text}" + (f", {said}" if said else "")
+
+
 def key_parts(seq: str) -> list[str]:
     """*seq* (portable text) as the keys a person presses, as this system
     writes them: ["Ctrl", "Shift", "N"], or ["⇧", "⌘", "N"] on a Mac."""
@@ -534,7 +541,7 @@ QLabel#PaletteMore {{ color: {p['text2']}; font-size: 12px; padding: 8px 14px;
             for e in rows:
                 it = QListWidgetItem()
                 it.setData(_ENTRY, e)
-                it.setData(Qt.ItemDataRole.AccessibleTextRole, f"{e.kind}: {e.text}")
+                it.setData(Qt.ItemDataRole.AccessibleTextRole, entry_words(e))
                 self.list.addItem(it)
         found = any(self._entry_at(i) is not None for i in range(self.list.count()))
         self.none.setText(tr("pal_none", q=query.strip()) if query.strip() else "")

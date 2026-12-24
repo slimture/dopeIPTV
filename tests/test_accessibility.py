@@ -166,6 +166,44 @@ def test_the_channel_list_says_what_each_row_shows():
     assert plain.data(plain.index(0), role) == "Kanal 5"
 
 
+def test_a_channels_row_says_its_catch_up():
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    win = _Window()
+    win._timeshift_days = lambda it: it.get("tv_archive_duration", 0)
+    delegate = ChannelDelegate(win)
+    delegate.set_grid(False)
+    assert tr("detail_archive_days", n=7) in delegate.words_for(
+        {"name": "Kanal 5", "tv_archive_duration": 7}, "live")
+    assert tr("detail_archive_days_one") in delegate.words_for(
+        {"name": "Kanal 5", "tv_archive_duration": 1}, "live")
+    assert delegate.words_for({"name": "Kanal 5"}, "live") == "Kanal 5"
+
+
+def test_tv_modes_rows_say_all_they_show():
+    from dopeiptv.ui.tv_widgets import TvList
+    role = Qt.ItemDataRole.AccessibleTextRole
+    chans = TvList(sub_fn=lambda it: ("Rapport   ·   20:00 Sportnytt", 0.4))
+    chans.set_items([{"name": "SVT1", "num": 1}], "live")
+    assert chans.model_.data(chans.model_.index(0), role) == "1 SVT1, Rapport, 20:00 Sportnytt"
+    eps = TvList(logos=False, sub_fn=lambda it: (tr("sp_up_next"), 0.5))
+    eps.set_items([{"title": "The bridge"}], "episode")
+    said = eps.model_.data(eps.model_.index(0), role)
+    assert said == f"The bridge, {tr('sp_up_next')}, {tr('card_progress_a11y', n=50)}"
+
+
+def test_the_palettes_and_searchs_rows_say_all_they_show():
+    from dopeiptv.ui import search_page as sp
+    from dopeiptv.ui.command_palette import Entry, entry_words, key_parts
+    keys = "+".join(key_parts("Ctrl+B"))
+    assert entry_words(Entry("actions", "Action", "Hide the sidebar", keys="Ctrl+B")) \
+        == f"Action: Hide the sidebar, {keys}"
+    assert entry_words(Entry("settings", "Setting", "Volume", where="Playback")) \
+        == "Setting: Volume, Playback"
+    model = sp.ResultsModel()
+    model.set_rows([sp.Row("cap", "channels", count=900)])
+    assert "900" in (model.data(model.index(0), Qt.ItemDataRole.AccessibleTextRole) or "")
+
+
 def test_an_episode_card_says_its_title_state_and_plot():
     from dopeiptv.core import series_view as sv
     from dopeiptv.ui.series_cards import EpisodeModel, EpisodeState, episode_a11y

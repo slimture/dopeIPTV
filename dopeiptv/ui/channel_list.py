@@ -1069,8 +1069,8 @@ class ChannelDelegate(QStyledItemDelegate):
         """What a screen reader says for a row: the words it paints - its
         number where it shows one, its name as the lists show it (renamed,
         never the provider's when the person renamed it), what is on from
-        the guide in memory, its line, and its marks (playing, a favourite,
-        watched, on Watch later, new, how far)."""
+        the guide in memory, its line, and its marks (catch-up, playing, a
+        favourite, watched, on Watch later, new, how far)."""
         w = self.window
         kind = it.get("_ekind") or kind
         name = self._row_name(it, kind)
@@ -1094,6 +1094,13 @@ class ChannelDelegate(QStyledItemDelegate):
             if nn is not None and nn.title:
                 parts.append(tr("epg_now_prefix", title=nn.title))
             parts.append(then_text(nn))
+            days = w._timeshift_days(it)
+            if days > 0:
+                parts.append(tr("detail_archive_days_one") if days == 1
+                             else tr("detail_archive_days", n=days))
+            info_get = getattr(w, "channel_stream_info", None)
+            if self._tv_info and info_get is not None:
+                parts.append(info_get(it, kind) or "")
         elif kind in ("live", "fav") and not self.grid:
             now = w.xmltv.now_for(it)
             if now:

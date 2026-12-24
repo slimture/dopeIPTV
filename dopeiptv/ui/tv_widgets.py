@@ -580,6 +580,8 @@ class TvList(QListView):
         if row_h:
             self.ROW_H = row_h
         self.model_ = ChannelListModel(self)
+        self._sub_fn, self._numbers = sub_fn, logos
+        self.model_.describe = self._words
         self.setModel(self.model_)
         self.setItemDelegate(TvRowDelegate(self, loader, sub_fn, logos))
         self.setUniformItemSizes(True)
@@ -591,6 +593,18 @@ class TvList(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setStyleSheet("QListView { background: transparent; border: none; }")
+
+    def _words(self, it: dict, kind: str) -> str:
+        """What a screen reader says for a row: all it shows - its number,
+        its name, the line under it and how far its bar got."""
+        num = it.get("num") if self._numbers else None
+        name = str(it.get("name") or it.get("title") or "?")
+        sub, frac = self._sub_fn(it) if self._sub_fn else ("", None)
+        parts = [name if num in (None, "") else f"{num} {name}",
+                 ", ".join(s.strip() for s in str(sub or "").split("·") if s.strip())]
+        if kind != "live" and frac is not None and 0 < frac < 1:
+            parts.append(tr("card_progress_a11y", n=round(frac * 100)))
+        return ", ".join(p for p in parts if p)
 
     def set_items(self, items: list, kind: str = "live", row: int = 0) -> None:
         self.model_.set_items(list(items), kind)
