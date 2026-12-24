@@ -161,7 +161,7 @@ def _same(text: str) -> str:
 def _rows(stats_dir: str) -> list[dict]:
     out: list[dict] = []
     try:
-        with open(_paths(stats_dir)[0], encoding="utf-8") as fh:
+        with open(_paths(stats_dir)[0], encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     row = json.loads(line)
@@ -338,18 +338,13 @@ def delete(stats_dir: str, rid: str, public_path: str = "") -> bool:
     path, state_path = _paths(stats_dir)
     with _LOCK:
         try:
-            with open(path, encoding="utf-8") as fh:
-                lines = fh.readlines()
+            lines = feedback._read_lines(path)
         except OSError:
             return False
         keep = []
         gone = False
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                row = None
-            if isinstance(row, dict) and row.get("id") == rid:
+        for line, row in lines:
+            if row is not None and row.get("id") == rid:
                 gone = True
                 continue
             keep.append(line if line.endswith("\n") else line + "\n")

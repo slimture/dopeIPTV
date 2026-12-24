@@ -418,9 +418,23 @@ def _append(path: str, row: dict) -> None:
 def _write(path: str, write) -> None:
     """*path* written whole beside itself and swapped in, never half."""
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
         write(fh)
     os.replace(tmp, path)
+
+
+def _read_lines(path: str) -> list[tuple[str, dict | None]]:
+    """Each line of *path* - as it is, to the byte, once _write writes it
+    back - and the row it holds, None for one that cannot be read."""
+    out: list[tuple[str, dict | None]] = []
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="\n") as fh:
+        for line in fh:
+            try:
+                r = json.loads(line.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+            except ValueError:
+                r = None
+            out.append((line, r if isinstance(r, dict) else None))
+    return out
 
 
 def _write_json(path: str, data: dict) -> None:
@@ -442,19 +456,11 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
     path, state_path = _paths(stats_dir)
     with _LOCK:
         try:
-            with open(path, encoding="utf-8") as fh:
-                lines = fh.readlines()
+            lines = _read_lines(path)
         except OSError:
             lines = []
         # (line, row, whether it goes): a line that cannot be read is never dropped.
-        parsed: list[tuple[str, dict | None, bool]] = []
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                r = None
-            r = r if isinstance(r, dict) else None
-            parsed.append((line, r, bool(r) and not r.get("thread_of") and bool(goes(r))))
+        parsed = [(line, r, r is not None and not r.get("thread_of") and bool(goes(r))) for line, r in lines]
         gone = {str(r.get("id")) for _line, r, g in parsed if g and r}
         kept = {str(r.get("id")) for _line, r, g in parsed if r and not g and not r.get("thread_of")}
         keep, dropped = [], set()
@@ -511,19 +517,11 @@ def forget_codes(stats_dir: str, now: float | None = None) -> int:
     path, _state_path = _paths(stats_dir)
     with _LOCK:
         try:
-            with open(path, encoding="utf-8") as fh:
-                lines = fh.readlines()
+            rows = _read_lines(path)
         except OSError:
             return 0
-        rows: list[tuple[str, dict | None]] = []
         last: dict[str, float] = {}
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                r = None
-            r = r if isinstance(r, dict) else None
-            rows.append((line, r))
+        for _line, r in rows:
             if r is not None:
                 rid = str(r.get("thread_of") or r.get("id") or "")
                 last[rid] = max(last.get(rid, 0.0), _t(r))
@@ -632,7 +630,7 @@ def _rows(stats_dir: str) -> list[dict]:
     path, _state = _paths(stats_dir)
     out: list[dict] = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     out.append(json.loads(line))

@@ -129,6 +129,34 @@ def test_a_line_a_stop_cut_short_takes_no_other_with_it():
     assert [r["text"] for r in reviews._rows(d)] == ["Good.", "Very good."]
 
 
+def test_a_byte_that_is_no_letter_never_shuts_the_box():
+    # Half a letter at the end of a line cut short: every report after it was
+    # refused, the page could not be shown and nothing old was removed.
+    import reviews
+    d = _fresh()
+    old = int(time.time()) - (feedback.KEEP_DAYS + 1) * 86400
+    bad = b'{"id": "abcdef012345", "t": 17, "text": "caf\xc3\n'
+    with open(os.path.join(d, "feedback.jsonl"), "wb") as fh:
+        fh.write(json.dumps({"id": "0ld00000", "t": old, "kind": "feedback", "version": "1",
+                             "os": "L", "text": "Old."}).encode() + b"\n" + bad
+                 + json.dumps({"id": "abcdef99", "t": int(time.time()) - (feedback.CODE_DAYS + 1) * 86400, "kind":
+                               "feedback", "version": "1", "os": "L", "reply": CODE, "text": "Quiet."}).encode() + b"\n")
+    review = {"id": "abcdef0123456789", "t": 5, "stars": 4, "text": "Fine."}
+    with open(os.path.join(d, "reviews.jsonl"), "wb") as fh:
+        fh.write(bad + json.dumps(review).encode() + b"\n")
+    assert feedback.accept(d, _body("The next."), "official")[0] == 200
+    assert feedback.summary(d, 0)["total"] == 3
+    assert feedback.prune(d) == 1
+    assert [r["text"] for r in feedback._rows(d)] == ["Quiet.", "The next."]
+    assert not feedback._rows(d)[0].get("reply")
+    assert reviews.accept(d, {"consent": True, "stars": 5, "text": "Good."})[0] == 200
+    assert len(reviews.view(d)["reviews"]) == 2 and reviews.delete(d, review["id"])
+    # What cannot be read is left as it was, never dropped and never changed.
+    for name in ("feedback.jsonl", "reviews.jsonl"):
+        with open(os.path.join(d, name), "rb") as fh:
+            assert bad in fh.read()
+
+
 def test_the_cleaning_reads_no_more_than_a_report_can_keep():
     # A request may carry four times what is kept (donate.py takes 200 000
     # bytes): it is cut first, at a line's end, with room for what the
