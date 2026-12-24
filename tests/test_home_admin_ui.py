@@ -11,6 +11,7 @@ Xtream output and /metrics each asked about first, a port the server
 refuses said as such."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import subprocess
 import sys
@@ -239,6 +240,20 @@ def test_a_late_answer_never_goes_over_an_edit_and_a_save_keeps_what_was_changed
     cards.do_save()
     pending.pop()(("ok", _answer(tuners=6)))
     assert cards.tuners.value() == 6 and not cards.edited()
+
+
+def test_a_save_answered_by_the_server_paired_before_fills_nothing(monkeypatch):
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    cards.ask()
+    pending.pop()(("ok", _answer(tuners=2)))
+    cards.tuners.setValue(5)
+    cards.do_save()
+    cards.now = None                    # the card emptied for the server paired now
+    other = dataclasses.replace(cards.paired_now(), sid="1" * 32)
+    cards.paired_now = lambda: other
+    pending.pop()(("ok", _answer(tuners=5)))
+    assert cards.now is None and not cards.busy
+    assert len(pending) == 1, "the server paired now is asked"
 
 
 def test_the_xtream_output_and_metrics_are_each_asked_about_before_anything_is_sent(

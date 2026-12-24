@@ -134,6 +134,13 @@ faults.
 
 #### The home server
 
+- Turning server mode off and on again no longer freezes the window for a few
+  seconds or says its own port is taken.
+- Stopping what plays on the server computer and then quickly playing something
+  else no longer leaves the window unable to follow the server until Stop is
+  pressed.
+- After pairing with another home server, its films and videos show up in Local
+  files right away.
 - The server says so when WireGuard's port is taken, instead of using another
   one that nobody was told of.
 - Home server: pairing with another server no longer reads the previous

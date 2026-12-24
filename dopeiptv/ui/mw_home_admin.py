@@ -518,6 +518,12 @@ class AdminCards:
             if not self.alive():
                 return
             self.save_btn.setEnabled(True)
+            at = self.paired_now()
+            if at is None or (at.sid, at.device) != (p.sid, p.device):
+                # Another server is paired now: this answer is the old one's.
+                self._say("")
+                self.ask()
+                return
             if got[0] != "ok":
                 self._say(save_words(got[1], got[4] if len(got) > 4 else ""), error=True)
                 return
