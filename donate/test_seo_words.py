@@ -140,3 +140,12 @@ def test_the_renderer_writes_no_empty_alt():
     with open(_f("render.jq"), encoding="utf-8") as f:
         jq = f.read()
     assert 'alt=\\"\\"' not in jq
+
+
+def test_the_themes_are_counted_alike_everywhere():
+    # 2.0.3 has 27 (THEMES in the app's ui/theme.py); the help said so, the
+    # features page and llms.txt still said 25.
+    for code in _codes():
+        assert re.findall(r"\d+", _words(code)["fl_themes_h"]) in (["27"], ["۲۷"]), code
+    with open(os.path.join(ROOT, "public", "llms.txt"), encoding="utf-8") as f:
+        assert "27 themes" in f.read()
