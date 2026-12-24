@@ -2255,6 +2255,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         if self.player.current_url == url:
             return
+        # What the playlist said of the channel, as on the playback path
+        # (mw_stream_extras): one only a DRM opens is said so, a ClearKey
+        # channel's keys asked first - then the preview again from here.
+        if self._extras_gate(url, title, self._play_preview):
+            return
         # A source the paired home server serves (mw_home_watch): through
         # its session, asked first - then the preview again from here.
         if self._hs_gate(url, title, self._item_key(it), "live", it, False, True, True, False,
