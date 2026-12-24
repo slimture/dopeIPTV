@@ -165,6 +165,13 @@ def test_small_text_reads_in_both_themes():
     light = next(t for t in themes if t["--bg"] == "#fbfbfd")
     share = int(re.search(r"var\(--ok\) (\d+)%, var\(--text\)", rules[".legal .tp-verdict.is-good"]).group(1)) / 100
     assert _contrast(_over(ok, share, _rgb(light["--text"])), _rgb(light["--bg"])) >= 4.5
+    # The chosen chip in the feedback window, and LIVE on what the app is built from.
+    share = int(re.search(r"color: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--text\)", rules[".dn-chip.is-on"]).group(1)) / 100
+    accent = _rgb(light["--accent"])
+    assert _contrast(_over(accent, share, _rgb(light["--text"])), (211, 224, 240)) >= 4.5
+    share = int(re.search(r"color: color-mix\(in srgb, var\(--live\) (\d+)%, var\(--text\)", next(b for s, b in _rules(css) if s == ".built-live")).group(1)) / 100
+    assert _contrast(_over(_rgb("#ff3b30"), share, _rgb(light["--text"])), (242, 242, 245)) >= 4.5
+    assert "var(--muted)" in rules[".built-body .credit h3"]
     share = int(re.search(r"var\(--proof\) (\d+)%, #000", rules[".legal .tp-ai .tp-copy-row .tp-copy"]).group(1)) / 100
     assert _contrast((255, 255, 255), _over(proof, share, (0, 0, 0))) >= 4.5
 
