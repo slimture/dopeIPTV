@@ -950,8 +950,12 @@ class _ListsMixin(_SmartFoldersMixin):
             # Short cache: re-opening "Recently added" refetched the entire
             # library every time (slow on a big provider). Serve a recent
             # result straight away instead.
+            # Only while what it leaves out is what the lists leave out now:
+            # rows read with the lock open were shown after it was shut.
             cache = getattr(self, "_recent_cache", {}).get(rmode)
-            if cache and time.time() - cache[0] < 300:
+            if (cache and time.time() - cache[0] < 300
+                    and cache[2] == self.overrides.excluded_ids(
+                        rmode, include_locked=not self.parental.session_unlocked)):
                 self.all_items = cache[1]
                 self._apply_filter()
                 return
@@ -981,7 +985,7 @@ class _ListsMixin(_SmartFoldersMixin):
                     items, key=_added, reverse=True)[:200]
                 if not hasattr(self, "_recent_cache"):
                     self._recent_cache = {}
-                self._recent_cache[rmode] = (time.time(), self.all_items)
+                self._recent_cache[rmode] = (time.time(), self.all_items, excluded)
                 self._apply_filter()
                 self._no_category_note(rmode)
 

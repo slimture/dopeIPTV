@@ -1431,6 +1431,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Whole-catalogue copies built from the previous fetch (or provider).
         self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
+        self._recent_cache = {}
         if force:
             self._search_source_refreshed()   # the Search page reads it anew
         self._clear_ts_broken()   # re-trust the provider's tv_archive flags
