@@ -153,6 +153,63 @@ assert here == [("http://192.0.2.9/live/u/p/2.ts", {})], here
 until(settled)
 assert not world.log and hub.active is None and w._cast_device is None, world.log
 """,
+    "played_here_as_the_tv_is_given_the_stream": r"""
+# The TV has the address and is launching its app: it is undone before the
+# channel is opened here, so the account never has both.
+from tests import cast_world
+real = cast_world.threading.Timer
+cast_world.threading = NS(Timer=lambda s, fn: real(0.5, fn), Lock=threading.Lock,
+                          Event=threading.Event)
+at = []
+w.player.play = lambda url, *a, **k: (play(url, ""), at.append(len(world.log)))[0] or True
+in_window(channel(1), press("Kitchen"))
+until(lambda: hub.turn.handed)
+assert not world.on
+w._start_playback("http://192.0.2.9/live/u/p/2.ts", "Channel 2", None, 2, "live",
+                  item=channel(2))
+assert [h[1] for h in here] == [{}] and w._cast_waiting == 0, here
+until(settled)
+end = time.monotonic() + 0.8                    # past the TV's own launch
+until(lambda: time.monotonic() > end)
+assert [e for e in world.log[at[0]:] if e[1] != "stop"] == [], (at, world.log)
+assert not world.on and hub.active is None
+""",
+    "a_play_waits_for_a_starting_cast_no_longer_than_its_limit": r"""
+loops = []
+real_loop = mw_cast.QEventLoop
+mw_cast.QEventLoop = lambda: (loops.append(1), real_loop())[1]
+
+
+def here_now(n, kind="live", url=None):
+    here.clear()
+    t0 = time.monotonic()
+    w._start_playback(url or "http://192.0.2.9/live/u/p/%d.ts" % n, "Channel", None, n, kind,
+                      item=channel(n) if kind == "live" else None, record=False)
+    assert len(here) == 1, here
+    return time.monotonic() - t0
+
+
+# Nothing cast: no wait at all.
+here_now(2)
+assert not loops
+# A TV that takes its time to connect: the limit, not its time.
+w.CAST_LET_GO_S = 0.4
+gate, asked = threading.Event(), []
+tvs["Kitchen"].wait = lambda timeout=None: (asked.append(1), gate.wait(20))
+in_window(channel(1), press("Kitchen"))
+until(lambda: asked)
+took = here_now(3)
+assert 0.3 < took < 3 and len(loops) == 1 and not gate.is_set(), (took, loops)
+# A file of one's own takes nothing of the account: not even that.
+own = tempfile.mkstemp(suffix=".mkv")[1]
+here_now(own, "local", own)
+assert len(loops) == 1
+gate.set()
+until(settled)
+assert not world.log and hub.active is None, world.log
+here_now(4)
+assert len(loops) == 1                          # over: no wait again
+""",
     "stopped_in_the_window_while_it_starts": r"""
 def act(d):
     press("Kitchen")(d)

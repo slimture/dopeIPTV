@@ -59,7 +59,7 @@ _METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_c
             "_cast_keeps_buffer", "_cast_source_of", "_cast_route_from",
             "_cast_playlist", "_cast_send", "_cast_send_failed",
             "_show_cast_position", "_cast_length", "_cast_going", "_cast_went",
-            "_cast_arrived", "_cast_window_closed", "_cast_private_again")
+            "_cast_arrived", "_cast_window_closed", "_cast_private_again", "_cast_tell_stop")
 
 
 class _Resume0:

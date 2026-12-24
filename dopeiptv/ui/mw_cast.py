@@ -352,8 +352,33 @@ class _CastMixin(_CastMomentMixin):
         cc = getattr(self, "cast", None)
         if (not getattr(self, "_cast_device", None) and not getattr(self, "_cast_inflight", 0)
                 and not self._cast_zap_busy and getattr(cc, "active", None) is not None):
-            threading.Thread(target=cc.stop, daemon=True).start()
+            self._cast_tell_stop(cc)
         return False
+
+    def _cast_tell_stop(self, cc) -> None:
+        """The receiver told to stop, on a thread of its own; what plays here
+        next waits for its answer (_cast_let_go)."""
+        self._cast_letting_go = done = threading.Event()
+
+        def stop() -> None:
+            try:
+                cc.stop()
+            finally:
+                done.set()
+
+        threading.Thread(target=stop, daemon=True).start()
+
+    def _cast_on_way(self) -> bool:
+        """A cast is on its way to a receiver, or - called off - still being
+        undone: it may hold the account's connection already."""
+        starting = getattr(getattr(self, "cast", None), "starting", None)
+        return bool(getattr(self, "_cast_inflight", 0) or self._cast_zap_busy
+                    or (callable(starting) and starting()))
+
+    def _cast_gone(self) -> bool:
+        """Nothing of a cast is left that could hold the stream."""
+        done = self._cast_letting_go
+        return (done is None or done.is_set()) and not self._cast_on_way()
 
     def _cast_going(self, on: bool) -> None:
         """A cast call on its way (*on*), or back: counted, so the watchdog
@@ -842,7 +867,8 @@ class _CastMixin(_CastMomentMixin):
 
     def _cast_let_go(self, url: str, kind: str, title: str = "", icon="") -> bool:
         """(the playback path, just before what plays is left) A running
-        cast ended, and the TV's answer that it stopped waited for before
+        cast ended - or one still starting called off -, and the TV's answer
+        that it stopped, or that nothing was started, waited for before
         *url* is opened here: the account's one connection may still be the
         TV's. The window goes on meanwhile - the TV is told on a thread of
         its own, this waits in an event loop, as the resume question just
@@ -852,8 +878,7 @@ class _CastMixin(_CastMomentMixin):
         podcast or a web page takes nothing of the account and never waits."""
         self._cast_wait_turn = turn = self._cast_wait_turn + 1
         self._end_cast("local playback took over")
-        done = self._cast_letting_go
-        if (done is None or done.is_set() or not connections.is_network(url)
+        if (self._cast_gone() or not connections.is_network(url)
                 or kind in ("local", "radio", "podcast", "web")):
             return True
 
@@ -872,7 +897,7 @@ class _CastMixin(_CastMomentMixin):
         loop, tick = QEventLoop(), QTimer()
         until = time.monotonic() + self.CAST_LET_GO_S
         tick.timeout.connect(lambda: loop.quit() if (
-            done.is_set() or stamp() != asked or time.monotonic() >= until) else None)
+            self._cast_gone() or stamp() != asked or time.monotonic() >= until) else None)
         tick.start(30)
         self._cast_waiting += 1
         try:
@@ -881,7 +906,7 @@ class _CastMixin(_CastMomentMixin):
             tick.stop()
             self._cast_waiting -= 1
         if stamp() == asked:
-            if not done.is_set():
+            if not self._cast_gone():
                 log.info("cast: the TV has not said it stopped after %.0f s - playing here anyway",
                          self.CAST_LET_GO_S)
             return True
@@ -2280,17 +2305,7 @@ class _CastMixin(_CastMomentMixin):
         if cc is None or getattr(cc, "active", None) is None:
             return
         log.info("cast: stopping - %s", why)
-        # Set once the receiver has answered: what plays here next waits for
-        # it (_cast_let_go).
-        self._cast_letting_go = done = threading.Event()
-
-        def stop() -> None:
-            try:
-                cc.stop()
-            finally:
-                done.set()
-
-        threading.Thread(target=stop, daemon=True).start()
+        self._cast_tell_stop(cc)
 
     def _cast_reports_end(self) -> None:
         """The watch accounts and a media server told where the TV got to."""
