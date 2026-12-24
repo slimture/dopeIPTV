@@ -1199,7 +1199,8 @@ class HistoryView(QWidget):
         QApplication.clipboard().setText(self._text({item_id}))
 
     def row_menu(self, row: QWidget, pos: QPoint) -> None:
-        menu = QMenu(row)
+        # The list's own: a new line said meanwhile takes the row away.
+        menu = QMenu(self)
         menu.addAction(tr("problem_copy"), lambda: self.copy_one(row.item_id))
         menu.exec(row.mapToGlobal(pos))
         menu.deleteLater()

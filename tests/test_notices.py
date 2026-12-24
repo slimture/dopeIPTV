@@ -462,6 +462,34 @@ def test_a_job_going_on_never_takes_a_cancel_being_pressed_away(app):
     host.close()
 
 
+def test_a_line_said_while_a_history_rows_menu_is_open(app, monkeypatch):
+    """The list is drawn again under the open menu: its row goes, the menu
+    does not - closing it was an error offered as a crash report."""
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent, QPoint
+    from dopeiptv.ui import notice_widgets
+    host = _host(app)
+    hub = _hub()
+    panel = ActivityPanel(hub, host)
+    anchor = QWidget(host)
+    anchor.show()
+    hub.note("Copied")
+    panel.open_at(anchor)
+    row = panel.history._rows.itemAt(0).widget()
+    seen = []
+
+    class Menu(notice_widgets.QMenu):
+        def exec(self, *_a):
+            hub.note("Saved")
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            seen.append((sip.isdeleted(row), sip.isdeleted(self)))
+
+    monkeypatch.setattr(notice_widgets, "QMenu", Menu)
+    panel.history.row_menu(row, QPoint(1, 1))
+    assert seen == [(True, False)]
+    host.close()
+
+
 def test_the_history_keeps_what_was_said_and_the_persons_work_that_ended(app, monkeypatch):
     """Everything said since the start - notes too, and while the video
     fills the screen - and the person's work done or cancelled; in memory
