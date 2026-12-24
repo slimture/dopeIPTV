@@ -332,6 +332,22 @@ other = next(r for r in w._own_source_rows(w.watchlist.movies) if r["name"] == "
 assert "stream_id" not in other and w.is_on_watchlist(other, "vod")
 w._remove_watchlist(other, "vod", False)
 assert w.watchlist.movies == kept
+# Watched there: known as watched in the Watched list and taken off it, and
+# marked from here it is its own film 41 that is marked, not this source's.
+other = next(r for r in w._own_source_rows(w.watched.local_watched_items())
+             if r["name"] == "Queue Film A")
+assert "stream_id" not in other and w.is_movie_watched(other)
+w._unmark_movie_watched(other, False)
+assert not w.is_movie_watched(other)
+assert "Queue Film A" not in [r["name"] for r in w.watched.local_watched_items()]
+w._mark_movie_watched(other, False)
+assert w.is_movie_watched(other) and not w.is_movie_watched({"stream_id": 41, "name": "x"})
+assert [(r["stream_id"], r["_source"]) for r in w.watched.local_watched_items()
+        if r["name"] == "Queue Film A"] == [(41, "pa")]
+w._add_watchlist(other, "vod", False)
+assert (w.watchlist.movies[0]["stream_id"], w.watchlist.movies[0]["_source"]) == (41, "pa")
+w._remove_watchlist(other, "vod", False)
+assert w.watchlist.movies == kept
 store.active_id = "pa"
 kids, w._profile_kids = w._profile_kids, lambda: True
 assert [r["name"] for r in w._mitt_snapshot().movies if r["name"] in ("Nordic Film", "Kept Before")] \

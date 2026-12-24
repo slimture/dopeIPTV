@@ -1187,7 +1187,7 @@ class _BySource:
 
     def _source_of(self, source: str | None) -> tuple[str, Collection[str]]:
         used, there = self.place()
-        return (used if source is None else source) or "", there
+        return (source if source and source in there else used) or "", there
 
     def is_here(self, row: Mapping[str, Any], source: str | None = None) -> bool:
         """Whether a kept row is *source*'s (None: the source in use's)."""
@@ -1504,14 +1504,16 @@ class WatchedStore(_BySource):
 
     # -- stream-id-based local marks (used when TMDB hasn't resolved) ---------
 
-    def _mark_stream(self, kind: str, ids: set[int], stream_id: int) -> None:
-        used, _there = self.place()
+    def _mark_stream(self, kind: str, ids: set[int], stream_id: int,
+                     source: str | None = None) -> None:
+        used, _there = self._source_of(source)
         if used:
             self.stream_sources.setdefault(kind, {}).setdefault(stream_id, set()).add(used)
         ids.add(stream_id)
 
-    def _unmark_stream(self, kind: str, ids: set[int], stream_id: int) -> None:
-        used, there = self.place()
+    def _unmark_stream(self, kind: str, ids: set[int], stream_id: int,
+                       source: str | None = None) -> None:
+        used, there = self._source_of(source)
         marks = self.stream_sources.get(kind, {})
         # The other sources' own marks of that id stay.
         left = {s for s in marks.get(stream_id, ()) if s != used and s in there}
@@ -1521,28 +1523,31 @@ class WatchedStore(_BySource):
         marks.pop(stream_id, None)
         ids.discard(stream_id)
 
-    def _stream_marked(self, kind: str, ids: set[int], stream_id: int | None) -> bool:
+    def _stream_marked(self, kind: str, ids: set[int], stream_id: int | None,
+                       source: str | None = None) -> bool:
         if not isinstance(stream_id, int) or stream_id not in ids:
             return False
         own = self.stream_sources.get(kind, {}).get(stream_id)
+        used, there = self._source_of(source)
         if not own:
-            return True
-        used, there = self.place()
+            # An older version's counts for the source in use alone.
+            return used == self.place()[0]
         return used in own or not any(s in there for s in own)
 
-    def mark_movie_local_by_stream(self, stream_id: int) -> None:
-        self._mark_stream("movie", self.local_movie_streams, int(stream_id))
+    def mark_movie_local_by_stream(self, stream_id: int, source: str | None = None) -> None:
+        self._mark_stream("movie", self.local_movie_streams, int(stream_id), source)
         self._save()
 
-    def unmark_movie_by_stream(self, stream_id: int) -> None:
-        self._unmark_stream("movie", self.local_movie_streams, int(stream_id))
+    def unmark_movie_by_stream(self, stream_id: int, source: str | None = None) -> None:
+        self._unmark_stream("movie", self.local_movie_streams, int(stream_id), source)
         self._save()
 
-    def is_movie_watched_by_stream(self, stream_id: int | None) -> bool:
-        return self._stream_marked("movie", self.local_movie_streams, stream_id)
+    def is_movie_watched_by_stream(self, stream_id: int | None,
+                                   source: str | None = None) -> bool:
+        return self._stream_marked("movie", self.local_movie_streams, stream_id, source)
 
-    def mark_series_local_by_stream(self, series_id: int) -> None:
-        self._mark_stream("series", self.local_series_streams, int(series_id))
+    def mark_series_local_by_stream(self, series_id: int, source: str | None = None) -> None:
+        self._mark_stream("series", self.local_series_streams, int(series_id), source)
         self._save()
 
     # -- whole-show 'seen the series' marks (tmdb-keyed, push to Trakt) --------
@@ -1567,12 +1572,13 @@ class WatchedStore(_BySource):
         self.synced_shows.add(tid)
         self._save()
 
-    def unmark_series_by_stream(self, series_id: int) -> None:
-        self._unmark_stream("series", self.local_series_streams, int(series_id))
+    def unmark_series_by_stream(self, series_id: int, source: str | None = None) -> None:
+        self._unmark_stream("series", self.local_series_streams, int(series_id), source)
         self._save()
 
-    def is_series_watched_by_stream(self, series_id: int | None) -> bool:
-        return self._stream_marked("series", self.local_series_streams, series_id)
+    def is_series_watched_by_stream(self, series_id: int | None,
+                                    source: str | None = None) -> bool:
+        return self._stream_marked("series", self.local_series_streams, series_id, source)
 
     def mark_episode_local_by_stream(self, episode_id: int) -> None:
         self._mark_stream("episode", self.local_episode_streams, int(episode_id))
@@ -1634,10 +1640,10 @@ class WatchedStore(_BySource):
         self._save()
 
     def remove_local_item(self, kind: str, tmdb_id: int | None,
-                          ident) -> None:
+                          ident, source: str | None = None) -> None:
         self.local_items = [
             x for x in self.local_items
-            if not self._same_item(x, kind, tmdb_id, ident)]
+            if not self._same_item(x, kind, tmdb_id, ident, source)]
         self._save()
 
     def local_watched_items(self) -> list[dict]:

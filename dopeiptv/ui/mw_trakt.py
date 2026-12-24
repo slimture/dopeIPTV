@@ -33,6 +33,15 @@ from PyQt6.QtWidgets import (
 from datetime import datetime
 
 
+def _with_its_id(item: dict, kind: str) -> dict:
+    """*item* with the id its own source has it under: another source's row
+    in a list carries none of its own (mw_lists._own_source_rows)."""
+    if "_sid" not in item:
+        return item
+    row = {k: v for k, v in item.items() if k not in ("_sid", "_trakt_only")}
+    return {**row, "stream_id" if kind == "vod" else "series_id": item["_sid"]}
+
+
 def _marks_changed(win) -> None:
     win.list_model.refresh_all()
     if getattr(getattr(win, "_smart_active", None), "status", ""):
@@ -548,9 +557,9 @@ class _TraktMixin:
             return True          # a media server says so (mw_media)
         if self.watched.is_movie_watched(self._tmdb_id_for_item(item, "vod")):
             return True
-        sid = item.get("stream_id")
+        sid = item.get("stream_id", item.get("_sid"))
         try:
-            return self.watched.is_movie_watched_by_stream(int(sid))
+            return self.watched.is_movie_watched_by_stream(int(sid), item.get("_source"))
         except (TypeError, ValueError):
             return False
 
@@ -565,9 +574,9 @@ class _TraktMixin:
             return 1             # a media server: every episode seen
         # Fall back to the stream-id local mark so a series marked
         # watched before TMDB resolved still shows a badge (count 1).
-        sid = item.get("series_id") or item.get("stream_id")
+        sid = item.get("series_id") or item.get("stream_id") or item.get("_sid")
         try:
-            if self.watched.is_series_watched_by_stream(int(sid)):
+            if self.watched.is_series_watched_by_stream(int(sid), item.get("_source")):
                 return 1
         except (TypeError, ValueError):
             pass
@@ -755,6 +764,7 @@ class _TraktMixin:
 
     def _mark_movie_watched(self, item: dict,
                             push_to_trakt: bool) -> None:
+        item = _with_its_id(item, "vod")
         self._ms_mark(item, True, "movie")
         tid = self._tmdb_id_for_item(item, "vod")
         if tid is not None:
@@ -764,7 +774,7 @@ class _TraktMixin:
             # provider stream_id so the badge is immediate.
             sid = item.get("stream_id")
             try:
-                self.watched.mark_movie_local_by_stream(int(sid))
+                self.watched.mark_movie_local_by_stream(int(sid), item.get("_source"))
             except (TypeError, ValueError):
                 return
         self.watched.add_local_item(item, "vod", tid)
@@ -800,16 +810,18 @@ class _TraktMixin:
 
     def _unmark_movie_watched(self, item: dict,
                               push_to_trakt: bool) -> None:
+        item = _with_its_id(item, "vod")
         self._ms_mark(item, False, "movie")
         tid = self._tmdb_id_for_item(item, "vod")
         if tid is not None:
             self.watched.unmark_movie(tid)
         sid = item.get("stream_id")
         try:
-            self.watched.unmark_movie_by_stream(int(sid))
+            self.watched.unmark_movie_by_stream(int(sid), item.get("_source"))
         except (TypeError, ValueError):
             pass
-        self.watched.remove_local_item("vod", tid, item.get("stream_id"))
+        self.watched.remove_local_item("vod", tid, item.get("stream_id"),
+                                       item.get("_source"))
         if push_to_trakt and tid is not None:
             self._accounts_push("remove_movie_history", tid)
         _marks_changed(self)
@@ -964,10 +976,11 @@ class _TraktMixin:
         """'Seen the whole show' toggle. Locally it's a stream-keyed
         flag; the +Trakt variant marks the entire show watched on Trakt
         (a show payload adds every aired episode)."""
+        item = _with_its_id(item, "series")
         self._ms_mark(item, True, "series")
         sid = item.get("series_id") or item.get("stream_id")
         try:
-            self.watched.mark_series_local_by_stream(int(sid))
+            self.watched.mark_series_local_by_stream(int(sid), item.get("_source"))
         except (TypeError, ValueError):
             return
         tid = self._tmdb_id_for_item(item, "series")
@@ -1016,10 +1029,11 @@ class _TraktMixin:
 
     def _unmark_series_watched(self, item: dict,
                                push_to_trakt: bool) -> None:
+        item = _with_its_id(item, "series")
         self._ms_mark(item, False, "series")
         sid = item.get("series_id") or item.get("stream_id")
         try:
-            self.watched.unmark_series_by_stream(int(sid))
+            self.watched.unmark_series_by_stream(int(sid), item.get("_source"))
         except (TypeError, ValueError):
             pass
         # The whole series unwatched: its episodes' own marks too, those the
@@ -1041,7 +1055,7 @@ class _TraktMixin:
             self.watched.unmark_show(tid)
             self.watched._save()
         self.watched.remove_local_item(
-            "series", tid, item.get("series_id") or item.get("stream_id"))
+            "series", tid, item.get("series_id") or item.get("stream_id"), item.get("_source"))
         if push_to_trakt and isinstance(tid, int):
             self._accounts_push("remove_show_history", tid)
         _marks_changed(self)
@@ -1066,6 +1080,7 @@ class _TraktMixin:
 
     def _add_watchlist(self, item: dict, kind: str,
                        push_to_trakt: bool) -> None:
+        item = _with_its_id(item, kind)
         tid = self._tmdb_id_for_item(item, kind)
         if kind == "vod":
             self.watchlist.add_movie_local(item, tid)

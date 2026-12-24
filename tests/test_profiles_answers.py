@@ -38,10 +38,10 @@ class _Watched:
     def mark_movie_local(self, tid):
         self.marks.append(tid)
 
-    def mark_movie_local_by_stream(self, sid):
+    def mark_movie_local_by_stream(self, sid, source=None):
         pass
 
-    def mark_series_local_by_stream(self, sid):
+    def mark_series_local_by_stream(self, sid, source=None):
         pass
 
     def mark_show_local(self, tid):

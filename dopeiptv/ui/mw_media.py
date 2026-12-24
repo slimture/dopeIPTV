@@ -226,8 +226,9 @@ class _MediaServerMixin:
         """A watched mark made here (the menu, or watched to the end): the
         server's too."""
         client = self._ms_client()
-        if client is None or not item:
-            return
+        watched = getattr(self, "watched", None)
+        if client is None or not item or (watched is not None and not watched.is_here(item)):
+            return              # another source's title is nothing of this server's
         try:
             target = (client.report_target(self._item_key(item), kind, item, str(item.get("_url") or ""))
                       if kind != "series" else None)
