@@ -961,6 +961,10 @@ class XmltvGuide:
     # At most one refresh an hour for that reason: some guides always end at
     # midnight, and fetching them again would not change it.
     REFRESH_RETRY_S: int = 3600
+    # A guide that never came is tried again after this long, then twice as
+    # long each time, up to the most.
+    FAILED_RETRY_S: int = 600
+    FAILED_RETRY_MAX_S: int = 6 * 3600
     # Parse in a process of its own (see _parse_elsewhere); off, or when
     # that process cannot run, the parse happens in the calling thread.
     PARSE_ELSEWHERE: bool = True
@@ -995,6 +999,10 @@ class XmltvGuide:
         self._lock = threading.Lock()
         self._loaded = False
         self._failed = False
+        # How many loads in a row brought none (retry_due), and whether the
+        # last said there is nowhere to read one from.
+        self._misses = 0
+        self._nowhere = False
         # Column storage per channel: (starts, stops, titles, descriptions),
         # sorted by start time. Two int64 arrays plus two string tuples cost
         # a fraction of a dict per programme (a guide easily holds 1-2
@@ -1042,6 +1050,15 @@ class XmltvGuide:
         age = self._cache_age()
         return ((age is not None and age > self.CACHE_TTL)
                 or self.runs_out_soon(now))
+
+    def retry_due(self) -> bool:
+        """Whether a guide that never came - no copy on disk either - is
+        to be tried again: ten minutes after the first miss, then further
+        apart. Never one there is nowhere to read from."""
+        if self._loaded or not self._failed or self._nowhere:
+            return False
+        wait = min(self.FAILED_RETRY_S << min(max(self._misses - 1, 0), 10), self.FAILED_RETRY_MAX_S)
+        return time.monotonic() - self._last_try >= wait
 
     def has_source(self) -> bool:
         """Whether there is anywhere to download this guide from: an address
@@ -1418,10 +1435,13 @@ class XmltvGuide:
             try:
                 data = self._download()
             except NoGuideSource:
+                self._nowhere = True
                 self._failed = not self._loaded
                 return self._loaded
             except Exception as e:
                 log.info("EPG download failed (%s)", e)
+                self._nowhere = False
+                self._misses += 1
                 # A refresh that cannot reach the guide keeps the one it has
                 # (the copy on disk, whatever its age) rather than none.
                 self._failed = not self._loaded
@@ -1429,7 +1449,8 @@ class XmltvGuide:
             try:
                 self._parse_and_index(data, keep=True)
                 self._loaded = True
-                self._failed = False
+                self._failed = self._nowhere = False
+                self._misses = 0
                 self._settle()
                 self._note_coverage()
                 log.info("EPG loaded from download (%d KB)", len(data) // 1024)
@@ -1438,6 +1459,8 @@ class XmltvGuide:
                 # 64 KiB), or no guide: the copy on disk stays as it was.
                 log.info("EPG: the downloaded guide could not be read (%s: %s) - "
                          "the copy there is kept", type(e).__name__, e)
+                self._nowhere = False
+                self._misses += 1
                 self._failed = not self._loaded
             return self._loaded
 

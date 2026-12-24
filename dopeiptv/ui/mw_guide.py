@@ -571,10 +571,16 @@ class _GuideMixin:
 
     def _check_guide_age(self) -> None:
         """Refresh the guide when it is old or running out (XmltvGuide.stale
-        allows one try an hour). Not while it loads, nor before it has."""
+        allows one try an hour) - or try one that never came again
+        (XmltvGuide.retry_due). Not while it loads."""
         x = getattr(self, "xmltv", None)
         if (x is None or getattr(self, "_guide_loading", None) is not None
-                or not x.is_loaded() or x.is_loading()):
+                or x.is_loading()):
+            return
+        if not x.is_loaded():
+            if x.retry_due():
+                log.info("EPG: the guide did not come - trying again")
+                self._load_guide(force=True)
             return
         try:
             due = x.stale()
