@@ -525,7 +525,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
-              "_stopping", "_validating",
+              "_stopping", "_validating", "_ending",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
               "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown",
               "_retry_at", "_retry_why", "_tries", "_began", "_buffer_over")
@@ -1781,6 +1781,7 @@ class RecordingManager(QObject):
             j["error"] = error
         if recorder is not None and not error and not self._shut:
             j["_validating"] = True
+        j["_ending"] = True             # closed before validate: after_shutdown's
         self.recording_stopped.emit(j["title"], error or reason)
 
         def validate() -> None:
@@ -1789,6 +1790,8 @@ class RecordingManager(QObject):
                     QTimer.singleShot(500, validate)
                 return
             j.pop("_validating", None)
+            if j.pop("_ending", None) is None:
+                return                  # after_shutdown saw to it
             error = getattr(recorder, "error", "")
             if not error and self._has_data(j.get("path") or ""):
                 self._after(j)
@@ -3065,9 +3068,21 @@ class RecordingManager(QObject):
         if j.get("_stopping"):
             return
         if self._ended_soon(j):
-            j["status"] = "done"
+            self._stopped(j)
         else:
             self._stop_at_limit(j, "stopped", by_hand=True)
+
+    def _stopped(self, j: dict) -> None:
+        """Recording *j*, stopped by the person, has ended: what follows a
+        recording that reached its time follows it too - its MP4, the
+        command after it, its rule's retention, the adverts looked for."""
+        j["status"], j["error"] = "done", ""
+        if self._has_data(j.get("path") or ""):
+            self._after(j)
+        else:
+            self._drop_empty(j.get("path"))
+            j["status"], j["error"] = "failed", "no data captured"
+        self.recording_stopped.emit(str(j.get("title") or ""), j["error"] or "stopped")
 
     def _ended_soon(self, j: dict) -> bool:
         """*j*'s connection closed and its recorder told to stop: whether it
@@ -3111,8 +3126,7 @@ class RecordingManager(QObject):
             j.pop("_feed", None)
             self._let_go(j)
             if by_hand:
-                j.update(status="done", error="")
-                self._drop_empty(j.get("path"))
+                self._stopped(j)
                 self._claims_settle()
                 self._save()
                 self.jobs_changed.emit()
@@ -3616,7 +3630,8 @@ class RecordingManager(QObject):
         if self._wake_timer is not None:
             self._wake_timer.stop()
         self._wake_at_close()
-        self._ended_on_quit = [j for j in self.jobs if j["status"] == "recording"]
+        self._ended_on_quit = [j for j in self.jobs
+                               if j["status"] == "recording" or j.get("_ending")]
         # MP4s being written are ended: each keeps its .ts and is done at
         # the next start (rec_mp4's journal), as is any due from now on.
         self._closing = True
@@ -3808,6 +3823,7 @@ class RecordingManager(QObject):
         ended, self._ended_on_quit = self._ended_on_quit, []
         deadline = time.monotonic() + self.QUIT_WAIT
         for j in ended:
+            j.pop("_ending", None)
             rec = j.get("recorder")
             if rec is not None:
                 rec.join(max(0.0, deadline - time.monotonic()))

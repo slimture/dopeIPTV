@@ -76,7 +76,9 @@ def recorder(tmp_path, monkeypatch):
     # No event loop or scheduler is needed to cancel an existing recording.
     monkeypatch.setattr(QTimer, "start", lambda *_: None)
     rec = RecordingManager(QSettings(str(tmp_path / "rec.ini"), QSettings.Format.IniFormat))
-    job = {"id": "previous", "source": "b", "status": "recording"}
+    path = tmp_path / "previous.ts"
+    path.write_bytes(b"\x47" * 188)     # it recorded something before
+    job = {"id": "previous", "title": "", "source": "b", "status": "recording", "path": str(path)}
     rec.jobs.append(job)
     return rec, job
 

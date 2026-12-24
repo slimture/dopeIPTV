@@ -600,6 +600,7 @@ def _manager(settings_path: Path, who: str, spawned: list) -> RecordingManager:
         j.update(status="recording", path=str(settings_path.parent / f"{j['id']}.ts"),
                  proc=SimpleNamespace(poll=lambda: None, terminate=lambda: None,
                                       wait=lambda _t=None: 0))
+        Path(j["path"]).write_bytes(b"\x47" * 188)
     rec._spawn = spawn
     return rec
 
