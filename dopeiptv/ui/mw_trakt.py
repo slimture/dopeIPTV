@@ -1015,6 +1015,8 @@ class _TraktMixin:
         tid = self._tmdb_id_for_item(item, kind)
         sid = (item.get("stream_id") if kind == "vod"
                else item.get("series_id"))
+        if sid is None:
+            sid = item.get("_sid")      # another source's row (_own_source_rows)
         try:
             sid_int = int(sid) if sid is not None else None
         except (TypeError, ValueError):
@@ -1046,6 +1048,8 @@ class _TraktMixin:
         tid = self._tmdb_id_for_item(item, kind)
         sid = (item.get("stream_id") if kind == "vod"
                else item.get("series_id"))
+        if sid is None:
+            sid = item.get("_sid")      # another source's row (_own_source_rows)
         try:
             sid_int = int(sid) if sid is not None else None
         except (TypeError, ValueError):

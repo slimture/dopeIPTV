@@ -727,10 +727,12 @@ class _ListsMixin(_SmartFoldersMixin):
     def _own_source_rows(self, rows: list[dict]) -> list[dict]:
         """Watch later's and the watched titles' rows for the source in use:
         another source's carries no id of its own here - played, the same
-        id is some other film at this one."""
+        id is some other film at this one. It is kept as ``_sid``, so the
+        row can be taken off the list."""
         here = self.watched.is_here
         return [r if here(r) else {**{k: v for k, v in r.items()
                                       if k not in ("stream_id", "series_id")},
+                                   "_sid": r.get("stream_id", r.get("series_id")),
                                    "_trakt_only": True} for r in rows]
 
     def _is_combined_view(self, category_id) -> bool:

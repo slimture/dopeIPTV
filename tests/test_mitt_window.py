@@ -325,6 +325,13 @@ assert w.is_on_watchlist({"stream_id": 41, "name": "x"}, "vod")
 rows = w._own_source_rows(w.watchlist.movies + w.watched.local_watched_items())
 assert [(r["name"], r.get("stream_id")) for r in rows if r["name"] in ("Nordic Film", "Queue Film A")] \
     == [("Nordic Film", 41), ("Queue Film A", None)]
+# Another source's row is known on the list, and can be taken off it there.
+kept = list(w.watchlist.movies)
+w.watchlist.add_movie_local({"stream_id": 49, "name": "Taken Off", "_source": "pa"}, None)
+other = next(r for r in w._own_source_rows(w.watchlist.movies) if r["name"] == "Taken Off")
+assert "stream_id" not in other and w.is_on_watchlist(other, "vod")
+w._remove_watchlist(other, "vod", False)
+assert w.watchlist.movies == kept
 store.active_id = "pa"
 kids, w._profile_kids = w._profile_kids, lambda: True
 assert [r["name"] for r in w._mitt_snapshot().movies if r["name"] in ("Nordic Film", "Kept Before")] \
