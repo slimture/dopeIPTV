@@ -4,6 +4,8 @@ file per list - the reply's own bytes, nothing re-encoded - and read back
 only when one is going to be used."""
 import json
 import os
+import sys
+import threading
 import time
 
 import pytest
@@ -206,3 +208,124 @@ def test_the_series_as_held_never_ask_the_provider(tmp_path):
     os.utime(path, (old, old))
     again, calls2 = _client(tmp_path)
     assert again.held_series() == (shows, []) and calls2 == []
+
+
+# -- one list asked for by several at once ------------------------------------------------
+
+def _together(c, calls, answer, n=4, during=None):
+    """*n* workers asking for every film at once; the provider answers once
+    all of them are in. What each got, or its error."""
+    inside, go = threading.Event(), threading.Event()
+
+    def get(*a, **k):
+        calls.append(k.get("params", {}).get("action"))
+        inside.set()
+        assert go.wait(20)
+        return answer(len(calls))
+    c.session.get = get
+    got = []
+
+    def ask():
+        try:
+            got.append(c.vod_streams(None))
+        except Exception as e:
+            got.append(e)
+    asking = [threading.Thread(target=ask) for _ in range(n)]
+    asking[0].start()
+    assert inside.wait(20)
+    for t in asking[1:]:
+        t.start()
+    if during is not None:
+        during()
+    end = time.monotonic() + 20
+    while time.monotonic() < end and not _all_wait(c, asking):
+        time.sleep(0.005)
+    go.set()
+    for t in asking:
+        t.join(20)
+        assert not t.is_alive()
+    return got
+
+
+def _all_wait(c, threads) -> bool:
+    """Every thread waits: in the provider's answer, or for another's."""
+    frames = sys._current_frames()
+    for t in threads:
+        f, names = frames.get(t.ident), []
+        while f is not None:
+            names.append(f.f_code.co_name)
+            f = f.f_back
+        if "wait" not in names:
+            return False
+    return True
+
+
+def test_a_list_asked_for_by_several_at_once_is_fetched_once(tmp_path):
+    c, calls = _client(tmp_path)
+    got = _together(c, calls, lambda n: _Reply(json.dumps(ROWS).encode()))
+    assert got == [ROWS] * 4 and len(calls) == 1
+    assert c._flights == {}
+
+
+def test_a_failed_fetch_is_every_waiting_ones_failure_and_the_next_asks_anew(tmp_path):
+    c, calls = _client(tmp_path)
+    got = _together(c, calls, lambda n: _down())
+    assert len(calls) == 1 and all(isinstance(e, requests.ConnectionError) for e in got)
+    c._net_down_until = 0.0
+    c.session.get = lambda *a, **k: _Reply(json.dumps(ROWS).encode())
+    assert c.vod_streams(None) == ROWS and c._flights == {}
+
+
+def test_a_refresh_meanwhile_does_not_take_the_answer_from_before_it(tmp_path):
+    c, calls = _client(tmp_path)
+
+    def during():
+        time.sleep(0.01)            # a clock that moved on
+        c.clear_list_cache()
+        t = threading.Thread(target=lambda: after.append(c.vod_streams(None)))
+        after_threads.append(t)
+        t.start()
+    after, after_threads = [], []
+    _together(c, calls, lambda n: _Reply(json.dumps(ROWS).encode()), n=1, during=during)
+    after_threads[0].join(20)
+    assert after == [ROWS] and len(calls) == 2
+
+
+def test_the_windows_thread_and_a_list_within_a_list_never_wait(tmp_path, monkeypatch):
+    c, _calls = _client(tmp_path)
+    monkeypatch.setattr(client_mod._Flight, "__init__", _no_wait(client_mod._Flight.__init__))
+    held, go = threading.Event(), threading.Event()
+
+    def slow():
+        held.set()
+        assert go.wait(20)
+        return [{"a": 1}]
+    t = threading.Thread(target=c._cached_list, args=(("one",), slow))
+    t.start()
+    assert held.wait(20)
+    try:
+        assert c._cached_list(("one",), lambda: [{"b": 2}]) == [{"b": 2}]
+        inner = []
+        u = threading.Thread(target=lambda: inner.append(c._cached_list(
+            ("two",), lambda: c._cached_list(("three",), lambda: c._cached_list(("two",), lambda: [{"c": 3}])))))
+        u.start()
+        u.join(20)
+        assert inner == [[{"c": 3}]]
+    finally:
+        go.set()
+        t.join(20)
+
+
+def _no_wait(real):
+    def init(self, started):
+        real(self, started)
+        self.done = _NeverWaited()
+    return init
+
+
+class _NeverWaited:
+    def set(self):
+        pass
+
+    def wait(self, timeout=None):
+        raise AssertionError("waited")

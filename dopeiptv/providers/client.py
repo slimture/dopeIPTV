@@ -161,6 +161,20 @@ def let_go_lists() -> int:
     return gone
 
 
+class _Flight:
+    """A list being fetched: when it was asked for, and - once *done* - its
+    rows with the hidden categories left out of them, or why there are
+    none (ListCache._cached_list)."""
+    __slots__ = ("data", "done", "drop", "error", "started")
+
+    def __init__(self, started: float) -> None:
+        self.started = started
+        self.done = threading.Event()
+        self.data: Any = None
+        self.drop: frozenset[str] | None = None
+        self.error: Exception | None = None
+
+
 class ListCache:
     """The short list cache a provider client keeps, with its on-disk copy
     per playlist: shared by the clients whose lists come from a provider's
@@ -194,6 +208,9 @@ class ListCache:
     def __init__(self, cache_path: str | None = None) -> None:
         self._list_cache: dict[tuple, tuple[float, list]] = {}
         self._list_lock = threading.Lock()
+        # The lists being fetched now (_cached_list): asked for by several at
+        # once, a list is fetched once.
+        self._flights: dict[tuple, _Flight] = {}
         # Per list in memory, the categories its rows were left out of
         # (hidden_of): a copy read whole - fetched, or from the disk - none.
         self._dropped: dict[tuple, frozenset[str]] = {}
@@ -426,18 +443,75 @@ class ListCache:
             return r.text.encode("utf-8")
         return json.dumps(data).encode("utf-8")
 
+    #: How long a list another thread is fetching is waited for, at most.
+    FLIGHT_WAIT_SECS = 180
+
     def _cached_list(self, key: tuple, fetch) -> list:
         """Serve *key* from the short list cache, else *fetch* and store.
+        Asked for while another thread fetches it - a place and its shelves
+        ask for the same long list as they open - that answer, or that
+        failure, is this one's too. Never waited for on the window's thread,
+        by a thread that is fetching a list itself (so no two can wait for
+        each other), nor when a refresh came since it was asked for.
 
         On a network failure a STALE copy (older than the TTL) is served when
         one exists - including the previous session's disk copy - so a down
         or overloaded provider degrades to slightly-old data, not to an error
         and an empty list. Thread-safe - list loads run on the worker pool."""
-        now = time.time()
-        # A hit counts as fresh only if it is under the TTL AND was fetched
-        # since the last Refresh - otherwise Refresh would never re-fetch.
-        fresh_after = max(now - self.LIST_CACHE_SECS, self._refetch_after)
-        drop = self._drop_for(key)
+        waited = (threading.current_thread() is threading.main_thread()
+                  or getattr(self._tls, "fetching", 0) > 0)
+        flight: _Flight | None
+        while True:
+            now = time.time()
+            # A hit counts as fresh only if it is under the TTL AND was
+            # fetched since the last Refresh - otherwise Refresh would never
+            # re-fetch.
+            fresh_after = max(now - self.LIST_CACHE_SECS, self._refetch_after)
+            drop = self._drop_for(key)
+            got = self._fresh_list(key, fresh_after, drop)
+            if got is not None:
+                return got[0]
+            with self._list_lock:
+                hit = self._list_cache.get(key)
+                if hit is not None and hit[0] > fresh_after and not waited \
+                        and self._dropped.get(key, frozenset()) <= (drop or frozenset()):
+                    continue            # it came just now
+                flight = self._flights.get(key)
+                if flight is None or flight.started <= self._refetch_after:
+                    flight = self._flights[key] = _Flight(now)
+                    break
+            if waited:
+                flight = None           # its own request, as nobody's to wait for
+                break
+            waited = True
+            if flight.done.wait(self.FLIGHT_WAIT_SECS):
+                if flight.error is not None:
+                    raise flight.error
+                if flight.drop == drop:
+                    return flight.data
+        self._tls.fetching = getattr(self._tls, "fetching", 0) + 1
+        try:
+            data = self._fetch_list(key, fetch, now, drop)
+            if flight is not None:
+                flight.data, flight.drop = data, drop
+            return data
+        except BaseException as e:
+            if flight is not None:
+                flight.error = e if isinstance(e, Exception) else NoList("err_unexpected_response")
+            raise
+        finally:
+            self._tls.fetching -= 1
+            if flight is not None:
+                with self._list_lock:
+                    if self._flights.get(key) is flight:
+                        del self._flights[key]
+                flight.done.set()
+
+    def _fresh_list(self, key: tuple, fresh_after: float,
+                    drop: frozenset[str] | None) -> tuple[Any] | None:
+        """*key*'s list (in a tuple of its own) as kept since *fresh_after*,
+        in memory or on disk - or as kept while the provider answered it
+        empty -, None when it is to be fetched."""
         with self._list_lock:
             hit = self._list_cache.get(key)
         if hit is None:
@@ -445,16 +519,21 @@ class ListCache:
         if hit and hit[0] > fresh_after:
             kept = self._as_kept(key, hit, drop)
             if kept is not None:
-                return kept
+                return (kept,)
             # A category shown again whose rows this copy left out: the
             # disk's whole copy while it is fresh, else the provider's.
             disk = self._disk_copy(key, fresh_after)
             if disk is not None:
-                return self._as_kept(key, disk, drop, whole=True)
+                return (self._as_kept(key, disk, drop, whole=True),)
         if self._empty_asked.get(key, 0.0) > fresh_after:
             good = self._good_copy(key, drop)
             if good is not None:        # answered empty a moment ago
-                return good[1]
+                return (good[1],)
+        return None
+
+    def _fetch_list(self, key: tuple, fetch, now: float, drop: frozenset[str] | None) -> Any:
+        """*key*'s list from the provider, kept as fetched at *now* - or the
+        copy there is when it does not answer."""
         self._tls.want_reply = True
         self._tls.reply = None
         try:
