@@ -117,6 +117,44 @@ def test_a_failed_write_leaves_nothing_beside_the_statistics():
         assert ".tmp-new" in os.listdir(folder) and ".tmp-old" not in os.listdir(folder)
 
 
+def test_the_counts_of_years_are_never_written_over_unread():
+    sc, root = _module()
+    path = os.path.join(root, "stats", "stats.json")
+    months = os.path.join(root, "stats", "uniques-months.json")
+    _write(root, "stats.log", [_view()])
+    _run(sc)
+    before = open(path).read()
+    with open(months, "w") as fh:
+        fh.write('{"2025-01": {"n": 7}}')
+    # Not to be read for a moment (too many files open): the run waits, the
+    # lines with it - it used to begin again from nothing and write that.
+    for name in (path, months):
+        sc.INBOX.take()
+        sc.INBOX.put("iptv_stats", _view(ip="81.2.69.170"))
+        sc.open = lambda p, *a, _name=name, **k: (
+            (_ for _ in ()).throw(OSError(24, "Too many open files")) if p == _name else open(p, *a, **k))
+        try:
+            sc.collect()
+        except OSError:
+            pass
+        else:
+            raise AssertionError("counted from nothing")
+        finally:
+            del sc.open
+        assert open(path).read() == before and open(months).read() == '{"2025-01": {"n": 7}}'
+        assert len(sc.INBOX.take()[0]) == 1
+    # Not JSON: begun again - with what was there set aside, and said.
+    with open(path, "w") as fh:
+        fh.write(before[:-9])
+    assert "stats.json.unreadable" in _run(sc)
+    assert _json(root, "stats.json")["days"] is not None
+    aside = path + ".unreadable"
+    assert open(aside).read() == before[:-9]
+    assert aside not in sc.left_behind()
+    os.utime(aside, (time.time() - (sc.VISITS_DAYS + 1) * 86400,) * 2)
+    assert sc.left_behind() == [aside]
+
+
 def test_an_address_that_cannot_be_read_never_stops_the_run():
     sc, root = _module()
     _write(root, "stats.log", [

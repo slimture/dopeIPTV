@@ -1951,7 +1951,12 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
     with _RUN, _locked():
         today = datetime.now().astimezone().date()
         IGNORED[:] = _ignored_nets()
-        stats = _load(stats_path, {"days": {}})
+        frozen_path = os.path.join(STATS_DIR, "uniques-months.json")
+        try:                                    # before the lines are taken: they wait for the next run
+            stats, frozen = _kept(stats_path, {"days": {}}), _kept(frozen_path, {})
+        except OSError:
+            sweep_left()                        # what is to be gone goes all the same
+            raise
         state = _load(state_path, {"logs": {}})
         # The day-salted hashes of long before, the key kept for 25 months
         # after them and the marks of the downloads counted: gone.
@@ -2040,8 +2045,6 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
 
         for old in sorted(_SEEN_DL)[:-2]:       # a download's day can only still get lines for a day
             _SEEN_DL.pop(old, None)
-        frozen_path = os.path.join(STATS_DIR, "uniques-months.json")
-        frozen = _load(frozen_path, {})
         if freeze_months(sketches, frozen, today):
             _save(frozen_path, frozen)
         # A day's list of sites or files stays short, so the years stay small -
@@ -2092,7 +2095,7 @@ def set_judgement(day: str, who: str, start: int, kind: str) -> bool:
             return False
         stats_path = os.path.join(STATS_DIR, "stats.json")
         state_path = os.path.join(STATS_DIR, "state.json")
-        stats = _load(stats_path, {"days": {}})
+        stats = _kept(stats_path, {"days": {}})
         state = _load(state_path, {"logs": {}})
         state["_keys"] = keys_now(today)
         sketches_path = sketches_file()
@@ -2491,7 +2494,8 @@ def left_behind(today: date | None = None) -> list:
     marks and sketches kept on the disk before (visitor-keys.json,
     uniques.json, kinds.json, sketches.json), the anonymous visits of before
     (visits-anon), a day's visits past VISITS_DAYS and an update past
-    UPDATES_DAYS, and what a write cut short left (TMP_OLD). Asked after every run, never assumed."""
+    UPDATES_DAYS, what a write cut short left (TMP_OLD) and counts set aside
+    (_kept) past VISITS_DAYS. Asked after every run, never assumed."""
     today = today or datetime.now(timezone.utc).date()
     out = [p for p in (os.path.join(STATS_DIR, n) for n in
                        ("visitor-keys.json", "uniques.json", "kinds.json", "sketches.json"))
@@ -2505,6 +2509,7 @@ def left_behind(today: date | None = None) -> list:
             if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= updates]
     out += [f for folder in (STATS_DIR, VISITS_DIR, UPDATES_DIR)
             for f in sorted(glob.glob(os.path.join(folder, ".tmp-*"))) if _older(f, TMP_OLD)]
+    out += [f for f in sorted(glob.glob(os.path.join(STATS_DIR, "*.unreadable"))) if _older(f, VISITS_DAYS * 86400)]
     return out
 
 
@@ -2711,6 +2716,27 @@ def _load(path: str, default: dict) -> dict:
         return got if isinstance(got, dict) else default
     except (OSError, ValueError):
         return default
+
+
+def _kept(path: str, default: dict) -> dict:
+    """_load, for counts that are written again: only a file that is not
+    there is the default. One that cannot be read just now (too many files
+    open) raises - nothing is counted from nothing and written over it - and
+    one that is no JSON is set aside first, and said (left_behind takes it
+    after VISITS_DAYS)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+        if isinstance(got, dict):
+            return got
+    except FileNotFoundError:
+        return default
+    except ValueError:
+        pass
+    os.replace(path, path + ".unreadable")
+    print(f"[stats] {os.path.basename(path)} could not be read: set aside as "
+          f"{os.path.basename(path)}.unreadable, and begun again", flush=True)
+    return default
 
 
 def _load_list(path: str) -> list:
