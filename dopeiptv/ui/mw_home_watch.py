@@ -410,10 +410,19 @@ class _HomeWatchMixin:
 
     def _hsw_new_pairing(self) -> None:
         """Another pairing, or none: what was known of how the one before
-        did not answer is nothing of its (mw_home_server's ``_hs_set``)."""
+        did not answer, what it counted and what it was told is nothing of
+        its (mw_home_server's ``_hs_set``)."""
         self._hs_unmade_at = self._hsw_lost_at = self._hsw_reach = None
         self._hs_account_tries = 0
         self._hsw_gone = self._hsw_said_here = False
+        # Its counts and this computer's ends there are the old server's
+        # (a synced playlist has the same id on every server), and a hold
+        # told there is not known here: told anew by the tick.
+        self._hsw_counts = self._hsw_stale = None
+        self._hsw_counts_tried = -1e9
+        for d in (self._hsw_direct, self._hsw_ext):
+            if d is not None and not d.file:
+                d.sid = ""
 
     def _hsw_none_there(self) -> bool:
         """The server holds no connection to the provider for this computer
