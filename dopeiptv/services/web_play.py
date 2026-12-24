@@ -112,13 +112,19 @@ class _Tap:
             return b"".join(self._held)
 
     def attach(self, out: Any) -> _Tap:
-        with self._lock:
-            held, self._held = self._held, []
-            ended = self.ended
-        for chunk in held:
-            out.write(chunk)
-        with self._lock:
-            self._out = out
+        # What came while the held bytes were handed on is handed on too,
+        # in order, before the stream goes straight to *out*: taken and
+        # *out* set under the one lock ``write`` and ``finish`` take, so
+        # nothing is left behind and an end meanwhile still closes it.
+        while True:
+            with self._lock:
+                held, self._held = self._held, []
+                if not held:
+                    self._out = out
+                    ended = self.ended
+                    break
+            for chunk in held:
+                out.write(chunk)
         if ended:
             out.close()
         return self
@@ -333,6 +339,11 @@ def _begin_title(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, 
         p = st.plan(media, CAN)
         if p.how == st.FILE:
             p = st.Plan(st.REMUX, "copy" if media.video else "", "aac" if media.audio else "")
+        if tap.closed:
+            # More came than is held while it was looked into: said, never
+            # made a film that ends where the held bytes do.
+            raise ApiError(503, "busy", "the server could not keep up with the provider",
+                           headers={"Retry-After": "5"})
         return plays.begin_fed(dev, iid, p, tap.attach, live=False, duration=media.duration,
                                fmt="")
     except st.CannotPlay as e:

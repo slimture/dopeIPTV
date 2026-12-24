@@ -622,3 +622,96 @@ def test_the_page_reads_the_codecs_ffmpeg_writes(tmp_path):
                                    f"initCodecs(unb64({json.dumps(sp.b64(data))}).buffer)]));\n")
     assert got[0] == want
     assert sorted(got[1]) == sorted(want.split(",")), (got, want)
+
+
+# -- the stream's hand-over to ffmpeg ---------------------------------------------------------
+
+class _SlowInput:
+    """ffmpeg's input, whose first write waits until it is let go on."""
+
+    def __init__(self):
+        import threading
+        self.got, self.closed = [], False
+        self.entered, self.go = threading.Event(), threading.Event()
+
+    def write(self, data):
+        self.entered.set()
+        assert self.go.wait(10)
+        self.got.append(bytes(data))
+
+    def close(self):
+        self.closed = True
+
+
+def test_what_comes_while_the_held_bytes_are_handed_on_is_handed_on_too():
+    """The stream keeps coming while what was held is written to ffmpeg: it
+    follows, in order, and an end meanwhile still closes ffmpeg's input - a
+    hole in the stream was a broken picture, and an input left open an HLS
+    that never ended."""
+    import threading
+    tap = web_play._Tap(lambda _b: True, lambda: None)
+    tap.write(b"first")
+    out = _SlowInput()
+    t = threading.Thread(target=tap.attach, args=(out,))
+    t.start()
+    try:
+        assert out.entered.wait(10), "the held bytes are being written"
+        tap.write(b"second")
+        tap.write(b"third")
+        tap.finish()
+    finally:
+        out.go.set()
+        t.join(10)
+    assert not t.is_alive()
+    assert out.got == [b"first", b"second", b"third"]
+    assert out.closed, "the stream ended meanwhile: ffmpeg's input is closed"
+    tap2 = web_play._Tap(lambda _b: True, lambda: None)
+    tap2.write(b"a")
+    straight = _SlowInput()
+    straight.go.set()
+    tap2.attach(straight)
+    tap2.write(b"b")
+    assert straight.got == [b"a", b"b"] and not straight.closed
+
+
+def test_a_film_that_outran_what_is_held_is_refused_not_cut_short(monkeypatch):
+    """More than HOLD_MAX came while the film's head was looked into: the
+    play is refused - never made of the held bytes alone, a film that ends
+    after a minute with no word."""
+    import threading
+
+    from dopeiptv.services import server_sessions as ss
+    from dopeiptv.services.server_api import ApiError
+    probing, over = threading.Event(), threading.Event()
+    ended, begun = [], []
+    title = types.SimpleNamespace(ext="mkv", kind="film", ident="7")
+    s = types.SimpleNamespace(source="p1", file=title)
+    sessions = types.SimpleNamespace(end=lambda _s, why: ended.append(why))
+    monkeypatch.setattr(web_play, "_session", lambda *a: (sessions, s))
+
+    def serve_file(_sessions, h, _s, _method, _alive):
+        h.wfile.write(b"\0" * web_play.SNIFF_BYTES)
+        assert probing.wait(10)
+        try:
+            while True:
+                h.wfile.write(b"\0" * (4 << 20))
+        finally:
+            over.set()
+
+    class Plays:
+        def probe_head(self, _head):
+            probing.set()
+            assert over.wait(10)
+            return st.Media(frozenset({"matroska"}), "h264", "aac", 2, 60.0)
+
+        def begin_fed(self, *a, **k):
+            begun.append(a)
+
+    monkeypatch.setattr(ss, "serve_file", serve_file)
+    monkeypatch.setattr(st, "plays_of", lambda _api: Plays())
+    api = types.SimpleNamespace(store=types.SimpleNamespace(get=lambda _d: object()))
+    dev = types.SimpleNamespace(id="d_" + "3" * 16)
+    with pytest.raises(ApiError) as e:
+        web_play._begin_title(types.SimpleNamespace(), api, dev, "192.168.1.9", {})
+    assert e.value.status == 503 and not begun
+    assert ended, "its session is let go"
