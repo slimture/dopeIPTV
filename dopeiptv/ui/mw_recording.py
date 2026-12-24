@@ -1883,6 +1883,18 @@ class _RecordingMixin(_TimeshiftMixin):
         refresh()
         d.exec()
 
+    def _rec_not_recorded(self, items: list[dict]) -> list[dict]:
+        """*items* without those being recorded now, which are neither
+        deleted, renamed nor moved (core/recording.job_writing). With one
+        of them alone, stopping it is asked instead."""
+        left = [it for it in items if self.rec.job_writing(it["_path"]) is None]
+        if len(items) == 1 and not left:
+            self._rec_ask_stop((self.rec.job_writing(items[0]["_path"]) or {}).get("id"))
+        elif len(left) < len(items):
+            log.info("record: %d recording(s) being recorded now left as they are",
+                     len(items) - len(left))
+        return left
+
     def _delete_recordings_selected(self, clicked_item=None) -> None:
         # The cards just picked on the Recordings place are the list's now.
         mirror = getattr(self, "_rp_mirror", None)
@@ -1907,7 +1919,7 @@ class _RecordingMixin(_TimeshiftMixin):
         if cur and cur.data(Qt.ItemDataRole.UserRole) in ("__jobs__", "__upcoming__"):
             self._remove_jobs_selected(clicked_item)
             return
-        items = self._selected_recordings(clicked_item)
+        items = self._rec_not_recorded(self._selected_recordings(clicked_item))
         if not items:
             return
         what = (tr("rec_n_recordings", n=len(items)) if len(items) > 1
@@ -1933,8 +1945,9 @@ class _RecordingMixin(_TimeshiftMixin):
         cur = self.cat_list.currentItem()
         sel = cur.data(Qt.ItemDataRole.UserRole) if cur else None
         folder = "" if (sel in (None, "__all__", "__jobs__")) else sel
-        items = [it for it in self._rec_disk(None if folder == "" else folder)[0]
-                 if it.get("_path")]
+        items = self._rec_not_recorded(
+            [it for it in self._rec_disk(None if folder == "" else folder)[0]
+             if it.get("_path")])
         if not items:
             return
         if not confirm(self, tr("msg_delete_rec_title"),
@@ -1952,7 +1965,7 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _rename_recording(self, it) -> None:
         path = it.get("_path")
-        if not path:
+        if not path or not self._rec_not_recorded([it]):
             return
         name, ok = message_box.get_text(
             self, tr("msg_rename_rec_title"), tr("cm_new_name"),
@@ -2014,6 +2027,9 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _move_recordings(self, items: list[dict],
                          folder: str) -> None:
+        items = self._rec_not_recorded(items)
+        if not items:
+            return
         target = os.path.join(self.rec.directory(), folder)
         try:
             os.makedirs(target, exist_ok=True)

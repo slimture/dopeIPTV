@@ -1,0 +1,111 @@
+"""A recording being made is neither deleted, renamed nor moved
+(ui/mw_recording.py, core/recording.job_writing): its recorder went on
+writing to a file nobody finds, and all of it was lost."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+
+from dopeiptv.core.recording import RecordingManager
+from dopeiptv.ui import mw_recording as mr
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+class Win(mr._RecordingMixin):
+    """The window as those actions need it."""
+
+    def __init__(self, rec):
+        self.rec = rec
+        self.cat_list = SimpleNamespace(currentItem=lambda: None)
+        self.selected: list = []
+        self.stop_asked: list = []
+
+    def _rec_disk(self, folder=None):
+        return self.rec.files(folder), self.rec.folders()
+
+    def _rec_server_shown(self):
+        return False
+
+    def _selected_recordings(self, _clicked=None):
+        return self.selected
+
+    def _rec_ask_stop(self, jid):
+        self.stop_asked.append(jid)
+        return False
+
+    def _rec_watched(self):
+        return SimpleNamespace(unmark=lambda _p: None, moved=lambda _o, _n: None)
+
+    def _load_items(self, _sel):
+        pass
+
+    def _load_categories(self):
+        pass
+
+
+@pytest.fixture
+def win(qapp, tmp_path, monkeypatch):
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    folder = tmp_path / "rec"
+    folder.mkdir()
+    s.setValue("recordings_dir", str(folder))
+    rec = RecordingManager(s)
+    rec._timer.stop()
+    for name in ("Now.ts", "Old.ts"):
+        (folder / name).write_bytes(b"G" * 188)
+    rec.jobs.append({"id": "n", "title": "Now", "status": "recording", "error": "",
+                     "path": str(folder / "Now.ts"), "start": 0.0, "stop": None})
+    monkeypatch.setattr(mr, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(mr.message_box, "get_text", lambda *a, **k: ("Other", True))
+    w = Win(rec)
+    w.folder = folder
+    yield w
+    rec._shut = True
+
+
+def _names(win):
+    return sorted(p.name for p in win.folder.iterdir() if p.is_file())
+
+
+def _item(win, name):
+    return next(i for i in win.rec.files() if i["_path"].endswith(name))
+
+
+def test_delete_all_leaves_it(win):
+    win._delete_all_recordings()
+    assert _names(win) == ["Now.ts"] and win.stop_asked == []
+
+
+@pytest.mark.parametrize("act", ["delete", "rename", "move"])
+@pytest.mark.parametrize("whose", ["this window's", "the server's"])
+def test_alone_it_is_asked_to_stop_instead(win, act, whose):
+    if whose == "the server's":
+        win.rec.jobs[0]["_elsewhere"] = {"who": "server", "state": "recording"}
+    it = _item(win, "Now.ts")
+    win.selected = [it]
+    {"delete": win._delete_recordings_selected,
+     "rename": lambda: win._rename_recording(it),
+     "move": lambda: win._move_recordings([it], "Films")}[act]()
+    assert _names(win) == ["Now.ts", "Old.ts"] and win.stop_asked == ["n"]
+
+
+def test_among_others_the_rest_go(win):
+    win.selected = [_item(win, "Now.ts"), _item(win, "Old.ts")]
+    win._delete_recordings_selected()
+    assert _names(win) == ["Now.ts"]
+
+
+def test_done_it_is_as_any(win):
+    win.rec.jobs[0]["status"] = "done"
+    it = _item(win, "Now.ts")
+    win._rename_recording(it)
+    assert _names(win) == ["Old.ts", "Other.ts"]
+    win._move_recordings([_item(win, "Other.ts")], "Films")
+    assert (win.folder / "Films" / "Other.ts").exists() and win.stop_asked == []

@@ -2331,6 +2331,17 @@ class RecordingManager(QObject):
     def is_kept(self, path: str) -> bool:
         return self.read_info(path).get("keep") is True
 
+    def job_writing(self, path: str) -> dict | None:
+        """The job that writes *path* now - here or, as its claim says, at
+        the other recorder - or None. Such a file is neither deleted nor
+        given another name: its recorder goes on writing to a file nobody
+        finds, or its job no longer knows where it is."""
+        for j in self.jobs:
+            if (j.get("status") == "recording" and j.get("path")
+                    and _same_file(str(j["path"])) == _same_file(path)):
+                return j
+        return None
+
     def _busy_paths(self) -> set[str]:
         """The files a retention leaves alone: being recorded, being saved
         as MP4 now or at the next start, playing now (``playing``; raises
