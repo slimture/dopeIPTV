@@ -691,6 +691,7 @@ class ActivityPanel(QFrame):
         self._beside: QWidget | bool = False
         self._angle = 0
         self._fresh: set[int] = set()
+        self._msgs_shown: list[tuple] = []
         self._tab = "now"
         self._w = self.W
         lay = QVBoxLayout(self)
@@ -872,8 +873,26 @@ class ActivityPanel(QFrame):
             if self._empty():
                 self.show_tab("history")
                 return
-            self._fill()
+            if not self._followed():
+                self._fill()
         self._place()
+
+    @staticmethod
+    def _message_shape(msgs: list[Message]) -> list[tuple]:
+        return [(m.id, m.title, m.body, m.level, m.action_label, m.count) for m in msgs]
+
+    def _followed(self) -> bool:
+        """The same work and messages as its rows show, only further along:
+        said in the rows that are there. New rows at every step took a
+        Cancel being pressed, and the keyboard's place, away."""
+        rows = [self._rows.itemAt(i).widget() for i in range(self._rows.count())]
+        entries = self._hub.entries()
+        if (len(rows) != len(entries) or self._message_shape(self._hub.messages()) != self._msgs_shown
+                or not all(row.is_for(e) for row, e in zip(rows, entries, strict=True))):
+            return False
+        for row, e in zip(rows, entries, strict=True):
+            row.say(e)
+        return True
 
     @staticmethod
     def _clear(lay: QVBoxLayout) -> None:
@@ -892,6 +911,7 @@ class ActivityPanel(QFrame):
             self._add(self._rows, _PanelRow(self, e))
         self._work_head.setVisible(bool(entries))
         msgs = self._hub.messages()
+        self._msgs_shown = self._message_shape(msgs)
         for m in msgs[:self.MAX_ROWS]:
             self._add(self._msgs, _MessageRow(self, m, fresh=m.id in self._fresh))
         if len(msgs) > self.MAX_ROWS:
@@ -1272,7 +1292,7 @@ class _PanelRow(QWidget):
         col = QVBoxLayout()
         col.setSpacing(5)
         col.setContentsMargins(0, 0, 0, 0)
-        text = QLabel(e.text)
+        self._text = text = QLabel()
         text.setTextFormat(Qt.TextFormat.PlainText)     # "Recording <a guide's title>"
         text.setObjectName("NoticeRowText")
         text.setWordWrap(True)
@@ -1280,21 +1300,40 @@ class _PanelRow(QWidget):
         if e.progress is not None:
             col.addSpacing(5)
         lay.addLayout(col, 1)
+        self._pct: QLabel | None = None
+        self._btn: QPushButton | None = None
         if e.progress is not None:
-            pct = QLabel(f"{round(e.progress * 100)}%")
+            self._pct = pct = QLabel()
             pct.setObjectName("NoticeRowPct")
             lay.addWidget(pct, 0, Qt.AlignmentFlag.AlignTop)
         if e.cancellable:
-            word = e.cancel_text or tr("common_cancel")
-            btn = QPushButton(word)
+            self._btn = btn = QPushButton()
             btn.setObjectName("NoticeRowCancel")
             btn.setFlat(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setAccessibleName(word + ": " + e.text)
             btn.clicked.connect(self._cancel)
             lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignTop)
-        self.setAccessibleName(e.text + (f" {round(e.progress * 100)}%"
-                                         if e.progress is not None else ""))
+        self.say(e)
+
+    def is_for(self, e: Entry) -> bool:
+        """Whether *e* is the work this row shows, with the same parts."""
+        was = self._e
+        return (e.tokens == was.tokens and e.kind == was.kind and e.cancellable == was.cancellable
+                and (e.progress is None) == (was.progress is None))
+
+    def say(self, e: Entry) -> None:
+        """What *e* says now: its words and how far it is."""
+        self._e = e
+        self._text.setText(e.text)
+        done = f"{round(e.progress * 100)}%" if e.progress is not None else ""
+        if self._pct is not None:
+            self._pct.setText(done)
+        if self._btn is not None:
+            word = e.cancel_text or tr("common_cancel")
+            self._btn.setText(word)
+            self._btn.setAccessibleName(word + ": " + e.text)
+        self.setAccessibleName(f"{e.text} {done}".rstrip())
+        self.update()
 
     def _cancel(self) -> None:
         self._panel._hub.request_cancel(self._e.tokens)

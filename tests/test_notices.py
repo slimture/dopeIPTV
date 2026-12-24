@@ -426,6 +426,42 @@ def test_the_panel_lists_the_work_and_the_messages_and_marks_them_read(app):
     host.close()
 
 
+def test_a_job_going_on_never_takes_a_cancel_being_pressed_away(app):
+    """The work moves on between the press and the release: the Cancel is
+    the same button, still pressed and focused, and the row says the new
+    words; another job beside it makes new rows."""
+    host = _host(app)
+    hub = _hub()
+    panel = ActivityPanel(hub, host)
+    anchor = QWidget(host)
+    anchor.setGeometry(16, 540, 240, 30)
+    anchor.show()
+    stopped = []
+    a = hub.start("Downloading A", kind="download", mine=True, done=1, total=100,
+                  cancel=lambda: stopped.append(1))
+    assert _spin(app, lambda: len(hub.entries()) == 1)
+    panel.open_at(anchor)
+    row = panel._rows.itemAt(0).widget()
+    [cancel] = row.findChildren(QPushButton)
+    QTest.mousePress(cancel, Qt.MouseButton.LeftButton)
+    hub.update(a, "Downloading B", done=45)
+    app.processEvents()
+    assert panel._rows.itemAt(0).widget() is row and cancel.isDown()
+    assert row.accessibleName() == "Downloading B 45%"
+    assert cancel.accessibleName().endswith("Downloading B")
+    QTest.mouseRelease(cancel, Qt.MouseButton.LeftButton)
+    assert stopped == [1]
+    hub.start("Loading guide", kind="guide")
+    hub.post("Could not save", level="error")
+    assert _spin(app, lambda: len(hub.entries()) == 1)
+    panel.show_tab("now")
+    hub.post("Not saved either", level="error")
+    assert panel._msgs.count() == 2
+    assert any("Loading guide" in panel._rows.itemAt(i).widget().accessibleName()
+               for i in range(panel._rows.count()))
+    host.close()
+
+
 def test_the_history_keeps_what_was_said_and_the_persons_work_that_ended(app, monkeypatch):
     """Everything said since the start - notes too, and while the video
     fills the screen - and the person's work done or cancelled; in memory
