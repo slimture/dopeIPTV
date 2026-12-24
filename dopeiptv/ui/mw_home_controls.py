@@ -21,6 +21,7 @@ from ..i18n import tr
 class _HomeControlsMixin:
     _hs_next_action: tuple | None = None
     _hs_screen_busy = False
+    _hs_screen_job: Any = None  # whose command to the server is on its way (_hs_stop_target, _hs_screen_toggle)
     _hs_media_context: tuple = ()
     _hs_wait_host: tuple = ()
     _hs_down: tuple = ()        # the channel waited for (mw_home_activity._hs_wait_down)
@@ -218,9 +219,17 @@ class _HomeControlsMixin:
         if choice != 1 or not valid() or self._hs_screen_busy:
             return
         self._hs_screen_busy = True
+        job = self._hs_screen_job = object()
 
         def finish(ok: bool, err: Any = None) -> None:
-            if sip.isdeleted(self) or not self._hsw_same(stamp):
+            if sip.isdeleted(self):
+                return
+            if not self._hsw_same(stamp):
+                # Another play came before the answer: the command is over
+                # all the same - left busy, nothing followed the server nor
+                # asked about it until the next Stop.
+                if self._hs_screen_job is job:
+                    self._hs_controls_clear()
                 return
             self._hs_screen_busy = False
             if self._hs_media_context:
@@ -246,6 +255,7 @@ class _HomeControlsMixin:
 
     def _hs_controls_clear(self) -> None:
         self._hs_screen_busy = False
+        self._hs_screen_job = None
         self._hs_tv_tiles_changed()
 
     def _hs_controls_allowed(self, live: Any, p: Any) -> bool:
@@ -293,6 +303,7 @@ class _HomeControlsMixin:
             return
         show = live.solo
         self._hs_screen_busy = True
+        job = self._hs_screen_job = object()
         self._hs_controls_draw(live)
         stamp = self._hsw_stamp()
 
@@ -301,7 +312,11 @@ class _HomeControlsMixin:
                     and show == live.solo and self._hs_controls_allowed(live, p))
 
         def finish(ok: bool) -> None:
-            if sip.isdeleted(self) or live is not self._hsw_cur:
+            if sip.isdeleted(self):
+                return
+            if live is not self._hsw_cur:
+                if self._hs_screen_job is job:
+                    self._hs_controls_clear()   # its channel went meanwhile: over all the same
                 return
             if ok and valid():
                 live.solo = not show

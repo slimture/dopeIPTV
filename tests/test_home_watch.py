@@ -2055,6 +2055,43 @@ os._exit(0)
     assert result
 
 
+def test_a_play_before_the_server_answered_a_stop_leaves_nothing_busy(tmp_path_factory):
+    """Stop on the server from the card, and something played here before the
+    server's answer came: the command was left as on its way for good, so the
+    window followed nothing and asked nothing of the server until Stop was
+    pressed. A later command's own busy mark is not the old answer's to end."""
+    result = _child(_PRE + r"""
+live = sl.Watching("C1", source="p1", stream="1", shared=True, follow="host", version=1)
+sent = []
+sl.stop_host_channel = lambda p, row: sent.append(row)
+sl.host_channel = lambda p: live
+sl.activity = lambda p: sl.Status(channels=(live,))
+w._hs_activity_sync()
+card = w._hs_card
+run_jobs()
+wait_for(lambda: (run_jobs() or card.isVisible()))
+answer[0] = 1
+card.stop.trigger()
+assert w._hs_screen_busy and jobs
+w._hsw_gen += 1                  # a play here, before the answer
+run_jobs()
+assert sent == [live] and not w._hs_screen_busy, w._hs_screen_busy
+# The same, with a command of its own begun meanwhile: that one's mark stays.
+w._hs_activity_refresh()
+run_jobs()
+card.stop.trigger()
+assert w._hs_screen_busy and jobs
+w._hsw_gen += 1
+w._hs_controls_clear()
+w._hs_screen_busy = True         # another command's
+run_jobs()
+assert w._hs_screen_busy
+print("RESULT" + json.dumps(True), flush=True)
+os._exit(0)
+""", tmp_path_factory)
+    assert result
+
+
 def test_joined_film_stop_here_does_not_send_stop_and_only_control_can_stop_host(tmp_path_factory):
     result = _child(_PRE + r"""
 from dataclasses import replace
@@ -3318,6 +3355,14 @@ w._hs_screen_toggle()
 run_jobs()
 assert w._hsw_cur is before and before.solo and not before.control and not before.follow
 assert commands[-1] == "stop" and len(sessions) == 4
+# The channel gone from here before the server answered the next move (a
+# play that went past the server took its place): nothing is left busy.
+w._hs_screen_toggle()
+assert w._hs_screen_busy and jobs
+gone, w._hsw_cur = w._hsw_cur, None
+run_jobs()
+assert not w._hs_screen_busy and commands[-1] == "stop"
+w._hsw_cur = gone
 start(6)
 run_jobs()
 assert w._hsw_cur.solo and sessions[-1] == ("6", "")
