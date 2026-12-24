@@ -100,6 +100,8 @@ ALIVE_S = 5.0
 #: and GUESS_KNOWN (user name, address) pairs, a pair forgotten after
 #: GUESS_KNOWN_S unused.
 GUESS_FAILS = 10
+#: How long a try waits for those before it to be looked at, at most.
+GUESS_WAIT_S = 5.0
 GUESS_WINDOW_S = 600.0
 GUESS_LOCK_S = 3600.0
 GUESS_NAMES = 1024
@@ -416,14 +418,19 @@ class Guesses:
     address that name opened before (``_known``), so a player in use goes
     on while someone guesses at its name; a wrong try from such an address
     makes it a stranger again. A try that opens the login is no guess and
-    is taken back. At most GUESS_NAMES user names: past that a new one is
+    is taken back: a player that asks for many things at once, before its
+    address is known, waits (GUESS_WAIT_S at most) for the tries under way
+    to be looked at, and is neither locked out nor counted as guessing. At
+    most GUESS_NAMES user names: past that a new one is
     not looked at until one is forgotten, so names never push a count
     out. *clock* is time.monotonic, or a test's."""
 
     def __init__(self, clock: Any = time.monotonic) -> None:
         self.clock = clock
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
         self._tries: dict[str, list[float]] = {}
+        #: Those of ``_tries`` still being looked at.
+        self._asked: dict[str, list[float]] = {}
         self._locked: dict[str, float] = {}
         self._known: OrderedDict[tuple[str, str], float] = OrderedDict()
         self._said: set[str] = set()
@@ -436,6 +443,7 @@ class Guesses:
                      if not ts or now - ts[-1] >= GUESS_WINDOW_S]:
             if name not in self._locked:
                 del self._tries[name]
+                self._asked.pop(name, None)
         while self._known:
             pair, seen = next(iter(self._known.items()))
             if now - seen < GUESS_KNOWN_S and len(self._known) <= GUESS_KNOWN:
@@ -446,34 +454,52 @@ class Guesses:
         """A try at *user* from *who*: KNOWN for an address that opened it
         before, a ticket for one counted, None when it is not to be looked
         at."""
-        now = self.clock()
+        until = time.monotonic() + GUESS_WAIT_S
         with self._lock:
-            self._forget(now)
-            if (user, who) in self._known:
-                return KNOWN
-            if user in self._locked:
-                return None
-            tries = self._tries.get(user)
-            if tries is None:
-                if len(self._tries) >= GUESS_NAMES:
+            while True:
+                now = self.clock()
+                self._forget(now)
+                if (user, who) in self._known:
+                    return KNOWN
+                if user in self._locked:
                     return None
-                tries = self._tries[user] = []
-            tries[:] = [t for t in tries if now - t < GUESS_WINDOW_S]
-            tries.append(now)
-            if len(tries) >= GUESS_FAILS:
-                self._locked[user] = now + GUESS_LOCK_S
-                if user not in self._said:
-                    self._said.add(user)
-                    log.warning("server: an Xtream login's user name was guessed at too often; "
-                                "it opens from its players' own addresses alone for %d minutes",
-                                int(GUESS_LOCK_S // 60))
-            return now
+                tries = self._tries.get(user)
+                if tries is None:
+                    if len(self._tries) >= GUESS_NAMES:
+                        return None
+                    tries = self._tries[user] = []
+                for kept in (tries, self._asked.setdefault(user, [])):
+                    kept[:] = [t for t in kept if now - t < GUESS_WINDOW_S]
+                if len(tries) < GUESS_FAILS:
+                    tries.append(now)
+                    self._asked[user].append(now)
+                    return now
+                # As many as may be looked at are: what they were decides.
+                left = until - time.monotonic()
+                if left <= 0:
+                    return None
+                self._lock.wait(left)
+
+    def _wrong(self, user: str, now: float) -> None:
+        """The name locked once GUESS_FAILS tries at it proved wrong."""
+        if len(self._tries.get(user, ())) - len(self._asked.get(user, ())) < GUESS_FAILS:
+            return
+        self._locked.setdefault(user, now + GUESS_LOCK_S)
+        if user not in self._said:
+            self._said.add(user)
+            log.warning("server: an Xtream login's user name was guessed at too often; "
+                        "it opens from its players' own addresses alone for %d minutes",
+                        int(GUESS_LOCK_S // 60))
 
     def done(self, user: str, who: str, ticket: float, right: bool) -> None:
         """How the try *begin* let through went."""
         now = self.clock()
         with self._lock:
             pair = (user, who)
+            asked = self._asked.get(user)
+            if ticket != KNOWN and asked and ticket in asked:
+                asked.remove(ticket)
+            self._lock.notify_all()
             if right:
                 tries = self._tries.get(user)
                 if ticket != KNOWN and tries and ticket in tries:
@@ -484,10 +510,9 @@ class Guesses:
                     self._known.popitem(last=False)
                 return
             if self._known.pop(pair, None) is not None:
-                tries = self._tries.setdefault(user, [])
-                tries.append(now)
-                if len(tries) >= GUESS_FAILS:
-                    self._locked.setdefault(user, now + GUESS_LOCK_S)
+                if ticket == KNOWN:
+                    self._tries.setdefault(user, []).append(now)
+            self._wrong(user, now)
 
 
 class Output:
@@ -582,8 +607,10 @@ def _login(handler: Any, server: Any, user: Any, password: Any, who: str,
         name = form[0].lower()
         ticket = guesses.begin(name, who)
         if ticket is not None:
-            dev = api.store.by_login(user, password)
-            guesses.done(name, who, ticket, dev is not None)
+            try:
+                dev = api.store.by_login(user, password)
+            finally:
+                guesses.done(name, who, ticket, dev is not None)
     if dev is not None and form is not None:
         api.store.saw(dev.id)
         return _Login(dev, form[0], form[1])

@@ -13,6 +13,7 @@ import dataclasses
 import io
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -178,6 +179,70 @@ def test_guesses_at_a_user_name_lock_it_for_every_address_but_its_players(xt, mo
     assert sx._login(_Answer(), home, user, password, "192.168.1.30", True) is not None
     other, other_password, _d2 = _login(api, name="Bedroom")
     assert sx._login(_Answer(), home, other, other_password, "192.168.1.200", True) is not None
+
+
+def _at_once(n, look, ready):
+    """*n* threads in *look(i)*, let on by ``ready`` once all have begun."""
+    got = [None] * n
+
+    def run(i):
+        got[i] = look(i)
+    threads = [threading.Thread(target=run, args=(i,), daemon=True) for i in range(n)]
+    for t in threads:
+        t.start()
+    ready(threads)
+    for t in threads:
+        t.join(20)
+    assert not any(t.is_alive() for t in threads)
+    return got
+
+
+def test_a_player_that_asks_for_many_things_at_once_is_no_guesser(xt, monkeypatch):
+    """The server just started - no address known yet - and an app opens a
+    page of posters while the settings are being written: every one of its
+    requests holds the right login and is let in."""
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    who, go, looking = "192.168.1.77", threading.Event(), []
+    by_login = api.store.by_login
+
+    def slow(*a):
+        looking.append(1)
+        assert go.wait(20)
+        return by_login(*a)
+    monkeypatch.setattr(api.store, "by_login", slow)
+
+    def ready(_threads):
+        until = time.monotonic() + 10
+        while len(looking) < sx.GUESS_FAILS and time.monotonic() < until:
+            time.sleep(0.01)
+        assert len(looking) == sx.GUESS_FAILS, "no more than so many looked at at once"
+        go.set()
+    got = _at_once(24, lambda i: sx._login(_Answer(), home, user, password, who, True), ready)
+    assert all(g is not None for g in got)
+    assert not home.limiter.blocked(who)
+    assert sx.output_of(home).guesses.begin(user.lower(), "192.168.1.78") is not None
+
+
+def test_guesses_made_at_once_are_no_more_than_one_at_a_time_would_be():
+    g = sx.Guesses()
+    go, let = threading.Event(), []
+
+    def guess(i):
+        t = g.begin("tv", f"10.0.0.{i}")
+        if t is None:
+            return False
+        let.append(i)
+        assert go.wait(20)
+        g.done("tv", f"10.0.0.{i}", t, False)
+        return True
+
+    def ready(_threads):
+        until = time.monotonic() + 10
+        while len(let) < sx.GUESS_FAILS and time.monotonic() < until:
+            time.sleep(0.01)
+        go.set()
+    assert sum(_at_once(40, guess, ready)) == sx.GUESS_FAILS
 
 
 def test_guesses_count_by_user_name_and_are_forgotten_in_time():
