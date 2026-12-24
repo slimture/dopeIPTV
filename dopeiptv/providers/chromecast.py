@@ -1298,8 +1298,7 @@ class ChromecastManager:
         #
         # A cast still starting is told first, and never with the search's
         # lock: a search takes seconds, and Stop does not wait for it.
-        self.turn.cancel()
-        with self.turn.stopping():
+        with self.turn.ending(), self.turn.stopping():
             self.let_go()
 
     def let_go(self) -> None:

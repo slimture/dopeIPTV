@@ -174,13 +174,13 @@ class CastHub:
         return self.turn.touched
 
     def stop(self) -> None:
-        self.turn.cancel()
-        now = self._current
-        now.stop()
-        for mgr in self._managers():
-            # A cast stopped on its way from one kind of device to another.
-            if mgr is not now and getattr(mgr, "active", None) is not None:
-                mgr.stop()
+        with self.turn.ending():
+            now = self._current
+            now.stop()
+            for mgr in self._managers():
+                # A cast stopped on its way from one kind of device to another.
+                if mgr is not now and getattr(mgr, "active", None) is not None:
+                    mgr.stop()
 
     def shutdown(self) -> None:
         # The one with a cast running goes first. On app close this races

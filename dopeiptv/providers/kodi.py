@@ -901,8 +901,8 @@ class KodiManager:
             log.info("kodi: would not seek (%s)", e)
 
     def stop(self) -> None:
-        self.turn.cancel()              # one still starting is told first
-        with self.turn.stopping():
+        # One still starting is told first.
+        with self.turn.ending(), self.turn.stopping():
             self.let_go()
 
     def let_go(self) -> None:

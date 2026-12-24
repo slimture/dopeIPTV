@@ -13,6 +13,7 @@ import pytest
 from dopeiptv.i18n import english
 from dopeiptv.providers import casting, dlna, kodi
 from dopeiptv.providers import chromecast as cc_mod
+from dopeiptv.providers.cast_turn import CastStopped
 from tests.cast_world import URL, Chromecast, Media, World
 
 @pytest.fixture
@@ -224,3 +225,69 @@ def test_a_goodbye_from_the_tv_it_left_is_not_the_new_ones(hub, world):
     old.new_media_status(NS(player_state="IDLE", idle_reason="CANCELLED", current_time=900.0,
                             media_session_id=1))
     assert m.state == "PLAYING/None" and m.last_position == 12.0
+
+
+@pytest.mark.parametrize("name", [CC, "Kitchen (DLNA)", "Kitchen (Kodi)"])
+def test_a_stop_ends_what_was_there_never_the_cast_begun_after_it(hub, world, name):
+    """The Stop is held on its way to the TV while a new cast begins: the new
+    one waits for it and plays, and what played before is gone."""
+    hub.cast(name, URL % 1, "t")
+    turn, real = hub.turn, hub.turn.stopping
+    at, go = threading.Event(), threading.Event()
+
+    def stopping(*a, **k):
+        if threading.current_thread() is stopper:
+            at.set()
+            assert go.wait(10)
+        return real(*a, **k)
+    turn.stopping = stopping
+    stopper = threading.Thread(target=hub.stop)
+    stopper.start()
+    assert at.wait(10)
+    out: list = []
+    other = name.replace("Kitchen", "Living room")
+    caster = threading.Thread(target=_cast, args=(hub, other, URL % 2, out))
+    caster.start()
+    caster.join(0.3)
+    # (A Kodi's address carries the user agent after it.)
+    begun_early = any(u.startswith(URL % 2) for u in world.on.values())
+    go.set()
+    for t in (stopper, caster):
+        t.join(10)
+        assert not t.is_alive()
+    assert not begun_early
+    assert out == [other] and hub.active is not None
+    assert [u.split("|")[0] for u in world.on.values()] == [URL % 2]
+    assert world.most == 1, world.log
+
+
+def test_a_cast_waiting_for_a_stop_is_called_off_by_the_next_stop_and_never_waits_for_good(hub):
+    turn = type(hub.turn)()
+    turn.ENDING_S = 0.2
+    held, go, got = threading.Event(), threading.Event(), []
+
+    def ending():
+        with turn.ending():
+            held.set()
+            go.wait(10)
+
+    def take():
+        try:
+            with turn.take():
+                got.append("began")
+        except CastStopped:
+            got.append("stopped")
+    stopper = threading.Thread(target=ending)
+    stopper.start()
+    assert held.wait(10)
+    take()                              # a Stop that hangs: gone on without
+    turn.ENDING_S = 30.0
+    caster = threading.Thread(target=take)
+    caster.start()
+    while not turn.busy():
+        time.sleep(0.005)
+    turn.cancel()
+    caster.join(10)
+    assert got == ["began", "stopped"]
+    go.set()
+    stopper.join(10)
