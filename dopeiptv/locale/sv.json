@@ -3985,7 +3985,7 @@
   "sport_remind_auto": "Påminn mig automatiskt",
   "sport_record_auto": "Spela in automatiskt för hushållet",
   "sport_extra": "Extra minuter efter slutet",
-  "sport_extend": "Följ framflyttade sluttider i guiden innan inspelningen startar",
+  "sport_extend": "Följ senare sluttider i guiden innan inspelningen startar",
   "sport_save_hint": "Följ sport för den här profilen på alla tillåtna kanaler i den aktuella källan. Lämna båda valen avstängda för att spara en favorit utan att schemalägga något.",
   "sport_manage_hint": "Om du tar bort en favorit görs inga nya bokningar. Kontrollera befintliga inspelningar och påminnelser separat.",
   "sport_duplicate": "Ange ett unikt namn med 2–{limit} tecken. Du kan följa upp till {count} lag och ligor.",
