@@ -15,7 +15,6 @@ from __future__ import annotations
 import gzip
 import json
 import os
-import socket
 import tempfile
 import threading
 import time
@@ -36,6 +35,7 @@ from dopeiptv.i18n import tr  # noqa: E402
 from dopeiptv.providers import client as client_mod  # noqa: E402
 from dopeiptv.providers.client import OfflineClient  # noqa: E402
 from dopeiptv.ui.welcome import PAGE_FORM, PAGE_WORK  # noqa: E402
+from tests.port_util import free_port
 
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
 
@@ -409,9 +409,7 @@ def test_closing_the_guide_while_it_tries_keeps_nothing(app, tmp_path, serve):
 
 
 def test_a_server_that_refuses_and_one_that_does_not_answer(app, tmp_path, serve, monkeypatch):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = free_port()
     w, ov = _window(tmp_path)
     _to_form(ov)
     ov._server.setText(f"http://127.0.0.1:{port}")

@@ -22,6 +22,7 @@ from dopeiptv.core import build_check, home_gate, meet, offline, remote_find, si
 from dopeiptv.core import server_link as sl
 from dopeiptv.services import meet_keeper as mk
 from tests import test_server_api as base
+from tests.port_util import free_port
 
 served = base.served
 FIND = bytes(range(32))
@@ -336,12 +337,6 @@ def _from_outside(monkeypatch):
     monkeypatch.setattr(remote_find, "outside_address", lambda who: True)
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_away_with_every_address_stale_the_meeting_point_finds_the_server(served, site,
                                                                            monkeypatch):
     _home, api, _host, settings = served
@@ -351,8 +346,8 @@ def test_away_with_every_address_stale_the_meeting_point_finds_the_server(served
     dev = api.store.get(p.device)
     find = api.find_of(dev)
     name = remote_find.hidden_name(find)
-    stale = dataclasses.replace(p, port=_free_port(),
-                                away=sl.Away(name, (("ipv4", "127.0.0.1", _free_port()),),
+    stale = dataclasses.replace(p, port=free_port(),
+                                away=sl.Away(name, (("ipv4", "127.0.0.1", free_port()),),
                                              find, t=1000))
     meet.put(api.meet_master(), meet.slot_of(find),
              meet.seal(find, 2000, [{"kind": "ipv4", "host": "127.0.0.1", "port": api.port}]))
@@ -375,7 +370,7 @@ def test_an_older_blob_than_the_server_said_is_not_taken(served, site, monkeypat
     p = _paired(api)
     api.set_remote(True, remote_find.master(settings))
     find = api.find_of(api.store.get(p.device))
-    stale = dataclasses.replace(p, port=_free_port(),
+    stale = dataclasses.replace(p, port=free_port(),
                                 away=sl.Away(remote_find.hidden_name(find), (), find, t=5000))
     meet.put(api.meet_master(), meet.slot_of(find),
              meet.seal(find, 4000, [{"kind": "ipv4", "host": "127.0.0.1", "port": api.port}]))
@@ -390,7 +385,7 @@ def test_offline_or_without_its_find_secret_the_meeting_point_is_not_asked(serve
     _home, api, _host, settings = served
     sl._forget_ways()
     p = _paired(api)
-    gone = dataclasses.replace(p, port=_free_port(),
+    gone = dataclasses.replace(p, port=free_port(),
                                away=sl.Away(remote_find.hidden_name(FIND), (), b"", t=1))
     with pytest.raises(sl.LinkError):
         sl.status(gone)
@@ -451,7 +446,7 @@ def test_what_the_check_says(served, site, monkeypatch):
         api.reach_check()
     assert e.value.kind == "inside"
     site.check_address = "81.2.69.160"
-    site.check_port = _free_port()      # nothing listens there: not reached
+    site.check_port = free_port()      # nothing listens there: not reached
     _address, reached, _port = api.reach_check()
     assert not reached
     body = json.loads(next(s[3] for s in site.seen if s[1].endswith("/check")))

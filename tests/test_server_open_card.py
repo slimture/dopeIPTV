@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QApplication, QComboBox, QDialog
 
 from dopeiptv.core import nerd
 from dopeiptv.services import home_server as hs
+from tests.port_util import free_port
 
 
 @pytest.fixture(scope="module")
@@ -647,23 +648,13 @@ os._exit(0)
 """
 
 
-def _free_port() -> int:
-    """A port nobody holds now - never a fixed one, which another test's
-    connection in the ephemeral range may hold while the suite runs in
-    parts at once."""
-    import socket
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 def _run_window(extra: str, tail: str) -> str:
     """The window over a settings file of its own with *extra* set, then
     *tail*; its RESULT line."""
     import os
     import subprocess
     import sys
-    script = _HEAD.replace("@PORT@", str(_free_port())).replace("@EXTRA@", extra) + tail
+    script = _HEAD.replace("@PORT@", str(free_port())).replace("@EXTRA@", extra) + tail
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     out = subprocess.run([sys.executable, "-c", script], cwd=root, env=env,

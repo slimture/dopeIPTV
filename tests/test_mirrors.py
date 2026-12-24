@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -19,6 +18,7 @@ from dopeiptv.core import mirrors, nerd
 from dopeiptv.core._lazy_requests import requests
 from dopeiptv.core.nerd_check import FAIL, INFO, OK, WARN
 from dopeiptv.providers.client import M3UClient, XtreamClient, make_client
+from tests.port_util import free_port
 
 
 class _S(dict):
@@ -45,10 +45,7 @@ def _local_is_direct(monkeypatch):
 
 def dead_address() -> str:
     """An address on the loopback where nothing listens: refused at once."""
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     return f"http://127.0.0.1:{port}"
 
 

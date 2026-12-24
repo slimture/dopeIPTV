@@ -22,6 +22,7 @@ from dopeiptv.core import server_link as sl
 from dopeiptv.core import server_wake as sw
 from tests import test_server_api as base
 from tests import test_server_link as link
+from tests.port_util import free_port
 
 served = base.served
 server = link.server
@@ -248,9 +249,7 @@ def test_the_server_asked_whether_it_answers(server):
     here = sw.Wake(p.sid, "127.0.0.1", MAC)
     assert sw.answers(p, here)
     assert not sw.answers(replace(p, sid="b" * 32), here)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        free = s.getsockname()[1]
+    free = free_port()
     assert not sw.answers(replace(p, port=free), here)
 
 

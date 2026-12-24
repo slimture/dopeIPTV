@@ -21,6 +21,7 @@ from dopeiptv.core import server_pair as sp
 from dopeiptv.core.commands import ctl_arguments
 from dopeiptv.services import server_api as sa
 from tests.test_server_api import _pair, served  # noqa: F401 - the fixture
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -220,10 +221,12 @@ def test_no_server_running_is_said(served, tmp_path):  # noqa: F811
     assert "does not run on this computer" in e.getvalue()
     folder = api.folder
     path = os.path.join(folder, sa.LOCAL_FILE)
-    kept = open(path, "rb").read()
+    with open(path, encoding="utf-8") as f:
+        kept = json.load(f)
     home.stop()
-    with open(path, "wb") as f:          # a credential a crash left behind
-        f.write(kept)
+    kept["port"] = free_port()           # its own is another test's at once
+    with open(path, "w", encoding="utf-8") as f:     # a credential a crash left behind
+        json.dump(kept, f)
     os.chmod(path, 0o600)
     out, err2 = io.StringIO(), io.StringIO()
     assert ctl.main(["status"], folder=folder, out=out, err=err2) == 2

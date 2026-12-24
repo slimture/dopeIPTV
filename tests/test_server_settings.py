@@ -28,6 +28,7 @@ from dopeiptv.services import server_sync
 from tests.test_server_api import Client, _pair, served  # noqa: F401 - the fixture
 from tests.test_server_sessions import _open, watching  # noqa: F401 - the fixture
 from tests.test_server_mode import _window_with_server, provider  # noqa: F401 - the fixture
+from tests.port_util import free_port
 
 CODE = sync.format_code(bytes(range(32)))
 
@@ -149,7 +150,7 @@ def test_a_new_port_is_moved_to_and_the_api_port_never(admin):
     port = api.port
     # A port nobody holds now: a fixed one may be another test's connection
     # while the suite runs in parts at once.
-    new = _free_port()
+    new = free_port()
     status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
     assert status == 200 and saving.calls[0] == {hs.K_PORT: str(new)}
     time.sleep(0.7)
@@ -200,15 +201,6 @@ def test_the_port_row_says_where_the_server_really_listens(admin):
     assert _row(got, "port")["value"] == home.port != 40999
 
 
-def _free_port() -> int:
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 def _told(api) -> list:
     kinds: list = []
     real = api.events.publish
@@ -245,7 +237,7 @@ def test_a_new_port_is_answered_where_the_server_moves_and_it_moves_there(admin)
     home, api, settings, _saving, c, _did = admin
     del home.move
     kinds = _told(api)
-    old, new = home.port, _free_port()
+    old, new = home.port, free_port()
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
     assert status == 200 and _row(got, "port")["value"] == new
     assert home.moving_to == new and _answers(new), "bound before the answer"
@@ -290,7 +282,7 @@ def test_the_port_it_has_is_never_refused_though_another_server_took_it(admin):
 
 def test_the_port_stored_is_tried_again_where_the_server_still_listens_on_the_old(admin):
     home, _api, settings, saving, c, _did = admin
-    p1 = _free_port()
+    p1 = free_port()
     settings.values[hs.K_PORT] = str(p1)             # stored; its move failed
     home.refresh(hs.read_config(settings))
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": p1})
@@ -320,7 +312,7 @@ def test_the_port_stored_tried_again_and_still_held_is_refused(admin):
 def test_the_port_back_to_where_it_listens_is_stored_and_no_move(admin):
     home, _api, settings, saving, c, _did = admin
     here = home.port
-    settings.values[hs.K_PORT] = str(_free_port())  # another stored; never bound
+    settings.values[hs.K_PORT] = str(free_port())  # another stored; never bound
     home.refresh(hs.read_config(settings))
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": here})
     assert status == 200 and _row(got, "port")["value"] == here
@@ -341,7 +333,7 @@ def test_the_same_port_again_moves_nothing(admin):
 def test_a_change_back_before_the_move_cancels_it(admin):
     home, api, _settings, _saving, c, _did = admin
     del home.move
-    here, new = home.port, _free_port()
+    here, new = home.port, free_port()
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
     assert status == 200 and _row(got, "port")["value"] == new
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": here})
@@ -377,7 +369,7 @@ def test_a_connection_taken_on_the_old_port_is_answered_after_the_move(admin):
     import socket
     home, _api, _settings, _saving, c, _did = admin
     del home.move
-    old, new = home.port, _free_port()
+    old, new = home.port, free_port()
     early = socket.create_connection(("127.0.0.1", old), timeout=5)
     try:
         time.sleep(0.2)                              # taken: its handler waits for a request
@@ -398,7 +390,7 @@ def test_a_second_port_within_the_moment_ends_there_with_nothing_else_open(admin
     is left listening."""
     home, _api, _settings, _saving, c, _did = admin
     del home.move
-    old, p2, p3 = home.port, _free_port(), _free_port()
+    old, p2, p3 = home.port, free_port(), free_port()
     assert c.call("PATCH", "/api/v1/settings", {"port": p2})[0] == 200
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": p3})
     assert status == 200 and _row(got, "port")["value"] == p3
@@ -434,7 +426,7 @@ def test_a_run_s_own_port_is_kept_out_of_the_settings(admin):
     assert settings.values[hs.K_PORT] == "40500", "the run's port never the setting"
     time.sleep(0.6)
     assert home.port == run and home.moving_to is None
-    new = _free_port()
+    new = free_port()
     status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
     assert status == 200 and _row(got, "port")["value"] == new
     assert _until(lambda: home.port == new and home.moving_to is None)
@@ -446,7 +438,7 @@ def test_a_run_s_own_port_is_kept_out_of_the_settings(admin):
 def test_a_server_stopped_before_its_move_never_listens_again(admin):
     home, _api, _settings, _saving, c, _did = admin
     del home.move
-    new = _free_port()
+    new = free_port()
     status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
     assert status == 200 and home.moving_to == new
     home.stop()                                      # server mode off within the moment

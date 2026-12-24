@@ -7,7 +7,6 @@ the text to copy carries no login, address or MAC."""
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +17,7 @@ import pytest
 from dopeiptv.core import conn_test as ct
 from dopeiptv.core import nerd
 from dopeiptv.providers.client import make_client
+from tests.port_util import free_port
 
 
 @pytest.fixture(autouse=True)
@@ -209,10 +209,7 @@ def test_told_not_to_it_never_opens_the_stream(xtream):
 
 
 def test_nothing_listens(xtream):
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     t = run(source(f"http://127.0.0.1:{port}"))
     st = {x.name: x for x in t.snapshot()}
     assert st["dns"].state == ct.OK and st["tcp"].state == ct.FAIL

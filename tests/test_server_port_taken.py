@@ -30,6 +30,7 @@ from dopeiptv.core import hdhr  # noqa: E402
 from dopeiptv.core.dvr_pool import DvrPool  # noqa: E402
 from dopeiptv.core.nerd_check import FAIL, OK, WARN  # noqa: E402
 from dopeiptv.services import home_server as hs  # noqa: E402
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -375,10 +376,7 @@ def test_the_window_says_dopeiptv_s_own_server_has_it(app, tmp_path):
 
 
 def test_a_move_to_a_port_in_use_keeps_the_server_and_offers_the_next(app, tmp_path):
-    probe = socket.socket()
-    probe.bind(("0.0.0.0", 0))
-    first = probe.getsockname()[1]
-    probe.close()
+    first = free_port()
     w = _window(tmp_path, first)
     b = Blocker()
     try:
@@ -494,10 +492,7 @@ def test_off_then_on_waits_for_the_port_without_holding_the_window(app, tmp_path
     """Turned off and on again while the old server is still closing: the
     start neither blocks the window's thread nor finds its own port taken
     and offers another - it starts on the same port once that one is free."""
-    probe = socket.socket()
-    probe.bind(("0.0.0.0", 0))
-    port = probe.getsockname()[1]
-    probe.close()
+    port = free_port()
     w = _window(tmp_path, port)
     slow = threading.Event()
     real = hs.HomeServer.stop

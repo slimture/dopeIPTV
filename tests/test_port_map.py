@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from dopeiptv.providers import port_map as pm
+from tests.port_util import free_port
 
 
 class FakeRouter:
@@ -207,10 +208,7 @@ def test_an_answer_that_is_not_the_router_s_to_this_request_is_not_taken(router)
 
 
 def test_nothing_there_is_said_at_once():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     t = time.monotonic()
     with pytest.raises(pm.PortMapError) as e:
         pm.open_v4(3676, 3676, router="127.0.0.1", port=port, ways=("pcp", "natpmp"))

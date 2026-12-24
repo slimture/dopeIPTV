@@ -12,6 +12,7 @@ import pytest
 from dopeiptv import VERSION
 from dopeiptv.providers import radio_browser as rb
 from tests.fake_radio_browser import FakeRadioBrowser
+from tests.port_util import free_port
 
 
 @pytest.fixture(autouse=True)
@@ -28,10 +29,7 @@ def fake():
 
 
 def _dead_host() -> str:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     return f"127.0.0.1:{port}"
 
 

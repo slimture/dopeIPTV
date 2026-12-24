@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import socket
 
 import pytest
 
@@ -19,6 +18,7 @@ from dopeiptv.core import home_gate, offline, remote_find
 from dopeiptv.core import server_link as sl
 from tests import test_server_api as base
 from tests.test_server_sessions import provider, watching  # noqa: F401 - the fixtures
+from tests.port_util import free_port
 
 served = base.served
 NAME = "0123456789abcdef" + remote_find.NAME_SUFFIX
@@ -34,12 +34,6 @@ def _fresh_ways():
 def _paired(api, scope="watch"):
     offer = api.new_pairing((scope,), False, by="a test")
     return sl.pair(f"127.0.0.1:{api.port}", offer.code, "Laptop", rounds=1000)
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def _from_outside(monkeypatch):
@@ -163,7 +157,7 @@ def _away_paired(api, p, *, port=None, name=None):
     find = api.find_of(api.store.get(p.device))
     away = sl.Away(name or remote_find.hidden_name(find),
                    (("ipv4", "127.0.0.1", port or api.port),))
-    return dataclasses.replace(p, port=_free_port(), away=away)
+    return dataclasses.replace(p, port=free_port(), away=away)
 
 
 def test_desktop_stream_and_control_over_the_away_route(watching, monkeypatch):  # noqa: F811
@@ -293,7 +287,7 @@ def test_a_pairing_without_a_way_from_away_asks_as_before(served):
     p = _paired(api)
     assert sl._routes(p) == [sl._Route(p.host, p.port)]
     assert sl._connect_within(sl._routes(p)[0], False, 10.0, None) is None
-    gone = dataclasses.replace(p, port=_free_port())
+    gone = dataclasses.replace(p, port=free_port())
     with pytest.raises(sl.LinkError) as e:
         sl.status(gone)
     assert e.value.code == sl.UNREACHABLE

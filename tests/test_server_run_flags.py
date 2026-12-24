@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core import home_net
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -24,14 +25,6 @@ def _env(tmp_path: Path) -> dict[str, str]:
                DOPEIPTV_LOG="info", QT_QPA_PLATFORM="offscreen")
     env.pop("DOPEIPTV_LOG_FILE", None)
     return env
-
-
-def _free() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 @pytest.fixture
@@ -86,7 +79,7 @@ def test_what_a_run_cannot_take_is_a_line_and_exit_2(tmp_path, args, said):
 
 
 def test_the_api_port_is_never_the_tuner_s(tmp_path):
-    port = str(_free())
+    port = str(free_port())
     r = subprocess.run([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--port", port,
                         "--api-port", port, "--no-discovery"], cwd=str(tmp_path),
                        env=_env(tmp_path), capture_output=True, text=True, timeout=90)
@@ -95,7 +88,7 @@ def test_the_api_port_is_never_the_tuner_s(tmp_path):
 
 def test_a_run_listens_on_its_api_port_counts_its_networks_and_stores_neither(tmp_path):
     pytest.importorskip("cryptography")
-    tuner, api = _free(), _free()
+    tuner, api = free_port(), free_port()
     p = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--port",
                           str(tuner), "--api-port", str(api), "--other-networks", "10.9.8.0/24",
                           "--no-discovery"], cwd=str(tmp_path), env=_env(tmp_path),

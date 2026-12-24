@@ -26,6 +26,7 @@ from dopeiptv.core.server_relay import Relay
 from dopeiptv.services import server_rec as sr
 from tests import test_server_api as base
 from tests.test_server_api_rec import FakeRec, _old
+from tests.port_util import free_port
 
 served = base.served
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -471,12 +472,6 @@ def test_a_server_that_is_busy_as_it_is_paired_is_said_to_be(monkeypatch, status
     assert e.value.code == sl.BUSY
 
 
-def _closed_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _looked(paired):
     """One ask no way answers, and the search it began, to its end."""
     with pytest.raises(sl.LinkError) as e:
@@ -490,7 +485,7 @@ def _looked(paired):
 def test_a_server_at_a_new_address_is_found_by_its_own_key(server, monkeypatch):
     api, _fake, _root = server
     p = _paired(api)
-    old = dataclasses.replace(p, port=_closed_port())
+    old = dataclasses.replace(p, port=free_port())
     assert old == p, "at whichever address, the same pairing"
     looked = []
     monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: (
@@ -511,7 +506,7 @@ def test_a_stranger_that_answers_with_our_server_s_id_is_never_trusted(server, m
     server's own answer beside it."""
     api, _fake, _root = server
     p = _paired(api)
-    old = dataclasses.replace(p, pin=b"\x01" * 32, port=_closed_port())
+    old = dataclasses.replace(p, pin=b"\x01" * 32, port=free_port())
     monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: [("127.0.0.1", api.port)])
     _looked(old)
     assert sl.moved(old) is None and [r.port for r in sl._routes(old)] == [old.port]
@@ -524,7 +519,7 @@ def test_a_stranger_that_answers_with_our_server_s_id_is_never_trusted(server, m
 
 def test_the_search_for_it_is_waited_for_by_nobody_and_once_a_minute(server, monkeypatch):
     api, _fake, _root = server
-    old = dataclasses.replace(_paired(api), port=_closed_port())
+    old = dataclasses.replace(_paired(api), port=free_port())
     go, looked = threading.Event(), []
     monkeypatch.setattr(sl, "_answering", lambda sid, everywhere: (
         looked.append((everywhere, threading.current_thread())), go.wait(10), [])[2])
@@ -572,12 +567,6 @@ def test_no_room_for_a_device_more_leaves_the_code_good(server, monkeypatch):
     assert sl.pair(f"127.0.0.1:{api.port}", offer.code, "x", rounds=1000).scopes == ("watch",)
 
 
-def _closed_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 def _no_answer(monkeypatch, *ports):
     """Connections to *ports* get no answer in time (as a timeout does)."""
     real = sl._connect
@@ -598,7 +587,7 @@ def test_an_address_that_refuses_is_not_the_server_s_program_ended(server, monke
     sl._forget_ways()
     p = _paired(api)
     elsewhere = dataclasses.replace(
-        p, port=_closed_port(), away=sl.Away("0" * 16 + ".dopeiptv.invalid",
+        p, port=free_port(), away=sl.Away("0" * 16 + ".dopeiptv.invalid",
                                              ((sl.HOME, "127.0.0.1", api.port),)))
     assert sl.status(elsewhere).total >= 1          # answered at its other address
     _no_answer(monkeypatch, api.port)
@@ -613,11 +602,11 @@ def test_the_address_it_answered_at_refusing_is_its_program_ended(server, monkey
     api, _fake, _root = server
     monkeypatch.setattr(sl, "_seek_moved", lambda p: None)
     sl._forget_ways()
-    other = _closed_port()
+    other = free_port()
     p = dataclasses.replace(_paired(api), away=sl.Away(
         "0" * 16 + ".dopeiptv.invalid", ((sl.HOME, "127.0.0.1", other),)))
     assert sl.status(p).total >= 1                  # answered at the pairing's own address
-    ended = dataclasses.replace(p, port=_closed_port())
+    ended = dataclasses.replace(p, port=free_port())
     with sl._LAST_LOCK:
         sl._LAST[p.sid] = sl._Route(ended.host, ended.port)     # it listened there
     _no_answer(monkeypatch, other)

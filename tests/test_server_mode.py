@@ -28,6 +28,7 @@ from dopeiptv.core.dvr_ingest import wait_until
 from dopeiptv.core.dvr_pool import DvrPool
 from dopeiptv.core.restream import SERVER
 from dopeiptv.services import home_server as hs
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -571,10 +572,7 @@ def test_the_page_never_stores_a_port_in_use_and_says_so(server):
         assert srv.error == "" and not srv.taken, "the server's own state untouched"
     finally:
         held.close()
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", 0))
-    free = s.getsockname()[1]
-    s.close()
+    free = free_port()
     body = json.dumps({"port": free}).encode()
     req = urllib.request.Request(_url(srv, "/api/settings"), data=body, method="POST",
                                  headers={"X-Dopeiptv-Token": TOKEN, "Content-Type": "application/json"})

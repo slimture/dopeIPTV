@@ -13,7 +13,6 @@ from __future__ import annotations
 import functools
 import json
 import os
-import random
 import re
 import site
 import socket
@@ -26,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core import demo_folder
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEMS = ["darwin", "linux"]
@@ -122,19 +122,6 @@ def _qt_network_loads() -> bool:
     except Exception:  # noqa: BLE001 - any failure to load is the same answer
         return False
     return True
-
-
-def _free_port() -> int:
-    """A port free now, below those the system hands out by itself: one of
-    those was another test's before the server started here listened on it."""
-    while True:
-        port = random.randrange(20000, 32000)
-        with socket.socket() as s:
-            try:
-                s.bind(("0.0.0.0", port))
-            except OSError:
-                continue
-            return port
 
 
 class Run:
@@ -264,7 +251,7 @@ def _first_lines(out: str, folder: Path, system: str) -> list[str]:
 @pytest.mark.parametrize("system", SYSTEMS)
 def test_a_fresh_demo_keeps_away_from_this_computer_s_own_folders(tmp_path, system):
     run = Run(tmp_path, system)
-    port = _free_port()
+    port = free_port()
     proc = run.start("--port", str(port), "--no-discovery", "--no-api")
     made: list[Path] = []
     try:
@@ -292,7 +279,7 @@ def test_a_kept_demo_with_its_api_keeps_away_from_this_computer_s_own_folders(tm
     for p in (d, d / "config", conf):
         p.chmod(0o700)
     (d / demo_folder.MARK).write_text("demo")
-    port, api = _free_port(), _free_port()
+    port, api = free_port(), free_port()
     # Nerd's log file on: it lands in the demo's folder - core/app_folders
     # .logs, as nerd.install sets it up after demo_folder.point.
     (conf / "dopeiptv.ini").write_text(
@@ -329,7 +316,7 @@ def test_a_mac_server_without_qt_s_network_library_still_serves(tmp_path):
     says so once and reads its networks from its routes: it serves all the
     same, and keeps away from this computer's own folders."""
     run = Run(tmp_path, "darwin", qt_network=False)
-    port = _free_port()
+    port = free_port()
     proc = run.start("--port", str(port), "--no-discovery", "--no-api")
     made: list[Path] = []
     try:

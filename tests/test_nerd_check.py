@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from dopeiptv.core import nerd_check as ck
+from tests.port_util import free_port
 
 
 @pytest.fixture(autouse=True)
@@ -85,14 +86,6 @@ class Server:
         self.httpd.server_close()
 
 
-def _closed_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 # -- secrets -----------------------------------------------------------------
 
 def test_no_login_in_what_a_check_shows():
@@ -146,7 +139,7 @@ def test_what_the_source_answers_is_said_with_its_code(status, state, key):
 
 
 def test_nobody_there_and_too_slow():
-    r = ck.check_request(f"http://127.0.0.1:{_closed_port()}/x")
+    r = ck.check_request(f"http://127.0.0.1:{free_port()}/x")
     assert (r.state, r.key) == (ck.FAIL, "nerd_ck_unreachable")
     assert "ConnectionError" in r.detail
     slow = Server(delay=2.0)
@@ -173,7 +166,7 @@ def test_through_the_proxy_to_the_source():
 
 
 def test_a_proxy_that_is_down_or_wants_a_login():
-    r = ck.check_request("http://192.0.2.1/x", proxy=f"http://127.0.0.1:{_closed_port()}")
+    r = ck.check_request("http://192.0.2.1/x", proxy=f"http://127.0.0.1:{free_port()}")
     assert (r.state, r.key) == (ck.FAIL, "nerd_ck_proxy_down")
     assert "ProxyError" in r.detail
     p = Server(proxy=True, proxy_status=407)
@@ -192,7 +185,7 @@ def test_a_proxy_with_no_source_to_ask():
         assert ck.check_proxy_listens(p.url).key == "nerd_ck_proxy_listens"
     finally:
         p.close()
-    r = ck.check_proxy_listens(f"127.0.0.1:{_closed_port()}")
+    r = ck.check_proxy_listens(f"127.0.0.1:{free_port()}")
     assert (r.state, r.key) == (ck.FAIL, "nerd_ck_proxy_down")
 
 
@@ -235,7 +228,7 @@ def test_udpxy_status_page():
     finally:
         good.close()
         other.close()
-    r = ck.check_udpxy(f"127.0.0.1:{_closed_port()}")
+    r = ck.check_udpxy(f"127.0.0.1:{free_port()}")
     assert (r.state, r.key) == (ck.FAIL, "nerd_ck_udpxy_down")
 
 

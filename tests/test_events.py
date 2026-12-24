@@ -23,6 +23,7 @@ import pytest
 from dopeiptv.core import events, mqtt
 from dopeiptv.core.log import log
 from dopeiptv.core.nerd_check import FAIL, OK, WARN
+from tests.port_util import free_port
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -496,10 +497,7 @@ def test_a_broker_that_restarted_costs_a_reconnect_not_the_event(broker, monkeyp
 
 
 def test_no_broker_is_retried_later_and_never_holds_up_the_caller(monkeypatch):
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     d = events.Dispatcher()
     try:
         d.configure(_mqtt_cfg(port))
@@ -747,10 +745,7 @@ def test_the_mqtt_check_reads_its_test_back(broker):
 
 
 def test_the_mqtt_check_tells_no_broker_from_something_else(receiver):
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = free_port()
     c = events.check_mqtt(_mqtt_cfg(port))
     assert c.state == FAIL and c.key == "nerd_ck_mqtt_down" and c.params == {"where": f"127.0.0.1:{port}"}
     r = receiver()
@@ -1054,9 +1049,7 @@ def test_the_broker_is_never_named_in_the_log():
     assert sink.quiet("certificate is not valid for 'broker.example.org'") == \
         "certificate is not valid for '(broker)'"
     # A broker that is not there: the lines say so, never where it is.
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     seen: list[str] = []
 
     class Catch(logging.Handler):

@@ -23,6 +23,7 @@ from dopeiptv.i18n import LocalizedError, tr
 from dopeiptv.providers import lan_scan, satip
 from dopeiptv.providers.client import make_client
 from dopeiptv.providers.satip import SatIPClient
+from tests.port_util import free_port
 
 LOOP = "127.0.0.1"
 
@@ -148,14 +149,6 @@ class Rtsp:
         self.sock.close()
 
 
-def closed_port() -> int:
-    s = socket.socket()
-    s.bind((LOOP, 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 @pytest.fixture(autouse=True)
 def _alone(monkeypatch):
     """No proxy, no tuners remembered from another test, nothing asked
@@ -163,7 +156,7 @@ def _alone(monkeypatch):
     for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(SatIPClient, "_seen_caps", {})
-    monkeypatch.setattr(SatIPClient, "SSDP_PORT", closed_port())
+    monkeypatch.setattr(SatIPClient, "SSDP_PORT", free_port())
     monkeypatch.setattr(satip, "DESCRIPTION_PATHS", ())
 
 
@@ -211,7 +204,7 @@ def test_an_rtsp_options_answer_tells_a_server_without_a_description():
         assert "SETUP" not in srv.asked[0], "nothing set up, no tuner taken"
     finally:
         srv.close()
-    assert satip.rtsp_options(LOOP, closed_port(), timeout=0.5) is None
+    assert satip.rtsp_options(LOOP, free_port(), timeout=0.5) is None
 
 
 # -- finding servers ------------------------------------------------------------------
@@ -236,7 +229,7 @@ def test_a_search_finds_the_server_and_its_tuners(fake):
 def test_find_on_my_network_finds_one_on_another_network(fake, monkeypatch):
     srv = server(fake)
     ssdp = Ssdp(f"{srv.base}/desc.xml")
-    shut = closed_port()
+    shut = free_port()
     try:
         got = lan_scan.scan(hosts=[], extra=[LOOP], broadcast=False, ssdp_port=ssdp.port,
                             ports=dict.fromkeys(lan_scan.PORTS, shut))
@@ -348,7 +341,7 @@ def test_no_list_and_an_unreadable_one_say_what_to_do(fake, tmp_path):
     assert e.value.key == "err_satip_list_unread"
     # Nothing at the address at all: no SAT>IP server there.
     with pytest.raises(LocalizedError) as e:
-        SatIPClient(f"rtsp://{LOOP}:{closed_port()}").authenticate()
+        SatIPClient(f"rtsp://{LOOP}:{free_port()}").authenticate()
     assert e.value.key == "err_box_not_found"
 
 

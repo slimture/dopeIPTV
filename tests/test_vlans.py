@@ -20,6 +20,7 @@ import pytest
 from dopeiptv.core import home_net
 from dopeiptv.i18n import LocalizedError, tr
 from dopeiptv.providers import cast_devices, casting, dlna, kodi, lan_scan
+from tests.port_util import free_port
 
 LOOP = "127.0.0.1"
 RENDERER_XML = b"""<?xml version="1.0"?>
@@ -147,19 +148,11 @@ def chromecast_routes(name="Living room"):
         "name": name, "model_name": "Chromecast Ultra", "ssdp_udn": "8a3c6c3e-1a2b-4c5d-9e8f-0123456789ab"}}, {})}
 
 
-def closed_port() -> int:
-    s = socket.socket()
-    s.bind((LOOP, 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 # -- the sweep -----------------------------------------------------------------------------
 
 def test_the_sweep_finds_what_takes_a_connection(fake):
     a, b = fake({}), fake({})
-    shut = closed_port()
+    shut = free_port()
     got = lan_scan.open_ports([(LOOP, a.port), (LOOP, shut), (LOOP, b.port)], limit=2)
     assert got == {(LOOP, a.port), (LOOP, b.port)}
     stop = threading.Event()
@@ -171,7 +164,7 @@ def test_find_on_my_network_asks_the_other_networks_by_unicast(fake, monkeypatch
     plex = fake({"/identity": (200, {"MediaContainer": {"machineIdentifier": "abc"}}, {})})
     jf = fake({"/System/Info/Public": (200, {"Id": "j1", "ServerName": "Basement",
                                               "ProductName": "Jellyfin Server"}, {})})
-    shut = closed_port()
+    shut = free_port()
     ports = {"enigma2": shut, "tvheadend": shut, "hdhomerun": shut, "jellyfin": jf.port,
              "plex": plex.port}
     tried: list[tuple[str, int]] = []
@@ -224,7 +217,7 @@ def test_the_cast_window_sweep_finds_each_kind(fake):
 def test_a_kodi_that_wants_a_login_and_one_that_is_not_kodi(fake):
     locked = fake({"POST /jsonrpc": (401, b"", {"WWW-Authenticate": 'Basic realm="XBMC"'})})
     other = fake({"POST /jsonrpc": (401, b"", {"WWW-Authenticate": 'Basic realm="router"'})})
-    got = lan_scan.probe_cast(LOOP, ports={"kodi": locked.port, "chromecast": closed_port()},
+    got = lan_scan.probe_cast(LOOP, ports={"kodi": locked.port, "chromecast": free_port()},
                               kinds=("kodi",))
     assert got == [{"kind": "kodi", "host": LOOP, "port": locked.port, "name": f"Kodi ({LOOP})",
                     "login": True}]
@@ -263,7 +256,7 @@ def test_each_kind_is_found_out_at_its_address(fake):
     cc = fake(chromecast_routes("Kitchen"))
     kd = fake(kodi_routes())
     tv = fake({"/dmr": (200, RENDERER_XML, {})})
-    shut = closed_port()
+    shut = free_port()
     got = cast_devices.detect(LOOP, ports={"chromecast": cc.port, "kodi": shut})
     assert got["kind"] == "chromecast" and got["name"] == "Kitchen"
     got = cast_devices.detect(f"{LOOP}:{kd.port}", ports={"chromecast": shut})
@@ -296,7 +289,7 @@ def test_a_dlna_tv_by_its_unicast_search(fake):
     assert got["renderer"].location == f"http://{LOOP}:{tv.port}/desc.xml"
     # No answer to the search: the paths renderers keep their description at.
     tv2 = fake({"/dmr": (200, RENDERER_XML, {})})
-    got = lan_scan.dlna_at(LOOP, ssdp_port=closed_port(), paths=((tv2.port, "/dmr"),),
+    got = lan_scan.dlna_at(LOOP, ssdp_port=free_port(), paths=((tv2.port, "/dmr"),),
                            timeout=0.3)
     assert got is not None and got["renderer"].name == "Bedroom TV"
 
@@ -345,7 +338,7 @@ def test_devices_added_by_address_are_listed_kept_and_cast_to(fake, monkeypatch)
     kd = fake(kodi_routes())
     s = FakeSettings()
     hub, made = _hub(monkeypatch, s)
-    monkeypatch.setattr(lan_scan, "CAST_PORTS", {"chromecast": cc.port, "kodi": closed_port()})
+    monkeypatch.setattr(lan_scan, "CAST_PORTS", {"chromecast": cc.port, "kodi": free_port()})
     assert hub.add_by_address(LOOP, "chromecast") == "Attic"
     assert hub.add_by_address(f"http://{LOOP}:{tv.port}/dmr") == "Bedroom TV (DLNA)"
     assert hub.add_by_address(f"{LOOP}:{kd.port}", "kodi") == f"Kodi ({LOOP}) (Kodi)"

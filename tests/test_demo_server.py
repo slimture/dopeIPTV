@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -20,6 +19,7 @@ import pytest
 from dopeiptv import headless
 from dopeiptv.core import demo_folder
 from dopeiptv.providers import demo
+from tests.port_util import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -187,12 +187,6 @@ def test_the_docker_image_runs_the_demo_with_one_word():
 
 # -- end to end -------------------------------------------------------------------------------
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _env(tmp_path: Path) -> dict[str, str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
@@ -245,7 +239,7 @@ def test_a_demo_server_pairs_and_keeps_away_from_this_computer_s_settings(tmp_pa
     conf = d / "config" / "dopeiptv"
     conf.mkdir(parents=True)
     (d / demo_folder.MARK).write_text("demo")
-    api = _free_port()
+    api = free_port()
     (conf / "dopeiptv.ini").write_text(f"[General]\nnerd_server_api_port={api}\n")
     proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--demo",
                              "--demo-folder", str(d), "--port", "0", "--no-discovery"],

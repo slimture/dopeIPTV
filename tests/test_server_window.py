@@ -22,6 +22,7 @@ s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui.main_window import MainWindow
+from tests.port_util import free_port
 
 w = MainWindow(DemoClient(), s, PlaylistStore(s))
 p = w.player
@@ -32,14 +33,8 @@ w._server_apply()
 assert w._home is None and getattr(p, "live_hook", None) is None
 assert not w._server_state()["running"]
 
-sock = socket.socket()
-sock.bind(("127.0.0.1", 0))
-port = sock.getsockname()[1]
-sock.close()
-sock = socket.socket()
-sock.bind(("127.0.0.1", 0))
-api_port = sock.getsockname()[1]
-sock.close()
+port = free_port()
+api_port = free_port()
 for k, v in (("nerd_enabled", "true"), ("nerd_server", "true"), ("nerd_server_port", str(port)),
              ("nerd_server_api_port", str(api_port))):
     s.setValue(k, v)

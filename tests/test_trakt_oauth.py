@@ -13,6 +13,7 @@ from PyQt6.QtCore import QSettings
 
 from dopeiptv.providers import trakt as T
 from dopeiptv.providers.oauth_loopback import capture_oauth_redirect
+from tests.port_util import free_port
 
 
 def _client(tmp_name, **stored):
@@ -185,17 +186,8 @@ def test_exchange_code_raises_on_rejection(monkeypatch):
         pass
 
 
-def _free_port() -> int:
-    # A port the system hands out now. A fixed one (46123) sat in Linux's
-    # range for outgoing connections, and another test's client socket
-    # sometimes held it: "Address already in use" failed a CI run.
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_loopback_captures_the_redirect_query():
-    port = _free_port()
+    port = free_port()
     out = {}
 
     def run():
@@ -235,7 +227,7 @@ def test_loopback_waits_for_the_real_redirect_and_a_silent_connection_holds_noth
     and the time limit were never reached. Only a code with the state
     asked for, or the provider's error, is taken now; a silent connection
     is let go."""
-    port = _free_port()
+    port = free_port()
     cancel = {"v": False}
     out = {}
 
@@ -257,7 +249,7 @@ def test_loopback_waits_for_the_real_redirect_and_a_silent_connection_holds_noth
     assert headers["Cache-Control"] == "no-store" and headers["X-Content-Type-Options"] == "nosniff"
 
     # A silent connection leaves Cancel working.
-    port = _free_port()
+    port = free_port()
     th = threading.Thread(target=lambda: out.__setitem__(
         "params", capture_oauth_redirect(port, timeout=60, state="S",
                                          should_cancel=lambda: cancel["v"])))
@@ -272,7 +264,7 @@ def test_loopback_waits_for_the_real_redirect_and_a_silent_connection_holds_noth
 
 
 def test_loopback_says_a_sign_in_turned_down():
-    port = _free_port()
+    port = free_port()
     out = {}
     th = threading.Thread(target=lambda: out.__setitem__(
         "params", capture_oauth_redirect(port, timeout=10, state="S")))
@@ -294,7 +286,7 @@ def test_loopback_cancel_returns_none():
     def run():
         try:
             out["r"] = capture_oauth_redirect(
-                _free_port(), timeout=10, should_cancel=lambda: cancel["v"])
+                free_port(), timeout=10, should_cancel=lambda: cancel["v"])
         except OSError as e:            # the reason, not a KeyError below
             out["error"] = e
 
@@ -605,7 +597,7 @@ def test_loopback_answers_a_request_line_that_is_no_address_and_waits_on():
     """urlparse raises ValueError for "http://[x/": the connection closed
     with no answer. It is turned away like any other, and the wait goes on."""
     import socket
-    port = _free_port()
+    port = free_port()
     out = {}
     th = threading.Thread(target=lambda: out.setdefault(
         "params", capture_oauth_redirect(port, timeout=20, state="S")))

@@ -26,6 +26,7 @@ from dopeiptv.core.nerd_check import FAIL, OK, WARN
 from dopeiptv.core.remote_api import MAX_BODY, RemoteServer
 from dopeiptv.services import share as share_mod
 from dopeiptv.services.share import Share
+from tests.port_util import free_port
 
 TOKEN = "test-token-0123456789abcdef"
 SHARE_TOKEN = "share-token-fedcba9876543210"
@@ -422,10 +423,7 @@ def test_the_check_says_how_it_stands(served):
     assert remote_api.check_server("127.0.0.1", srv.port, TOKEN, False, False, False).state == WARN
     down = remote_api.check_server("127.0.0.1", 1, TOKEN, True, False, False, "OSError: in use")
     assert (down.state, down.key, down.detail) == (FAIL, "nerd_ck_remote_down", "OSError: in use")
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    free = s.getsockname()[1]
-    s.close()
+    free = free_port()
     assert remote_api.check_server("127.0.0.1", free, TOKEN, True, False, True).key == "nerd_ck_remote_noanswer"
     srv.authorized = lambda given, path="/": True       # a server that lets anyone in
     assert remote_api.check_server("127.0.0.1", srv.port, TOKEN, True, False, True).key == "nerd_ck_remote_open"
@@ -789,12 +787,10 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import make_client
 from dopeiptv.ui.main_window import MainWindow
 from tests.test_sources_side_by_side import Xtream
+from tests.port_util import free_port
 
 app = QApplication.instance() or QApplication([])
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
-
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 xt = Xtream()
 port = free_port()
@@ -983,10 +979,7 @@ def test_the_page_turns_it_on_tests_it_and_stores_it(tmp_path):
         commit = nerd_settings.build(page, s, QDialog(), pages={"serve": serve}, remote=win._remote_apply)
         switches = {sw.accessibleName(): sw for sw in serve.findChildren(ToggleSwitch)}
         port = next(st for st in serve.findChildren(Stepper))
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        free = sock.getsockname()[1]
-        sock.close()
+        free = free_port()
         port.spin.setValue(free)
         switches[tr("nerd_remote")].setChecked(True)
         line = next(ln for ln in nerd_settings_lines(commit) if ln._title == tr("nerd_ck_title_remote"))
