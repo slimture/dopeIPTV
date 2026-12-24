@@ -353,6 +353,7 @@ class MediaScreen(TvScreen):
                 self._ep_refresh()
             return
         self._loaded = True
+        self.note.setText(tr("status_loading_channels"))
         fn = (self.w.client.vod_categories if self.kind == "vod"
               else self.w.client.series_categories)
         self.read_source(fn, self._cats_in, self._failed)
@@ -377,6 +378,8 @@ class MediaScreen(TvScreen):
         log.info("tv: %s did not load: %s", self.kind, msg)
         self.note.setText(tr("tv_nothing_here"))
         self.note.show()
+        if not self.cats.count():
+            self._loaded = False        # asked again as the screen is opened
 
     def _cats_in(self, cats) -> None:
         w = self.w

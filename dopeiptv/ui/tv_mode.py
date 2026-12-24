@@ -721,9 +721,13 @@ class ChannelsScreen(TvScreen):
             self.note.setText(tr("offline_tv"))
             self.note.show()
             return
-        if not self._loaded:
+        # A source that did not answer the last time is asked again as the
+        # screen is opened (its categories always hold All).
+        if not self._loaded or not (self.cats.count() or self._reading):
             self._loaded = True
             self._reading = True
+            self.note.setText(tr("status_loading_channels"))
+            self.note.show()
             self.read_source(self.w.client.live_categories, self._cats_in, self._failed)
         else:
             self.chans.viewport().update()
