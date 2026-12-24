@@ -53,6 +53,28 @@ def test_an_nfo_in_pythons_own_escapes_is_refused_before_it_is_decoded():
         assert nfo.parse(data) is None
 
 
+@pytest.mark.parametrize("enc", ["punycode", "Punycode", "idna"])
+def test_a_logo_or_a_guide_in_a_codec_that_takes_forever_is_not_decoded_in_it(enc, monkeypatch):
+    """punycode's decoder (idna's runs it) takes time with the square of the
+    text: an SVG logo of 400 KB that said it was written in it held an image
+    loader for half a minute, and the shared guide's passage had the same
+    way in. No picture is written in it; a guide goes on as it came."""
+    import encodings.idna
+    import encodings.punycode
+
+    from dopeiptv.core import svg_safe
+    from dopeiptv.services import share
+    ran = []
+    for mod, name in ((encodings.punycode, "punycode_decode"), (encodings.idna, "ToUnicode")):
+        real = getattr(mod, name)
+        monkeypatch.setattr(mod, name, lambda *a, _f=real: (ran.append(1), _f(*a))[1])
+    head = f'<?xml version="1.0" encoding="{enc}"?>'.encode()
+    assert svg_safe.screened(head + b"<svg></svg>-" + b"a" * 2000) is None
+    inside = b'<channel id="a-b"></channel>' * 20
+    assert b"".join(share.guide_body(iter([head + b"<tv>" + inside + b"</tv>"]))) == inside
+    assert not ran, "not decoded at all"
+
+
 def test_a_box_answer_in_a_codec_that_raises_otherwise():
     """punycode raises a plain UnicodeError (no UnicodeDecodeError): a
     box's answer is read as UTF-8 then, or is a ParseError - never another

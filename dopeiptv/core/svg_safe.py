@@ -30,6 +30,8 @@ import zlib
 from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
+from .safe_xml import slow_codec
+
 #: The most an SVG may be, unpacked. A logo is a few KB, a detailed map a
 #: few MB.
 SVG_MAX = 32 * 1024 * 1024
@@ -148,6 +150,8 @@ def _text(data: bytes) -> str:
             return data.decode(enc, "replace")
     m = _DECLARED.match(data[:600].lstrip())
     enc = m.group(1).decode("ascii", "replace") if m else "utf-8"
+    if slow_codec(enc):
+        raise _Refused(f"an encoding no picture is written in ({enc})")
     try:
         codecs.lookup(enc)
     except LookupError:

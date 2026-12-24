@@ -531,7 +531,7 @@ def guide_body(chunks: Iterator[bytes]) -> Iterator[bytes]:
     m = re.search(rb"""encoding\s*=\s*["']([A-Za-z0-9._-]{1,40})["']""", buf[:pos])
     enc = (m.group(1).decode("ascii") if m else "utf-8").lower()
     decode = None
-    if enc not in ("utf-8", "utf8", "us-ascii", "ascii"):
+    if enc not in ("utf-8", "utf8", "us-ascii", "ascii") and not safe_xml.slow_codec(enc):
         # Only a text encoding decodes a guide: "zlib", "base64" or "rot13"
         # named by a guide (the provider's word) leave its bytes as they
         # are, as an unknown name does - zlib's decoder raised
