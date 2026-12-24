@@ -38,30 +38,24 @@ JOBS=$(nproc)
 
 say() { printf '\n=== %s\n' "$*"; }
 
-# A git pin's url and tag from packaging/build-inputs.json (mpv lists several
-# tags: the newest is the one built here).
+# A git pin's tag from packaging/build-inputs.json (mpv lists several: the
+# newest is the one built here).
 pin() {
-  python3 -I - "$ROOT/packaging/build-inputs.json" "$1" "$2" <<'PY'
+  python3 -I - "$ROOT/packaging/build-inputs.json" "$1" <<'PY'
 import json, sys
 entry = json.load(open(sys.argv[1], encoding="utf-8"))["git"][sys.argv[2]]
-if sys.argv[3] == "url":
-    print(entry["url"])
-else:
-    tags = entry.get("tags") or {entry["tag"]: entry["commit"]}
-    def key(t):
-        return [int(p) if p.isdigit() else p for p in t.lstrip("vn").replace("-", ".").split(".")]
-    print(sorted(tags, key=key)[-1])
+tags = entry.get("tags") or {entry["tag"]: entry["commit"]}
+def key(t):
+    return [int(p) if p.isdigit() else p for p in t.lstrip("vn").replace("-", ".").split(".")]
+print(sorted(tags, key=key)[-1])
 PY
 }
 
-clone() {   # name folder [extra git clone options]
-  local name=$1 dir=$2 tag url
+# Tried again when the network or the server fails, the commit checked.
+clone() {   # name folder [--submodules]
+  local name=$1 dir=$2
   shift 2
-  tag=$(pin "$name" tag)
-  url=$(pin "$name" url)
-  rm -rf "$dir"
-  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" "$@" "$url" "$dir"
-  python3 -I "$PINS" verify-git "$name" "$dir" --tag "$tag"
+  python3 -I "$PINS" clone "$name" "$dir" --tag "$(pin "$name")" "$@"
 }
 
 say "build tools (packaging/requirements-media.txt)"
@@ -84,7 +78,7 @@ tar -xJf "$WORK/libdrm.tar.xz" -C "$WORK/libdrm" --strip-components=1
 clone nv-codec-headers "$WORK/nv-codec-headers"
 # libplacebo's submodules come at the commits its tag names (verified above
 # through the tag's own commit).
-clone libplacebo "$WORK/libplacebo" --recurse-submodules --shallow-submodules
+clone libplacebo "$WORK/libplacebo" --submodules
 clone mpv "$WORK/mpv"
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"

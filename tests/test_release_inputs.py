@@ -80,3 +80,14 @@ def test_a_clone_that_fails_is_tried_again_and_its_commit_checked(tmp_path, monk
         build_inputs.clone("x", str(tree), pins=pins, waits=(1, 2))
     with pytest.raises(build_inputs.Refused, match="not in packaging"):
         build_inputs.clone("y", str(tree), pins=pins)
+
+
+def test_a_clone_takes_the_submodules_only_when_asked(tmp_path, monkeypatch):
+    commit = _origin(tmp_path / "origin")
+    pins = {"git": {"x": {"url": str(tmp_path / "origin"), "tag": "v1", "commit": commit}}}
+    ran, real = [], subprocess.run
+    monkeypatch.setattr(build_inputs.subprocess, "run", lambda args, **kw: (ran.append(args), real(args, **kw))[1])
+    for asked in (False, True):
+        ran.clear()
+        assert build_inputs.clone("x", str(tmp_path / "tree"), pins=pins, waits=(), submodules=asked) == commit
+        assert ("--recurse-submodules" in ran[0]) is asked

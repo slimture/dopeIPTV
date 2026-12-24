@@ -55,6 +55,7 @@ RUNTIME_FILLED = (".digest_md5",)
 
 #: Seconds between the tries of a clone.
 CLONE_WAITS = (15.0, 30.0, 60.0, 120.0)
+SUBMODULES = ("--recurse-submodules", "--shallow-submodules")
 
 
 class Refused(Exception):
@@ -234,10 +235,11 @@ def verify_git(name: str, folder: str, tag: str = "", pins: dict | None = None,
 
 
 def clone(name: str, folder: str, tag: str = "", pins: dict | None = None,
-          waits: tuple[float, ...] = CLONE_WAITS) -> str:
+          waits: tuple[float, ...] = CLONE_WAITS, submodules: bool = False) -> str:
     """The source tree listed as *name* cloned into *folder* at its tag
     (*tag* where an entry lists several); the commit, checked by
-    verify_git. A clone that fails is tried again after each of *waits*
+    verify_git; with *submodules* its submodules too, at the commits the
+    tree names. A clone that fails is tried again after each of *waits*
     seconds - a commit that is not the listed one never is."""
     pins = load() if pins is None else pins
     entry = (pins.get("git") or {}).get(name) or {}
@@ -248,8 +250,8 @@ def clone(name: str, folder: str, tag: str = "", pins: dict | None = None,
     for n, wait in enumerate((*waits, None), 1):
         shutil.rmtree(folder, ignore_errors=True)
         proc = subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
-                               "--branch", tag, "--", url, folder], stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, errors="replace", check=False)
+                               "--branch", tag, *(SUBMODULES if submodules else ()), "--", url, folder],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", check=False)
         if proc.returncode == 0:
             return verify_git(name, folder, tag, pins)
         said = (proc.stderr or "").strip()[-200:]
@@ -284,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("name")
     c.add_argument("folder")
     c.add_argument("--tag", default="")
+    c.add_argument("--submodules", action="store_true", help="its submodules too, at the commits it names")
     g = sub.add_parser("verify-git", help="check a clone is the commit listed for its tag")
     g.add_argument("name")
     g.add_argument("folder")
@@ -297,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             where = fetch(a.name, a.dest)
             print(f"{a.name}: {a.dest} is the listed file (sha256 {sha256_file(a.dest)}), from {where}")
         elif a.cmd == "clone":
-            print(f"{a.name}: {a.folder} is at {clone(a.name, a.folder, a.tag)}")
+            print(f"{a.name}: {a.folder} is at {clone(a.name, a.folder, a.tag, submodules=a.submodules)}")
         elif a.cmd == "verify-git":
             head = verify_git(a.name, a.folder, a.tag, unknown_ok=a.unknown_ok)
             print(f"{a.name}: {a.folder} is at {head}")

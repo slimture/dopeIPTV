@@ -42,8 +42,10 @@ def test_every_source_is_a_pinned_one():
         assert all(re.fullmatch(r"[0-9a-f]{40}", c) for c in commits.values()), name
         assert entry["url"].startswith("https://"), name
         assert f"clone {name} " in src, name
-    # A cloned tree is checked against the commit its tag must be.
-    assert 'python3 -I "$PINS" verify-git "$name" "$dir" --tag "$tag"' in src
+    # A cloned tree is checked against the commit its tag must be, and a clone
+    # that fails is tried again: both build_inputs.clone's.
+    assert 'python3 -I "$PINS" clone "$name" "$dir" --tag "$(pin "$name")" "$@"' in src
+    assert 'clone libplacebo "$WORK/libplacebo" --submodules' in src and "git clone" not in src
     # Nothing comes from anywhere else: no download but through the pins.
     assert "curl " not in src and "wget " not in src
 
