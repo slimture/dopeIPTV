@@ -15,6 +15,7 @@ nothing the picture does not."""
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from PyQt6.QtCore import (
     QEvent, QItemSelectionModel, QModelIndex, QObject, QPoint, QRectF, Qt, QTimer,
@@ -98,6 +99,9 @@ def reachable(w: QWidget) -> bool:
         return False        # its focus is another's (a view's viewport)
     return bool(w.focusPolicy() & Qt.FocusPolicy.TabFocus) and not isinstance(w, QLabel)
 
+
+#: Controls whose middles are this near in height are on one line of a header.
+LINE = 8
 
 _LATER = "a11yWordsLater"
 
@@ -224,6 +228,69 @@ def unfocused(area: QAbstractScrollArea) -> QAbstractScrollArea:
     one that has the focus)."""
     area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     return area
+
+
+def tab_stops(window: QWidget) -> list[QWidget]:
+    """What Tab may stop at in *window*, shown now or not, in its focus
+    chain's order - a group's choices not picked now among them: Qt takes
+    Tab from those until they are."""
+    out: list[QWidget] = []
+    w = window.nextInFocusChain()
+    for _ in range(20000):
+        if w is None or w is window:
+            break
+        if (w.focusPolicy() != Qt.FocusPolicy.NoFocus and w.focusProxy() is None
+                and QWidget.window(w) is window):
+            out.append(w)
+        w = w.nextInFocusChain()
+    return out
+
+
+def order_tabs(window: QWidget, panes: Sequence[QWidget | None], header: type[QWidget]) -> bool:
+    """*window*'s focus chain put the way its columns read: *panes* one
+    after another, and in each what a *header* holds first, line by line
+    from where a line begins (the right one, right to left), then the rest
+    in the order it has. A widget made later joins Qt's chain at its end
+    wherever it is, so a page opened once came after the column beside it.
+    What is in no pane stays after what it followed; what is hidden now has
+    its place too, for when it shows. True when it moved."""
+    stops = tab_stops(window)
+    rtl = window.isRightToLeft()
+    pane = -1
+    keys: dict[QWidget, tuple[int, int, int, int]] = {}
+    for w in stops:
+        at, p, head = None, w.parentWidget(), None
+        while p is not None and p is not window:
+            if head is None and isinstance(p, header):
+                head = p
+            at = next((i for i, q in enumerate(panes) if p is q), None)
+            if at is not None:
+                break
+            p = p.parentWidget()
+        if at is not None:
+            pane = at
+        if head is None:
+            keys[w] = (pane, 1, 0, 0)
+        else:
+            c = w.mapTo(head, w.rect().center())
+            keys[w] = (pane, 0, c.y(), -c.x() if rtl else c.x())
+    # Controls of one line, each of a height of its own: their middles near.
+    lines: dict[int, int] = {}
+    first = last = None
+    for y in sorted({k[2] for k in keys.values() if not k[1]}):
+        if last is None or y - last > LINE:
+            first = y
+        lines[y] = first
+        last = y
+    keys = {w: (p, rest, 0 if rest else lines[y], x) for w, (p, rest, y, x) in keys.items()}
+    shown = [keys[w] for w in stops
+             if w.isVisible() and w.focusPolicy() & Qt.FocusPolicy.TabFocus]
+    if shown == sorted(shown):
+        return False
+    order = sorted(stops, key=keys.__getitem__)
+    for a, b in zip(order, order[1:], strict=False):
+        QWidget.setTabOrder(a, b)
+    return True
 
 
 def list_move(view: QListView, action, modifiers) -> QModelIndex | None:

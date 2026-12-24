@@ -229,6 +229,56 @@ def test_an_episode_card_says_its_title_state_and_plot():
 
 # -- the keyboard ----------------------------------------------------------------------------
 
+def test_tab_follows_the_columns_and_a_headers_line_either_way():
+    """A page made after the column beside it joins Qt's chain behind it:
+    Tab went sidebar, detail column, page - and through a header's controls
+    in the order they were made."""
+    class Header(QWidget):
+        pass
+
+    win = QWidget()
+    panes = [QWidget(win) for _ in range(3)]
+    side, page, detail = panes
+    def field(name, parent, x=0, y=0, h=20):
+        f = QLineEdit(parent)
+        f.setObjectName(name)
+        f.setGeometry(x, y, 20, h)
+        return f
+    field("nav", side)
+    field("play", detail)
+    head = Header(page)
+    head.resize(300, 80)
+    field("list", page)
+    field("sort", head, 100, 6)
+    field("filter", head, 10, 3, 26)
+    field("tabs", head, 10, 50)
+    hidden = field("back", head, 0, 6)
+    win.show()
+    hidden.hide()
+
+    def order():
+        w, out = win.findChild(QLineEdit, "nav"), []
+        w.setFocus()
+        for _ in range(6):
+            w = QApplication.focusWidget()
+            out.append(w.objectName())
+            _key(w, Qt.Key.Key_Tab)
+        return out
+
+    win.activateWindow()
+    QApplication.processEvents()
+    assert a11y.order_tabs(win, panes, Header)
+    assert order() == ["nav", "filter", "sort", "tabs", "list", "play"]
+    assert not a11y.order_tabs(win, panes, Header)          # in order: nothing moved
+    win.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+    assert a11y.order_tabs(win, panes, Header)
+    assert order() == ["nav", "sort", "filter", "tabs", "list", "play"]
+    hidden.show()                                           # it had its place already
+    assert a11y.tab_stops(win).index(hidden) == a11y.tab_stops(win).index(
+        win.findChild(QLineEdit, "filter")) + 1
+    win.close()
+
+
 def _ring_pixels(state: QStyle.StateFlag) -> int:
     img = QImage(120, 30, QImage.Format.Format_ARGB32)
     img.fill(0)
@@ -408,6 +458,32 @@ def tab_round(place, limit=200):
         if nw is start:
             return stops
     raise AssertionError(f"{place}: Tab never came back: {stops[-12:]}")
+
+
+def columns(place):
+    # The sidebar, the page, the detail column: each once, in that order.
+    seen = []
+    fw = w.nav_btns["mitt"]
+    fw.setFocus(Qt.FocusReason.TabFocusReason)
+    for _ in range(200):
+        fw = QApplication.focusWidget()
+        at = next(n for n, p in (("side", w._side), ("page", w._mid), ("detail", w._det))
+                  if p.isAncestorOf(fw))
+        if not seen or seen[-1] != at:
+            seen.append(at)
+        QApplication.sendEvent(fw, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab,
+                                             Qt.KeyboardModifier.NoModifier))
+        app.processEvents()
+        if QApplication.focusWidget() is w.nav_btns["mitt"]:
+            return seen
+    raise AssertionError((place, "Tab never came back"))
+
+
+for place in places.PLACES:
+    w._show_place(place)
+    pump(15)
+    seen = columns(place)
+    assert seen == ["side", "page", "detail"], (place, seen)
 
 
 for place in places.PLACES:

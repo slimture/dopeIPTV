@@ -18,6 +18,8 @@ from ..core import shortcut_keys
 from ..core.log import log
 from ..i18n import tr
 from ..media.embedded import _is_bare_arrow, _is_shift_arrow, sideways_view
+from . import a11y
+from .page_header import PageHeader
 from .shortcuts import tip_with_key
 
 #: The one rebindable key that acts while "Who's watching?" waits for a PIN.
@@ -167,6 +169,16 @@ class _ShortcutsMixin:
             self._channel_jump()
             return True
         return False
+
+    def focusNextPrevChild(self, next_: bool) -> bool:  # noqa: N802 - Qt hook
+        """Tab goes the way the columns read: the sidebar, the page, the
+        detail column (``a11y.order_tabs``), whichever was made first."""
+        try:
+            a11y.order_tabs(self, (getattr(self, "_side", None), getattr(self, "_mid", None),
+                                   getattr(self, "_det", None)), PageHeader)
+        except Exception:
+            log.debug("the Tab order", exc_info=True)
+        return super().focusNextPrevChild(next_)
 
     def keyPressEvent(self, event) -> None:
         if self._number_key(event):
