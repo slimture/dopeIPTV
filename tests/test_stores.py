@@ -202,6 +202,45 @@ def test_watchlist_store_local_then_trakt_push():
     assert wl.pending_trakt_pushes() == ([], [])
 
 
+def test_a_title_taken_off_the_accounts_watchlist_is_not_put_back():
+    """Removed on the phone, it stayed in Watch later here and was sent up
+    again within the hour, every time."""
+    s = _mock_settings()
+    wl = WatchlistStore(s)
+    wl.add_movie_local({"stream_id": 1, "name": "Dune"}, 111)
+    wl.add_show_local({"series_id": 2, "name": "Dark"}, 222)
+    wl.mark_movie_synced(111)
+    wl.mark_show_synced(222)
+    # Sent, but the account never showed it: sent again, as before.
+    wl.replace([], [])
+    assert wl.pending_trakt_pushes() == ([111], [222])
+    wl.replace([111, 5], [222])
+    assert wl.been_movies == {111}, "only of the titles kept here"
+    wl = WatchlistStore(s)
+    wl.replace([5], [])                                     # both removed there
+    assert WatchlistStore(s).pending_trakt_pushes() == ([], [])
+    assert wl.has_movie(111) and wl.has_show(222), "here it is the person's to remove"
+    # Added again here, it is meant for the account too.
+    wl.remove_movie(111)
+    wl.add_movie_local({"stream_id": 1, "name": "Dune"}, 111)
+    assert wl.pending_trakt_pushes() == ([111], [])
+    # Another account has had none of it.
+    wl.replace([111], [])
+    wl.forget_account()
+    wl.replace([], [])
+    assert wl.pending_trakt_pushes() == ([111], [222])
+
+
+def test_a_watchlist_kept_before_knows_what_the_account_had():
+    s = _mock_settings()
+    s.setValue("trakt_watchlist_cache", json.dumps({
+        "movies": [{"stream_id": 1, "_tmdb_id": 111}, {"stream_id": 2, "_tmdb_id": 112}],
+        "trakt_movies": [111]}))
+    wl = WatchlistStore(s)
+    wl.replace([], [])
+    assert wl.pending_trakt_pushes() == ([112], [])
+
+
 def test_a_stream_id_marks_a_title_at_its_own_source_only():
     """Film 5 at one provider is another film at the next: watched or in
     Watch later at one says nothing of the other's."""

@@ -111,6 +111,7 @@ def build_history(ctx: SettingsContext) -> None:
 
     def do_trakt_disconnect():
         win.trakt.disconnect()
+        win.watchlist.forget_account()
         refresh_trakt_status()
 
     trakt_browser_btn.clicked.connect(do_connect_browser)

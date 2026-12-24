@@ -207,6 +207,7 @@ class _SimklCard(QObject):
 
     def sign_out(self, _checked: bool = False) -> None:
         self.win.simkl.disconnect()
+        self.win.watchlist.forget_account()
         log.info("simkl: signed out")
         self.refresh()
 

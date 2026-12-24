@@ -1678,6 +1678,11 @@ class WatchlistStore(_BySource):
         # right-click menu.
         self.trakt_movies: set[int] = set()
         self.trakt_shows: set[int] = set()
+        #: Those of the titles kept here that have been on the account: one
+        #: gone from it since was taken off it - on the phone, on its site,
+        #: watched - and is not put back (pending_trakt_pushes).
+        self.been_movies: set[int] = set()
+        self.been_shows: set[int] = set()
         self.last_sync_at: int = 0
         self._load()
 
@@ -1695,6 +1700,9 @@ class WatchlistStore(_BySource):
         self.shows = _dict_list(data.get("shows"))
         self.trakt_movies = _int_set(data.get("trakt_movies"))
         self.trakt_shows = _int_set(data.get("trakt_shows"))
+        # A list from before they were kept: what was on it at the last sync.
+        self.been_movies = _int_set(data.get("been_movies", data.get("trakt_movies")))
+        self.been_shows = _int_set(data.get("been_shows", data.get("trakt_shows")))
         try:
             self.last_sync_at = int(data.get("last_sync_at") or 0)
         except (ValueError, TypeError):
@@ -1706,6 +1714,8 @@ class WatchlistStore(_BySource):
             "shows": self.shows,
             "trakt_movies": sorted(self.trakt_movies),
             "trakt_shows": sorted(self.trakt_shows),
+            "been_movies": sorted(self.been_movies),
+            "been_shows": sorted(self.been_shows),
             "last_sync_at": self.last_sync_at,
         }
         self.settings.setValue("trakt_watchlist_cache",
@@ -1718,7 +1728,16 @@ class WatchlistStore(_BySource):
         snapshots the user added locally - that's a separate concern."""
         self.trakt_movies = set(movies)
         self.trakt_shows = set(shows)
+        self.been_movies = (self.been_movies | self.trakt_movies) & {
+            m.get("_tmdb_id") for m in self.movies}
+        self.been_shows = (self.been_shows | self.trakt_shows) & {
+            x.get("_tmdb_id") for x in self.shows}
         self.last_sync_at = int(datetime.now().timestamp())
+        self._save()
+
+    def forget_account(self) -> None:
+        """Signed out: the next account has had none of it."""
+        self.been_movies, self.been_shows = set(), set()
         self._save()
 
     # -- lookups ------------------------------------------------------------
@@ -1770,27 +1789,30 @@ class WatchlistStore(_BySource):
         if self.has_movie(tmdb_id, item.get("stream_id"), item.get("_source")):
             return
         self.movies.insert(0, self._make_entry(item, tmdb_id))
+        self.been_movies -= {tmdb_id}       # added anew: for the account too
         self._save()
 
     def add_show_local(self, item: dict, tmdb_id: int | None) -> None:
         if self.has_show(tmdb_id, item.get("series_id"), item.get("_source")):
             return
         self.shows.insert(0, self._make_entry(item, tmdb_id))
+        self.been_shows -= {tmdb_id}
         self._save()
 
     # -- local -> Trakt push -------------------------------------------------
 
     def pending_trakt_pushes(self) -> tuple[list[int], list[int]]:
         """TMDB ids of locally-added Watch Later entries that Trakt
-        doesn't know about yet, so the periodic sync can POST them up."""
+        has never had, so the periodic sync can POST them up. One it had
+        and has no more was removed there, and stays so."""
         movies = sorted({
             m["_tmdb_id"] for m in self.movies
             if isinstance(m.get("_tmdb_id"), int)
-            and m["_tmdb_id"] not in self.trakt_movies})
+            and m["_tmdb_id"] not in self.trakt_movies | self.been_movies})
         shows = sorted({
             s["_tmdb_id"] for s in self.shows
             if isinstance(s.get("_tmdb_id"), int)
-            and s["_tmdb_id"] not in self.trakt_shows})
+            and s["_tmdb_id"] not in self.trakt_shows | self.been_shows})
         return movies, shows
 
     def mark_movie_synced(self, tmdb_id: int) -> None:
@@ -1822,6 +1844,8 @@ class WatchlistStore(_BySource):
         self.shows = []
         self.trakt_movies = set()
         self.trakt_shows = set()
+        self.been_movies = set()
+        self.been_shows = set()
         self.last_sync_at = 0
         self.settings.remove("trakt_watchlist_cache")
 
