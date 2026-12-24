@@ -328,7 +328,7 @@ def test_a_panel_that_renumbers_goes_on_in_the_same_run(tmp_path):
         opened.append(1)
         if len(opened) <= 2:
             return Resp(conns[len(opened) - 1], cut=len(opened) == 1)
-        time.sleep(5)
+        ing._stop.wait(5)             # held until the test stops it
         raise ConnectionError("no more")
 
     s = SegmentStore(tmp_path / "s", 600, 10**9, min_free=0)
@@ -400,7 +400,7 @@ def test_a_provider_that_answers_late_is_still_joined(tmp_path):
             return Resp(first, True, False)
         if len(opened) == 2:
             return Resp(again, False, True)
-        time.sleep(5)
+        ing._stop.wait(5)             # held until the test stops it
         raise ConnectionError("no more")
 
     s = SegmentStore(tmp_path / "s", 600, 10**9, min_free=0)

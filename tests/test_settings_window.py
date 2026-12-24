@@ -68,6 +68,7 @@ s.setValue("playlists", '[{"id": "a", "name": "A", "kind": "xtream", '
            '"name": "C", "kind": "m3u", "server": "http://c.invalid/x.m3u"}]')
 s.setValue("active_playlist", "a")
 store = PlaylistStore(s)
+MainWindow.SETTINGS_KEEP_MS = 0      # a window closed here is let go at once
 w = MainWindow(DemoClient(), s, store)
 
 def snapshot():
@@ -222,6 +223,12 @@ def pick_look(self):
     [t for t in self.findChildren(ThemeTile) if t.key == "latte"][0].click()
     [d for d in self.findChildren(ColorDot) if d.key == "mint"][0].click()
     return 0
+# The windows closed above gone first: a theme restyles every widget there
+# is, and eight Settings windows of them were four fifths of this test.
+from PyQt6.QtCore import QEvent
+app.processEvents()
+app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+assert sum(isinstance(x, QDialog) for x in app.allWidgets()) <= 1
 QDialog.exec = pick_look
 w.open_settings()
 from dopeiptv.ui.theme import P

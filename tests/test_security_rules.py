@@ -4,24 +4,47 @@ listed beside its rule with its reason."""
 from __future__ import annotations
 
 import ast
+import functools
 from pathlib import Path
 
+import pytest
+
 PKG = Path(__file__).resolve().parent.parent / "dopeiptv"
+
+
+@functools.lru_cache(maxsize=None)
+def _tree(rel: str) -> ast.Module:
+    """A module of the package as parsed, once for all the rules here - they
+    only read it. Each rule parsed the whole package again."""
+    return ast.parse((PKG / rel).read_text(encoding="utf-8"), rel)
+
+
+@functools.lru_cache(maxsize=None)
+def _nodes(tree: ast.AST) -> tuple[ast.AST, ...]:
+    """ast.walk of a tree of _tree's, gone through once."""
+    return tuple(ast.walk(tree))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _trees_let_go():
+    """Several hundred MB of trees never outlive this file."""
+    yield
+    _tree.cache_clear()
+    _nodes.cache_clear()
 
 
 def _calls(name: str):
     """(file, line, call) of every call of *name* (a bare name or an
     attribute) in the package."""
-    for path in sorted(PKG.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-        for node in ast.walk(tree):
+    for rel, tree in _modules():
+        for node in _nodes(tree):
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func
             called = fn.id if isinstance(fn, ast.Name) else (
                 fn.attr if isinstance(fn, ast.Attribute) else "")
             if called == name:
-                yield path.relative_to(PKG).as_posix(), node.lineno, node
+                yield rel, node.lineno, node
 
 
 def _modules() -> list[tuple[str, ast.Module]]:
@@ -29,7 +52,7 @@ def _modules() -> list[tuple[str, ast.Module]]:
     out = []
     for path in sorted(PKG.rglob("*.py")):
         rel = path.relative_to(PKG).as_posix()
-        out.append((rel, ast.parse(path.read_text(encoding="utf-8"), rel)))
+        out.append((rel, _tree(rel)))
     return out
 
 
@@ -85,10 +108,8 @@ def test_nothing_in_the_app_reads_a_pickle():
     is a header and arrays' bytes). No module imports pickle or its kin -
     not even behind a restricted unpickler."""
     found = []
-    for path in sorted(PKG.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-        rel = path.relative_to(PKG).as_posix()
-        for node in ast.walk(tree):
+    for rel, tree in _modules():
+        for node in _nodes(tree):
             names: list[str] = []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -238,7 +259,7 @@ def test_a_source_s_id_names_a_file_only_through_file_part():
     exts = (".json", ".xml", ".pkl", ".gz", ".m3u", ".db", ".d")
     found = []
     for rel, tree in _modules():
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             if not isinstance(node, ast.JoinedStr):
                 continue
             parts = node.values
@@ -259,7 +280,7 @@ def test_no_module_decides_on_entities_from_the_bytes():
     and a declared UTF-7 - the check is expat's (core/safe_xml.py)."""
     found = []
     for rel, tree in _modules():
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, str)):
                 v = node.value if isinstance(node.value, str) else node.value.decode("latin-1")
                 if v in ("<!ENTITY", "<!DOCTYPE") and rel not in ENTITY_BYTES_OK:
@@ -312,7 +333,7 @@ def test_no_stock_message_or_input_box_anywhere():
     imported, subclassed or called, anywhere in the package."""
     found = []
     for rel, tree in _modules():
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             named = (node.id if isinstance(node, ast.Name) else node.attr
                      if isinstance(node, ast.Attribute) else "")
             if named in STOCK_BOXES:
@@ -408,8 +429,8 @@ PLAIN_LABELS = {
 def test_labels_with_outside_words_are_plain_text():
     found = []
     for rel, wanted in PLAIN_LABELS.items():
-        tree = ast.parse((PKG / rel).read_text(encoding="utf-8"))
-        plain = {n.func.value.attr for n in ast.walk(tree)
+        tree = _tree(rel)
+        plain = {n.func.value.attr for n in _nodes(tree)
                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == "setTextFormat" and isinstance(n.func.value, ast.Attribute)
                  and n.args and ast.unparse(n.args[0]) == "Qt.TextFormat.PlainText"}
@@ -431,13 +452,13 @@ def test_no_program_is_handed_a_proxy_or_a_secret_header_in_its_arguments():
     "-headers" only where the safe ones are picked out first."""
     found = []
     for rel, tree in _modules():
-        words = {n.value for n in ast.walk(tree)
+        words = {n.value for n in _nodes(tree)
                  if isinstance(n, ast.Constant) and isinstance(n.value, str)}
         for word in ("-http_proxy", "--http-proxy", "--http-proxy="):
             if word in words:
                 found.append(f"{rel}: {word}")
         if "-headers" in words:
-            calls = {_dotted(c.func).rsplit(".", 1)[-1] for c in ast.walk(tree)
+            calls = {_dotted(c.func).rsplit(".", 1)[-1] for c in _nodes(tree)
                      if isinstance(c, ast.Call)}
             if rel not in HEADER_ARGUMENTS or "split_headers" not in calls:
                 found.append(f"{rel}: -headers")
@@ -537,15 +558,15 @@ def test_every_group_join_is_a_way_out_of_its_own():
     found = sorted(rel for rel, tree in _modules()
                    if any(isinstance(n, ast.Attribute) and n.attr in GROUP_JOINS
                           or isinstance(n, ast.Constant) and n.value in GROUP_JOINS
-                          for n in ast.walk(tree)))
+                          for n in _nodes(tree)))
     assert "core/multicast.py" in found
     unlisted = [rel for rel in found if rel not in OWN_WAYS_OUT]
     assert not unlisted, f"a group joined that offline mode does not know: {unlisted}"
 
 
 def _function(rel: str, name: str) -> ast.AST:
-    tree = ast.parse((PKG / rel).read_text(encoding="utf-8"))
-    return next(n for n in ast.walk(tree)
+    tree = _tree(rel)
+    return next(n for n in _nodes(tree)
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
 
 
@@ -636,7 +657,7 @@ OWN_PROGRAMS = {
 
 def _program_starts(tree: ast.AST) -> set[str]:
     found = set()
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, (ast.Attribute, ast.Name)):
             name = _dotted(node)
             if name in PROGRAM_STARTS or name.rsplit(".", 1)[-1] == "QProcess":
@@ -676,7 +697,7 @@ def test_nothing_but_the_api_answers_an_address_on_the_internet():
         # server from away - where it landed judged, never a peer admitted.
         if rel in (OUTSIDE_DOOR, "core/remote_find.py", "core/server_link.py"):
             continue
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             if isinstance(node, ast.Call):
                 name = _dotted(node.func).rsplit(".", 1)[-1]
                 assert name not in OUTSIDE_CALLS, f"{rel}:{node.lineno} admits outside ({name})"
