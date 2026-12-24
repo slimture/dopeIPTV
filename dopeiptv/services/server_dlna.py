@@ -470,7 +470,7 @@ class Dlna:
         self._thread: threading.Thread | None = None
         self._door: tuple[Any, ...] | None = None
         self._said_none = False
-        self._joined: set[str] = set()
+        self._joined: dict[str, int] = {}
         self.port = SSDP_PORT
         self._art: OrderedDict[tuple[str, str, str], bytes] = OrderedDict()
         self._art_bytes = 0
@@ -740,7 +740,7 @@ class Dlna:
             log.info("server: DLNA not announced (UDP %d: %s) - a device finds the files "
                      "by the server's address", self.port, e)
             return False
-        self._sock, self._joined, self._stop = s, set(), threading.Event()
+        self._sock, self._joined, self._stop = s, {}, threading.Event()
         self._join()
         self._thread = threading.Thread(target=self._run, args=(s, self._stop),
                                         name="home-server-ssdp", daemon=True)
@@ -748,25 +748,24 @@ class Dlna:
         log.info("server: DLNA announced on UDP %d", self.port)
         return True
 
-    def _homes(self) -> list[str]:
+    def _own(self) -> list[Any]:
         from ..core import home_net
         from .server_mdns import own_home
         try:
-            return [str(a.address.ip) for a in own_home(home_net.own_addresses())
-                    if a.address.version == 4]
+            return own_home(home_net.own_addresses())
         except Exception:  # noqa: BLE001 - none known: none joined
             return []
 
+    def _homes(self) -> list[str]:
+        return [str(a.address.ip) for a in self._own() if a.address.version == 4]
+
     def _join(self) -> None:
+        from .server_mdns import join_group4
         s = self._sock
-        for ip in self._homes() if s is not None else []:
-            if ip not in self._joined:
-                try:
-                    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,  # type: ignore[union-attr]
-                                 socket.inet_aton(GROUP) + socket.inet_aton(ip))
-                    self._joined.add(ip)
-                except OSError as e:
-                    log.debug("server: SSDP group not joined on %s (%s)", ip, e)
+        if s is None:
+            return
+        for ip, e in join_group4(s, GROUP, self._own(), self._joined):
+            log.debug("server: SSDP group not joined on %s (%s)", ip, e)
 
     def _close(self) -> None:
         self._stop.set()

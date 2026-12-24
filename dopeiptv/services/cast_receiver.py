@@ -42,7 +42,7 @@ from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, Idle
 from ..core.log import log
 from ..core.num import digits
 from ..providers import dlna
-from .server_mdns import _IP_MULTICAST_ALL, _hear_own_groups, own_home
+from .server_mdns import _IP_MULTICAST_ALL, _hear_own_groups, join_group4, own_home
 
 #: The HTTP server's ports, the first free one taken (0: the system's).
 PORTS = (49182, 49183, 49184, 0)
@@ -184,7 +184,7 @@ class CastReceiver:
         self._stop = threading.Event()
         self._own: list[home_net.OwnAddress] = []
         self._own_at = -1e18
-        self._joined: set[str] = set()
+        self._joined: dict[str, int] = {}
         self._said: set[tuple[str, str]] = set()
 
     # -- on and off ----------------------------------------------------------------
@@ -277,16 +277,8 @@ class CastReceiver:
         s = self._sock
         if s is None:
             return
-        for a in self._own:
-            ip = str(a.address.ip)
-            if ip in self._joined:
-                continue
-            try:
-                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
-                             socket.inet_aton(GROUP) + socket.inet_aton(ip))
-                self._joined.add(ip)
-            except OSError as e:
-                log.debug("cast receiver: SSDP group not joined on %s (%s)", ip, e)
+        for ip, e4 in join_group4(s, GROUP, self._own, self._joined):
+            log.debug("cast receiver: SSDP group not joined on %s (%s)", ip, e4)
 
     def _announce(self, s: socket.socket, alive: bool = True) -> None:
         for a in self._own:

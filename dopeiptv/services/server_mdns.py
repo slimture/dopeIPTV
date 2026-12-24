@@ -102,6 +102,7 @@ answer - off with ``--no-discovery`` and with the API.
 """
 from __future__ import annotations
 
+import errno
 import ipaddress
 import select
 import socket
@@ -495,6 +496,33 @@ def _index(name: str) -> int:
         return 0
 
 
+def join_group4(s: Any, group: str, own: Iterable[home_net.OwnAddress],
+                joined: dict[str, int]) -> list[tuple[str, OSError]]:
+    """*s* joined to the IPv4 *group* on each IPv4 address of *own* it is not
+    joined on yet; *joined* keeps them: the address -> its interface's
+    index. An interface that goes - a dock's network card - takes the
+    membership with it, so an address that went, or came back on a new
+    interface, is joined again. Returns the joins that failed: tried again
+    at the next call."""
+    now = {str(a.address.ip): _index(a.name) for a in own if a.address.version == 4}
+    for ip in [ip for ip in joined if ip and ip not in now]:
+        del joined[ip]
+    failed = []
+    for ip, index in now.items():
+        if joined.get(ip) == index:
+            continue
+        try:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                         socket.inet_aton(group) + socket.inet_aton(ip))
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:     # joined on that interface already
+                joined.pop(ip, None)
+                failed.append((ip, e))
+                continue
+        joined[ip] = index
+    return failed
+
+
 def interface_of(own: list[home_net.OwnAddress], sender: str,
                  scope: int = 0) -> home_net.OwnAddress | None:
     """The own address of the interface *sender* asked on: for IPv6 the
@@ -574,7 +602,10 @@ class Responder:
         self._own: list[home_net.OwnAddress] = []
         self._others: frozenset[str] = frozenset()
         self._own_at = -1e18
-        self._joined: set[tuple[int, Any]] = set()
+        #: The groups joined: IPv4's by address (``join_group4``; "" the
+        #: system's own choice), IPv6's by interface index.
+        self._joined4: dict[str, int] = {}
+        self._joined6: set[int] = set()
         self._s4: socket.socket | None = None
         self._s6: socket.socket | None = None
         self._thread: threading.Thread | None = None
@@ -648,34 +679,23 @@ class Responder:
         own = self._own
         s4, s6 = self._s4, self._s6
         if s4 is not None:
-            for a in own:
-                if a.address.version != 4:
-                    continue
-                key = (4, str(a.address.ip))
-                if key in self._joined:
-                    continue
-                mreq = socket.inet_aton(GROUP4) + socket.inet_aton(str(a.address.ip))
-                try:
-                    s4.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
-                    self._joined.add(key)
-                except OSError as e:
-                    log.debug("server: mDNS group not joined on %s (%s)", a.address.ip, e)
-            if not any(k[0] == 4 for k in self._joined):
+            for ip, e4 in join_group4(s4, GROUP4, own, self._joined4):
+                log.debug("server: mDNS group not joined on %s (%s)", ip, e4)
+            if not self._joined4:
                 try:
                     s4.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
                                   socket.inet_aton(GROUP4) + socket.inet_aton("0.0.0.0"))
-                    self._joined.add((4, ""))
+                    self._joined4[""] = 0
                 except OSError as e:
                     log.debug("server: mDNS group not joined (%s)", e)
         if s6 is not None:
             for index in sorted({_index(a.name) for a in own if a.address.version == 6} - {0}):
-                key6 = (6, index)
-                if key6 in self._joined:
+                if index in self._joined6:
                     continue
                 mreq6 = socket.inet_pton(socket.AF_INET6, GROUP6) + struct.pack("@I", index)
                 try:
                     s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, mreq6)
-                    self._joined.add(key6)
+                    self._joined6.add(index)
                 except OSError as e:
                     log.debug("server: mDNS group not joined on interface %d (%s)", index, e)
 

@@ -8,6 +8,7 @@ answer within 512 bytes; the questions read as from outside; announced and
 said goodbye to; off with the API and with ``--no-discovery``."""
 from __future__ import annotations
 
+import errno
 import socket
 import struct
 import sys
@@ -291,12 +292,63 @@ def test_a_group_join_that_failed_is_tried_again():
     s4 = FakeSock(refuse={socket.inet_aton("192.168.1.20"), socket.inet_aton("10.0.5.7")})
     r._s4 = s4
     r._read_own(force=True)
-    assert (4, "192.168.1.20") not in r._joined, "a failed join is not counted"
-    assert (4, "") in r._joined, "so the system's own choice was asked"
+    assert "192.168.1.20" not in r._joined4, "a failed join is not counted"
+    assert "" in r._joined4, "so the system's own choice was asked"
     s4.refuse = set()
     t[0] += sm.ADDRESSES_S
     r._read_own()
-    assert (4, "192.168.1.20") in r._joined and (4, "10.0.5.7") in r._joined
+    assert "192.168.1.20" in r._joined4 and "10.0.5.7" in r._joined4
+
+
+def _joins(sock):
+    return [socket.inet_ntoa(o[2][4:]) for o in sock.opts if o[1] == socket.IP_ADD_MEMBERSHIP]
+
+
+@pytest.mark.parametrize("seen_gone", [True, False])
+@pytest.mark.parametrize("who", ["mdns", "dlna", "cast"])
+def test_a_card_unplugged_and_back_is_joined_again(monkeypatch, who, seen_gone):
+    """The membership goes with the interface: one that comes back with the
+    same address - a new index to the system, seen gone in between or not -
+    is joined again, or the server is found over IPv4 no more."""
+    from dopeiptv.core import home_net
+    from dopeiptv.services import cast_receiver, server_dlna
+    index, own, sock = {"dock0": 7}, [OwnAddress("dock0", ip_interface("192.168.1.20/24"))], FakeSock()
+    here = list(own)
+    monkeypatch.setattr(sm, "_index", lambda name: index.get(name, 0))
+    monkeypatch.setattr(home_net, "own_addresses", lambda: list(here))
+    if who == "mdns":
+        r = sm.Responder(lambda: (SID, 3676), addresses=lambda: list(here), others=list)
+        r._s4 = sock
+        look = lambda: r._read_own(force=True)                              # noqa: E731
+    elif who == "dlna":
+        d = server_dlna.Dlna.__new__(server_dlna.Dlna)
+        d._sock, d._joined = sock, {}
+        look = d._join
+    else:
+        c = cast_receiver.CastReceiver.__new__(cast_receiver.CastReceiver)
+        c._sock, c._joined, c._own, c._own_at, c._clock = sock, {}, [], 0.0, lambda: 0.0
+        look = lambda: c._read_own(force=True)                              # noqa: E731
+    look()
+    look()
+    assert _joins(sock) == ["192.168.1.20"], "once while it stays"
+    if seen_gone:
+        here.clear()
+        look()
+        here.extend(own)
+    else:
+        index["dock0"] = 8
+    look()
+    assert [ip for ip in _joins(sock) if ip != "0.0.0.0"] == ["192.168.1.20"] * 2
+
+
+def test_a_group_joined_already_counts_as_joined():
+    """Two addresses on one interface: the second join is refused as in use."""
+    class Sock:
+        def setsockopt(self, *_a):
+            raise OSError(errno.EADDRINUSE, "Address already in use")
+    joined: dict[str, int] = {}
+    own = [OwnAddress("lan0", ip_interface("192.168.1.20/24"))]
+    assert sm.join_group4(Sock(), sm.GROUP4, own, joined) == [] and "192.168.1.20" in joined
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's own option")
