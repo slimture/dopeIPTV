@@ -345,10 +345,13 @@ class _ConnectionsMixin:
     def _conn_casting(self) -> bool:
         """A cast of a stream runs: whether the TV or Kodi fetches it or the
         converter here does, it is one connection to the account (a file
-        of this computer's is none)."""
+        of this computer's is none) - from the moment it is sent, since the
+        player has let go by then, until it is over or was undone."""
         cast = getattr(self, "cast", None)
+        on_way = getattr(self, "_cast_on_way", None)
         try:
-            if cast is None or getattr(cast, "active", None) is None:
+            if cast is None or (getattr(cast, "active", None) is None
+                                and not (callable(on_way) and on_way())):
                 return False
         except Exception:
             return False

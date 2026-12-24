@@ -210,6 +210,55 @@ assert not world.log and hub.active is None, world.log
 here_now(4)
 assert len(loops) == 1                          # over: no wait again
 """,
+    "its_connection_is_counted_while_it_starts": r"""
+# Between the player's stop and the TV's first picture the account's
+# connection is the cast's: server mode never gives it to a device.
+w._conn_source = lambda: "a"
+
+
+def used(source="a"):
+    return w._server_do("app_use", {"pid": source})[0]
+
+
+gate, asked = threading.Event(), []
+tvs["Kitchen"].wait = lambda timeout=None: (asked.append(1), gate.wait(20))
+assert used() == 0
+w._start_playback("http://192.0.2.9/live/u/p/1.ts", "Channel 1", None, 1, "live",
+                  item=channel(1))
+assert used() == 1
+in_window(channel(1), press("Kitchen"))
+until(lambda: asked)
+assert not w.player.current_url and hub.active is None
+assert used() == 1 and used("b") == 0, (used(), used("b"))
+gate.set()
+seen = set()
+until(lambda: seen.add(used()) or (w._cast_device == "Kitchen" and settled()))
+assert seen == {1} and used() == 1, seen
+w._end_cast("test")
+until(lambda: hub.active is None)
+assert used() == 0
+
+
+# One that never comes up holds it until it has failed, and no longer.
+def refuse(timeout=None):
+    asked.append(1)
+    gate.wait(20)
+    raise OSError("no answer")
+
+
+gate.clear()
+asked.clear()
+tvs["Living room"].wait = refuse
+in_window(channel(2), press("Living room"))
+until(lambda: asked)
+assert used() == 1
+# Stopped meanwhile: still being undone, still counted.
+w._end_cast("test")
+assert used() == 1
+gate.set()
+until(lambda: settled() and not hub.starting())
+assert used() == 0 and hub.active is None
+""",
     "stopped_in_the_window_while_it_starts": r"""
 def act(d):
     press("Kitchen")(d)
