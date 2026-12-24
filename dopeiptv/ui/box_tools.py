@@ -326,6 +326,27 @@ _TYPED = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "left",
           Qt.Key.Key_PageDown: "ch_down", Qt.Key.Key_Plus: "vol_up", Qt.Key.Key_Minus: "vol_down"}
 
 
+#: Keys drawn as a glyph alone, and their words.
+_GLYPHS = {"power": "box_key_power", "mute": "box_key_mute", "up": "phone_tv_up",
+           "down": "phone_tv_down", "left": "phone_tv_left", "right": "phone_tv_right"}
+
+
+class _PadButton(QPushButton):
+    """A key of the remote: Tab goes to it and Space presses it. The arrows
+    and Enter stay the box's, whichever key has the focus."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__(label)
+        self.setAutoDefault(False)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def keyPressEvent(self, event: Any) -> None:  # noqa: N802 - Qt's name
+        if event.key() in _TYPED:
+            event.ignore()
+        else:
+            super().keyPressEvent(event)
+
+
 class BoxRemoteDialog(_BoxWindow):
     """The box's remote: numbers, arrows, OK, exit, menu, info, guide, the
     colour keys, volume, channel up and down, power. Presses go to the box
@@ -350,6 +371,8 @@ class BoxRemoteDialog(_BoxWindow):
                 if not key:
                     continue
                 b = self._button(key, label, tip)
+                if key in _GLYPHS:
+                    b.setAccessibleName(tr(_GLYPHS[key]))
                 if key == "power":
                     b.setStyleSheet(f"color:{P['rec']}; font-weight:700;")
                 grid.addWidget(b, r, c)
@@ -358,17 +381,19 @@ class BoxRemoteDialog(_BoxWindow):
         colours.setSpacing(6)
         for key, accent in _COLOURS:
             b = self._button(key, "", "")
-            b.setAccessibleName(key)
+            b.setAccessibleName(tr("option_sub_color_yellow" if key == "yellow" else f"accent_{key}"))
             b.setFixedHeight(14)
             b.setStyleSheet(f"background:{ACCENTS[accent][1]}; border-radius:7px;")
             colours.addWidget(b)
         lay.addLayout(colours)
         lay.addWidget(self.status)
+        # The window has the keys as it opens; Tab goes on to the buttons.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocus()
 
     def _button(self, key: str, label: str, tip: str) -> QPushButton:
-        b = QPushButton(label)
+        b = _PadButton(label)
         b.setMinimumSize(56, 32)
-        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         if tip:
             b.setToolTip(tr(tip))
         b.clicked.connect(lambda _c=False, k=key: self.press(k))

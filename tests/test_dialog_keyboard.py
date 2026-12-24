@@ -219,3 +219,23 @@ def test_enter_never_answers_yes_to_what_cannot_be_undone(monkeypatch):
     monkeypatch.setattr(message_box.MessageDialog, "exec", enter)
     assert message_box.confirm(None, "Delete?", "It is gone for good.", danger=True) is False
     assert message_box.confirm(None, "Go on?", "Nothing is lost.") is True
+
+
+def test_the_boxs_remote_is_worked_with_tab_and_space_and_its_keys_stay_the_boxs(monkeypatch):
+    from dopeiptv.ui import box_tools
+    sent: list = []
+    monkeypatch.setattr(box_tools.BoxRemoteDialog, "press", lambda self, key: sent.append(key))
+    w = box_tools.BoxRemoteDialog(None, object(), None, "Vu+")
+    shown(w)
+    press(w, Key.Key_Up)
+    assert sent == ["up"]
+    press(w, Key.Key_Tab)
+    on = QApplication.focusWidget()
+    key = next(k for k, b in w.buttons.items() if b is on)
+    press(w, Key.Key_Space)
+    press(w, Key.Key_Return)
+    press(w, Key.Key_Left)
+    assert sent == ["up", key, "ok", "left"]
+    assert all(a11y.spoken_name(b) for b in w.buttons.values())
+    assert w.buttons["mute"].accessibleName() == tr("box_key_mute")
+    w.close()
