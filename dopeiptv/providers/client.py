@@ -1355,6 +1355,13 @@ class M3UClient(OfflineClient):
             raise PlaylistTooLarge("err_m3u_too_large", mb=LIST_MAX >> 20)
         return out
 
+    @staticmethod
+    def _says_none(value: str) -> bool:
+        """Whether an archive attribute says there is none: 0 or a no."""
+        v = value.lower()
+        return v in ("no", "none", "false", "off", "disabled") or (
+            v.lstrip("-").isdecimal() and (v.startswith("-") or not v.strip("0")))
+
     def _parse(self, text: str) -> int:
         from .epg import split_guide_urls
         channels: list[dict] = []
@@ -1391,9 +1398,13 @@ class M3UClient(OfflineClient):
                 catchup = (attrs.get("catchup")
                            or attrs.get("catchup-type", "")).strip()
                 catchup_src = attrs.get("catchup-source", "").strip()
-                days = (attrs.get("catchup-days") or attrs.get("timeshift")
-                        or attrs.get("tvg-rec") or "").strip()
-                has_archive = bool(catchup or catchup_src or days)
+                said = [v for v in ((attrs.get(k) or "").strip()
+                                    for k in ("catchup-days", "timeshift", "tvg-rec")) if v]
+                days = next((v for v in said if not self._says_none(v)), "")
+                # tvg-rec="0" and the like say there is no archive; read as
+                # one of no length, it was offered as a day.
+                has_archive = (bool(catchup or catchup_src or days)
+                               and not self._says_none(catchup) and not (said and not days))
                 extra.attrs(attrs)
                 pending = {
                     "name": name,

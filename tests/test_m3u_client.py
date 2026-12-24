@@ -340,3 +340,18 @@ def test_a_list_that_fails_is_asked_for_once_at_the_start_too():
         raise OSError("offline")
     got = _at_once(c, down)
     assert isinstance(got["login"], OSError) and got["rows"] == [] and calls == [1]
+
+
+def test_an_archive_of_no_days_is_none():
+    """tvg-rec="0" says a channel has no archive; it was offered a day."""
+    cases = {
+        'tvg-rec="0"': (0, 0), 'catchup-days="0"': (0, 0), 'timeshift="00"': (0, 0),
+        'catchup="none"': (0, 0), 'catchup="default" catchup-days="0"': (0, 0), 'tvg-rec="-1"': (0, 0),
+        'catchup-days="0" tvg-rec="5"': (1, 5), 'tvg-rec="3"': (1, 3), 'timeshift="7"': (1, 7),
+        'catchup="shift"': (1, 7), 'catchup-source="?utc={utc}"': (1, 7), 'tvg-rec="yes"': (1, 7), '': (0, 0)}
+    c = M3UClient("http://example/list.m3u")
+    c._parse("#EXTM3U\n" + "".join(
+        f"#EXTINF:-1 {attrs},C{i}\nhttp://stream/{i}.ts\n" for i, attrs in enumerate(cases)))
+    c._loaded = True
+    got = [(r["tv_archive"], r["tv_archive_duration"]) for r in c.live_streams(None)]
+    assert dict(zip(cases, got, strict=True)) == cases
