@@ -1469,7 +1469,10 @@ class M3UClient(OfflineClient):
         shift_all = 0
         guides: list[str] = []
         sid = 0
-        for raw in text.splitlines():
+        # Only CR and LF end a line: str.splitlines also cuts at U+0085, U+2028
+        # and other control characters, and a name holding one lost its address
+        # to a channel made of the name's own end.
+        for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             line = raw.strip()
             if not line:
                 continue

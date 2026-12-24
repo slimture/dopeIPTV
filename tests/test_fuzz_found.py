@@ -714,3 +714,22 @@ def test_a_picture_s_time_in_another_script_s_digits_is_no_time():
     assert web_player._fresh({"x": "¹"}) is False
     assert web_player._fresh({"x": "١٢٣"}) is False
     assert web_player._fresh({"x": str(int(__import__("time").time() * 1000) + 1000)}) is True
+
+
+def test_a_control_character_in_a_channel_s_name_makes_no_channel_of_its_own(tmp_path):
+    """Found by m3u: str.splitlines cuts a line at U+0085, U+001E, U+2028 and
+    others too, so a name holding one ended there and its rest was read as
+    the channel's address. Only CR and LF end a line of a playlist."""
+    from dopeiptv.providers.client import M3UClient
+    path = tmp_path / "list.m3u"
+    for odd in ("\x0b", "\x0c", "\x1c", "\x1e", "\x85", "\u2028"):
+        for end in ("\n", "\r\n", "\r"):
+            path.write_bytes(end.join(("#EXTM3U", f"#EXTINF:-1,News{odd}Late",
+                                       "http://x.example/1.ts", "#EXTINF:-1,Two",
+                                       "http://x.example/2.ts")).encode("utf-8"))
+            c = M3UClient(str(path))
+            c.authenticate()
+            rows = c.live_streams()
+            assert len(rows) == 2, (odd, end, rows)
+            assert [c.live_url(r["stream_id"]) for r in rows] == [
+                "http://x.example/1.ts", "http://x.example/2.ts"]

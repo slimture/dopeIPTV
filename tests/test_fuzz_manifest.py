@@ -150,7 +150,8 @@ def test_fuzz_on_demand_manifests():
         got = se.hls_on_demand(text)
         assert got in (True, False, None)
         variant = se.hls_variant(text, "https://cdn.example/a/chan.m3u8")
-        assert variant == "" or variant.lower().startswith(("http://", "https://"))
+        # The scheme alone: "http:" without a host is refused by the request.
+        assert variant == "" or variant.lower().startswith(("http:", "https:"))
         return got, variant
 
     seeds = (CK_MASTER, MEDIA_VOD, MEDIA_LIVE)

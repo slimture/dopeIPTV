@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 from datetime import datetime, timezone
 
 from dopeiptv.core import cert_pin
@@ -39,8 +40,8 @@ def test_fuzz_the_stored_devices():
         for d in got:
             assert d.scopes and set(d.scopes) <= set(sd.SCOPES)
             assert not d.kids or d.scopes in (("watch",), ("xtream",))
-            assert d.profile == "" or (d.kids and 0 < len(d.profile) <= 32
-                                       and d.profile.replace("-", "").replace("_", "").isalnum())
+            # "-" alone passes too: no profile has it, so its device gets nothing.
+            assert d.profile == "" or (d.kids and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", d.profile))
             assert 0 < len(d.name) <= sd.NAME_MAX and d.kind in sd.KINDS
             assert isinstance(d.created, int) and 0 <= d.created <= 10 ** 11
             json.dumps(d.public())
