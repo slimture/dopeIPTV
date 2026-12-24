@@ -72,3 +72,19 @@ def test_match_channels_to_the_guide(app, strays):
     assert strays == []
     assert d.tree.isVisibleTo(d) and d.all_btn.isVisibleTo(d)
     d.deleteLater()
+
+
+def test_a_source_with_a_dns_server_of_its_own(app, strays):
+    from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+    from dopeiptv.ui.source_net import SourceNetOptions
+    page = QWidget()
+    net = SourceNetOptions({"dns": "custom", "dns_url": "https://dns.example/dns-query"}, dict, page)
+    lay = QVBoxLayout(page)
+    lay.addWidget(net.dns)
+    lay.addWidget(net.dns_url)          # as the source's page places it
+    assert strays == []
+    assert net.dns_url.isVisibleTo(page) and net.dns_url.text() == "https://dns.example/dns-query"
+    net.dns.setCurrentIndex(0)
+    assert not net.dns_url.isVisibleTo(page)
+    page.deleteLater()

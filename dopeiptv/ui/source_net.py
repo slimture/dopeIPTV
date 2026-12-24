@@ -56,7 +56,9 @@ class SourceNetOptions(QWidget):
         # Own DNS.
         self.dns = _combo(DNS_CHOICES, str(o.get("dns") or ""))
         self.dns.setToolTip(tr("nerd_dns_hint"))
-        self.dns_url = QLineEdit(str(o.get("dns_url") or ""))
+        # In here until the page places it: shown before it had a parent, it
+        # was a window of its own for a moment.
+        self.dns_url = QLineEdit(str(o.get("dns_url") or ""), self)
         self.dns_url.setPlaceholderText("https://dns.example/dns-query")
         self.dns_url.setAccessibleName(tr("nerd_dns_url"))
         self.dns_line = CheckLine(self._dns_job, tr("nerd_ck_title_dns"), test=True, preview=self._dns_preview)
