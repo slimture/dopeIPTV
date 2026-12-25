@@ -2487,3 +2487,17 @@ each. What was found that does not reach the picture is mended:
   itself refuses is never asked for again sooner.
 
 No new host, listening interface or dependency.
+
+## 25 December 2026 - HLS and FFmpeg's reconnect (#83)
+
+- **Requests without end (low, rule 5).** A server that says no length and
+  ignores ranges had FFmpeg before 9.0.3, and 9.1, ask for the same finished
+  playlist thousands of times in ten seconds, with the source's login each
+  time. An HLS playlist is opened without FFmpeg's reconnect on those versions,
+  in the player, a recording, a cast and AirPlay (`core/ffmpeg_eof.py`). Left:
+  an HLS channel whose address does not end in `.m3u8` or `.m3u` is not known
+  as one before it opens, and keeps the reconnect.
+- **The program asked its version (info, rule 8).** An argument list with no
+  address in it, once for each program, ten seconds at most.
+
+No new host, listening interface or dependency.
