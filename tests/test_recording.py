@@ -188,6 +188,7 @@ def test_a_recordings_address_is_never_in_its_command_line(tmp_path, monkeypatch
         def start(self):
             pass
 
+    monkeypatch.setattr("dopeiptv.core.ffmpeg_eof.program_version", lambda _exe: "9.0.3")
     monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
     monkeypatch.setattr(recording, "Feed", FakeFeed)
     live = "http://h.tv:8080/live/user/secretpass/1.ts"

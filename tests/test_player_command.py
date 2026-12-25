@@ -253,6 +253,7 @@ def _recorder(tmp_path, monkeypatch, kind, name):
         def start(self):
             pass
 
+    monkeypatch.setattr("dopeiptv.core.ffmpeg_eof.program_version", lambda _exe: "9.0.3")
     monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
     monkeypatch.setattr(recording, "Feed", FakeFeed)
     monkeypatch.setattr(RecordingManager, "recorder",

@@ -708,6 +708,7 @@ def test_a_recording_goes_through_nerds_proxy_as_the_player_does(tmp_path, monke
     from dopeiptv.core import nerd, recording
     from tests.test_net_advanced import S
     rm = _manager(tmp_path, "recproxy")
+    monkeypatch.setattr("dopeiptv.core.ffmpeg_eof.program_version", lambda _exe: "9.0.3")
     monkeypatch.setattr(recording.subprocess, "Popen", lambda cmd, **_k: type(
         "P", (), {"poll": lambda self: None, "args": cmd})())
     monkeypatch.setattr(recording.RecordingManager, "recorder",

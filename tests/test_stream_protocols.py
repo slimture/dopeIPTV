@@ -163,7 +163,7 @@ def _record_command(tmp_path, monkeypatch, url) -> tuple[list[str], dict[str, st
     its environment adds (the bridge it reads an alias through)."""
     from PyQt6.QtCore import QSettings
 
-    from dopeiptv.core import recording
+    from dopeiptv.core import ffmpeg_eof, recording
     from dopeiptv.core.recording import RecordingManager
 
     s = QSettings("dopeIPTV-test", "recreal")
@@ -179,6 +179,7 @@ def _record_command(tmp_path, monkeypatch, url) -> tuple[list[str], dict[str, st
         def poll(self):
             return None
 
+    ffmpeg_eof.program_version(shutil.which("ffmpeg") or "")      # asked before Popen is a fake
     with monkeypatch.context() as m:        # the real Popen back for the run itself
         m.setattr(recording.subprocess, "Popen", FakeProc)
         m.setattr(RecordingManager, "recorder",
