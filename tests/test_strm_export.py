@@ -436,7 +436,11 @@ def test_the_server_hands_a_title_out_under_its_token_and_its_range(vod_server):
     with pytest.raises(urllib.error.HTTPError) as e:
         _open(srv, f"/vod/p1/m/1.mkv?token={KEY}", {"Sec-Fetch-Site": "cross-site"})
     assert e.value.code == 403
-    assert srv.restream.in_use("p1") == 0           # every read let go
+    # Every read let go - by the server's thread, just after its answer.
+    end = time.monotonic() + 5
+    while srv.restream.in_use("p1") and time.monotonic() < end:
+        time.sleep(0.01)
+    assert srv.restream.in_use("p1") == 0
 
 
 def test_the_files_key_opens_the_titles_alone_and_the_playlist_token_none_of_them(vod_server,
