@@ -46,7 +46,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from typing import Any
-from ..core import net_bridge
+from ..core import ffmpeg_eof, net_bridge
 from ..core.log import log
 from ..core.player_exec import NO_WINDOW, bundled_or_system, ffmpeg_protocols
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -427,6 +427,9 @@ def _input_options(source: str) -> list[str]:
         # re-requests the same window, which on a panel that ignores Range
         # starts it over from the beginning: television replayed at random,
         # mid-programme, which is what "it keeps restarting" was.
+        return ["-user_agent", _UA]
+    if not ffmpeg_eof.program_reconnects(source, ffmpeg_path()):
+        # This ffmpeg asks for a finished HLS list for ever (ffmpeg_eof).
         return ["-user_agent", _UA]
     return ["-user_agent", _UA,
             "-reconnect", "1", "-reconnect_streamed", "1",

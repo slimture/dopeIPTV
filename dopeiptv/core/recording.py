@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
-from . import agent_fallback, rec_mp4, rec_target
+from . import agent_fallback, ffmpeg_eof, rec_mp4, rec_target
 from .connections import StreamReader
 from .disk_look import DiskLook
 from .log import log
@@ -3028,13 +3028,15 @@ class RecordingManager(QObject):
         connections these panels hand out; not for an archive window, where
         a reconnect restarts the stretch from its beginning. Only options
         every ffmpeg in use knows - an unknown one fails the whole command.
-        A local file takes none of them."""
+        A local file takes none of them. No reconnect for an HLS playlist
+        where this ffmpeg asks for a finished one for ever (ffmpeg_eof)."""
         if "://" not in url:
             return []
         opts = ["-user_agent", agent_fallback.agent(url, RECORD_UA)]
         path = url.split("?", 1)[0].lower()
         if url.lower().startswith("http") and not (
-                "/timeshift/" in path or "timeshift.php" in path):
+                "/timeshift/" in path or "timeshift.php" in path) and (
+                ffmpeg_eof.program_reconnects(url, RecordingManager.ffmpeg())):
             opts += ["-reconnect", "1", "-reconnect_streamed", "1",
                      "-reconnect_delay_max", "5"]
         return opts

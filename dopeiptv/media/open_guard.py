@@ -29,6 +29,10 @@ always was (the bridge does not see yt-dlp either). A libmpv without
 ``playlist-path`` (older than 0.36) has its entries told from the app's
 own file by the address the player expected.
 
+The same hook opens an HLS playlist without FFmpeg's reconnect on an FFmpeg
+that never finishes one with it (``_reconnects``, core/ffmpeg_eof.py): every
+core has the hook, so no player is left out.
+
 Never a hang: mpv waits for the hook, so it is let go whatever happens
 (``_on_event``). A python-mpv or libmpv without hooks gets none, said once.
 """
@@ -43,7 +47,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ..core import net_bridge, stream_address
+from ..core import ffmpeg_eof, net_bridge, stream_address
 from ..core.log import log
 
 #: mpv's raw hook priority: lower runs first. A script's mp.add_hook(name,
@@ -190,6 +194,30 @@ def _guard(core: Any) -> None:
         log.warning("player: a playlist's entry not judged (%s) - not opened",
                     type(e).__name__)
         core.stream_open_filename = NOTHING
+    try:
+        _reconnects(core)
+    except Exception as e:
+        log.debug("player: FFmpeg's reconnect left as it was (%s)", type(e).__name__)
+
+
+def _reconnects(core: Any) -> None:
+    """An HLS playlist opened without FFmpeg's reconnect where this FFmpeg
+    asks for a finished list for ever (core/ffmpeg_eof.py): for this file
+    alone, in both of mpv's lists - mpv turns it on by itself for the
+    first playlist. A web page's stream keeps the options it has."""
+    opened = expected(core)
+    if opened is not None and opened.web:
+        return
+    address = _text(core.stream_open_filename)
+    if not ffmpeg_eof.is_hls(address):
+        return
+    version = _text(core.ffmpeg_version)
+    if not ffmpeg_eof.faulty(version):
+        return
+    for name in ("demuxer-lavf-o", "stream-lavf-o"):
+        now = core[name]
+        core[name] = {**(now if isinstance(now, dict) else {}), "reconnect": "0"}
+    log.debug("player: an HLS list opened without FFmpeg's reconnect (FFmpeg %s)", version)
 
 
 def on_preloaded(core: Any, callback: Callable[[Any], None]) -> bool:

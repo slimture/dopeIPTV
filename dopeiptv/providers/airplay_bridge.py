@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
-from ..core import net_bridge
+from ..core import ffmpeg_eof, net_bridge
 from ..core.log import log
 from ..core.player_exec import NO_WINDOW, ffmpeg_protocols
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -225,7 +225,7 @@ def input_options(source: str, user_agent: str = "",
                     if k and "\r" not in k + v and "\n" not in k + v)
     if lines:
         opts += ["-headers", lines]
-    if not _timeshift(source):
+    if not _timeshift(source) and ffmpeg_eof.program_reconnects(source, ffmpeg_path()):
         opts += ["-reconnect", "1", "-reconnect_streamed", "1",
                  "-reconnect_on_network_error", "1",
                  "-reconnect_delay_max", "5"]
