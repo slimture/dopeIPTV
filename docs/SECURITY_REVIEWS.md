@@ -2501,3 +2501,14 @@ No new host, listening interface or dependency.
   address in it, once for each program, ten seconds at most.
 
 No new host, listening interface or dependency.
+
+## 25 December 2026 - a cast's files, a paused film, an exit by an error
+
+- **A cast's working files (info, rule 5).** The sweep of what a crash left
+  took a running copy's too. The folder names its process; a running one's is
+  left alone. A private cast's files were named so already.
+- **A paused film (info, rule 1).** A film the person paused is not asked for
+  again by itself after a failed try, so the account's one connection is not
+  taken for something nobody watches.
+
+No new host, listening interface or dependency.

@@ -82,6 +82,12 @@ take its favorites and history away on all of them.
 - HLS channels that stayed on "Still loading" with some versions of FFmpeg, 9.1
   among them, start again: FFmpeg asked their server for the same list
   thousands of times. This also goes for recording and casting them (#83).
+- A film paused while its connection is being opened again stays paused; before,
+  it could start by itself when a try failed.
+- A cast is no longer cut off when another dopeIPTV window, or AirPlay on a Mac,
+  starts a cast of its own.
+- When the app ends because of an error while a video plays, the error is said
+  instead of a crash.
 - A channel from a portal that drops while the portal is briefly away now comes
   back by itself; before, it stayed blank.
 - Mac, and wherever the picture is drawn on the window's own thread: the last

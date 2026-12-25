@@ -33,6 +33,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -160,6 +161,33 @@ def video_encoder() -> str:
     return _hw_encoder
 
 
+#: A run's folder names the copy of the app it is: cast-<its pid>-...
+_OWNER = re.compile(r"cast-(\d+)-")
+
+
+def _alive(pid: int, run: Callable[..., Any] = subprocess.run) -> bool:
+    """Whether process *pid* - the copy of the app a run folder is from - still runs;
+    unknown counts as running: a live copy's cast is never ended."""
+    if pid == os.getpid():
+        return True
+    if sys.platform == "win32":
+        # os.kill(pid, 0) is no probe there: 0 is CTRL_C_EVENT.
+        try:
+            out = run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                      capture_output=True, text=True, timeout=3,
+                      creationflags=NO_WINDOW).stdout
+        except (OSError, subprocess.SubprocessError):
+            return True
+        return str(pid) in (out or "")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True             # there, another account's
+    return True
+
+
 def cast_cache_dir() -> str:
     """Where a cast's working files live, swept clean of older runs.
 
@@ -167,7 +195,8 @@ def cast_cache_dir() -> str:
     tmpfs, which is RAM, and a paused broadcast runs to gigabytes) and so a
     user clearing the cache picks it up. Anything left behind by a run that
     did not get to tidy up - a crash, a kill - goes on the way in, because
-    nobody wants to discover four gigabytes of a fortnight-old pause.
+    nobody wants to discover four gigabytes of a fortnight-old pause. Never a
+    running copy's, nor this one's own: a cast may be playing from it.
     """
     try:
         from ..core.workers import default_image_cache_dir
@@ -176,7 +205,8 @@ def cast_cache_dir() -> str:
         base = Path.home() / ".cache" / "dopeiptv" / "cast"
     base.mkdir(parents=True, exist_ok=True)
     for stale in base.glob("cast-*"):
-        if stale.is_dir():
+        owner = _OWNER.match(stale.name)
+        if stale.is_dir() and not (owner and _alive(int(owner[1]))):
             shutil.rmtree(stale, ignore_errors=True)
     return str(base)
 
@@ -1546,7 +1576,8 @@ class CastBridge:
                 self._tmp = tempfile.mkdtemp(prefix=f"{os.getpid()}-cast-",
                                              dir=self._private_dir)
             else:
-                self._tmp = tempfile.mkdtemp(prefix="cast-", dir=cast_cache_dir())
+                self._tmp = tempfile.mkdtemp(prefix=f"cast-{os.getpid()}-",
+                                             dir=cast_cache_dir())
         return self._tmp
 
     def on_disk(self) -> bool:

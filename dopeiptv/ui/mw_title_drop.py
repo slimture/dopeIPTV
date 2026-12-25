@@ -3,7 +3,7 @@ middle (MainWindow mixin): never taken for its end. The player says where it
 broke off (``EmbeddedPlayer.dropped``), and the title is opened again there -
 soon, then further apart - while "Reconnecting…" stands over the picture. No
 next episode, no watched mark. Play opens it again at once; Stop, or anything
-else played, ends it. With the reconnect off it is only said, and Play goes
+else played, ends it; paused, it stays paused. With the reconnect off it is only said, and Play goes
 on from there."""
 from __future__ import annotations
 
@@ -70,8 +70,15 @@ class _TitleDropMixin:
         if (drop is None or lp.get("key") != drop.key or lp.get("kind") != drop.kind
                 or getattr(self, "_reconnect_off", False)):
             return False
+        paused = getattr(self.player, "_user_paused", False)
         if self.player is not None:
             self.player.current_url = None
+        if paused:
+            # Opened again it would play: it waits for Play instead.
+            drop.lp, drop.waiting = self._last_playback, True
+            log.info("title: paused - not opened again by itself")
+            self._show_stream_error(tr("status_stream_dropped"))
+            return True
         self._title_wait(drop)
         return True
 
@@ -137,14 +144,23 @@ class _TitleDropMixin:
         finally:
             self.series_ctx, self._replay_resume = ctx, None
 
-        def quiet() -> None:
+        def quiet(paused: bool = False) -> None:
             # Neither a picture nor an error came of it.
             if (sip.isdeleted(self) or self._title_drop is not drop or drop.waiting
-                    or drop.tries != n or getattr(self, "_reconnect_off", False)
-                    or getattr(self.player, "_frame_told", True)
-                    and self.player.current_url is not None and not self.player.at_drop()):
+                    or drop.tries != n or getattr(self, "_reconnect_off", False)):
                 return
             now = getattr(self, "_last_playback", None) or {}
-            if now.get("key") == drop.key and now.get("kind") == drop.kind:
-                self._title_wait(drop)
+            if now.get("key") != drop.key or now.get("kind") != drop.kind:
+                return
+            p = self.player
+            if p.current_url is not None and not p.at_drop():
+                if getattr(p, "_frame_told", True):
+                    return
+                # Paused, nothing is told of a picture: no sign it failed. A
+                # whole wait again once it plays.
+                held = getattr(p, "_user_paused", False)
+                if held or paused:
+                    QTimer.singleShot(SILENT_MS, lambda: quiet(held))
+                    return
+            self._title_wait(drop)
         QTimer.singleShot(SILENT_MS, quiet)

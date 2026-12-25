@@ -45,6 +45,7 @@ and the error report.
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import ctypes
 import functools
@@ -1673,6 +1674,10 @@ class ThreadedVideoSurface(QWidget):
         if app is not None and not _QUIT_HOOKED[0]:
             _QUIT_HOOKED[0] = True
             app.aboutToQuit.connect(_stop_all)
+            # An error out of the app, a sys.exit: no aboutToQuit, and PyQt's
+            # own exit handler deletes every Qt object. Ours was registered
+            # after it, so it runs before.
+            atexit.register(_stop_all)
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

@@ -1300,3 +1300,31 @@ def test_without_the_receivers_address_the_first_that_asks_is_the_one():
         assert other == 403, "anyone else who saw the address gets nothing"
     finally:
         b.stop()
+
+
+def test_a_running_casts_files_are_never_swept(tmp_path, monkeypatch):
+    """Another copy of the app, or an AirPlay start in this one, swept the
+    files a Chromecast was playing from."""
+    import subprocess
+
+    from dopeiptv.core import workers
+    from dopeiptv.providers import airplay_bridge as ab
+    from dopeiptv.providers import cast_bridge as cb
+
+    monkeypatch.setattr(workers, "default_image_cache_dir", lambda _name: tmp_path)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        mine = cb.CastBridge()._tmpdir()
+        theirs = tmp_path / f"cast-{other.pid}-abc"
+        old = tmp_path / "cast-q1w2e3r4"          # a version before the name said whose
+        for folder in (theirs, old):
+            folder.mkdir()
+        assert os.path.basename(mine).startswith(f"cast-{os.getpid()}-")
+        cb.cast_cache_dir()
+        ab._cache_dir()
+        assert os.path.isdir(mine) and theirs.is_dir() and not old.exists()
+    finally:
+        other.kill()
+        other.wait()
+    cb.cast_cache_dir()
+    assert not theirs.exists(), "a copy that is gone leaves nothing behind"

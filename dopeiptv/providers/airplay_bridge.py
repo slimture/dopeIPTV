@@ -50,7 +50,7 @@ from ..core.log import log
 from ..core.player_exec import NO_WINDOW, ffmpeg_protocols
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from . import cast_feed
-from .cast_bridge import (PRIVATE_CAP, WATCH_EVERY, _endless, _hls_file, _hls_name_ok,
+from .cast_bridge import (PRIVATE_CAP, WATCH_EVERY, _alive, _endless, _hls_file, _hls_name_ok,
                           _timeshift, cast_cache_dir, folder_bytes, ffmpeg_path, lan_address,
                           private_cap, private_cast_dir, video_encoder)
 from .cast_bridge import hand_over as cast_hand_over
@@ -881,29 +881,6 @@ def _owner(name: str) -> int | None:
     version before it was named (a leftover then, as it always was)."""
     m = _OWNER.match(name)
     return int(m.group(1)) if m else None
-
-
-def _alive(pid: int, run: Callable[..., Any] = subprocess.run) -> bool:
-    """Whether process *pid* - the copy a run folder is from - still runs;
-    unknown counts as running: a live copy's cast is never ended."""
-    if pid == os.getpid():
-        return True
-    if sys.platform == "win32":
-        # os.kill(pid, 0) is no probe there: 0 is CTRL_C_EVENT.
-        try:
-            out = run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                      capture_output=True, text=True, timeout=3,
-                      creationflags=NO_WINDOW).stdout
-        except (OSError, subprocess.SubprocessError):
-            return True
-        return str(pid) in (out or "")
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True             # there, another account's
-    return True
 
 
 def _is_ffmpeg(pid: int, run: Callable[..., Any] = subprocess.run) -> bool:

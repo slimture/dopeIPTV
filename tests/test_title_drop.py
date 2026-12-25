@@ -39,6 +39,92 @@ def test_what_broke_off_and_what_ended(key, url, at, whole, broke):
     assert (EmbeddedPlayer._broke_off(p) is not None) == broke
 
 
+def _dropped_film(monkeypatch):
+    """A film that dropped, opened again: the window's part alone, its
+    timers by hand (``due``: runs the last one set)."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtCore import QObject
+
+    from dopeiptv.ui import mw_title_drop as td
+    timers, opened, said = [], [], []
+    monkeypatch.setattr(td, "QTimer", N(singleShot=lambda ms, fn: timers.append((ms, fn))))
+    monkeypatch.setattr(td, "tell", lambda *_a: None)
+
+    class Window(td._TitleDropMixin, QObject):
+        series_ctx = None
+        _save_resume_position = _set_status = lambda *_a, **_k: None
+        _auto_reconnect_live = lambda self: True
+        _offline = lambda self: False
+        _show_stream_error = lambda self, text: said.append(text)
+
+        def _start_playback(self, url, *_a, **_k):
+            opened.append(url)
+            self._last_playback = dict(self._last_playback)
+            self.player.current_url = url
+            self.player._frame_told = self.player._user_paused = False
+
+    w = Window()
+    w._last_playback = {"key": "m1", "kind": "movie", "url": "http://h/a.mkv", "title": "T",
+                        "icon_url": ""}
+    w.player = N(current_url="http://h/a.mkv", _frame_told=True, _user_paused=False,
+                 at_drop=lambda: False, set_overlay_info=lambda *_a: None)
+    w._title_drop = td._Drop("m1", "movie", 600.0, time.monotonic(), w._last_playback, 1)
+    w._title_reopen(w._title_drop)
+
+    def due():
+        ms, fn = timers.pop()
+        assert not timers
+        fn()
+        return ms
+    return w, opened, said, timers, due
+
+
+def test_a_film_paused_while_it_was_opened_again_stays_paused(monkeypatch):
+    w, opened, said, timers, due = _dropped_film(monkeypatch)
+    w.player._user_paused = True
+    for _ in range(3):              # however long the pause
+        due()
+    assert len(opened) == 1 and w.player._user_paused and not w._title_drop.waiting
+    # Played again: a whole wait of its own before it counts as failed.
+    w.player._user_paused = False
+    due()
+    assert not w._title_drop.waiting
+    due()
+    assert w._title_drop.waiting, "nothing came of it: counted as failed"
+
+
+def test_a_paused_film_whose_picture_came_after_play_is_left_alone(monkeypatch):
+    w, opened, said, timers, due = _dropped_film(monkeypatch)
+    w.player._user_paused = True
+    due()
+    w.player._user_paused, w.player._frame_told = False, True
+    due()
+    assert not timers and len(opened) == 1 and not w._title_drop.waiting
+
+
+def test_a_silent_try_that_is_not_paused_still_counts_as_failed(monkeypatch):
+    w, opened, said, timers, due = _dropped_film(monkeypatch)
+    due()
+    assert w._title_drop.waiting and len(timers) == 1
+
+
+def test_a_paused_film_whose_try_fails_waits_for_play(monkeypatch):
+    w, opened, said, timers, due = _dropped_film(monkeypatch)
+    timers.clear()
+    w.player._user_paused = True
+    assert w._title_failed()
+    assert not timers and said and len(opened) == 1
+    assert w._title_resume() and len(opened) == 2, "Play goes on from there"
+
+
+def test_a_pause_of_another_title_ends_the_wait(monkeypatch):
+    w, opened, said, timers, due = _dropped_film(monkeypatch)
+    w.player._user_paused = True
+    w._last_playback = {"key": "m2", "kind": "movie", "url": "x"}
+    due()
+    assert not timers and len(opened) == 1
+
+
 def test_the_buffer_waits_for_a_file_on_its_way_out(monkeypatch):
     opened = []
 
