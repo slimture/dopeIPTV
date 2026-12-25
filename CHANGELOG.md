@@ -58,6 +58,8 @@ take its favorites and history away on all of them.
   the page the setting is on now.
 - Screen readers hear everything a row shows, in TV mode and the command palette
   too, and the guide says when a programme is being recorded or has a reminder.
+- Search: the filter buttons wrap on to a new line on a narrow window instead of
+  being cut off. By Luca Merega (#82).
 - Tab moves through the window in the order it reads. The guide's menu opens
   with the Menu key, and Shift+F10 does the same everywhere in the main window.
 - The keyboard's place shows in every window, page and dialog, Tab follows the
