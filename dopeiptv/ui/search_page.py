@@ -28,7 +28,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QListView,
+    QAbstractItemView, QButtonGroup, QLabel, QLineEdit, QListView,
     QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
 )
 
@@ -36,6 +36,7 @@ from ..core import search_all as sa
 from ..core.palette_match import words
 from ..i18n import tr
 from .media_cards import PlacePage
+from .mitt_page import FlowLayout
 from .qt_i18n import format_when
 from .series_cards import ImageSource
 from .theme import P, corner_radius
@@ -558,9 +559,7 @@ class SearchPage(QWidget):
         self.field.returnPressed.connect(self._enter_in_field)
         self.field.installEventFilter(self)
         lay.addWidget(self.field)
-        chips = QHBoxLayout()
-        chips.setContentsMargins(0, 0, 0, 0)
-        chips.setSpacing(6)
+        chips = FlowLayout(spacing=6)       # on the next line on a narrow pane
         self.chip_group = QButtonGroup(self)
         self.chip_group.setExclusive(True)
         self.chips: dict[str, QPushButton] = {}
@@ -572,7 +571,6 @@ class SearchPage(QWidget):
             self.chip_group.addButton(chip, i)
             self.chips[key] = chip
             chips.addWidget(chip)
-        chips.addStretch(1)
         self.chips["all"].setChecked(True)
         self.chips[PEOPLE].hide()           # until TMDB is known to be used (set_people_on)
         self.chip_group.idClicked.connect(self._chip_clicked)

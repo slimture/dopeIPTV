@@ -238,3 +238,28 @@ def test_the_window_asks_tmdb_for_the_newest_words_and_opens_the_person(app, mon
     assert w._sa_people_ok() is False
     w._sa_people_ask()
     assert w.tmdb.asked == [] and page.filter == "all"
+
+
+def test_the_chips_wrap_on_a_narrow_pane(app):
+    """A pane narrower than the chips in a row: each keeps its whole label and
+    goes on the next line, never squeezed into the others' room."""
+    from dopeiptv import i18n
+    from dopeiptv.ui.search_page import SearchPage
+    i18n.set_language("it")
+    try:
+        page = SearchPage()
+        page.set_people_on(True)
+        page.retranslate()
+        page.resize(280, 500)
+        page.show()
+        app.processEvents()
+        chips = list(page.chips.values())
+        for chip in chips:
+            assert chip.width() >= chip.sizeHint().width(), chip.text()
+            assert chip.geometry().right() <= page.width(), chip.text()
+        assert len({chip.y() for chip in chips}) > 1
+        for i, a in enumerate(chips):
+            assert not any(a.geometry().intersects(b.geometry()) for b in chips[i + 1:]), a.text()
+        page.close()
+    finally:
+        i18n.set_language("en")
