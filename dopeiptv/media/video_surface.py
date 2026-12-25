@@ -3,10 +3,12 @@ API) and the plain raster mirror the Linux pop-out shows of it."""
 
 from __future__ import annotations
 
+import atexit
 import ctypes
 import os
 import sys
 import time
+import weakref
 
 from PyQt6.QtCore import QByteArray, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QOpenGLContext, QPainter
@@ -322,6 +324,33 @@ def build_core(owner, tuned: bool = False):
     return core
 
 
+#: Every video surface there is, of either kind, for end_all.
+_LIVE: "weakref.WeakSet[QWidget]" = weakref.WeakSet()
+_AT_EXIT = [False]
+
+
+def ends_at_exit(surface: QWidget) -> None:
+    """*surface* is ended before PyQt's own exit handler deletes every Qt
+    object: at an error out of the app or a sys.exit nothing else ends it,
+    and mpv still draws and calls back then (a crash instead of the error).
+    A handler runs before those registered earlier, and PyQt's is there
+    since its import. A window closed as usual never comes this way."""
+    _LIVE.add(surface)
+    if not _AT_EXIT[0]:
+        _AT_EXIT[0] = True
+        atexit.register(end_all)
+
+
+def end_all() -> None:
+    for s in list(_LIVE):
+        try:
+            if isinstance(s, QOpenGLWidget):
+                s.makeCurrent()         # mpv frees its GL objects in it
+            s.shutdown()                # type: ignore[attr-defined]
+        except Exception as e:
+            log.debug("video: a surface not ended at exit: %s", e)
+
+
 class _MpvGLWidget(QOpenGLWidget):
     """Video surface that owns the mpv render context."""
 
@@ -347,6 +376,7 @@ class _MpvGLWidget(QOpenGLWidget):
     def __init__(self, parent: QWidget | None = None,
                  mirror_of: "_MpvGLWidget | None" = None) -> None:
         super().__init__(parent)
+        ends_at_exit(self)
         if sys.platform == "darwin":
             from ..core.platform_macos import apply_widget_surface_format
             apply_widget_surface_format(self)

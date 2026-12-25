@@ -45,7 +45,6 @@ and the error report.
 
 from __future__ import annotations
 
-import atexit
 import contextlib
 import ctypes
 import functools
@@ -69,7 +68,8 @@ from PyQt6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from ..core import video_mode
 from ..core.log import log
 from .players import _libmpv, _register_error_callback
-from .video_surface import _MpvGLWidget, build_core, hwdec_choice, make_render_context
+from .video_surface import (_MpvGLWidget, build_core, ends_at_exit, hwdec_choice,
+                            make_render_context)
 
 #: How long the window's thread waits for the render thread's GL context and
 #: mpv render context at the first show, before it gives up on them.
@@ -1670,14 +1670,11 @@ class ThreadedVideoSurface(QWidget):
         self._name = f"dopeiptv-video-{ThreadedVideoSurface._count}"
         _WAYLAND[0] = QGuiApplication.platformName().startswith("wayland")
         _LIVE.add(self)
+        ends_at_exit(self)
         app = QGuiApplication.instance()
         if app is not None and not _QUIT_HOOKED[0]:
             _QUIT_HOOKED[0] = True
             app.aboutToQuit.connect(_stop_all)
-            # An error out of the app, a sys.exit: no aboutToQuit, and PyQt's
-            # own exit handler deletes every Qt object. Ours was registered
-            # after it, so it runs before.
-            atexit.register(_stop_all)
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

@@ -114,31 +114,38 @@ def test_the_picture_goes_on_in_full_screen_after_a_slow_moment(desktop, how):
 
 
 _DIES = """
-import locale, time
+import locale, sys, time
 from PyQt6.QtWidgets import QApplication
 app = QApplication([])
 locale.setlocale(locale.LC_NUMERIC, "C")
-from dopeiptv.media.video_thread import ThreadedVideoSurface
-s = ThreadedVideoSurface()
+if sys.argv[1] == "thread":
+    from dopeiptv.media.video_thread import ThreadedVideoSurface as Surface
+else:
+    from dopeiptv.media.video_surface import _MpvGLWidget as Surface
+s = Surface()
 s.resize(640, 360)
 s.show()
 end = time.monotonic() + 20
-while time.monotonic() < end and not (s._renderer and s._renderer.frames > 5):
+asked = False
+while time.monotonic() < end and not (s.mpv and (s.mpv.time_pos or 0) > 0.5):
     app.processEvents()
     time.sleep(0.003)
-    if s.mpv is None:
+    if s.mpv is None and hasattr(s, "ensure_started"):
         s.ensure_started()
-        if s.mpv is not None:
-            s.mpv.play("av://lavfi:testsrc2=s=1280x720:r=60")
-print("RESULT", s._renderer.frames, flush=True)
+    if s.mpv is not None and not asked:
+        asked = True
+        s.mpv["ao"] = "null"
+        s.mpv.play("av://lavfi:testsrc2=s=1280x720:r=60")
+print("RESULT", s.mpv.time_pos, flush=True)
 raise RuntimeError("the reason it ended")
 """
 
 
-def test_an_error_out_of_the_app_is_said_not_a_crash(desktop):
-    """PyQt deletes every Qt object as Python exits; the render thread was
-    still drawing with them then (a crash in five of six)."""
-    runs = [subprocess.Popen([sys.executable, "-c", _DIES], env=desktop, cwd=ROOT, text=True,
+@pytest.mark.parametrize("how", ["thread", "window"])
+def test_an_error_out_of_the_app_is_said_not_a_crash(desktop, how):
+    """PyQt deletes every Qt object as Python exits; mpv was still drawing
+    with them then (a crash in five of six on a thread of its own)."""
+    runs = [subprocess.Popen([sys.executable, "-c", _DIES, how], env=desktop, cwd=ROOT, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(4)]
     for run in runs:
         out, err = run.communicate(timeout=60)
