@@ -404,9 +404,9 @@ def test_a_send_a_newer_one_replaced_is_no_error(monkeypatch):
     assert said == [tr("cast_failed", msg="no route")]
 
 
-def test_the_tracks_button_is_a_chromecast_s_alone():
-    """Its menu on an Apple TV, a DLNA TV or a Kodi held only the cast
-    window, which has its own button."""
+def test_the_tracks_button_is_where_there_is_a_track_to_choose():
+    """Its menu on a DLNA TV or a Kodi - and on an Apple TV with nothing to
+    choose - held only the cast window, which has its own button."""
     w = _window("live")
     w.cast_bar_tracks = w.cast_bar.tracks
     for airplay, as_is, shown in ((False, False, True), (True, False, False),
@@ -415,6 +415,13 @@ def test_the_tracks_button_is_a_chromecast_s_alone():
         w._cast_plays_as_is = lambda _n, x=as_is: x
         w._cast_tracks_shown("Living room TV")
         assert w.cast_bar.tracks.isVisibleTo(w.cast_bar) is shown, (airplay, as_is)
+    w._cast_on_airplay = lambda: True
+    w._cast_plays_as_is = lambda _n: False
+    for held, shown in (({"subtitle": [{"index": 0}]}, True), ({"audio": [{"index": 0}]}, False),
+                        ({"audio": [{"index": 0}, {"index": 1}]}, True)):
+        w._cast_ctx = {"tracks": held}
+        w._cast_tracks_shown("Apple TV")
+        assert w.cast_bar.tracks.isVisibleTo(w.cast_bar) is shown, held
     w._cast_tracks_shown(None)
     assert not w.cast_bar.tracks.isVisibleTo(w.cast_bar)
 

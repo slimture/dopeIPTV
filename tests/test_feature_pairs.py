@@ -811,7 +811,7 @@ w._toggle_cast_mute()
 assert not spin(lambda: ap.volumes, 0.5), ap.volumes
 # The AirPlay window, closed, is one click from the strip's own menu.
 acts = strip_menu()
-assert tr("airplay_show_window") in acts and tr("airplay_menu_note") in acts, acts
+assert tr("airplay_show_window") in acts, acts
 acts[tr("airplay_show_window")]()
 assert getattr(ap, "shown", 0) == 1
 # ...and so is the strip's own AirPlay button, shown for AirPlay alone.

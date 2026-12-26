@@ -4152,7 +4152,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_phone_hint": {"en": "Scan a code with its camera and a page opens in its browser. Nothing to install."},
     "set_phone_rec_ask": {"en": "Ask before the phone records"},
     "set_phone_rec_ask_hint": {"en": "Record on the phone asks first. \"Don't show this again\" there turns this off, and this turns it back on."},
-    "airplay_menu_note": {"en": "The Apple TV plays the stream's own picture and sound — it is chosen with the AirPlay button in the AirPlay window."},
     "airplay_pick_window": {"en": "Click the AirPlay button in the AirPlay window and choose your Apple TV."},
     "airplay_on_tv_window": {"en": "Playing on the Apple TV. The AirPlay button in the AirPlay window moves it to another one."},
     "airplay_show_window": {"en": "Show the AirPlay window"},

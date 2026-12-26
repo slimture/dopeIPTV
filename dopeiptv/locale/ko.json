@@ -2278,7 +2278,6 @@
   "airplay_button": "Apple TV 선택",
   "airplay_note": "'전송'을 누르면 작은 AirPlay 창이 열립니다. 그 창의 AirPlay 버튼을 클릭하고 Apple TV를 선택하세요.",
   "airplay_cpu": "화면을 이 Mac에서 Apple TV용으로 변환하므로 재생하는 동안 프로세서를 사용합니다.",
-  "airplay_menu_note": "Apple TV는 스트림의 원래 화면과 소리를 재생합니다 — AirPlay 창의 AirPlay 버튼으로 선택합니다.",
   "conn_k_cast": "TV로 전송",
   "conn_what_cast": "이것을 전송하면 공급자와의 연결이 하나 더 열립니다.",
   "set_grp_watch": "시청",

@@ -2278,7 +2278,6 @@
   "airplay_button": "Wybierz Apple TV",
   "airplay_note": "Naciśnij „Prześlij”: otworzy się małe okno AirPlay. Kliknij w nim przycisk AirPlay i wybierz swój Apple TV.",
   "airplay_cpu": "Obraz jest konwertowany na tym Macu dla Apple TV, co obciąża procesor podczas odtwarzania.",
-  "airplay_menu_note": "Apple TV odtwarza obraz i dźwięk samego strumienia — wybiera się go przyciskiem AirPlay w oknie AirPlay.",
   "conn_k_cast": "przesyłanie na telewizor",
   "conn_what_cast": "Przesłanie tego otwiera kolejne połączenie z twoim dostawcą.",
   "set_grp_watch": "Oglądanie",

@@ -1206,9 +1206,9 @@ class _CastMixin(_CastMomentMixin):
 
     def _cast_title_tracks(self, kind: str, key, device) -> tuple:
         """The sound track (and subtitle) remembered for this title, as
-        the cast takes them: a Chromecast through the converter, AirPlay
-        the sound track, a TV or a Kodi neither (it plays the stream as
-        it is). The default sound track is no choice - it keeps a cast
+        the cast takes them: a Chromecast or an Apple TV through the
+        converter, a TV or a Kodi neither (it plays the stream as it is).
+        The default sound track is no choice - it keeps a cast
         native."""
         if self._cast_plays_as_is(device):
             return None, None
@@ -1226,8 +1226,7 @@ class _CastMixin(_CastMomentMixin):
         audio = ({"index": int(aid) - 1}
                  if isinstance(aid, int) and int(aid) > 1 else None)
         subs = ({"index": int(sid) - 1}
-                if isinstance(sid, int) and int(sid) > 0
-                and not self._cast_on_airplay() else None)
+                if isinstance(sid, int) and int(sid) > 0 else None)
         return audio, subs
 
     def _cast_zap_send(self) -> None:
@@ -1309,6 +1308,14 @@ class _CastMixin(_CastMomentMixin):
                        [], audio, subs, float(ctx.get("start") or 0.0),
                        duration, settle, ctx.get("source"),
                        quality, 0, 0.0, dvr=bool(ctx.get("archive")))
+        carried = getattr(self.cast, "carried", None)
+        if self._cast_on_airplay() and callable(carried):
+            # Its receiver looks into the stream itself: what it found is
+            # what the strip's menu offers.
+            got = carried()
+            if got:
+                ctx["subs"] = got.get("subs")
+                ctx["tracks"] = got.get("tracks") or ctx.get("tracks") or {}
         return gen
 
     def _cast_zap_next(self) -> int:
@@ -1698,28 +1705,23 @@ class _CastMixin(_CastMomentMixin):
         menu.addAction(tr("cast_title"), self.manage_cast)
         is_airplay = getattr(self.cast, "is_airplay", None)
         airplay = bool(callable(is_airplay) and is_airplay(self._cast_device))
-        if airplay or self._cast_plays_as_is(self._cast_device):
+        if airplay:
+            # Closed, the AirPlay window (Apple's button) is one click
+            # from here - the cast dialog closes as AirPlay starts.
+            show = getattr(self, "_airplay_show_window", None)
+            if callable(show):
+                menu.addAction(tr("airplay_show_window"), show)
+        elif self._cast_plays_as_is(self._cast_device):
             # A TV or a Kodi plays the stream as it is. Tracks and the
-            # picture setting are the converter's, and only a Chromecast is
-            # fed through it. AirPlay's own choices are in Apple's menu, in
-            # the panel.
-            if airplay:
-                # Closed, the AirPlay window (Apple's button) is one click
-                # from here - the cast dialog closes as AirPlay starts.
-                show = getattr(self, "_airplay_show_window", None)
-                if callable(show):
-                    menu.addAction(tr("airplay_show_window"), show)
-                text = tr("airplay_menu_note")
-            elif self._cast_is_kodi(self._cast_device):
-                text = tr("cast_kodi_note")
-            else:
-                text = tr("cast_dlna_note")
-            note = menu.addAction(text)
+            # picture setting are the converter's.
+            note = menu.addAction(tr("cast_kodi_note") if self._cast_is_kodi(self._cast_device)
+                                  else tr("cast_dlna_note"))
             note.setEnabled(False)
             menu.exec(self.cast_bar_tracks.mapToGlobal(
                 self.cast_bar_tracks.rect().bottomLeft()))
             return
-        menu.addSeparator()
+        if not airplay or audio or subs:
+            menu.addSeparator()
         cur_a = (ctx.get("audio") or {}).get("index")
         cur_s = (ctx.get("subs") or {}).get("index")
 
@@ -1745,6 +1747,11 @@ class _CastMixin(_CastMomentMixin):
                 entry(sm, self._track_label(t), t["index"] == cur_s,
                       lambda _c=False, t=t: self._recast_with(ctx.get("audio"),
                                                               t))
+        if airplay:
+            # The Apple TV takes 4K and 60 frames: no picture setting.
+            menu.exec(self.cast_bar_tracks.mapToGlobal(
+                self.cast_bar_tracks.rect().bottomLeft()))
+            return
         # The picture setting belongs here too. It is remembered per device,
         # so a channel that did need scaling leaves it set for everything
         # after it - and having to reopen the panel to put it back would be
@@ -1845,13 +1852,16 @@ class _CastMixin(_CastMomentMixin):
         return bool(self._advance_to_next_episode())
 
     def _cast_tracks_shown(self, device: str | None) -> None:
-        """Tracks and picture are the converter's, a Chromecast's alone: on
-        an Apple TV, a DLNA TV or a Kodi the button's menu held only the
-        cast window, which has its own button beside it."""
-        tracks = getattr(self, "cast_bar_tracks", None)
-        if tracks is not None:
-            tracks.setVisible(bool(device) and not self._cast_on_airplay()
-                              and not self._cast_plays_as_is(device))
+        """Tracks and picture are the converter's: on a DLNA TV or a Kodi -
+        and on an Apple TV with no track to choose - the button's menu held
+        only the cast window, which has its own button beside it."""
+        button = getattr(self, "cast_bar_tracks", None)
+        if button is None:
+            return
+        held = (getattr(self, "_cast_ctx", None) or {}).get("tracks") or {}
+        choice = bool(held.get("subtitle")) or len(held.get("audio") or []) > 1
+        button.setVisible(bool(device) and (choice or not self._cast_on_airplay())
+                          and not self._cast_plays_as_is(device))
 
     def _cast_plays_as_is(self, name: str | None) -> bool:
         """A DLNA TV or a Kodi: it plays the stream as it is."""

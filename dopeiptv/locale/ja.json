@@ -2278,7 +2278,6 @@
   "airplay_button": "Apple TV を選択",
   "airplay_note": "「キャスト」を押すと小さな AirPlay ウィンドウが開きます。その中の AirPlay ボタンをクリックして Apple TV を選んでください。",
   "airplay_cpu": "映像はこの Mac で Apple TV 用に変換されるため、再生中はプロセッサーに負荷がかかります。",
-  "airplay_menu_note": "Apple TV ではストリーム本来の映像と音声が再生されます — Apple TV は AirPlay ウィンドウの AirPlay ボタンで選びます。",
   "conn_k_cast": "テレビへのキャスト",
   "conn_what_cast": "これをキャストすると、プロバイダーへの接続がもう 1 つ開きます。",
   "set_grp_watch": "視聴",

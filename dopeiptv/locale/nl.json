@@ -2278,7 +2278,6 @@
   "airplay_button": "Kies een Apple TV",
   "airplay_note": "Druk op ‘Casten’: er opent een klein AirPlay-venster. Klik daarin op de AirPlay-knop en kies je Apple TV.",
   "airplay_cpu": "Het beeld wordt op deze Mac voor de Apple TV omgezet, wat de processor bezighoudt zolang het speelt.",
-  "airplay_menu_note": "De Apple TV speelt het beeld en geluid van de stream zelf — je kiest hem met de AirPlay-knop in het AirPlay-venster.",
   "conn_k_cast": "een cast naar de tv",
   "conn_what_cast": "Dit casten opent nog een verbinding met je provider.",
   "set_grp_watch": "Kijken",

@@ -2278,7 +2278,6 @@
   "airplay_button": "Scegli un'Apple TV",
   "airplay_note": "Premi «Trasmetti»: si apre una piccola finestra AirPlay. Fai clic sul suo pulsante AirPlay e scegli la tua Apple TV.",
   "airplay_cpu": "L'immagine viene convertita su questo Mac per l'Apple TV, il che tiene occupato il processore durante la riproduzione.",
-  "airplay_menu_note": "L'Apple TV riproduce immagine e audio del flusso così come sono: si sceglie con il pulsante AirPlay nella finestra AirPlay.",
   "conn_k_cast": "una trasmissione alla TV",
   "conn_what_cast": "Trasmetterlo apre un'altra connessione con il tuo fornitore.",
   "set_grp_watch": "Guardare",

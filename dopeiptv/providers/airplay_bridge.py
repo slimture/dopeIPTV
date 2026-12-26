@@ -27,6 +27,12 @@ is one EVENT playlist that grows for as long as the cast runs - the Apple
 TV plays on from one piece into the next, and can go back within what is
 written.
 
+A subtitle that was chosen goes along, as to a Chromecast (cast_bridge.py):
+one of text as WebVTT beside the picture, the only one the playlist names
+and asked to be shown (``shown_subtitle``); one that is a picture drawn into
+the video (cast_picture.py). Either way the stream comes through here, also
+one the Apple TV could fetch itself. None rides along a feed.
+
 Platform-neutral on purpose: the AVKit side is services/airplay_macos.py,
 and everything here is tested on Linux.
 """
@@ -45,7 +51,7 @@ from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
-from ..core import net_bridge, own_convert, run_folder
+from ..core import channel_prefs, net_bridge, own_convert, run_folder
 from ..core.log import log
 from ..core.player_exec import NO_WINDOW
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -120,6 +126,12 @@ def is_loopback(url: str) -> bool:
     return cast_feed.is_loopback(url)
 
 
+def is_picture(subs: dict[str, Any] | None) -> bool:
+    """Whether the subtitle *subs* is a picture (DVB, PGS, VobSub): drawn
+    into the video, or not shown at all."""
+    return subs is not None and str(subs.get("codec") or "").lower() in cast_picture.BITMAP_SUBS
+
+
 def direct_ok(url: str) -> bool:
     """Whether an Apple TV could fetch *url* itself: http(s), not this
     computer, and HLS or MP4 by its path."""
@@ -142,25 +154,27 @@ class Plan:
     audio_track: int = 0    # among the stream's sound tracks
     why: str = ""
     codec: str = ""         # the picture's, when it cannot be copied
+    burn: int | None = None     # the subtitle drawn into the picture, among all of them
 
     @property
     def picture(self) -> cast_picture.Picture | None:
         """What the picture has to be made into, None when it is copied."""
         if self.direct or self.video == "copy":
             return None
-        return cast_picture.Picture(self.codec)
+        return cast_picture.Picture(self.codec, burn=self.burn)
 
 
 def plan(url: str, source: str = "", codecs: list[str] | tuple[str, ...] = (),
          live: bool = False, audio_track: int = 0,
-         own_network: bool = False) -> Plan:
+         own_network: bool = False, subs: dict[str, Any] | None = None) -> Plan:
     """The way *url* (what a receiver would be offered - a channel's HLS
     address) or *source* (what the player reads) reaches the Apple TV.
 
     *codecs*: what is known to play (the player's names, picture and sound mixed;
     empty when unknown). *own_network*: the source sends a user agent,
     headers or a proxy of its own - which the Apple TV would not, so only
-    the player here, which does, may read it."""
+    the player here, which does, may read it. *subs*: the subtitle chosen,
+    as cast_player.look lists it."""
     video, audio = split_codecs(codecs)
     v_ok = all(c in COPY_VIDEO for c in video)
     a_ok = all(c in COPY_AUDIO for c in audio)
@@ -169,7 +183,8 @@ def plan(url: str, source: str = "", codecs: list[str] | tuple[str, ...] = (),
     # plays, the picture stays black. The bridge copies it into fMP4 with
     # that tag; no picture is converted.
     hevc = "hevc" in video
-    if v_ok and a_ok and audio_track == 0 and not own_network and not hevc:
+    burn = int(subs.get("index") or 0) if is_picture(subs) and subs is not None else None
+    if v_ok and a_ok and audio_track == 0 and not own_network and not hevc and subs is None:
         for cand in (url, source):
             if cand and direct_ok(cand):
                 return Plan(True, cand, live, why="already HLS or MP4")
@@ -178,11 +193,13 @@ def plan(url: str, source: str = "", codecs: list[str] | tuple[str, ...] = (),
         ("HEVC copied into fMP4, the only HLS an Apple TV plays it in", v_ok and hevc),
         (f"sound {','.join(audio)} to aac", not a_ok),
         (f"sound track {audio_track}", audio_track > 0),
+        ("a subtitle beside the picture", subs is not None and burn is None),
+        ("a subtitle drawn into the picture", burn is not None),
         ("the source's own user agent, headers or proxy", own_network))
         if bad]
     return Plan(False, source or url, live,
-                video="copy" if v_ok else "h264",
-                audio="copy" if a_ok else "aac",
+                video="copy" if v_ok and burn is None else "h264",
+                audio="copy" if a_ok else "aac", burn=burn,
                 audio_track=max(0, int(audio_track)),
                 codec=next((c for c in video if c not in COPY_VIDEO), ""),
                 why="; ".join(reasons) or "not HLS or MP4")
@@ -201,7 +218,7 @@ def refine(p: Plan, probed: dict[str, Any]) -> Plan:
     a_ok = all(c in COPY_AUDIO for c in audio)
     channels = list(probed.get("channels") or [])
     many = p.audio_track < len(channels) and channels[p.audio_track] > 2
-    return replace(p, video="copy" if v_ok else "h264",
+    return replace(p, video="copy" if v_ok and p.burn is None else "h264",
                    audio="copy" if a_ok else "eac3" if many else "aac",
                    codec="" if v_ok else video[0])
 
@@ -216,7 +233,8 @@ def endless(source: str) -> bool:
 def probe(source: str, agent: str = "", timeout: float = 20.0,
           headers: dict[str, str] | None = None) -> dict[str, Any]:
     """The stream's codecs and length, from the app's own player: "video",
-    "audio" (each track's), "channels" (theirs), "duration" (0 for a broadcast); empty on any
+    "audio" (each track's), "channels" (theirs), "duration" (0 for a broadcast),
+    and its "tracks" as a cast's menu lists them; empty on any
     failure - not knowing is a reason to copy, never to refuse. An http(s)
     *source* is read as an alias through the app's bridge (hand_over), with
     the source's user *agent* and *headers*."""
@@ -230,7 +248,8 @@ def probe(source: str, agent: str = "", timeout: float = 20.0,
         way.close()
     return {"video": codec_name(found["video"]), "duration": found["duration"],
             "audio": [codec_name(t["codec"]) for t in found["audio"]],
-            "channels": [int(t.get("channels") or 0) for t in found["audio"]]}
+            "channels": [int(t.get("channels") or 0) for t in found["audio"]],
+            "tracks": {"audio": found["audio"], "subtitle": found["subtitle"]}}
 
 
 def hand_over(url: str, headers: dict[str, str] | None = None) -> net_bridge.Handoff | None:
@@ -291,7 +310,38 @@ def firewall_blocks(run: Callable[..., Any] = subprocess.run) -> bool:
 # -- serving -------------------------------------------------------------------
 
 _TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".m4s": "video/iso.segment",
-          ".mp4": "video/mp4"}
+          ".mp4": "video/mp4", ".vtt": "text/vtt"}
+
+
+def _apple_language(tag: str) -> str:
+    """A language as HLS names it (RFC 5646: two letters where there are
+    two), which is how the Apple TV's menu knows it."""
+    tag = tag.lower()
+    for code, others in channel_prefs.LANGUAGES.items():
+        if tag == code or tag in others:
+            return others[0]
+    return tag
+
+
+def shown_subtitle(master: bytes) -> bytes:
+    """*master* with its subtitle as an Apple TV shows it: its language in
+    HLS's own words, and never FORCED - one that is, is left out of the
+    Apple TV's menu and shown only when Apple thinks it is needed, and this
+    one was chosen."""
+    out = []
+    for line in master.decode("utf-8", "replace").splitlines(keepends=True):
+        if line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES"):
+            line = line.replace(",FORCED=YES", ",FORCED=NO")
+            line = re.sub(r',LANGUAGE="([^"]*)"', lambda m: f',LANGUAGE="{_apple_language(m.group(1))}"', line)
+        out.append(line)
+    return "".join(out).encode()
+
+
+class _Folder(cast_player.Folder):
+    """A run's files, the subtitle named for Apple."""
+
+    def _chosen(self, data: bytes) -> bytes:
+        return shown_subtitle(super()._chosen(data))
 
 
 class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
@@ -353,6 +403,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self.send_error(404)
             return
         ext = os.path.splitext(name)[1]
+        if ext == ".vtt":
+            bridge.reads_subtitle(who)
         self.send_response(200)
         self.send_header("Content-Type",
                          _TYPES.get(ext, "application/octet-stream"))
@@ -401,7 +453,7 @@ class AirPlayBridge:
         #: The one address besides this computer's own that is served: the
         #: first that asked for this run's stream - the Apple TV (admits).
         self._peer: str | None = None
-        self._refused_told = False
+        self._refused_told = self._subs_told = False
         self._private_cap = 0
         #: A run on the disk stopped because private viewing began.
         self.private_stopped = False
@@ -434,12 +486,16 @@ class AirPlayBridge:
     def start(self, p: Plan, start: float = 0.0, agent: str = "",
               feed: cast_feed.Feed | None = None,
               headers: dict[str, str] | None = None,
-              audio: dict[str, Any] | None = None) -> str:
+              audio: dict[str, Any] | None = None,
+              subs: dict[str, Any] | None = None) -> str:
         """Begin converting *p* and serving it (_start); returns the
         playlist's address on the LAN - and watch the run while it lasts
         (_watch). *agent*, *headers*: the source's own (Nerd's). *audio*:
         the sound track chosen, as it was listed (p.audio_track alone
-        without it)."""
+        without it). *subs*: the subtitle chosen, sent beside the picture
+        unless *p* draws it in."""
+        if feed is not None or p.burn is not None:
+            subs = None
         with self._run_lock:
             try:
                 cast_picture.check(p.picture)       # before the running one is stopped
@@ -447,7 +503,7 @@ class AirPlayBridge:
                 if feed is not None:
                     feed.close()
                 raise
-            url = self._start(p, start, agent, feed, headers, audio)
+            url = self._start(p, start, agent, feed, headers, audio, subs)
             run = self._run
         threading.Thread(target=self._watch, args=(run,), name="airplay-watch",
                          daemon=True).start()
@@ -455,7 +511,7 @@ class AirPlayBridge:
 
     def _start(self, p: Plan, start: float, agent: str,
                feed: cast_feed.Feed | None, headers: dict[str, str] | None,
-               audio: dict[str, Any] | None) -> str:
+               audio: dict[str, Any] | None, subs: dict[str, Any] | None) -> str:
         """Begin converting *p* and serving it; returns the playlist's
         address on the LAN. The converter starts at once: by the time
         someone has picked their Apple TV, the first segments are there.
@@ -487,6 +543,7 @@ class AirPlayBridge:
         self.plan, self.error, self.unfit, self.remote_seen = p, "", "", False
         self.reason, self._anew = 0, None
         self._peer, self._refused_told, self.private_stopped = None, False, False
+        self._subs_told = False
         self._private_cap = private_cap(private_dir, PRIVATE_CAP) if private_dir else 0
         self._run += 1
         if private_dir:
@@ -505,7 +562,7 @@ class AirPlayBridge:
         self.url = f"http://{host}:{server.server_address[1]}{self.prefix}{PLAYLIST}"
         try:
             self._convert(p, start, agent, feed, headers,
-                          audio or ({"index": p.audio_track} if p.audio_track else None))
+                          audio or ({"index": p.audio_track} if p.audio_track else None), subs)
         except Exception as e:
             self.error = str(e)
             if feed is not None:
@@ -513,18 +570,21 @@ class AirPlayBridge:
             self.stop()
             raise RuntimeError(f"the player did not start ({e})") from e
         log.info("airplay bridge: serving on port %d (%s; picture %s, sound "
-                 "%s, %s)", server.server_address[1], p.why,
+                 "%s%s, %s)", server.server_address[1], p.why,
                  p.video, p.audio,
+                 ", the subtitle drawn in" if p.burn is not None
+                 else ", the subtitle as webvtt beside it" if subs is not None else "",
                  f"the {feed.kind} in pieces, one playlist" if feed is not None
                  else "live" if p.live else "film")
         return self.url
 
     def _convert(self, p: Plan, start: float, agent: str, feed: cast_feed.Feed | None,
-                 headers: dict[str, str] | None, audio: dict[str, Any] | None) -> None:
+                 headers: dict[str, str] | None, audio: dict[str, Any] | None,
+                 subs: dict[str, Any] | None) -> None:
         way, rolling, run = self._way, p.live and feed is None, self._run
         # The chosen sound alone is taken, by its number in the stream.
-        self.made = cast_player.Folder(self.folder or "", None, None, from_start=not rolling,
-                                       cap=0 if self.private else self.cap)
+        self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
+                            cap=0 if self.private else self.cap)
         origin: Any = p.url if way is None or way.bridge is not None else way.address
         body: cast_feed.Body | None = None
         let_go = None
@@ -539,7 +599,7 @@ class AirPlayBridge:
         # Segments of a feed shorter, see FEED_SEGMENT_S. HEVC comes tagged
         # hvc1 from the player, the one way Apple plays it.
         def again(codec: str) -> None:
-            self._convert(replace(p, video="h264", codec=codec), start, agent, feed, headers, audio)
+            self._convert(replace(p, video="h264", codec=codec), start, agent, feed, headers, audio, subs)
 
         def ended(code: int, error: str, reason: int) -> None:
             self._ended(code, error, reason, run, again)
@@ -550,7 +610,7 @@ class AirPlayBridge:
             if track is not None and data is not None and name == PLAYLIST \
                     and not any(s.encode() in data for s in cast_player.SOUNDS):
                 log.info("airplay bridge: the chosen sound is not in the stream - its first one instead")
-                self._anew = lambda: self._convert(p, start, agent, feed, headers, None)
+                self._anew = lambda: self._convert(p, start, agent, feed, headers, None, subs)
                 return False
             if p.picture is not None and data is not None and cast_player.lost_picture(name, data):
                 self.error = "the picture could not be made into H.264"
@@ -703,6 +763,13 @@ class AirPlayBridge:
         if addr not in self._own and not self.remote_seen:
             self.remote_seen = True
             log.info("airplay bridge: the receiver is reading the stream")
+
+    def reads_subtitle(self, addr: str) -> None:
+        """The receiver asked for a piece of the subtitle: said once a run -
+        whether it does is the first thing to know when none is seen."""
+        if addr not in self._own and not self._subs_told:
+            self._subs_told = True
+            log.info("airplay bridge: the receiver is reading the subtitle")
 
     def stop(self) -> None:
         self._stop()

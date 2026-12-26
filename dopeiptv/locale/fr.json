@@ -2278,7 +2278,6 @@
   "airplay_button": "Choisir une Apple TV",
   "airplay_note": "Appuyez sur « Diffuser » : une petite fenêtre AirPlay s'ouvre. Cliquez sur son bouton AirPlay et choisissez votre Apple TV.",
   "airplay_cpu": "L'image est convertie sur ce Mac pour l'Apple TV, ce qui occupe le processeur pendant la lecture.",
-  "airplay_menu_note": "L'Apple TV lit l'image et le son du flux tels quels — elle se choisit avec le bouton AirPlay de la fenêtre AirPlay.",
   "conn_k_cast": "une diffusion vers la télé",
   "conn_what_cast": "Diffuser ceci ouvre une connexion de plus chez votre fournisseur.",
   "set_grp_watch": "Regarder",

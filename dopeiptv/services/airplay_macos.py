@@ -101,7 +101,7 @@ SEEN_MAX = 256          # streams whose codecs this session remembers
 
 _NEEDS = ("objc", "Foundation", "AppKit", "AVFoundation", "AVKit")
 # AVPlayerItemStatus, AVPlayerTimeControlStatus
-_FAILED = 2
+_READY, _FAILED = 1, 2
 _ITEM_STATUS = {0: "unknown", 1: "ready to play", 2: "failed"}
 _TC_PAUSED, _TC_WAITING, _TC_PLAYING = 0, 1, 2
 _TC_NAMES = {_TC_PAUSED: "paused", _TC_WAITING: "waiting",
@@ -126,6 +126,19 @@ def _frameworks() -> Any:
     import Foundation
     return types.SimpleNamespace(av=AVFoundation, kit=AVKit, fd=Foundation,
                                  ak=AppKit)
+
+
+def _index(track: Any) -> int | None:
+    """Where a chosen track stands among its kind, None for none."""
+    try:
+        return max(0, int(track.get("index") or 0)) if isinstance(track, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _codecs_of(found: dict[str, Any]) -> list[str]:
+    """The picture's and the sounds' codecs in ab.probe's answer."""
+    return [c for c in [str(found.get("video") or "")] + [str(a) for a in found.get("audio") or []] if c]
 
 
 def supported() -> bool:
@@ -569,6 +582,11 @@ class AirPlayReceiver(QObject):
         #: address's hash -> codecs), in memory alone and never while
         #: watching privately: a zap back to it needs no look into it.
         self._seen: dict[str, list[str]] = {}
+        self._seen_tracks: dict[str, dict[str, Any]] = {}
+        self._tracks: dict[str, Any] | None = None
+        #: The next item has a subtitle beside its picture; the one in the
+        #: player still has to have it picked (_show_subtitle).
+        self._beside = self._to_show = False
         self._offset = 0.0
         self._pos = 0.0
         self._volume, self._muted = 1.0, False
@@ -725,8 +743,10 @@ class AirPlayReceiver(QObject):
              dvr: bool = False, feed: Any = None) -> str:
         """Ready *url* for the Apple TV and open the AirPlay window; returns
         *device_name*. Runs on a worker thread: the probe and the bridge's
-        first segments take seconds. Subtitles and the picture tiers are
-        Chromecast's; a chosen sound track goes through the bridge. *feed*:
+        first segments take seconds. The picture tiers are Chromecast's; a
+        chosen sound track or subtitle goes through the bridge. *subs*: as
+        the menu lists it, or its index alone (one remembered), which is
+        then looked up in the stream; none rides along a *feed*. *feed*:
         the archive or the rewind buffer in pieces (cast_feed.Feed), read
         by the bridge into one playlist - never handed to the TV."""
         if not supported():
@@ -744,6 +764,11 @@ class AirPlayReceiver(QObject):
                 track = max(0, int(audio.get("index") or 0))
             except (TypeError, ValueError):
                 track = 0
+        track_was, subs_was = self._req.get("track", 0), _index(self._req.get("subs"))
+        subs = dict(subs) if _index(subs) is not None and feed is None else None
+        # Another track of what the TV shows: its stream goes first.
+        again = (self.active is not None and self._req.get("source") == src
+                 and (track_was, subs_was) != (track, _index(subs)))
         self._generation += 1
         gen = self._generation
         self._fell_back = False
@@ -751,7 +776,7 @@ class AirPlayReceiver(QObject):
         self._prepare({"url": url, "source": src, "codecs": list(codecs or []),
                        "track": track, "audio": audio if track else None, "live": live, "start": float(start or 0),
                        "duration": float(duration or 0), "settle": settle,
-                       "generation": gen, "feed": feed})
+                       "generation": gen, "feed": feed, "subs": subs, "again": again})
         if self._generation != gen:
             raise LocalizedError("cast_stopped")
         self.active = device_name
@@ -792,12 +817,20 @@ class AirPlayReceiver(QObject):
             src = feed.first_url or src
         agent, own = self._network(src)
         codecs = list(req["codecs"])
-        p = ab.plan(url, src, codecs, req["live"], req["track"],
-                    own or force_bridge or feed is not None)
+        subs = req.get("subs")
         found: dict[str, Any] | None = None
+        remembered = subs is not None and not subs.get("codec")
+        if remembered:
+            # Its number alone is known: what kind it is, the stream says.
+            self._tv_lets_go(req)
+            found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
+            subs = self._kept_subtitle(found, subs)
+            codecs = codecs or _codecs_of(found)
+        p = ab.plan(url, src, codecs, req["live"], req["track"],
+                    own or force_bridge or feed is not None, subs)
         if codecs:
-            self._remember(url or src, codecs)
-        elif p.direct:
+            self._remember(url or src, codecs, (found or {}).get("tracks"))
+        elif p.direct and found is None:
             # Nothing known of what is in it (a zap, a cast from a list):
             # HEVC in a provider's HLS plays on an Apple TV with a black
             # picture (ab.plan), so it is looked into first.
@@ -807,6 +840,8 @@ class AirPlayReceiver(QObject):
                             own or force_bridge or feed is not None)
         duration = req["duration"]
         if p.direct:
+            if req.get("again") and self.bridge.running():
+                self._tv_lets_go(req)
             self.bridge.stop()
             target, offset, seek_to = p.url, 0.0, req["start"]
             log.info("airplay: the Apple TV fetches the stream itself (%s)",
@@ -816,6 +851,7 @@ class AirPlayReceiver(QObject):
                 raise LocalizedError("cast_err_no_player")
             if ab.firewall_blocks():
                 raise LocalizedError("airplay_firewall")
+            cast_picture.check(p.picture)       # before anything on the TV stops
             if req.get("settle"):
                 # Another channel on this cast: the old converter goes first,
                 # so the provider has let go of its connection before this
@@ -823,6 +859,8 @@ class AirPlayReceiver(QObject):
                 if self.bridge.running():
                     self.bridge.stop()
                 time.sleep(SETTLE_S)
+            elif not force_bridge and (req.get("again") or subs is not None and self._tv_fetches()):
+                self._tv_lets_go(req)
             last = self.plan
             if (feed is not None and not req["codecs"] and not force_bridge
                     and self.active is not None and last is not None and not last.direct):
@@ -832,7 +870,7 @@ class AirPlayReceiver(QObject):
                 # more opening of the archive, seconds before the stream).
                 p = replace(p, video=last.video, audio=last.audio, codec=last.codec)
                 log.info("airplay: a seek in the same channel - its stream as before")
-            elif not codecs or force_bridge:
+            elif not codecs or force_bridge or remembered:
                 if found is None:
                     found = ab.probe(p.url, agent, headers=self._headers())
                 p = ab.refine(p, found)
@@ -844,7 +882,7 @@ class AirPlayReceiver(QObject):
             try:
                 target = self.bridge.start(
                     p, req["start"], agent, feed=feed, headers=self._headers(),
-                    audio=req.get("audio"))
+                    audio=req.get("audio"), subs=subs)
                 ready = self.bridge.wait_ready(stopping=lambda: self._generation != gen)
             finally:
                 self.preparing = False
@@ -860,22 +898,74 @@ class AirPlayReceiver(QObject):
                 raise LocalizedError("airplay_bridge_failed", msg=why or "?")
             target, offset, seek_to = self.bridge.url, req["start"], 0.0
             log.info("airplay: the bridge has its first segments")
+        self._beside = subs is not None and p.burn is None and not p.direct
         self._open_blocking(target, offset, seek_to)
         # Only once the player has it: until then the strip asks about the
         # stream still playing.
-        self._req = dict(req, codecs=codecs, settle=False)
+        self._req = dict(req, codecs=codecs, settle=False, again=False, freed=False, subs=subs)
+        self._tracks = (found or {}).get("tracks") or self._seen_tracks.get(self._key(url or src))
         self.plan = p
         self.duration = 0.0 if p.live else duration
         self._gui("row")
 
-    def _remember(self, address: str, codecs: list[str]) -> None:
+    def carried(self) -> dict[str, Any]:
+        """What the cast going now was found to hold, for its menu:
+        "tracks" (as cast_player.look lists them, None when nobody looked)
+        and "subs", the subtitle that goes with it."""
+        return {"tracks": self._tracks, "subs": self._req.get("subs")}
+
+    @staticmethod
+    def _kept_subtitle(found: dict[str, Any], subs: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The remembered subtitle *subs* as the stream lists it; None for
+        one that is not there, or a picture nothing here can draw in - it
+        was not asked for now, so it is no reason to refuse the film."""
+        listed = (found.get("tracks") or {}).get("subtitle") or []
+        got = next((t for t in listed if t.get("index") == _index(subs)), None)
+        if got is not None and ab.is_picture(got) and not cast_picture.ready():
+            log.info("airplay: the remembered subtitle is a picture - left out")
+            return None
+        return got
+
+    def _tv_fetches(self) -> bool:
+        """Whether the TV reads the provider itself now (a direct stream)."""
+        return (self.active is not None and self._player is not None
+                and self.plan is not None and self.plan.direct)
+
+    def _tv_lets_go(self, req: dict[str, Any]) -> None:
+        """What the TV shows lets go of the provider before the same account
+        is asked for the next stream - its converter stopped, or the item in
+        its player paused (a channel) or taken out (a film's file is read on
+        while it is paused) -, and the provider has its moment. Once a cast."""
+        if req.get("freed"):
+            return
+        req["freed"] = True
+        if self.bridge.running():
+            self.bridge.stop()
+        elif self._tv_fetches():
+            done = threading.Event()
+            self._gui("let_go" if self.plan is not None and self.plan.live else "take_out", done)
+            done.wait(OPEN_WAIT_S)
+        else:
+            return
+        time.sleep(SETTLE_S)
+        req["settle"] = False
+
+    @staticmethod
+    def _key(address: str) -> str:
+        return hashlib.sha256((address or "").encode("utf-8", "replace")).hexdigest()
+
+    def _remember(self, address: str, codecs: list[str], tracks: dict[str, Any] | None = None) -> None:
         if not address or not codecs or privacy.playing_private():
             return
-        key = hashlib.sha256(address.encode("utf-8", "replace")).hexdigest()
+        key = self._key(address)
         self._seen.pop(key, None)
         self._seen[key] = list(codecs)
+        if tracks:
+            self._seen_tracks[key] = tracks
         while len(self._seen) > SEEN_MAX:
-            self._seen.pop(next(iter(self._seen)))
+            old = next(iter(self._seen))
+            self._seen.pop(old)
+            self._seen_tracks.pop(old, None)
 
     def _look_into(self, target: str, address: str, agent: str,
                    req: dict[str, Any]) -> tuple[list[str], dict[str, Any] | None]:
@@ -885,8 +975,7 @@ class AirPlayReceiver(QObject):
         a zap the stream on the TV lets go first: paused - as quick as the
         TV's own swap to the next channel - or, through the bridge, the
         converter stopped and the provider given its moment, as before."""
-        key = hashlib.sha256((address or "").encode("utf-8", "replace")).hexdigest()
-        known = self._seen.get(key)
+        known = self._seen.get(self._key(address))
         if known:
             log.info("airplay: the stream is %s, as cast before", ",".join(known))
             return list(known), None
@@ -901,9 +990,8 @@ class AirPlayReceiver(QObject):
             self._gui("let_go", done)
             done.wait(OPEN_WAIT_S)
         found = ab.probe(target, agent, timeout=8.0, headers=self._headers())
-        codecs = [c for c in [str(found.get("video") or "")]
-                  + [str(a) for a in found.get("audio") or []] if c]
-        self._remember(address, codecs)
+        codecs = _codecs_of(found)
+        self._remember(address, codecs, found.get("tracks"))
         return codecs, found
 
     def _open_blocking(self, target: str, offset: float, seek_to: float) -> None:
@@ -950,6 +1038,15 @@ class AirPlayReceiver(QObject):
                 try:
                     if self._player is not None:
                         self._player.pause()
+                finally:
+                    arg.set()
+                return
+            if name == "take_out":
+                try:
+                    if self._player is not None:
+                        self._player.pause()
+                        self._unwatch_item()
+                        self._player.replaceCurrentItemWithPlayerItem_(None)
                 finally:
                     arg.set()
                 return
@@ -1024,6 +1121,7 @@ class AirPlayReceiver(QObject):
             offset, 0.0, "", "")
         self._opened_at = now
         self._opened_url = target
+        self._to_show = self._beside
         self._user_paused = False
         self._said_unreached = False
         p.setVolume_(self._volume)
@@ -1387,10 +1485,13 @@ class AirPlayReceiver(QObject):
             self._note = ""
             self._failed(item)
             return
+        if self._to_show and item is not None and int(item.status()) == _READY:
+            self._to_show = False       # once: turned off on the TV, it stays off
+            self._show_subtitle(item)
         if not self._route(p, now):
             return
         t = seconds(p.currentTime())
-        if t is not None:
+        if t is not None and item is not None:
             self._pos = max(0.0, t)
         if item is not None and not self.duration and self.plan is not None \
                 and not self.plan.live:
@@ -1416,6 +1517,25 @@ class AirPlayReceiver(QObject):
             log.info("airplay: the Apple TV has not reached the bridge")
             self.problem.emit("airplay_unreachable")
         self._show_row()
+
+    @staticmethod
+    def _show_subtitle(item: Any) -> None:
+        """The playlist's one subtitle picked in *item*. It asks to be shown
+        by itself (DEFAULT=YES), but the Mac's caption settings may say
+        otherwise. Nothing is lost where AVFoundation cannot be asked."""
+        try:
+            what = getattr(_frameworks().av, "AVMediaCharacteristicLegible", None)
+            group = item.asset().mediaSelectionGroupForMediaCharacteristic_(what) if what else None
+            # Captions inside the picture are offered as "clcp" beside it.
+            option = next((o for o in (group.options() if group is not None else ())
+                           if str(o.mediaType()) != "clcp"), None)
+            if option is None:
+                log.info("airplay: the player offers no subtitle to pick")
+                return
+            item.selectMediaOption_inMediaSelectionGroup_(option, group)
+            log.info("airplay: the subtitle is picked in the player")
+        except Exception as e:      # noqa: BLE001 - the playlist's own DEFAULT is left
+            log.info("airplay: the subtitle could not be picked in the player (%s)", type(e).__name__)
 
     def _route(self, p: Any, now: float) -> bool:
         """The route, debounced: externalPlaybackActive moves the player

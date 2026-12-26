@@ -94,6 +94,7 @@ def test_what_the_player_finds_refines_the_plan(player):
                    channels=2, width=0, height=576, rate=25.0)
     player.rows = [row(0, b"Mpeg2Video"), row(1, b"MPEG"), row(1, b"AC-3")]
     found = ab.probe("http://p/live/u/pw/1.ts", "TiviMate/5")
+    assert [t["codec"] for t in found.pop("tracks")["audio"]] == ["mp2", "ac3"]
     assert found == {"video": "mpeg2video", "audio": ["mp2", "ac3"], "channels": [2, 2], "duration": 0.0}
     address, options = player.looked[0]
     assert "u/pw" not in address and options["user-agent"] == "TiviMate/5"
@@ -1419,7 +1420,11 @@ def test_the_cast_panel_shows_the_airplay_row(qapp, macos, tmp_path):
     assert names == [am.NAME, "Living room"]
     d.list.setCurrentRow(0)
     assert not d.airplay_row.isHidden()
-    assert all(r.isHidden() for r in d.track_rows) and d.kind_box.isHidden()
+    # The tracks are chosen as for a Chromecast, and go along.
+    assert not any(r.isHidden() for r in d.track_rows) and d.kind_box.isHidden()
+    d.subs_box.setCurrentIndex(1)
+    assert not d.track_note.isHidden()
+    assert d._tracks_for(am.NAME) == (None, tracks["subtitle"][0])
     shot = os.environ.get("DOPEIPTV_SHOT")
     if shot:
         d.resize(460, 380)

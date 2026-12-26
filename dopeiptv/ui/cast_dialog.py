@@ -497,14 +497,13 @@ class CastDialog(QDialog):
         """Show what this device is remembered as being."""
         item = self.list.currentItem()
         dlna = item is not None and self._is_dlna(item.text())
-        # AirPlay: the Apple TV is handed what it plays, and Apple's menu
-        # picks it - none of the Chromecast's choices apply.
+        # AirPlay: Apple's menu picks the Apple TV, and its picture tiers are
+        # no question - the tracks are chosen as for a Chromecast.
         airplay = item is not None and self._is_airplay(item.text())
         # A TV fetches the stream itself and plays it as it is: the track
-        # and picture choices are the converter's, which only a Chromecast
-        # is fed through.
+        # and picture choices are the converter's.
         for row in self.track_rows:
-            row.setVisible(not (dlna or airplay))
+            row.setVisible(not dlna)
         if dlna:
             self.dlna_note.setText(tr("cast_kodi_note")
                                    if self._is_kodi(item.text())
@@ -512,10 +511,7 @@ class CastDialog(QDialog):
         self.dlna_note.setVisible(dlna)
         if self.airplay_row is not None:
             self.airplay_row.setVisible(airplay)
-        if dlna or airplay:
-            self.track_note.hide()
-        else:
-            self._track_changed()
+        self._track_changed()
         self.kind_label.setVisible(item is not None and not (dlna or airplay))
         self.kind_box.setVisible(item is not None and not (dlna or airplay))
         self.quality_note.setVisible(item is not None and not (dlna or airplay))
@@ -546,8 +542,7 @@ class CastDialog(QDialog):
 
     def _track_changed(self) -> None:
         item = self.list.currentItem()
-        dlna = item is not None and (self._is_dlna(item.text())
-                                     or self._is_airplay(item.text()))
+        dlna = item is not None and self._is_dlna(item.text())
         self.track_note.setVisible(self._chosen() != (None, None)
                                    and not dlna)
 
@@ -813,8 +808,6 @@ class CastDialog(QDialog):
         audio, subs = self._chosen()
         if self._is_dlna(name):
             audio = subs = None         # a TV plays the stream as it is
-        elif self._is_airplay(name):
-            subs = None                 # the sound track the app plays goes
         return audio, subs
 
     def _expected(self, name: str) -> dict:

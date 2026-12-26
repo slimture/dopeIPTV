@@ -2278,7 +2278,6 @@
   "airplay_button": "Apple TV auswählen",
   "airplay_note": "Tippe auf „Streamen“: Ein kleines AirPlay-Fenster öffnet sich. Klicke dort auf die AirPlay-Taste und wähle dein Apple TV.",
   "airplay_cpu": "Das Bild wird auf diesem Mac für das Apple TV umgewandelt, was den Prozessor beschäftigt, solange es läuft.",
-  "airplay_menu_note": "Das Apple TV zeigt Bild und Ton des Streams selbst — ausgewählt wird es mit der AirPlay-Taste im AirPlay-Fenster.",
   "conn_k_cast": "Streaming zum Fernseher",
   "conn_what_cast": "Das zu streamen öffnet eine weitere Verbindung zu deinem Anbieter.",
   "set_grp_watch": "Ansehen",

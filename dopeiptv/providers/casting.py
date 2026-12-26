@@ -136,6 +136,14 @@ class CastHub:
     def bridged(self) -> bool:
         return self._current.bridged()
 
+    def carried(self) -> dict[str, Any]:
+        """What the receiver found in the cast it was just given (its
+        "tracks", and "subs", the subtitle that goes along) - AirPlay's
+        look into the stream; empty for the others, whose tracks the
+        window looks up itself."""
+        fn = getattr(self._current, "carried", None)
+        return dict(fn() or {}) if callable(fn) else {}
+
     def preparing(self) -> bool:
         """Whether a stream is being readied on this computer for the TV -
         repackaged or converted before it can play there."""

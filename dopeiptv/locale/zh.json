@@ -2278,7 +2278,6 @@
   "airplay_button": "选择 Apple TV",
   "airplay_note": "点按“投放”后会打开一个小的 AirPlay 窗口。点按其中的 AirPlay 按钮，然后选择你的 Apple TV。",
   "airplay_cpu": "画面会在这台 Mac 上为 Apple TV 转换，播放期间会占用处理器。",
-  "airplay_menu_note": "Apple TV 播放流本身的画面和声音 — 用 AirPlay 窗口中的 AirPlay 按钮选择设备。",
   "conn_k_cast": "投放到电视",
   "conn_what_cast": "投放它会再打开一个到提供商的连接。",
   "set_grp_watch": "观看",
