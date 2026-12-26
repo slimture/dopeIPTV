@@ -17,7 +17,7 @@ def said(caplog):
 class Play:
     def __init__(self) -> None:
         self.now = 10.0
-        self.pace = frame_pace.FramePace("test", clock=lambda: self.now)
+        self.pace = frame_pace.FramePace("test", clock=lambda: self.now, busy=lambda: "a.paint:1 < b.tick:2")
 
     def frame(self, idle: float = 0.012, gate: float = 0.0, new: bool = True, size=(100, 50)) -> None:
         for step, took in ((self.pace.woken, idle), (self.pace.begun, gate), (self.pace.drawn, 0.007)):
@@ -42,7 +42,8 @@ def test_a_late_frame_says_where_its_time_went(said):
     for _ in range(100):
         p.frame()
     lines = said()
-    assert len(lines) == 1, lines
+    assert len(lines) == 2, lines
+    assert lines[1].endswith("1 with the window in a.paint:1 < b.tick:2")
     assert "1 of " in lines[0] and "gap 80 ms (usually 20)" in lines[0]
     assert "window 60, drawing 7, screen 1, not woken 12" in lines[0]
 
