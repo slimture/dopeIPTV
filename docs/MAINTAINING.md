@@ -63,6 +63,12 @@ python3 -m pip install -r requirements.txt ruff mypy pytest
 python3 dopeiptv.py                       # demo channels need no account
 ```
 
+Or all of it with one command, each time: `./run.sh` fetches what is new, puts
+the Python packages in `.venv`, builds the player when its source changed and
+starts the app with its log in `.venv/dopeiptv.log`. To try a fix on a Mac that
+way without a nightly for each, push it with `[skip ci]` in the commit's
+message.
+
 The quality gate - CI runs exactly this, so run it before every push:
 
 ```bash
