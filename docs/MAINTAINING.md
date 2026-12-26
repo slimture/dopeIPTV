@@ -30,7 +30,7 @@ is looked up in [`MODULES.md`](MODULES.md).
 | Branch | What | Who pushes |
 |---|---|---|
 | `testing` | All app work. Every push runs CI and builds test builds. | everyone, via PR or directly |
-| `main` | Released code only: `testing` merged at each release. | `tools/release.sh` |
+| `main` | Released code only: `testing` merged at each release. | `tools/release.sh`; a serious fix directly while `testing` holds the next version |
 | `website` | The site at <https://dopeiptv.org> (static, rendered by `jq`); its old address, iptv.dope.rs, sends every request on there. | website changes |
 
 **No other branches on GitHub**, not even for an experiment: a pushed
@@ -314,6 +314,22 @@ Platform notes that are easy to forget:
    sources with their logins, the profile, favourites, History, a resume
    point, a followed series, the PIN, and a second start that moves nothing
    more.
+
+### A fix while testing holds the next version
+
+While `testing` holds a big change that is not ready, a serious fault in the
+released version is fixed on `main`, and `testing` is left out:
+
+1. Commit the fix on `main`, with the version, `CHANGELOG.md`,
+   `RELEASE_NOTES.md` and the metainfo as for any release, run
+   `tools/check.py`, push `main` and wait for CI there (a push to `main`
+   runs the tests; it builds nothing).
+2. **`tools/release.sh x.y.z --main-only`**: it releases what `origin/main`
+   holds, and stops if `main` here has anything GitHub lacks.
+3. Bring the fix to `testing`: `git checkout testing && git merge main`
+   (`testing` keeps its own, higher version).
+
+Only for that: everything else goes through `testing`.
 
 Write release notes for people who use the app: what they can now do and
 where to find it, in plain words. The changelog can be technical. End them

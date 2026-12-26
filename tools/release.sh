@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Cut a release, safely.
 #
-#   tools/release.sh 1.2.3
+#   tools/release.sh 1.2.3              testing merged into main, and released
+#   tools/release.sh 1.2.3 --main-only  what is on origin/main, testing left out
+#
+# --main-only is for a serious fix while testing holds the next big version:
+# the fix, the version and its notes are committed on main and pushed first
+# (docs/MAINTAINING.md, "A fix while testing holds the next version").
 #
 # Every release that went out wrong went wrong in the same place: the tag was
 # placed on a commit that predated the version bump, because the local clone
@@ -14,8 +19,9 @@
 set -euo pipefail
 
 VER=${1:-}
-if [ -z "$VER" ]; then
-    echo "usage: tools/release.sh <version>   e.g. tools/release.sh 1.2.3" >&2
+MODE=${2:-}
+if [ -z "$VER" ] || [ $# -gt 2 ] || { [ -n "$MODE" ] && [ "$MODE" != "--main-only" ]; }; then
+    echo "usage: tools/release.sh <version> [--main-only]   e.g. tools/release.sh 1.2.3" >&2
     exit 1
 fi
 TAG="v${VER}"
@@ -35,11 +41,20 @@ fi
 say "Fetching origin"
 git fetch origin --tags --force
 
-say "Merging origin/testing into main"
-git checkout main
-git merge --ff-only origin/main
-# origin/testing, never the local branch: that is the mistake this exists for.
-git merge --no-edit origin/testing
+if [ "$MODE" = "--main-only" ]; then
+    say "Releasing origin/main alone - testing is left out"
+    git checkout main
+    git merge --ff-only origin/main
+    # Only what GitHub has, and has tested: never a commit that is here alone.
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
+        || die "main here has commits origin/main lacks - push them and let CI pass first"
+else
+    say "Merging origin/testing into main"
+    git checkout main
+    git merge --ff-only origin/main
+    # origin/testing, never the local branch: that is the mistake this exists for.
+    git merge --no-edit origin/testing
+fi
 
 # --- the three things that must agree -------------------------------------
 FILE_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' dopeiptv/__init__.py)
