@@ -333,6 +333,10 @@ def test_the_guard_sees_what_it_is_there_for(tmp_path, monkeypatch):
     assert {(n, i) for n, i, _l in _places()} == {("ny.py", "<module>"), ("ny.py", "f"), ("ny.py", "g")}
 
 
+#: Where options from an mpv.conf are translated, mpv is what they are from.
+FROM_MPV = {"own_mpv_name", "own_p_mpv", "own_p_mpv_box", "own_p_fetch", "own_p_paste"}
+
+
 def test_no_text_names_mpv_or_ffmpeg():
     word = re.compile(r"(?<![a-z])(lib|python-)?(mpv|ffmpeg|ffprobe|libzvbi)(?![a-z])", re.I)
     every = {"en": {k: v["en"] for k, v in i18n._STRINGS.items()}}
@@ -340,5 +344,5 @@ def test_no_text_names_mpv_or_ffmpeg():
         every[path.stem] = json.loads(path.read_text(encoding="utf-8"))
     assert len(every) == 27
     wrong = [(lang, key) for lang, texts in every.items() for key, text in texts.items()
-             if word.search(text)]
+             if word.search(text) and key not in FROM_MPV]
     assert not wrong
