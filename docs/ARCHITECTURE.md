@@ -1,13 +1,15 @@
 # Architecture
 
-dopeIPTV is a desktop IPTV client built with PyQt6 and libmpv that
+dopeIPTV is a desktop IPTV client built with PyQt6 and a player of its own that
 connects to Xtream Codes providers, M3U playlists, Stalker / Ministra
 portals, boxes on the home network and Jellyfin, Emby and Plex servers.
 The codebase is grouped into layered subpackages inside the
 `dopeiptv/` package - `providers/` (data sources), `core/` (storage,
 background work, OS glue), `media/` (playback), `services/`
 (window-agnostic application services) and `ui/` (everything the user
-sees).
+sees). The player, dopeplayer, is a Rust library beside it, in `player/`:
+`src/` is the player, `include/dopeplayer.h` what it offers other programs,
+`python/dopeplayer.py` its Python binding.
 
 ## Module map
 
@@ -24,7 +26,7 @@ dopeiptv/
   launcher.py          The installed command: app.main, or headless with --server
   headless.py          Server mode without a window (services/home_server.py):
                        QtCore for the settings and its event loop, no widget,
-                       no mpv; it records what is scheduled
+                       nothing that draws; it records what is scheduled
                        (services/server_recorder.py)
   i18n.py              English source strings + set_language / tr()
   locale/              One <code>.json per non-English language (26 files)
@@ -113,7 +115,8 @@ dopeiptv/
     cast_feed.py       A cast's archive or rewind buffer in pieces, read into
                        one converter run: one growing playlist on the TV
     airplay_bridge.py  AirPlay: what goes to an Apple TV as it is, the rest
-                       as HLS by ffmpeg on the LAN (token, cleanup)
+                       as HLS by the app's own player on the LAN (token,
+                       cleanup)
 
   core/                Storage, background work, OS integration
     __init__.py        The core layer (no code)
@@ -127,7 +130,7 @@ dopeiptv/
     window_notes.py    Where it got to, in a file of its own
     dvr_store.py       App-kept rewind buffer: rolling TS segment store
     dvr_ingest.py      Its one provider connection
-    dvr_server.py      Its loopback server for mpv (token, live TS)
+    dvr_server.py      Its loopback server for the player (token, live TS)
     dvr_session.py     Ingest + store + server for one live channel
     dvr_pool.py        Every channel's buffer this session, one budget
     dvr_record.py      A recording read from a buffer
@@ -142,7 +145,7 @@ dopeiptv/
                        device.xml, the UDP 65001 answer
     server_page.py     Server mode's page in a browser (HTML/CSS/JS in one, a
                        CSP of its own)
-    recording.py       RecordingManager - ffmpeg/mpv stream-copy, timers; with
+    recording.py       RecordingManager - stream copy, timers; with
                        claims, the scheduled jobs shared with the other recorder
     rec_claims.py      Who records a scheduled job - the window or --server:
                        a locked claim per job, the window's presence, the list's
@@ -218,7 +221,7 @@ dopeiptv/
     tuners.py          An Enigma2 box's and a SAT>IP server's tuners on the
                        same count: free, the last free, or cutting something
                        off
-    rtsp.py            A SAT>IP source's RTSP transport for mpv and the
+    rtsp.py            A SAT>IP source's RTSP transport for the player and the
                        recorder
     dvb_tuner.py       A DVB stick through the system's dvbv5-scan and
                        dvbv5-zap: the channels file read strictly, the
@@ -233,8 +236,9 @@ dopeiptv/
                        the tracks have a real picture
     hls_cap.py         Nerd: the highest quality adaptive (HLS) streams play at
     live_latency.py    Nerd's low latency for live channels from the provider
-    nerd.py            Nerd settings into what the player and network do (mpv
-                       options, user agent, proxy, IP version, VPN guard)
+    nerd.py            Nerd settings into what the player and network do
+                       (player options, user agent, proxy, IP version, VPN
+                       guard)
     nerd_lists.py      Nerd on a source's lists: a picon folder, a channel's
                        guide picked by hand, udpxy
     guide_match.py     A source's channels matched to the guide's channels:
@@ -246,7 +250,8 @@ dopeiptv/
                        (DNS, TCP, TLS, login, first byte, speed)
     health.py          Nerd's stream health per channel (it only watches)
     channel_prefs.py   Nerd: a channel's own audio/subtitle language,
-                       deinterlace, aspect, audio delay (what each sets in mpv)
+                       deinterlace, aspect, audio delay (what each sets in the
+                       player)
     channel_numbers.py Nerd: channel numbers of the user's own per source
     catchup.py         Nerd: a source's own catch-up address (Kodi's
                        placeholders, the M3U modes)
@@ -331,9 +336,18 @@ dopeiptv/
     video_mode.py      How the picture is drawn: on a thread of its own unless
                        turned off, and why when not
     log.py             Central logging (configure_logging, DOPEIPTV_LOG)
-    platform_macos.py  macOS-specific helpers (OpenGL, libmpv, paths)
-    platform_windows.py Windows helpers (libmpv discovery, wakelock, shortcut)
-    player_exec.py     Locate the recorder's mpv on the host
+    platform_macos.py  macOS-specific helpers (OpenGL, paths)
+    platform_windows.py Windows helpers (OpenGL, wakelock, shortcut)
+    player_exec.py     What may be handed to a program the app starts, and how
+    host_libs.py       Which dopeplayer library is loaded: the package's own
+    own_recorder.py    Recording, downloading and repacking with the app's own
+                       player
+    own_convert.py     The rest it does beside playing: what a file holds, a
+                       picture out of one, a stream made into another form
+    own_stream.py      A stream read by it and handed on as MPEG-TS
+    own_settings.py    The person's own player settings, as text
+    own_script*.py     The person's own scripts: the language, running them,
+                       keeping them, their help
     desktop_entry.py   The user's .desktop entry + icons (Wayland reads the
                        window icon from there, not from the app)
     xdg.py             Launch system programs from a frozen bundle without
@@ -368,16 +382,15 @@ dopeiptv/
                        picture's own thread), the docked placeholder
     seek_slider.py     The seek bar slider: click, drag, hover time
     video_thread.py    ThreadedVideoSurface (the default): a native window
-                       a render thread of its own draws mpv's frames into;
-                       the overlays drawn into the picture by mpv
+                       a render thread of its own draws the player's frames
+                       into; the overlays drawn into the picture by the player
     video_macos.py     macOS's GL context for that thread: an NSOpenGLContext
                        put on its view on the main thread, drawn into and
                        flushed on the render thread (PyObjC, CGL); the
                        picture's own NSView, never the mouse's
     video_surface.py   _MpvGLWidget(QOpenGLWidget), the window-thread surface
                        (fallback and switch); the Linux pop-out's raster mirror
-    open_guard.py      Every core's on_load hook: an entry of a playlist mpv
-                       expands itself judged where that playlist is
+    open_guard.py      Which stream each core was given, and whose it is
     rewind_bar.py      DVR row + timeshift timeline over the video
     dvr_player.py      The player's side of the app-kept buffer
     account_notice.py  "Your account seems to be playing on another device":
@@ -386,10 +399,13 @@ dopeiptv/
                        poster, Still loading, Buffering… 45%
     audio_only.py      Whether the stream that plays is sound alone (for the
                        visualiser)
-    stream_info.py     The channel-change technical banner, read from mpv's
-                       current tracks
+    stream_info.py     The channel-change technical banner, read from the
+                       player's current tracks
     teletext_subs.py   Teletext and DVB subtitles in the player's subtitle menu
-    players.py         A window of its own launched, libmpv detect
+    dope_core.py       The app's own player (dopeplayer) behind the names the
+                       app uses for a player core: MPV and MpvRenderContext
+    own_player.py      The person's own player settings laid on it
+    players.py         A window of its own launched, the player found
     subtitle_text.py   Stray right-to-left marks out of subtitle files
 
   services/            Window-agnostic application services
@@ -547,8 +563,8 @@ dopeiptv/
     cast_card.py       The cast card in the video's place (pure presentation)
     mw_airplay.py      AirPlay (macOS): the receiver added, its own endings
     mw_popout.py       Detached-window ("pop out") player mixin
-    mw_multiview.py    Multiview: 2/4/6/9 live streams (own mpv per cell)
-    multiview_cell.py  One multiview cell: its own mpv surface, title strip,
+    mw_multiview.py    Multiview: 2/4/6/9 live streams (own player per cell)
+    multiview_cell.py  One multiview cell: its own video surface, title strip,
                        seek bar, focus, mute, pause
     multiview_window.py The multiview grid's own window
     mw_connections.py  Connections to the account: counted, warned about
@@ -760,32 +776,34 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 3. **EPG** is fetched in a background worker into `XmltvGuide`, which
    caches parsed XML to disk (per-playlist, 6h TTL, stale-first).
 
-4. **Playback** goes through either `EmbeddedPlayer` (libmpv OpenGL
-   render API, drawn on a thread of its own into a native window - or,
+4. **Playback** goes through `EmbeddedPlayer` and the app's own player,
+   dopeplayer (`player/`, a Rust library; `media/dope_core.py` is the app's
+   side of it): it opens the stream, decodes it, plays the sound and draws the
+   picture with OpenGL, on a thread of its own into a native window - or,
    switched off or as a fallback, inside a QOpenGLWidget on the window's
-   thread) - in the app, or in a window of its own: the same program in a
+   thread - in the app, or in a window of its own: the same program in a
    process of its own (`players.launch_window`, `ui/own_window.py`), which
    takes over what the app plays (`ui/window_takeover.py`) and writes where
    it got to in a note the app reads (`core/window_notes.py`).
 
-5. **Rewind / DVR**: by default mpv's own demuxer cache is the rewind
-   buffer (in memory, or on disk with `local_buffer.py`).  With
-   "dopeIPTV's own buffer" on, `DvrPool` runs a `DvrSession` per live
-   channel: `dvr_ingest` holds the one provider connection, `dvr_store`
+5. **Rewind / DVR**: `DvrPool` runs a `DvrSession` per live channel
+   (`local_buffer.own_buffer`; with Nerd's switch the player keeps the channel
+   in its own memory instead): `dvr_ingest` holds the one provider connection, `dvr_store`
    keeps rolling TS segments on disk within the space budget, and
-   `dvr_server` serves them to mpv over loopback - so pausing never stalls
+   `dvr_server` serves them to the player over loopback - so pausing never stalls
    the download and LIVE never reconnects.  Only a stream is kept: a
    connection that brings a few kilobytes and ends is a failed try, and an
    answer that is plainly no stream (a web page, JSON, a playlist) is given
    up at once - the pool then plays that channel without the buffer for a
    while.  An address opened by hand (Open address…) never gets the
-   buffer: mpv opens it.  `media/dvr_player.py` is the player's side of
+   buffer: the player opens it.  `media/dvr_player.py` is the player's side of
    it, `media/rewind_bar.py` the bar over the video.
 
-6. **Recording** uses `RecordingManager`: ffmpeg stream-copy subprocess
-   for standalone recordings, mpv's `--stream-record` for in-player
-   capture, or `BufferRecorder` (`dvr_record.py`) reading from the app's
-   own buffer when that is on - no extra connection, and whole while the
+6. **Recording** uses `RecordingManager`: a player of its own that shows
+   nothing for standalone recordings (`own_recorder.py`), the playing one's
+   own stream for in-player capture, or `BufferRecorder` (`dvr_record.py`)
+   reading from the app's own buffer when that is on - never re-encoded, the
+   last two over no extra connection, and whole while the
    player is paused. With "Save recordings as MP4" on, a finished .ts is
    remuxed into an MP4 off the window's thread (`rec_mp4.py`) and the .ts
    deleted only once the MP4 is plausibly whole.
@@ -809,14 +827,16 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 
 - PyQt6 (widgets, OpenGL, core)
 - requests (HTTP)
-- python-mpv + libmpv (the embedded player - required in practice; the
-  packaged builds bundle libmpv)
+- none for the picture and the sound: the player is the app's own
+  (`player/`, Rust with its standard library alone, built by
+  `packaging/own_player.py`). From the system it takes TLS (OpenSSL on Linux,
+  Schannel on Windows, Network.framework on macOS), sound (ALSA, with
+  PulseAudio's library beside it; WASAPI; Core Audio), OpenGL, and hardware
+  decoding (Vulkan Video on Linux, VideoToolbox on macOS, none on Windows yet)
 - PyObjC's MediaPlayer wrapper on macOS and PyWinRT's Windows.Media packages
   on Windows (the system's media controls; installed and bundled only on
   their own system - the app runs without them); PyObjC's AVFoundation and
   AVKit on macOS for AirPlay, the same way
-- ffmpeg CLI (standalone recording; bundled in every packaged build) - the cast and
-  AirPlay bridges convert with the app's own player
 
 Everything else (DLNA, Kodi and mDNS, MPRIS over D-Bus, Discord's IPC,
 OpenSubtitles, TMDB, Trakt, Simkl, the Stalker portal protocol, the boxes'

@@ -3,13 +3,15 @@
 ## Setup
 
 ```bash
-pip install -r requirements.txt   # PyQt6, requests, python-mpv, cryptography
-sudo apt install mpv ffmpeg       # libmpv for the embedded player, ffmpeg for recording
+pip install -r requirements.txt   # PyQt6, requests, cryptography
+(cd player && cargo build --release --lib --no-default-features)   # the player; Rust from https://rustup.rs
 python3 dopeiptv.py
 ```
 
-Without the player library the app still runs and says why nothing plays;
-without ffmpeg, recording falls back to mpv.
+A checkout plays with the library in `player/target/release` and the binding
+in `player/python` (`core/host_libs.own_library`; `DOPEPLAYER_LIB` names
+another library). Build it again after a change in `player/`. Without it the
+app still runs and says why nothing plays.
 
 ## Package structure
 
@@ -27,7 +29,7 @@ rule (see `ARCHITECTURE.md` for the full module map):
 - `core/`      — storage, background workers, OS integration, and the
   logic without Qt widgets (the rewind buffer, recordings, sync, the phone
   remote's and the remote API's servers, ...)
-- `media/`     — playback (embedded libmpv widget, external launchers)
+- `media/`     — playback (the embedded player, a window of its own)
 - `services/`  — window-agnostic application services (cover art, resume,
   reminders, the system's media controls - MPRIS, Now Playing, the SMTC -,
   notifications, the popular-titles chart, failover, the search across
@@ -80,12 +82,19 @@ been tried yet.
 
 ## Embedded player
 
-The embedded player uses libmpv's OpenGL render API via `python-mpv`.
+The embedded player is dopeplayer, the app's own (`player/`): it opens the
+stream, decodes it, plays the sound and draws the picture with OpenGL.
+`media/dope_core.py` is the app's side of it: a class `MPV` with properties,
+commands and events, and `MpvRenderContext`. The names are from the player the
+app used until 2.0.4, and so are `_MpvGLWidget`, `mpv` and `_libmpv` elsewhere
+in the code; no mpv is behind any of them. What the player cannot do is
+refused where the app asks for it (`_NOT_YET`, `_LACKS`), and Settings shows
+that control locked (`players.lacks`).
 
 By default the picture is drawn on a thread of its own
 (`media/video_thread.py`): each surface is a native child window (a
 `QWindow` in `QWidget.createWindowContainer`) and a render thread owns the
-GL context and mpv's render context. mpv's update callback only wakes that
+GL context and the player's render context. Its update callback only wakes that
 thread; it renders straight into the window and swaps, so the waits for a
 frame's display time and for vsync never land on the window's thread, and
 the window has no GL widget left - a scroll repaints only what moved. Every
@@ -96,12 +105,12 @@ The widgets over the picture (loading indicator, DVR row, stats, badges,
 the fullscreen controls, multiview's labels) stay where they are: the
 native window takes no input (`WindowTransparentForInput`), so they get
 their clicks, hover and tooltips as before, and what they show is drawn
-into the picture by mpv (`overlay-add`, BGRA premultiplied), again only
+into the picture by the player (`overlay-add`, BGRA premultiplied), again only
 when one changes. Each is rendered into a transparent image with
 `DrawChildren` alone - only what it paints itself, as over the old
 surface (`DrawWindowBackground` filled its rectangle: a square box around
 the round centre button) - and only once the layout waiting for it has
-run (`_settle`), so mpv never gets a picture of it laid out the old way. While mpv has no picture the native window is hidden and
+run (`_settle`), so the player never gets a picture of it laid out the old way. While there is no picture the native window is hidden and
 everything is plain Qt. Any of those widgets can be deleted at any moment
 (a notice, a dialog, the pop-out's button): the layer never asks a deleted
 one anything (`sip.isdeleted`; its `destroyed` signal takes it off the
@@ -113,7 +122,7 @@ it), the pop-out's when it is dropped, the whole thread when its surface
 is destroyed (`_Ending`) - and a window gone under it is no failure.
 
 Menus over the video are windows of their own (popups, never drawn into
-mpv). The right-click ones - docked, fullscreen, pop-out, a multiview
+the picture). The right-click ones - docked, fullscreen, pop-out, a multiview
 cell, the guide - open on the button's press and go through
 `ui/widgets.popup_menu_over_video`: shown with `popup()`, never `exec()`.
 Qt follows a right press with a context-menu event once the press is
@@ -145,10 +154,10 @@ as the native window is made) worked, but showed as a grey line round the
 picture on every Windows computer. Qt's notes ("Fullscreen OpenGL Based
 Windows") say a GL window in a window container has no such problem; on
 that driver it had. A pixel larger than the screen is the workaround
-other Qt and mpv players found for the same driver behaviour (a
+other Qt players found for the same driver behaviour (a
 borderless window of the screen's size plus one pixel). The lasting fix
 would be to present through Direct3D 11 (DXGI's flip model), where this
-cannot happen - which libmpv's render API is only gaining upstream.
+cannot happen - which dopeplayer does not do: it draws with OpenGL.
 
 Switched off (Settings > Picture & sound, or `DOPEIPTV_VIDEO_THREAD=0`), or
 when the own thread cannot start (no threaded OpenGL, no GL context or render
@@ -158,10 +167,9 @@ the window's thread. The reason is logged and shown in Nerd > Diagnostics
 and the error report. `DOPEIPTV_GUI_RENDER=tuned` takes that surface's
 waits off the window's thread.
 
-mpv's render API calls (update, render, free) need the GL context current
-on the calling thread. Never set `update_cb = None` on a live render
-context: python-mpv drops the old callback before handing mpv the new one,
-and mpv's thread may still be calling it.
+The render context's calls (made, render, free) need the GL context current
+on the calling thread. Its `update_cb` is called from the player's picture
+thread: it only wakes, and never draws.
 
 macOS: Qt's own context cannot be used on the render thread there - its
 `makeCurrent` puts the context on the window's view
@@ -180,10 +188,9 @@ makes a change a moment later when a frame is being drawn, so it never
 waits for the picture. Every flush and update of every context is made one
 at a time (NSOpenGLContext is not re-entrant even across contexts - Qt's
 own does the same), so the flush does not wait for vsync (swap interval 0,
-or one multiview cell would hold up the others) and mpv's render does not
-wait for the frame's display time under the lock: the core gets mpv's
-timing offset 0 instead (`build_core`'s *tuned*), so each frame is handed
-over and flushed at its time. Anything that fails there - no PyObjC, no
+or one multiview cell would hold up the others), and drawing a frame waits
+for nothing under the lock: the player says when a frame is due, and it is
+drawn and flushed then. Anything that fails there - no PyObjC, no
 pixel format, a view that would not take the context, an error while
 drawing - is a reason, and the window's thread takes over.
 
@@ -212,7 +219,7 @@ person turns the own thread on (`video_mode.default_on`); Diagnostics says
 so in a neutral grey.
 
 A window macOS reports occluded or minimized is not exposed and gets no
-frames (mpv is told they were skipped), so a hidden window never swaps
+frames (the player is told they were skipped), so a hidden window never swaps
 into a surface vsync would hold; on macOS that is the top-level window's
 exposure (Qt follows the NSWindow's occlusion there). Only on Wayland does
 a covered window still count as seen (the compositor stops its frame
@@ -221,19 +228,20 @@ callbacks, as under the fullscreen window). The release build's mac smoke test r
 through that context (its renderer and the result in the run's
 annotations), or skipped (exit 3) where the runner cannot try.
 
-Requirements: `python-mpv` pip package + `libmpv.so` / `libmpv.dylib`
-system library.
+Hardware decoding is off by default (`hwdec_mode`, `core/hwdec.py`): Vulkan
+Video on Linux (H.264, HEVC, VP9, AV1), VideoToolbox on macOS (H.264, HEVC),
+none on Windows yet. The processor takes over whenever the card cannot.
 
 ## Recording
 
 Two recording modes:
 
-1. **Standalone** (`RecordingManager._spawn`): launches ffmpeg (or mpv)
-   as a subprocess doing stream-copy. Supports scheduled start/stop
-   times and file size caps.
+1. **Standalone** (`RecordingManager._spawn`, `core/own_recorder.py`): a
+   player of its own, in the app's own process, that shows nothing and writes
+   the stream as it came. Supports scheduled start/stop times.
 
-2. **In-player** (`--stream-record`): records whatever the embedded
-   player is currently showing.  Uses mpv's built-in stream recording.
+2. **In-player**: writes what the embedded player is currently showing, from
+   the connection it already has.
 
 ### Another showing for a series recording
 
@@ -278,10 +286,10 @@ and `tests/test_series_new_only.py`, `tests/test_rec_conflicts.py`,
 Playback's "Show stream information" switch (off by default) controls a
 four-second banner after a live channel loads and the technical line below
 its EPG progress bar in list view. `media/stream_info.py` reads the
-selected video track from the existing mpv core once at `file-loaded`,
-checks the loaded path, and reads it again only when mpv reports a format
-change through an observer on `video-params`. Both arrive on mpv's event
-thread and reach the GUI thread through signals; nothing polls. FPS is the
+selected video track from the existing player once at `file-loaded`,
+checks the loaded path, and reads it again only when the player reports a
+format change through an observer on `video-params`. Both arrive on one of the
+player's threads and reach the GUI thread through signals; nothing polls. FPS is the
 source's `demux-fps`, not the display or deinterlacer's output rate.
 Missing fields stay absent; nothing is inferred from a channel's name.
 
@@ -304,20 +312,19 @@ which:
    sets how far back): the `core/dvr_*` modules.  `DvrIngest` keeps one connection to the provider
    and reconnects in runs, `DvrStore` writes rolling MPEG-TS segments under
    a space budget (oldest first, also when the disk runs low), `DvrServer`
-   serves them to mpv on 127.0.0.1 behind a random token, `DvrSession` ties
+   serves them to the player on 127.0.0.1 behind a random token, `DvrSession` ties
    the three together for one channel, and `DvrPool` keeps every channel's
    frozen history for the session within one budget.  `BufferRecorder`
    (`dvr_record.py`) records from the store, so a recording neither needs a
    second connection nor stops while the player is paused.  The player side
    is `media/dvr_player.py`; the bar (DVR | TIMESHIFT) is
    `media/rewind_bar.py`.
-2. **mpv's own cache**, in its memory only and at most
+2. **The player's own memory**, never a disk and at most
    `MEMORY_MAX_MINUTES` (`rewind_bytes`; `core/local_buffer.py` maps the
    seekable window): a channel in the HLS format, a private channel without
    memory out of a disk's reach, and every channel where Nerd > Player >
    Rewind in the player's memory (`nerd_rewind_player`) is on.  Pausing for
    long pauses the download too, so LIVE may have to reopen the channel.
-   mpv's disk cache is never used: it only grew, 1-4 GB an hour.
 
 ## A source's own network (Nerd: own DNS, IP version, pinned certificate)
 
@@ -331,19 +338,18 @@ nothing - while Nerd is off or nothing is set.
   pinned certificate is checked by its SHA-256 on its host and port only
   (chain not asked, fingerprint compared after the handshake); verification
   is never switched off anywhere else. Through a proxy, the proxy resolves.
-- **The player and recordings** (mpv, ffmpeg) go through
-  `core/net_bridge.py`, a loopback proxy set as the player's `http-proxy`
-  and a recorder's `http_proxy` (its environment, never its arguments). A
-  recorder - and every other program the app starts on a stream: a cast's
-  converter, server mode's HLS copy (`hand_over`) - always goes through it,
-  for the guard on where each connection lands (`Policy`) and the alias it
-  reads (`Bridge.alias`), route or none; the player on a route, and for
+- **The player and recordings** go through `core/net_bridge.py`, a loopback
+  proxy the player is given (`http-proxy`; `proxy` where it records or
+  converts). A cast's converter, an HLS film's download and server mode's
+  HLS copy (`hand_over`) always go through it, for the guard on where each
+  connection lands (`Policy`) and the alias they read (`Bridge.alias`),
+  route or none; the player and a recording on a route, and for
   every http(s) stream of a source on the internet with no route of its
   own (`player_proxy`). Putting the IP in the address with a Host header would work
-  for plain http only: ffmpeg takes the TLS server name from the address, so
+  for plain http only: the player takes the TLS server name from the address, so
   an https stream would send no SNI and a CDN would refuse it, and a
   redirect or a playlist segment on another host would get the wrong Host.
-  Through a proxy, ffmpeg asks `CONNECT host:port` for https and does TLS
+  Through a proxy, the player asks `CONNECT host:port` for https and does TLS
   itself (name intact); plain http comes as an absolute address, sent on
   with `Connection: close` so every request is resolved for its own host.
   The certificate inside a tunnel is the client's TLS, which the bridge
@@ -356,12 +362,12 @@ nothing - while Nerd is off or nothing is set.
   port is refused (`_pinned_tunnel`). Every other https host - a redirect,
   a segment elsewhere - is a tunnel whose certificate the player checks
   itself (`tls-verify` on for such a stream). An address written out in
-  full in an alias's HLS playlist or in a redirect is handed on as a host
-  alias of the bridge's (`Bridge._host_alias`, core/hls_rewrite.py), so the
-  pinned server's own segments named so are read by pin too, and another
-  https host's with the bridge's own check - the recorder's ffmpeg takes
-  no TLS option for an alias. One named in a DASH manifest is still a
-  tunnel, refused for the pinned host.
+  full in an alias's HLS playlist, a DASH manifest or a redirect is handed
+  on as a host alias of the bridge's (`Bridge._host_alias`,
+  core/hls_rewrite.py, core/dash_rewrite.py), so the pinned server's own
+  segments named so are read by pin too, and another https host's with the
+  bridge's own check. One the rewrite does not reach is still a tunnel,
+  refused for the pinned host.
 - **Not covered**: rtmp / rtsp / udp streams and multiview cells use the
   system's resolver; names only the home network knows are never sent to a
   public DNS; a custom DoH server's own name is resolved by the system (the
@@ -457,7 +463,7 @@ The suite is import smoke tests + unit tests for pure logic (no GUI tests -
 they'd need a display server). `mypy` type-checks the pure-logic modules
 today (`[tool.mypy] files` in `pyproject.toml`); grow that list as modules
 gain type hints. A release build also runs a GUI-less `--self-check` that
-loads the bundled libmpv, and signs the list of the bundle's own files
+loads the bundled player, and signs the list of the bundle's own files
 (`tools/build_manifest.py` through the bundle's `--build-files`): what tells
 an official build from a modified one (`core/build_check.py`,
 docs/MAINTAINING.md "Official builds").
@@ -549,7 +555,7 @@ channel picked during a cast goes to the same receiver, through the
 playback path's checks, one at a time (the newest picked goes once the one
 on its way is in). For AirPlay that is a new item in the same AVPlayer
 (`replaceCurrentItemWithPlayerItem`): Apple's button, the window and the
-picked Apple TV stay; with the bridge the old ffmpeg stops before the new
+picked Apple TV stay; with the bridge the old converter stops before the new
 one asks the provider (`settle`), and a route that goes while the Apple TV
 loads the new item does not end the cast (`SWAP_GRACE_S`, until the item
 is ready). The cast card has no volume for AirPlay - AVPlayer's has no
