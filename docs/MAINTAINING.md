@@ -11,13 +11,15 @@ is looked up in [`MODULES.md`](MODULES.md).
 ## What the project is
 
 - A desktop IPTV **player** (not a provider) in Python: PyQt6 for the
-  interface, libmpv for playback (through `python-mpv`), ffmpeg for
-  recording. GPL-3.0-or-later.
+  interface, and a player of its own, dopeplayer (`player/`, Rust with no
+  crates), for playback, recording, downloads and casts.
+  GPL-3.0-or-later, both.
 - **Linux is the primary target**; macOS and Windows are supported from
   the same code. A change for one platform must never make Linux worse.
 - **Stability comes first, and video playback must never break.** The
-  embedded mpv/OpenGL path (`media/embedded.py`, `media/video_surface.py`)
-  is the heart of the app - change it only with a clear reason and a test.
+  player (`player/`) and the path to the window (`media/embedded.py`,
+  `media/dope_core.py`, `media/video_surface.py`) are the heart of the app -
+  changed only with the maintainer's yes, a clear reason and a test.
 - No telemetry and no accounts. The app talks to the sources the user adds
   plus TMDB, dopeiptv.org (the update check; and, only when used, feedback,
   settings sync and Watch together - small services of the website's own),
@@ -42,10 +44,11 @@ what it would attach, with each file's SHA-256, and attaches nothing.
 | Path | What |
 |---|---|
 | `dopeiptv/` | The app (layers: `providers/ → core/ → media/ → services/ → ui/`) |
+| `player/` | dopeplayer, the app's own player: its source (`src/`, code comments in Swedish), its C interface (`include/dopeplayer.h`), its Python binding (`python/dopeplayer.py`) and its own tests |
 | `dopeiptv/i18n.py`, `dopeiptv/locale/*.json` | English source strings; the other 26 languages |
 | `tests/` | pytest suite (headless, `QT_QPA_PLATFORM=offscreen`) |
 | `tools/` | `release.sh`, translation status, diagnostics probes |
-| `packaging/` | AppStream metainfo, desktop file, icons, Flatpak manifest, macOS helpers |
+| `packaging/` | AppStream metainfo, desktop file, icons, Flatpak manifest, the player's build (`own_player.py`) |
 | `*.spec` | PyInstaller specs (Linux, macOS, Windows) |
 | `.github/workflows/` | `ci.yml`, `nightly.yml`, `release.yml` |
 | `docs/` | Architecture, what each module owns (`MODULES.md`), developer notes, features, translating, the threat model (`SECURITY.md`) and the security reviews, the performance budgets (`PERFORMANCE.md`), this file |
@@ -56,7 +59,7 @@ what it would attach, with each file's SHA-256, and attaches nothing.
 git clone https://github.com/slimture/dopeIPTV && cd dopeIPTV
 git checkout testing
 python3 -m pip install -r requirements.txt ruff mypy pytest
-# libmpv from the system: apt install libmpv2 / dnf install mpv-libs / brew install mpv
+(cd player && cargo build --release --lib --no-default-features)   # the player; Rust 1.98
 python3 dopeiptv.py                       # demo channels need no account
 ```
 
@@ -65,7 +68,7 @@ The quality gate - CI runs exactly this, so run it before every push:
 ```bash
 python3 tools/check.py                    # lint, types, the suite twice at once, in a home of its own
 python3 tools/check.py --quick            # while working: lint, types, the tests of what changed
-python3 dopeiptv.py --self-check          # libmpv loads, the GL player builds
+python3 dopeiptv.py --self-check          # the player loads and reads what it must
 ```
 
 `tools/test_parts.py` runs the suite as four pytest processes at once, each
@@ -181,12 +184,12 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   started in its own runtime (`--self-check`, then 15 s on a virtual
   screen), and a release whose Flatpak fails is red (#36 shipped a Flatpak
   that crashed at every start while the leg was allowed to fail). A flaky
-  download (GitHub, conda-forge, micromamba) is the usual reason a leg goes
+  download (GitHub, PyPI, Rust's archives) is the usual reason a leg goes
   red. For a release, re-run the failed jobs before looking for a bug.
   For a nightly, start a new run as above. What a run takes
   is set by its slowest job (about 6-8 minutes) and, at times, by GitHub's
   queue for a Mac: the Linux job checks its clean distros at once, each in
-  a container of its own; Windows builds the Vulkan loader on every core. No
+  a container of its own. No
   build keeps a cache - not even the Flatpak builder's - so nothing
   another job wrote can reach a release (`tests/test_ci_apt_cache.py`).
 
@@ -202,13 +205,12 @@ were made (GitHub's artifact attestations: `gh attestation verify <file>
 
 Platform notes that are easy to forget:
 
-- macOS: both builds take ffmpeg and libmpv's libraries from conda-forge
-  and build libmpv against them - Apple Silicon on `macos-15`, Intel on
-  `macos-15-intel` - so both run on macOS 14+ (PyQt6's wheels). Apple
-  Silicon used Homebrew's mpv and ffmpeg until 1.7.2: Homebrew builds FFmpeg
-  without libxml2, so it has no DASH reader, and no .mpd channel played.
-  `--self-check` now fails any build whose player or ffmpeg lacks the DASH,
-  HLS, MP4 or MPEG-TS reader (`core/media_check.py`).
+- macOS: the player for both processors is built on Apple Silicon (the
+  `player` job), the .dmg on `macos-15` (Apple Silicon) and
+  `macos-15-intel` (Intel); both run on macOS 14+ (PyQt6's wheels, and the
+  player is built for it). `--self-check` fails any build, on every system,
+  whose player does not load or cannot read DASH, HLS, MP4 or MPEG-TS
+  (`core/media_check.py`).
   GitHub keeps the Intel runner until about August 2027, and Apple has
   said macOS 26 is the last for Intel - plan to drop the Intel build then.
 - macOS builds are signed with Solecraft AB's Developer ID and notarised
@@ -427,18 +429,45 @@ or a checksum changed beside the file, gets nothing installed.
 
 Nothing a build runs or ships is "whatever is newest that day":
 
-- **Binaries fetched by address** - the libmpv build for Windows
-  (zhongfly/mpv-winbuild, with FFmpeg linked in), the AppImage runtime and
-  appimagetool, micromamba for the Intel Mac build - are listed in
+- **Binaries fetched by address** - Rust's archives for the player, Go's
+  toolchain, the AppImage runtime and appimagetool - are listed in
   `packaging/build-inputs.json` with their SHA-256, and fetched only through
   `tools/build_inputs.py fetch <name> <file>`, which stops on any other
   bytes. An input may list several sources, tried in order: upstream's own
-  file first, then a release of ours that shipped the same bytes (upstream
-  keeps a libmpv build 30 days and replaces the runtime's "continuous" file
-  now and then; our releases stay). The same file names the commit each
-  source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
-  for the Mac builds), and `clone` fetches it so - tried again for a few
+  file first, then a release of ours that shipped the same bytes (the
+  AppImage runtime's "continuous" file is replaced now and then; our
+  releases stay). The same file names the commit a source tree cloned by tag
+  must be (whisper.cpp), and `clone` fetches it so - tried again for a few
   minutes when GitHub turns a clone away.
+- **The app's own player (dopeplayer, `player/`)** is built from source
+  every time, never from a cache, by release.yml's `player` job
+  (`packaging/own_player.py build OUT TARGET...`): Rust 1.98.0, only the
+  archives `build-inputs.json` names by SHA-256, `--locked --offline`, and
+  no crates at all - there is nothing else to fetch. Linux's is built on
+  Ubuntu 22.04 for x86_64 and 24.04 for ARM64, and refused if it needs a
+  newer glibc than theirs (2.35, 2.39); both Windows ones on Linux, with
+  Rust's own linker and the C runtime inside, their imports checked by
+  `tools/win_dll_audit.py`; both Macs' on Apple Silicon, for macOS 14. The
+  package jobs name the built folder in `DOPEPLAYER_DIR`, which every
+  `.spec`, `install.sh` and `setup.py` read; a spec without it stops. A
+  wheel holds the built library for its system; the sdist holds `player/`
+  and builds it with the person's own cargo; the Flatpak builds it with the
+  `rust-stable` SDK extension, so with that extension's Rust.
+  *On your own computer:* `cargo build --release --lib
+  --no-default-features` in `player/` (a checkout plays with
+  `player/target/release`), or `python3 packaging/own_player.py build OUT
+  --cargo` for a folder a package can take. `player/prova.sh` runs the
+  player's own tests (they make their clips with the system's ffmpeg; the
+  app starts none), `player/plattformar.sh` builds and tries it for other
+  systems.
+  *To take a newer Rust:* two weeks old at least. In
+  `https://static.rust-lang.org/dist/channel-rust-<version>.toml` find each
+  `rustc-`, `cargo-`, `rust-std-` and `rust-mingw-` archive
+  `build-inputs.json` lists and put its new `.tar.xz` address and SHA-256
+  there; then the version in `RUST` (`packaging/own_player.py`) and in
+  `version` (`player/plattformar.sh`), and the date in the first entry.
+  Run the player's tests and a test build. It reaches the picture, so it
+  is a playback change: the maintainer's yes first (`AGENTS.md`).
 - **dopeiptv-wg** (WireGuard in the server, `packaging/wireguard/`) is
   built by release.yml's `wireguard` job from source every time: Go 1.27.5,
   Go's own toolchain module from Google's module proxy, only the bytes
@@ -448,7 +477,7 @@ Nothing a build runs or ships is "whatever is newest that day":
   both, then the zip's sha256sum; two weeks old at least), `GOTOOLCHAIN=local` so go.mod's line
   never fetches another toolchain, the modules `go.sum` names
   (`-mod=readonly`, `go mod verify`), `go vet` and `go test` first, then
-  six cross-compiled programs the package jobs put beside ffmpeg.
+  six cross-compiled programs the package jobs put beside the app.
   *To take newer modules:* `go get` them on a Go of the series the job
   installs and commit `go.mod` and `go.sum` (gVisor after 2026-10-08 needs
   Go 1.27, which the job has; it waits for the Flatpak's Go extension) - and run
@@ -473,68 +502,15 @@ Nothing a build runs or ships is "whatever is newest that day":
   `core/whisper.py`'s `MODELS`, from Hugging Face's own record of each file
   (`huggingface.co/ggerganov/whisper.cpp/raw/main/<file>`: its "oid sha256"
   and "size"); a new model is a new line there, read from that page.
-- **The app's own player (dopeplayer)** comes built, never as source:
-  `python3 packaging/own_player.py fetch PLAYER FOLDER` puts its library and
-  `dopeplayer.py` in a folder - one per system and processor - and refuses a
-  Linux library that needs a newer glibc than Ubuntu 22.04's. Every package
-  takes them from there with `DOPEPLAYER_DIR=FOLDER` (the three specs,
-  `install.sh`). `DOPE_WITHOUT_MPV=1` beside it leaves mpv, FFmpeg and
-  python-mpv out; without it a package is made as before, though the app
-  starts neither unless `DOPE_WITHOUT_MPV=0` is set where it runs. The Flatpak has no variables:
-  `packaging/own_player.py flatpak FOLDER packaging/flatpak/NAME.yaml` writes
-  its manifest without them. The .deb, the AppImage, the Snap and the Docker
-  image hold the bundle `dopeiptv.spec` made, whichever it was; what still
-  builds mpv and FFmpeg first (`packaging/linux-media/`,
-  `packaging/macos_bundle_dylibs.py`, `libmpv-windows-*`) is not needed then.
-  `prov/paket.sh` builds the Linux one without them and plays in it with
-  mpv, FFmpeg and their libraries hidden.
-- **The Linux packages' mpv and FFmpeg** are built in the release job by
-  `packaging/linux-media/build.sh`, from source every time (never a cache):
-  FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,
-  libplacebo (with its submodules), mpv and nv-codec-headers from tags it
-  names by commit; meson and ninja from `packaging/requirements-media.txt`
-  by hash. They build on the oldest system the packages run on (Ubuntu 22.04
-  for x86_64) and link its libraries, listed in
-  `packaging/linux-media/deps.txt` - its **libva** above all: FFmpeg built
-  against the oldest libva the packages meet asks nothing more of a host's,
-  and the host's libva is what finds its GPU driver (`core/host_libs.py`,
-  issue #56). The script checks what the app relies on - VA-API, VDPAU and
-  NVDEC built in, teletext, AV1, H.264 for a cast, https and SRT - and
-  `tests/test_linux_media.py` holds it to its pins.
-  *To take a newer mpv or FFmpeg:* add the tag and its commit to `mpv`'s
-  `tags` (the newest is built), or put the new tarball's address and SHA-256
-  in `ffmpeg-source` - checked against FFmpeg's PGP signature
-  (`https://ffmpeg.org/ffmpeg-devel.asc`, key
-  FCF986EA15E6E293A5644F10B4322F04D67658D8) - and take an FFmpeg that mpv's
-  release already knows (mpv 0.42 came before FFmpeg 9.1: 9.0.3 then).
-  mpv asks for a newer libplacebo now and then (`meson.build`); its tag and
-  commit go in `libplacebo`. Run the script in an Ubuntu 22.04 root
-  (`debootstrap jammy`) before pushing: a test build takes it on every run.
-  Zero-copy (VA-API's frames to OpenGL as DMA-BUFs) needs libdrm 2.4.114's
-  headers, newer than Ubuntu 22.04's: `libdrm-source` is built into a folder
-  of its own and its library deleted (the host's libdrm runs), and mpv's
-  `packaging/linux-media/mpv-vaapi-drm.patch` - one line - lets VA-API on a
-  render node ask for those headers alone, not the whole DRM output.
-  `mpv-swedish-subs.patch` cleans stray direction controls in converted
-  Swedish subtitle cues. Check both patches on a new mpv release. For a
-  newer libdrm: its signature against Simon Ser's key, as the entry says.
-  The Flatpak builds the same mpv and libplacebo in its manifest
-  (`packaging/flatpak/`, by tag and commit) on the freedesktop runtime's
-  FFmpeg: move them there in the same change -
-  `tests/test_flatpak_manifest.py` fails while they differ. Its Kerberos
-  (krb5, the GSSAPI library QtNetwork links) is the release tarball, its
-  signature checked against Greg Hudson's key - the fingerprint beside it
-  in the manifest - before a new one is pinned; its Python wheels carry
-  the versions `packaging/requirements-release.txt` has, for the runtime's
-  Python (`packaging/flatpak/FLATHUB.md` says how to make the list).
-  *To take a newer libmpv:* pick a release of zhongfly/mpv-winbuild
-  (`tools/pick_mpv_asset.py` names the baseline archive), put its two
-  archives' addresses and SHA-256 and the DLLs' SHA-256 in the two
-  `libmpv-windows-*` entries as their first source, and remove the second
-  source until a release of ours has shipped that DLL - then add that
-  release's Windows zips as the second source (within 30 days, or the
-  Windows build stops once upstream removes the archive). *A newer runtime:*
-  the same, with a release's AppImages as the second source.
+- **The Flatpak's own modules**: its Kerberos (krb5, the GSSAPI library
+  QtNetwork links) is the release tarball, its signature checked against
+  Greg Hudson's key - the fingerprint beside it in the manifest - before a
+  new one is pinned; its Python wheels carry the versions
+  `packaging/requirements-release.txt` has, for the runtime's Python
+  (`packaging/flatpak/FLATHUB.md` says how to make the list).
+- **A newer AppImage runtime**: its address and SHA-256 as the entry's
+  first source; once a release of ours has shipped it, that release's
+  AppImage as the second.
 - **Python packages** - `packaging/requirements-release.txt` names the exact
   version of everything pip installs for the AppImage, .deb, Windows and
   macOS builds and the SHA-256 of every file pip may take
@@ -574,12 +550,13 @@ Nothing a build runs or ships is "whatever is newest that day":
   key: check the new one by its own announcement, replace the `.asc` and
   `KEY` in one commit.
 - **Still as the package manager gives them** (their own signatures or
-  checksums, not pinned here): apt's packages on Linux (libmpv and FFmpeg in
-  the AppImage and .deb are Ubuntu's, with Ubuntu's security updates at
-  build time), conda-forge's libraries (both Macs), NSIS from Chocolatey (its version named in the
+  checksums, not pinned here): apt's packages on Linux (the libraries Qt
+  needs, in the AppImage and .deb), `create-dmg` from Homebrew (a build
+  tool, not shipped), NSIS from Chocolatey (its version named in the
   Windows job, `NSIS_VERSION`; the feed asked again after a pause when it
   answers 504 - the runner images carry no NSIS any more), the Flatpak
-  runtime and SDK from Flathub, and the container image of the Flatpak job.
+  runtime, SDK and its Rust and Go extensions from Flathub, and the
+  container image of the Flatpak job.
 
 ### Official builds (the build manifest)
 
@@ -951,7 +928,7 @@ Server for the home; never for a kids profile; `dopeiptv --server` without a
 window, `dopeiptv/headless.py`).
 
 - **Without a window**: `dopeiptv --server` (`--port N`,
-  `--no-discovery`) imports no widget, nothing that draws and no mpv - only
+  `--no-discovery`) imports no widget and nothing that draws - only
   QtCore for the settings and its event loop, plain threads for the rest; the household's
   sources, settings and guides (never a profile's own) - each served
   source's guide downloaded again once it is six hours old, one try an
@@ -1093,24 +1070,16 @@ needs a word with the maintainer first.
   M3U).
 - **Teletext and DVB subtitles**: built. Both in the subtitle menu by
   language and page ("Swedish - teletext 199"; the pages from the PMT, read
-  from the rewind buffer or a local .ts), mpv's `teletext-page` set before
-  the track and changed while it plays, the page kept per channel
+  from the rewind buffer or a local .ts), the page kept per channel
   (`teletext_pages`), the preferred subtitle language picking a teletext
-  page (`core/teletext_subs.py`, `media/teletext_subs.py`). The viewer
-  (Teletext…, T) decodes the rewind buffer in plain Python
-  (`core/teletext.py`, `ui/teletext_view.py`); without the buffer it says
-  so - never a second connection. Recordings keep them only as .ts:
-  "Keep teletext and subtitles" leaves such a recording a .ts when MP4 is
-  on. Teletext subtitles need libmpv's FFmpeg built with libzvbi
-  (`media/players.teletext_decoder`; else shown unavailable, and a track mpv
-  drops says so once): Ubuntu/Debian's has it (AppImage, .deb), the Mac
-  app's (conda-forge's) is not checked, Windows' (zhongfly/mpv-winbuild) and the
-  Flatpak's (ffmpeg-full) are not checked. mpv before 0.38 has no "any
-  subtitle page" and defaults to page 100: without the PMT a page is
-  guessed from the language. Checked with generated streams only (pages,
-  subpages, Fastext, national subsets; mpv 0.37 showing 199 and switching
-  to 333 live); a real broadcast should confirm DVB subtitles, X/26
-  accents and Greek/Arabic/Hebrew pages (not drawn by the viewer).
+  page (`core/teletext_subs.py`, `media/teletext_subs.py`). The player
+  reads both itself, in every package. The viewer (Teletext…, T) decodes
+  the rewind buffer in plain Python (`core/teletext.py`,
+  `ui/teletext_view.py`); without the buffer it says so - never a second
+  connection. Recordings keep them only as .ts: "Keep teletext and
+  subtitles" leaves such a recording a .ts when MP4 is on. Checked with
+  generated streams only; a real broadcast should confirm DVB subtitles,
+  X/26 accents and Greek/Arabic/Hebrew pages (not drawn by the viewer).
 - **TS analysis in Nerd**: in - `core/ts_analysis.py` with its window
   (`ui/ts_analysis_dialog.py`, `ui/mw_ts_analysis.py`): "Stream analysis…"
   in the player's options menu and the playing channel's menu while Nerd
@@ -1161,8 +1130,8 @@ description's `X_SATIPCAP` as tuners per system, channels from the
 server's `X_SATIPM3U`, a Fritz!Box's three lists or an M3U the person gives
 (the source's page, Connection; a Nerd preset fills a Fritz!Box Cable in),
 ids from the tuning, RTSP over TCP by default with UDP or HTTP per source
-(`core/rtsp.py`: mpv's `rtsp-transport` for that file alone, ffmpeg's
-`-rtsp_transport` for a recording), no guide but the source's own XMLTV
+(`core/rtsp.py`: the player's `rtsp-transport`, for that stream or
+recording alone), no guide but the source's own XMLTV
 (said plainly). Each stream counts as one of the server's tuners of its
 system (`tuner_verdict`, `core/tuners.py`'s `counted`), the person may give
 fewer; before a multiview cell, a cast or a recording would find none free
@@ -1179,11 +1148,10 @@ server:
 - **Lists**: the Fritz!Box's `/dvb/m3u/` lists and their `avm=1` query on a
   current FRITZ!OS; Octopus NET's and Tvheadend's `X_SATIPM3U` answers.
 - **Playback**: RTSP over TCP (interleaved) on each server - the Fritz!Box
-  in particular; mpv taking `rtsp-transport` as a per-file option on the
-  mpv versions in the packages; which servers stream the same query over
+  in particular; which servers stream the same query over
   HTTP, and on which port (8875 here unless the source says; minisatip's is
   8080); a cast of a SAT>IP channel (a TV cannot play RTSP - HTTP is what a
-  TV can fetch); ffmpeg recording over RTSP with `-rtsp_transport`.
+  TV can fetch); a recording over RTSP.
 - **Tuners**: whether a server shares a tuner between two streams of one
   transponder (counted as two here), and what other devices take from it
   (not known to the app - RTSP DESCRIBE on `rtsp://server/` lists the
@@ -1193,9 +1161,8 @@ server:
 `core/ytdlp.py`, `ui/mw_webstreams.py`, `providers/radio_browser.py`,
 `ui/mw_radio.py`)
 
-- **yt-dlp's subtitles and chapters** where the app resolves the address
-  itself (a libmpv without the ytdl hook - the Flatpak's): today one
-  stream with picture and sound, no separate audio, no subtitles.
+- **yt-dlp's subtitles and chapters** (the app resolves the address itself,
+  `core/ytdlp.resolve`): today the picture and its sound, no subtitles.
 
 **On the TV, from the sofa**
 
